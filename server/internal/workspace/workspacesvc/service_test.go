@@ -1,0 +1,115 @@
+package workspacesvc_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/platform"
+	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
+	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
+	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacemem"
+	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacesvc"
+)
+
+type denyPlans struct{ platformoss.UnlimitedPlans }
+
+func (denyPlans) Allow(context.Context, identity.TenantID, platform.Resource, int) error {
+	return errx.Business("workspace limit reached")
+}
+
+var (
+	tenant = identity.NewTenantID()
+	alice  = identity.NewUserID()
+	bob    = identity.NewUserID()
+	ctx    = context.Background()
+	clock  = func() time.Time { return time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC) }
+)
+
+func newService() (*workspacesvc.Service, *workspacemem.Repository) {
+	repo := workspacemem.New()
+	return workspacesvc.New(repo, platformoss.UnlimitedPlans{}).WithClock(clock), repo
+}
+
+func TestCreateDefaultsAndTrims(t *testing.T) {
+	svc, _ := newService()
+	w, err := svc.Create(ctx, tenant, alice, workspace.Create{Handle: "main", Name: "  Main  ", Description: " hi "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Visibility != workspace.VisibilityPrivate || w.Name != "Main" || w.Description != "hi" {
+		t.Fatalf("defaults not applied: %+v", w)
+	}
+	if w.Tenant != tenant || w.Owner != alice || w.ID.IsZero() || !w.CreatedAt.Equal(clock()) {
+		t.Fatalf("ownership/time not set: %+v", w)
+	}
+}
+
+func TestCreateValidatesBeforeTouchingTheRepository(t *testing.T) {
+	svc, repo := newService()
+	repo.Err = errors.New("must not be reached")
+	_, err := svc.Create(ctx, tenant, alice, workspace.Create{Handle: "BAD", Name: "x"})
+	var ex *errx.Error
+	if !errors.As(err, &ex) || ex.Type != errx.TypeValidation {
+		t.Fatalf("want validation error, got %v", err)
+	}
+}
+
+func TestCreateEnforcesQuota(t *testing.T) {
+	repo := workspacemem.New()
+	svc := workspacesvc.New(repo, denyPlans{})
+	_, err := svc.Create(ctx, tenant, alice, workspace.Create{Handle: "main", Name: "Main"})
+	var ex *errx.Error
+	if !errors.As(err, &ex) || ex.Type != errx.TypeBusiness {
+		t.Fatalf("want business error from the plan, got %v", err)
+	}
+	if page, _ := repo.List(ctx, tenant, workspace.Filter{}, query.Pagination{}); page.Page.Total != 0 {
+		t.Fatal("nothing must be stored when the quota refuses")
+	}
+}
+
+func TestCreateConflictOnDuplicateHandle(t *testing.T) {
+	svc, _ := newService()
+	in := workspace.Create{Handle: "main", Name: "Main"}
+	if _, err := svc.Create(ctx, tenant, alice, in); err != nil {
+		t.Fatal(err)
+	}
+	_, err := svc.Create(ctx, tenant, alice, in)
+	var ex *errx.Error
+	if !errors.As(err, &ex) || ex.Type != errx.TypeConflict {
+		t.Fatalf("want conflict, got %v", err)
+	}
+}
+
+func TestGetIsOwnerScoped(t *testing.T) {
+	svc, _ := newService()
+	w, _ := svc.Create(ctx, tenant, alice, workspace.Create{Handle: "main", Name: "Main"})
+	if got, err := svc.Get(ctx, tenant, alice, w.ID); err != nil || got.ID != w.ID {
+		t.Fatalf("owner must read own workspace: %v", err)
+	}
+	_, err := svc.Get(ctx, tenant, bob, w.ID)
+	var ex *errx.Error
+	if !errors.As(err, &ex) || ex.Type != errx.TypeNotFound {
+		t.Fatalf("another user must get NotFound, got %v", err)
+	}
+}
+
+func TestListOnlyReturnsOwnersWorkspaces(t *testing.T) {
+	svc, _ := newService()
+	_, _ = svc.Create(ctx, tenant, alice, workspace.Create{Handle: "a", Name: "A"})
+	_, _ = svc.Create(ctx, tenant, bob, workspace.Create{Handle: "b", Name: "B"})
+	page, err := svc.List(ctx, tenant, alice, query.Pagination{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Page.Total != 1 || page.Items[0].Handle != "a" {
+		t.Fatalf("list leaked: %+v", page)
+	}
+	if page.Page.Limit != query.DefaultLimit {
+		t.Fatalf("pagination should be normalised, limit=%d", page.Page.Limit)
+	}
+}

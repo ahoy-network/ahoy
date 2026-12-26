@@ -1,0 +1,133 @@
+package server_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authfake"
+	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authhttp"
+	"github.com/ahoy-network/ahoy/server/internal/auth/authmodule"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/platform"
+	"github.com/ahoy-network/ahoy/server/internal/platform/platformmodule"
+	"github.com/ahoy-network/ahoy/server/internal/secretbox"
+	"github.com/ahoy-network/ahoy/server/internal/server"
+)
+
+type pinger struct{ err error }
+
+func (p pinger) Ping(context.Context) error { return p.err }
+
+func newApp(t *testing.T, db server.Pinger) http.Handler {
+	t.Helper()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	idp := authfake.NewProvider()
+	box, _ := secretbox.New(strings.Repeat("s", 32))
+	mod := authmodule.New(authmodule.Deps{
+		Repository: authfake.NewRepository(), Provider: idp, Verifier: authfake.Verifier{P: idp}, Authorizer: authfake.Allow(),
+		Tenants: platformmodule.New(platform.Tenant{ID: identity.NewTenantID()}).Tenants, Box: box, Log: log, SessionTTL: time.Hour,
+		HTTP: authhttp.Options{PublicURL: "http://localhost:5173", AllowedOrigins: []string{"http://localhost:5173"}},
+	})
+	app := server.New(server.Deps{Log: log, Auth: mod.HTTP, DB: db, AllowedOrigins: []string{"http://localhost:5173"}, Version: "test"})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		res, err := app.Test(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for k, v := range res.Header {
+			w.Header()[k] = v
+		}
+		w.WriteHeader(res.StatusCode)
+		_, _ = io.Copy(w, res.Body)
+	})
+}
+
+func get(t *testing.T, h http.Handler, method, path string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, nil)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestHealthz(t *testing.T) {
+	rec := get(t, newApp(t, pinger{}), "GET", "/healthz", nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"status":"ok"`) || !strings.Contains(rec.Body.String(), `"version":"test"`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestHealthzDoesNotNeedDatabase(t *testing.T) {
+	if rec := get(t, newApp(t, pinger{err: errors.New("down")}), "GET", "/healthz", nil); rec.Code != 200 {
+		t.Fatalf("liveness must not depend on the database: %d", rec.Code)
+	}
+}
+
+func TestReadyz(t *testing.T) {
+	if rec := get(t, newApp(t, pinger{}), "GET", "/readyz", nil); rec.Code != 200 {
+		t.Fatalf("ready: %d %s", rec.Code, rec.Body)
+	}
+	rec := get(t, newApp(t, pinger{err: errors.New("connection refused to 10.0.0.5")}), "GET", "/readyz", nil)
+	if rec.Code != 502 || strings.Contains(rec.Body.String(), "10.0.0.5") {
+		t.Fatalf("db down must be reported without leaking details: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestRequestIDIsGeneratedAndEchoed(t *testing.T) {
+	h := newApp(t, pinger{})
+	if id := get(t, h, "GET", "/healthz", nil).Header().Get("X-Request-ID"); id == "" {
+		t.Fatal("a request id must be generated")
+	}
+	if id := get(t, h, "GET", "/healthz", map[string]string{"X-Request-ID": "abc-123"}).Header().Get("X-Request-ID"); id != "abc-123" {
+		t.Fatalf("incoming request id should be kept, got %q", id)
+	}
+	rec := get(t, h, "GET", "/api/v1/me", nil)
+	if rec.Code != 401 || !strings.Contains(rec.Body.String(), `"request_id"`) {
+		t.Fatalf("error bodies carry the request id: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestCORSForViteDevServer(t *testing.T) {
+	h := newApp(t, pinger{})
+	rec := get(t, h, "OPTIONS", "/api/v1/me", map[string]string{
+		"Origin": "http://localhost:5173", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type",
+	})
+	if rec.Code != 204 || rec.Header().Get("Access-Control-Allow-Origin") != "http://localhost:5173" ||
+		rec.Header().Get("Access-Control-Allow-Credentials") != "true" {
+		t.Fatalf("preflight: %d %v", rec.Code, rec.Header())
+	}
+	rec = get(t, h, "GET", "/healthz", map[string]string{"Origin": "https://evil.test"})
+	if rec.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("foreign origins must not be allowed: %v", rec.Header())
+	}
+}
+
+func TestUnknownRouteIsJSON404(t *testing.T) {
+	rec := get(t, newApp(t, pinger{}), "GET", "/nope", nil)
+	if rec.Code != 404 || !strings.Contains(rec.Body.String(), `"NOT_FOUND"`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestPanicIsRecovered(t *testing.T) {
+	// The recover middleware is part of the stack: a panicking dependency must
+	// yield a 500, not a dropped connection.
+	h := newApp(t, panicker{})
+	if rec := get(t, h, "GET", "/readyz", nil); rec.Code != 500 {
+		t.Fatalf("panic: %d %s", rec.Code, rec.Body)
+	}
+}
+
+type panicker struct{}
+
+func (panicker) Ping(context.Context) error { panic("boom") }

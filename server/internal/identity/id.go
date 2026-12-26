@@ -1,0 +1,150 @@
+// Package identity holds the typed IDs of Ahoy. A UserID can never be passed
+// where a WorkspaceID is expected: the phantom type parameter makes that a
+// compile error. It is a foundation package: it imports no domain code.
+package identity
+
+import (
+	"database/sql/driver"
+
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/google/uuid"
+)
+
+// ID is a validated UUID. The zero value is invalid.
+type ID[T any] struct{ v uuid.UUID }
+
+// ParseID parses a raw string into a typed ID.
+func ParseID[T any](raw string) (ID[T], error) {
+	parsed, err := uuid.Parse(raw)
+	if err != nil {
+		return ID[T]{}, errx.Validation(tagName[T]() + " must be a valid UUID")
+	}
+	return ID[T]{v: parsed}, nil
+}
+
+// MustParseID is ParseID that panics; for tests and static initialization.
+func MustParseID[T any](raw string) ID[T] {
+	id, err := ParseID[T](raw)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
+// NewID generates a random ID of the given kind.
+func NewID[T any]() ID[T] { return ID[T]{v: uuid.New()} }
+
+func (id ID[T]) String() string  { return id.v.String() }
+func (id ID[T]) IsZero() bool    { return id.v == uuid.Nil }
+func (id ID[T]) UUID() uuid.UUID { return id.v }
+
+// MarshalText implements encoding.TextMarshaler (used by encoding/json).
+func (id ID[T]) MarshalText() ([]byte, error) {
+	if id.IsZero() {
+		return []byte(""), nil
+	}
+	return []byte(id.v.String()), nil
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler (used by encoding/json).
+func (id *ID[T]) UnmarshalText(b []byte) error {
+	if len(b) == 0 {
+		id.v = uuid.Nil
+		return nil
+	}
+	parsed, err := uuid.Parse(string(b))
+	if err != nil {
+		return errx.Validation(tagName[T]() + " must be a valid UUID")
+	}
+	id.v = parsed
+	return nil
+}
+
+// Value implements driver.Valuer (database/sql).
+func (id ID[T]) Value() (driver.Value, error) {
+	if id.IsZero() {
+		return nil, nil
+	}
+	return id.v.String(), nil
+}
+
+// Scan implements sql.Scanner.
+func (id *ID[T]) Scan(src any) error {
+	switch v := src.(type) {
+	case nil:
+		id.v = uuid.Nil
+	case string:
+		parsed, err := uuid.Parse(v)
+		if err != nil {
+			return errx.Validation(tagName[T]() + " must be a valid UUID")
+		}
+		id.v = parsed
+	case []byte:
+		parsed, err := uuid.ParseBytes(v)
+		if err != nil {
+			return errx.Validation(tagName[T]() + " must be a valid UUID")
+		}
+		id.v = parsed
+	case [16]byte:
+		id.v = uuid.UUID(v)
+	default:
+		return errx.Internal("cannot scan into " + tagName[T]())
+	}
+	return nil
+}
+
+type (
+	tenantTag       struct{}
+	userTag         struct{}
+	organizationTag struct{}
+	workspaceTag    struct{}
+	sessionTag      struct{}
+)
+
+func tagName[T any]() string {
+	var zero T
+	switch any(zero).(type) {
+	case tenantTag:
+		return "tenant_id"
+	case userTag:
+		return "user_id"
+	case organizationTag:
+		return "organization_id"
+	case workspaceTag:
+		return "workspace_id"
+	case sessionTag:
+		return "session_id"
+	default:
+		return "id"
+	}
+}
+
+// TenantID identifies a tenant. Core runs single-tenant; cloud supplies many.
+type TenantID = ID[tenantTag]
+
+// UserID is the iamkit user (token `sub`).
+type UserID = ID[userTag]
+
+// OrganizationID is the iamkit organization a token is bound to (an Ahoy Team).
+type OrganizationID = ID[organizationTag]
+
+// WorkspaceID identifies a workspace.
+type WorkspaceID = ID[workspaceTag]
+
+// SessionID identifies a browser (BFF) session.
+type SessionID = ID[sessionTag]
+
+func NewTenantID() TenantID                                  { return NewID[tenantTag]() }
+func ParseTenantID(raw string) (TenantID, error)             { return ParseID[tenantTag](raw) }
+func MustParseTenantID(raw string) TenantID                  { return MustParseID[tenantTag](raw) }
+func NewUserID() UserID                                      { return NewID[userTag]() }
+func ParseUserID(raw string) (UserID, error)                 { return ParseID[userTag](raw) }
+func MustParseUserID(raw string) UserID                      { return MustParseID[userTag](raw) }
+func NewOrganizationID() OrganizationID                      { return NewID[organizationTag]() }
+func ParseOrganizationID(raw string) (OrganizationID, error) { return ParseID[organizationTag](raw) }
+func MustParseOrganizationID(raw string) OrganizationID      { return MustParseID[organizationTag](raw) }
+func NewWorkspaceID() WorkspaceID                            { return NewID[workspaceTag]() }
+func ParseWorkspaceID(raw string) (WorkspaceID, error)       { return ParseID[workspaceTag](raw) }
+func MustParseWorkspaceID(raw string) WorkspaceID            { return MustParseID[workspaceTag](raw) }
+func NewSessionID() SessionID                                { return NewID[sessionTag]() }
+func ParseSessionID(raw string) (SessionID, error)           { return ParseID[sessionTag](raw) }

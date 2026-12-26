@@ -1,0 +1,73 @@
+// Package workspacesvc implements workspace.Commands and workspace.Queries.
+package workspacesvc
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/platform"
+	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
+)
+
+// Service orchestrates workspace use cases.
+type Service struct {
+	repo  workspace.Repository
+	plans platform.Plans
+	now   func() time.Time
+}
+
+var (
+	_ workspace.Commands = (*Service)(nil)
+	_ workspace.Queries  = (*Service)(nil)
+)
+
+// New builds the service. plans enforces quotas (no-op in community).
+func New(repo workspace.Repository, plans platform.Plans) *Service {
+	return &Service{repo: repo, plans: plans, now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }}
+}
+
+// WithClock replaces the clock (tests).
+func (s *Service) WithClock(now func() time.Time) *Service { s.now = now; return s }
+
+// Create validates, checks the plan quota and persists a new workspace.
+func (s *Service) Create(ctx context.Context, tenant identity.TenantID, owner identity.UserID, input workspace.Create) (workspace.Workspace, error) {
+	if err := input.Validate(); err != nil {
+		return workspace.Workspace{}, err
+	}
+	if err := s.plans.Allow(ctx, tenant, platform.ResourceWorkspace, 1); err != nil {
+		return workspace.Workspace{}, err
+	}
+	visibility := input.Visibility
+	if visibility == "" {
+		visibility = workspace.VisibilityPrivate
+	}
+	now := s.now()
+	w := workspace.Workspace{
+		ID:          identity.NewWorkspaceID(),
+		Tenant:      tenant,
+		Owner:       owner,
+		Handle:      input.Handle,
+		Name:        strings.TrimSpace(input.Name),
+		Description: strings.TrimSpace(input.Description),
+		Visibility:  visibility,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if err := s.repo.Create(ctx, w); err != nil {
+		return workspace.Workspace{}, err
+	}
+	return w, nil
+}
+
+// Get returns one of the owner's workspaces.
+func (s *Service) Get(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (workspace.Workspace, error) {
+	return s.repo.Find(ctx, tenant, owner, id)
+}
+
+// List returns the owner's workspaces, newest first.
+func (s *Service) List(ctx context.Context, tenant identity.TenantID, owner identity.UserID, page query.Pagination) (query.Paginated[workspace.Workspace], error) {
+	return s.repo.List(ctx, tenant, workspace.Filter{Owner: &owner}, page.Normalize())
+}

@@ -1,0 +1,87 @@
+// Package workspacemem is an in-memory workspace.Repository for unit tests.
+// It mirrors the Postgres adapter's contract (tenant/owner scoping, handle
+// uniqueness, ordering); the shared contract test keeps them aligned.
+package workspacemem
+
+import (
+	"context"
+	"sort"
+	"sync"
+
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
+)
+
+// Repository is an in-memory workspace.Repository.
+type Repository struct {
+	mu   sync.Mutex
+	rows []workspace.Workspace
+	Err  error // returned by every call when set
+}
+
+var _ workspace.Repository = (*Repository)(nil)
+
+// New returns an empty repository.
+func New() *Repository { return &Repository{} }
+
+// Create implements workspace.Repository.
+func (r *Repository) Create(_ context.Context, w workspace.Workspace) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Err != nil {
+		return r.Err
+	}
+	for _, x := range r.rows {
+		if x.Tenant == w.Tenant && x.Owner == w.Owner && x.Handle == w.Handle {
+			return errx.Conflict("you already have a workspace with handle "+w.Handle).WithDetail("field", "handle")
+		}
+	}
+	r.rows = append(r.rows, w)
+	return nil
+}
+
+// Find implements workspace.Repository.
+func (r *Repository) Find(_ context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (workspace.Workspace, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Err != nil {
+		return workspace.Workspace{}, r.Err
+	}
+	for _, x := range r.rows {
+		if x.Tenant == tenant && x.Owner == owner && x.ID == id {
+			return x, nil
+		}
+	}
+	return workspace.Workspace{}, errx.NotFound("workspace not found")
+}
+
+// List implements workspace.Repository.
+func (r *Repository) List(_ context.Context, tenant identity.TenantID, f workspace.Filter, page query.Pagination) (query.Paginated[workspace.Workspace], error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := query.Paginated[workspace.Workspace]{Items: []workspace.Workspace{}}
+	if r.Err != nil {
+		return out, r.Err
+	}
+	page = page.Normalize()
+	var match []workspace.Workspace
+	for _, x := range r.rows {
+		if x.Tenant == tenant && (f.Owner == nil || x.Owner == *f.Owner) {
+			match = append(match, x)
+		}
+	}
+	sort.SliceStable(match, func(i, j int) bool {
+		if !match[i].CreatedAt.Equal(match[j].CreatedAt) {
+			return match[i].CreatedAt.After(match[j].CreatedAt)
+		}
+		return match[i].ID.String() < match[j].ID.String()
+	})
+	out.Page = query.Page{Total: len(match), Limit: page.Limit, Offset: page.Offset}
+	if page.Offset < len(match) {
+		end := min(page.Offset+page.Limit, len(match))
+		out.Items = append(out.Items, match[page.Offset:end]...)
+	}
+	return out, nil
+}

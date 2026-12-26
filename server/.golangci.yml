@@ -1,0 +1,17 @@
+version: "2"
+run:
+  timeout: 5m
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - misspell
+    - unconvert
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [bodyclose]
+formatters:
+  enable:
+    - gofmt

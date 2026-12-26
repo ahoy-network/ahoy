@@ -1,0 +1,89 @@
+// Package workspacepg is the Postgres adapter of workspace.Repository.
+package workspacepg
+
+import (
+	"context"
+	"errors"
+
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Repository stores workspaces in the workspaces table.
+type Repository struct{ pool *pgxpool.Pool }
+
+var _ workspace.Repository = (*Repository)(nil)
+
+// New returns a Repository over pool.
+func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
+
+const columns = `id, tenant_id, owner_id, handle, name, description, visibility, created_at, updated_at`
+
+func scan(row pgx.Row) (workspace.Workspace, error) {
+	var w workspace.Workspace
+	var visibility string
+	err := row.Scan(&w.ID, &w.Tenant, &w.Owner, &w.Handle, &w.Name, &w.Description, &visibility, &w.CreatedAt, &w.UpdatedAt)
+	w.Visibility = workspace.Visibility(visibility)
+	return w, err
+}
+
+// Create inserts a workspace; a duplicate handle for the owner is a Conflict.
+func (r *Repository) Create(ctx context.Context, w workspace.Workspace) error {
+	_, err := r.pool.Exec(ctx, `INSERT INTO workspaces (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		w.ID, w.Tenant, w.Owner, w.Handle, w.Name, w.Description, string(w.Visibility), w.CreatedAt, w.UpdatedAt)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return errx.Conflict("you already have a workspace with handle "+w.Handle).WithDetail("field", "handle")
+	}
+	return errx.Wrap(err, "insert workspace", errx.TypeInternal)
+}
+
+// Find returns the owner's workspace; any other tenant/owner is NotFound.
+func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (workspace.Workspace, error) {
+	w, err := scan(r.pool.QueryRow(ctx,
+		`SELECT `+columns+` FROM workspaces WHERE tenant_id = $1 AND owner_id = $2 AND id = $3`, tenant, owner, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return workspace.Workspace{}, errx.NotFound("workspace not found")
+	}
+	if err != nil {
+		return workspace.Workspace{}, errx.Wrap(err, "find workspace", errx.TypeInternal)
+	}
+	return w, nil
+}
+
+// List pages the tenant's workspaces, newest first.
+func (r *Repository) List(ctx context.Context, tenant identity.TenantID, f workspace.Filter, page query.Pagination) (query.Paginated[workspace.Workspace], error) {
+	page = page.Normalize()
+	out := query.Paginated[workspace.Workspace]{Items: []workspace.Workspace{}}
+	var owner any // NULL = every owner
+	if f.Owner != nil {
+		owner = *f.Owner
+	}
+	where := `tenant_id = $1 AND ($2::uuid IS NULL OR owner_id = $2::uuid)`
+	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM workspaces WHERE `+where, tenant, owner).Scan(&out.Page.Total); err != nil {
+		return out, errx.Wrap(err, "count workspaces", errx.TypeInternal)
+	}
+	rows, err := r.pool.Query(ctx, `SELECT `+columns+` FROM workspaces WHERE `+where+
+		` ORDER BY created_at DESC, id LIMIT $3 OFFSET $4`, tenant, owner, page.Limit, page.Offset)
+	if err != nil {
+		return out, errx.Wrap(err, "list workspaces", errx.TypeInternal)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		w, err := scan(rows)
+		if err != nil {
+			return out, errx.Wrap(err, "scan workspace", errx.TypeInternal)
+		}
+		out.Items = append(out.Items, w)
+	}
+	if err := rows.Err(); err != nil {
+		return out, errx.Wrap(err, "list workspaces", errx.TypeInternal)
+	}
+	out.Page.Limit, out.Page.Offset = page.Limit, page.Offset
+	return out, nil
+}
