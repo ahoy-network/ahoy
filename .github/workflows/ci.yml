@@ -41,6 +41,8 @@ jobs:
       - uses: golangci/golangci-lint-action@v8
         with:
           version: v2.5.0
+          # build with the repo's Go toolchain (prebuilt binaries lag behind it)
+          install-mode: goinstall
           working-directory: server
       - name: Test (unit + Postgres integration + architecture rules)
         run: go test ./... -count=1 -race
