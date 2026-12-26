@@ -1,0 +1,81 @@
+# AGENTS.md — Ahoy
+
+Ahoy is a Slack-like collaboration network where every person brings their agent. This repo is the **Phase 1 skeleton**: auth, tenancy, one vertical slice (Workspaces), a web shell, and deploy. Keep changes small and follow the patterns below rather than inventing new ones.
+
+## Layout
+
+- `server/` — Go module `github.com/ahoy-network/ahoy/server` (Go 1.26, Fiber v3, pgx, goose).
+- `web/` — Vite + React + TypeScript + Tailwind v4 + shadcn/ui SPA (not Next.js).
+- `deploy/` — docker compose, nginx/postgres bits, `.env.example`.
+- `Makefile` — `make help` lists everything.
+
+## Commands
+
+```sh
+export PATH=$HOME/tools/go/bin:$PATH       # if Go is not on PATH
+make lint                                  # go vet + golangci-lint + eslint + tsc
+make test                                  # go test + vitest
+AHOY_TEST_DATABASE_URL=postgres://u@host:5432/ahoy_test?sslmode=disable make test-server   # includes Postgres repo tests
+make test-e2e                              # real iamkit; see "e2e" below
+```
+
+Postgres tests **skip** when `AHOY_TEST_DATABASE_URL` is unset. Each test gets its own schema (`dbtest.Pool`), so the database can be shared and parallel.
+
+## Backend architecture (hexagonal — enforced by `internal/bootstrap/architecture_test.go`)
+
+Each domain `x` is `x/` (entities, `Commands`/`Queries`/`Repository` interfaces in `ports.go`), `x/xsvc/` (use cases), `x/adapters/*` (http, pg, fake, …) and `x/xmodule/` (wiring). Rules the tests enforce:
+
+- Domains never import adapters, `net/http`, `pgx` or `fiber`; they talk to other domains only through their `Commands`/`Queries`.
+- Foundation packages (`errx`, `identity`, `permission`, `query`, `config`, `httpx`, `secretbox`, `database`, …) import no domain.
+- `ports.go` only declares interfaces. A service method that takes a type with `Validate() error` must call it.
+- Only `internal/bootstrap` (composition root) and `internal/server` wire modules; `cmd/ahoy-server` only calls `bootstrap`.
+- IDs are typed (`identity.ID[T]`: `UserID`, `TenantID`, `WorkspaceID`…); never pass raw strings/UUIDs across layers.
+- One error system: `errx` (`Validation/NotFound/Unauthorized/Forbidden/Conflict/Business/External/Internal`). Handlers just `return err`; `httpx.ErrorHandler` is the only place errors become HTTP. Never leak internal causes to clients.
+
+## Adding a feature (follow Workspaces)
+
+1. Entity + `Create`-style input with `Validate()` in `x/`; interfaces in `x/ports.go`.
+2. Service in `x/xsvc` (validate first, quota via `platform.Plans`, scope **every** query by tenant — and owner where relevant).
+3. Postgres repo in `x/adapters/xpg`, in-memory twin in `xmem`, **one contract suite** (`xtest.RunRepositoryContract`) run against both.
+4. HTTP in `x/adapters/xhttp`: `r.Get(path, guard(permission.X), h.fn)` — guard first (Fiber v3 runs handlers in order).
+5. New permission? Add it to `internal/permission` (catalog + roles). Bootstrap registers it in iamkit; names must be `ahoy:`-prefixed.
+6. Migration in `internal/database/migrations` (goose, embedded). **Every table has `tenant_id`** (a test enforces it).
+7. Register the module in `internal/bootstrap/app.go`.
+
+## IAM (iamkit) rules
+
+- Ahoy is a BFF: browser holds only an httpOnly `ahoy_session` cookie; OAuth code + PKCE happens server-side. API/MCP clients may send `Authorization: Bearer <iamkit access token>`, validated offline via JWKS (or `AHOY_IAMKIT_VALIDATION=introspect`).
+- Tenant comes **only** from the token's `organization_id` claim via `platform.TenantResolver`. Never from request input.
+- Authorization goes through the `auth.Authorizer` port (iamkit adapter reads the token's permission claims; `authfake` for tests). The UI hides things by permission but the server is the authority.
+- Use the iamkit **SDK** (`github.com/Abraxas-365/iamkit/sdk`), never hand-rolled HTTP. It is pinned by pseudo-version in `server/go.mod` (iamkit has no tags). Bump deliberately: `go get github.com/Abraxas-365/iamkit/sdk@<sha>` and re-run the e2e test.
+- `fiberauth` in the SDK is Fiber v2 — do not use it; `authhttp` has its own Fiber v3 middleware.
+- Provisioning (`ahoy-server bootstrap`) must stay idempotent: find by name → create → converge. Running twice changes nothing (e2e asserts it).
+
+## Open core
+
+Anything a hosted/commercial edition would replace sits behind a port in `internal/platform` (`TenantResolver`, `Billing`, `Plans`, `Signup`) with a single-tenant, no-op adapter in `platformoss`. Do not hard-code single-tenant assumptions elsewhere; do not build the cloud edition here.
+
+## Web conventions
+
+- `@/` alias → `src/`. Server state via fetch + TanStack Query; no tokens in JS (cookie auth, `credentials: 'same-origin'`).
+- Gate UI with `useAuth().can(Permission.X)` (`src/lib/permissions.ts` mirrors the server catalog) and route guards in `src/auth/guards.tsx`.
+- shadcn/ui components live in `src/components/ui` (hand-maintained copies in the "new-york" style; add more with `npx shadcn@latest add <name>`).
+- Tests: Vitest + React Testing Library; mock `fetch` with `mockFetch` from `src/test/utils.tsx`. Lint runs with `--max-warnings 0`.
+- Dev server proxies `/api` and `/auth` to `:8080`, so the browser stays on one origin (`http://localhost:5173`).
+
+## e2e (real iamkit)
+
+`server/e2e` starts an iamkit binary against throwaway databases and drives the full browser login. Gated by env vars; skipped otherwise:
+
+```sh
+AHOY_E2E_IAMKIT_BIN=/path/to/iamkit            # build from the pinned commit: see .github/workflows/ci.yml
+AHOY_E2E_IAMKIT_DATABASE_URL=postgres://u@host/postgres?sslmode=disable   # creates/drops DBs
+AHOY_TEST_DATABASE_URL=postgres://u@host/ahoy_test?sslmode=disable
+make test-e2e
+```
+
+## Don'ts
+
+- Don't commit `.env`, `deploy/secrets/*`, or keys. Don't log secrets (`config.Config.String()` redacts).
+- Don't skip `go vet`/`golangci-lint`/`eslint`; CI runs all of them.
+- Don't add `// nolint` or loosen architecture tests to get green — fix the dependency direction.
