@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: server (vet, lint, test)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ahoy_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      AHOY_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/ahoy_test?sslmode=disable
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - run: go vet ./...
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.5.0
+          working-directory: server
+      - name: Test (unit + Postgres integration + architecture rules)
+        run: go test ./... -count=1 -race
+
+  e2e-iamkit:
+    name: server (e2e against real iamkit)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ahoy_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      AHOY_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/ahoy_test?sslmode=disable
+      AHOY_E2E_IAMKIT_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+      AHOY_E2E_IAMKIT_BIN: ${{ github.workspace }}/.ci/iamkit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Build iamkit at the commit the SDK is pinned to
+        run: |
+          set -eu
+          sha=$(grep -o 'iamkit/sdk v0.0.0-[0-9]*-[0-9a-f]*' server/go.mod | sed 's/.*-//')
+          git clone https://github.com/Abraxas-365/iamkit.git .ci/iamkit-src
+          git -C .ci/iamkit-src checkout "$sha"
+          cd .ci/iamkit-src
+          # the admin console is go:embed-ed; an empty placeholder is enough for the API
+          mkdir -p internal/console/dist && touch internal/console/dist/.keep
+          CGO_ENABLED=0 go build -o ../iamkit ./cmd/iamkit
+      - name: End-to-end test
+        working-directory: server
+        run: go test ./e2e/ -count=1 -v
+
+  web:
+    name: web (lint, typecheck, test, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
