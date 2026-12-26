@@ -1,0 +1,69 @@
+import { useAuth } from '@/auth/context'
+import { Badge } from '@/components/ui/badge'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[8rem_1fr] gap-2 py-1.5 text-sm">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="break-all">{children}</dd>
+    </div>
+  )
+}
+
+export function MePage() {
+  const { me } = useAuth()
+  if (!me) return null
+
+  return (
+    <div className="max-w-2xl space-y-6">
+      <h1 className="text-2xl font-semibold">Me</h1>
+      <Card>
+        <CardHeader>
+          <CardTitle>Account</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <dl>
+            <Row label="Name">{me.user.name || '—'}</Row>
+            <Row label="Email">{me.user.email}</Row>
+            <Row label="User ID">
+              <code>{me.user.id}</code>
+            </Row>
+          </dl>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Tenant</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <dl>
+            <Row label="Name">{me.tenant.name}</Row>
+            <Row label="Tenant ID">
+              <code>{me.tenant.id}</code>
+            </Row>
+            <Row label="Edition">{me.edition}</Row>
+          </dl>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Permissions</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {me.permissions.length === 0 ? (
+            <p className="text-sm text-muted-foreground">You have no permissions in this tenant.</p>
+          ) : (
+            <ul aria-label="Permissions" className="flex flex-wrap gap-2">
+              {me.permissions.map((p) => (
+                <li key={p}>
+                  <Badge variant="secondary">{p}</Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}

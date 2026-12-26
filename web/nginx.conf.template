@@ -1,0 +1,40 @@
+# Same origin for SPA, API and OAuth callback: the httpOnly session cookie and
+# the registered redirect URI (<public url>/auth/callback) work without CORS.
+server {
+    listen 80;
+    server_name _;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Container healthcheck; answered by nginx itself.
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # BFF: API and the OAuth login/callback/logout endpoints.
+    location ~ ^/(api|auth)/ {
+        proxy_pass ${AHOY_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
+        proxy_read_timeout 60s;
+    }
+
+    # Hashed build assets never change.
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
+    }
+
+    # SPA: any other path is a client-side route. index.html must not be cached
+    # so a new deploy is picked up.
+    location / {
+        add_header Cache-Control "no-cache";
+        try_files $uri /index.html;
+    }
+}
