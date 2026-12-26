@@ -1,0 +1,468 @@
+// Package e2e runs Ahoy against a real iamkit process and a real Postgres.
+//
+// It is gated: set AHOY_E2E_IAMKIT_BIN (path to an iamkit binary),
+// AHOY_E2E_IAMKIT_DATABASE_URL (a database iamkit may use as the maintenance
+// connection) and AHOY_TEST_DATABASE_URL. Each run creates two throwaway
+// databases and drops them afterwards. See `make test-e2e`.
+package e2e_test
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"html"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Abraxas-365/iamkit/sdk/authclient"
+	"github.com/ahoy-network/ahoy/server/internal/bootstrap"
+	"github.com/ahoy-network/ahoy/server/internal/config"
+	"github.com/ahoy-network/ahoy/server/internal/database"
+	"github.com/ahoy-network/ahoy/server/internal/iam"
+	"github.com/ahoy-network/ahoy/server/internal/permission"
+	"github.com/gofiber/fiber/v3"
+	"github.com/jackc/pgx/v5"
+)
+
+const (
+	ownerEmail    = "owner@ahoy.test"
+	ownerPassword = "correct horse battery staple 42"
+	publicURL     = "http://localhost:5173"
+)
+
+func gate(t *testing.T) (iamBin, iamAdminURL, ahoyAdminURL string) {
+	t.Helper()
+	iamBin = os.Getenv("AHOY_E2E_IAMKIT_BIN")
+	iamAdminURL = os.Getenv("AHOY_E2E_IAMKIT_DATABASE_URL")
+	ahoyAdminURL = os.Getenv("AHOY_TEST_DATABASE_URL")
+	if iamBin == "" || iamAdminURL == "" || ahoyAdminURL == "" {
+		t.Skip("set AHOY_E2E_IAMKIT_BIN, AHOY_E2E_IAMKIT_DATABASE_URL and AHOY_TEST_DATABASE_URL to run the iamkit end-to-end test")
+	}
+	return
+}
+
+// freshDatabase creates a throwaway database next to adminURL's and returns
+// its URL.
+func freshDatabase(t *testing.T, adminURL, prefix string) string {
+	t.Helper()
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, adminURL)
+	if err != nil {
+		t.Fatalf("connect %s: %v", prefix, err)
+	}
+	name := fmt.Sprintf("%s_%d", prefix, time.Now().UnixNano())
+	if _, err := conn.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = conn.Exec(ctx, "DROP DATABASE "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)")
+		_ = conn.Close(ctx)
+	})
+	u, err := url.Parse(adminURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path = "/" + name
+	return u.String()
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+// startIamkit runs the iamkit binary against its own fresh database and
+// returns its base URL and a management key.
+func startIamkit(t *testing.T, bin, dbURL string) (baseURL, managementKey string) {
+	t.Helper()
+	dir := t.TempDir()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pemPath := filepath.Join(dir, "jwt.pem")
+	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	if err := os.WriteFile(pemPath, pemBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	port := freePort(t)
+	baseURL = fmt.Sprintf("http://127.0.0.1:%d", port)
+	env := append(os.Environ(),
+		"DATABASE_URL="+dbURL,
+		fmt.Sprintf("SERVER_PORT=%d", port),
+		"JWT_PRIVATE_KEY_PATH="+pemPath,
+		"JWT_ISSUER="+baseURL,
+		"OIDC_HMAC_SECRET="+strings.Repeat("h", 40),
+		"CORS_ALLOWED_ORIGINS="+publicURL,
+	)
+
+	logFile, err := os.Create(filepath.Join(dir, "iamkit.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bin)
+	cmd.Env, cmd.Stdout, cmd.Stderr = env, logFile, logFile
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start iamkit: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_, _ = cmd.Process.Wait()
+		if t.Failed() {
+			if raw, err := os.ReadFile(logFile.Name()); err == nil {
+				t.Logf("iamkit log:\n%s", raw)
+			}
+		}
+	})
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		res, err := http.Get(baseURL + "/health")
+		if err == nil {
+			_ = res.Body.Close()
+			if res.StatusCode == 200 {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("iamkit did not become healthy")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+
+	out := filepath.Join(dir, "owner.json")
+	boot := exec.Command(bin, "bootstrap", "--email", "root@iamkit.test", "--workspace", "Ahoy E2E", "--output", out)
+	boot.Env = env
+	if raw, err := boot.CombinedOutput(); err != nil {
+		t.Fatalf("iamkit bootstrap: %v\n%s", err, raw)
+	}
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct {
+		Key string `json:"management_key"`
+	}
+	if err := json.Unmarshal(raw, &f); err != nil || f.Key == "" {
+		t.Fatalf("management key file: %s %v", raw, err)
+	}
+	return baseURL, f.Key
+}
+
+func ahoyConfig(iamURL, dbURL, keyFile string) config.Config {
+	env := map[string]string{
+		"AHOY_DATABASE_URL":               dbURL,
+		"AHOY_SESSION_SECRET":             strings.Repeat("e", 40),
+		"AHOY_PUBLIC_URL":                 publicURL,
+		"AHOY_IAMKIT_URL":                 iamURL,
+		"AHOY_IAMKIT_AUTO_PROVISION":      "true",
+		"AHOY_IAMKIT_MANAGEMENT_KEY_FILE": keyFile,
+		"AHOY_BOOTSTRAP_OWNER_EMAIL":      ownerEmail,
+		"AHOY_BOOTSTRAP_OWNER_PASSWORD":   ownerPassword,
+	}
+	cfg, err := config.FromLookup(func(k string) (string, bool) { v, ok := env[k]; return v, ok })
+	if err != nil {
+		panic(err)
+	}
+	return cfg
+}
+
+// browser is a minimal cookie-keeping HTTP client that never follows
+// redirects. It keeps Secure cookies on http://127.0.0.1 (net/http/cookiejar
+// would drop them), which iamkit's __Host- binding cookie needs.
+type browser struct {
+	t       *testing.T
+	client  *http.Client
+	cookies map[string]string
+}
+
+func newBrowser(t *testing.T) *browser {
+	return &browser{t: t, cookies: map[string]string{}, client: &http.Client{
+		Timeout:       15 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
+}
+
+type page struct {
+	Status   int
+	Body     string
+	Location string
+}
+
+func (b *browser) do(method, target string, form url.Values) page {
+	b.t.Helper()
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	req, err := http.NewRequest(method, target, body)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	for k, v := range b.cookies {
+		req.AddCookie(&http.Cookie{Name: k, Value: v})
+	}
+	res, err := b.client.Do(req)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	raw, _ := io.ReadAll(res.Body)
+	for _, c := range res.Cookies() {
+		if c.MaxAge < 0 {
+			delete(b.cookies, c.Name)
+		} else {
+			b.cookies[c.Name] = c.Value
+		}
+	}
+	loc := res.Header.Get("Location")
+	if loc != "" && strings.HasPrefix(loc, "/") {
+		u, _ := url.Parse(target)
+		loc = u.Scheme + "://" + u.Host + loc
+	}
+	return page{Status: res.StatusCode, Body: string(raw), Location: loc}
+}
+
+var hidden = regexp.MustCompile(`name="([a-z_]+)" value="([^"]*)"`)
+
+func (p page) field(name string) string {
+	for _, m := range hidden.FindAllStringSubmatch(p.Body, -1) {
+		if m[1] == name {
+			return html.UnescapeString(m[2])
+		}
+	}
+	return ""
+}
+
+// hostedLogin follows an authorize URL through iamkit's hosted sign-in page
+// and returns the final redirect back to the application (code + state).
+func (b *browser) hostedLogin(authorizeURL string) *url.URL {
+	b.t.Helper()
+	start := b.do("GET", authorizeURL, nil)
+	if start.Status != 303 {
+		b.t.Fatalf("authorize: %d %s", start.Status, start.Body)
+	}
+	login := b.do("GET", start.Location, nil)
+	ticket := login.field("ticket")
+	if login.Status != 200 || ticket == "" {
+		b.t.Fatalf("hosted login page: %d %s", login.Status, login.Body)
+	}
+	if r := b.do("POST", start.Location[:strings.Index(start.Location, "/hosted/")]+"/hosted/login/identify",
+		url.Values{"ticket": {ticket}, "email": {ownerEmail}}); r.Status != 200 {
+		b.t.Fatalf("identify: %d %s", r.Status, r.Body)
+	}
+	done := b.do("POST", start.Location[:strings.Index(start.Location, "/hosted/")]+"/hosted/login/password",
+		url.Values{"ticket": {ticket}, "email": {ownerEmail}, "password": {ownerPassword}})
+	if done.Status != 303 {
+		b.t.Fatalf("password step: %d %s", done.Status, done.Body)
+	}
+	u, err := url.Parse(done.Location)
+	if err != nil || u.Query().Get("code") == "" {
+		b.t.Fatalf("no code in %q", done.Location)
+	}
+	return u
+}
+
+func TestAhoyAgainstRealIamkit(t *testing.T) {
+	bin, iamAdmin, ahoyAdmin := gate(t)
+	ctx := context.Background()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	iamURL, mgmtKey := startIamkit(t, bin, freshDatabase(t, iamAdmin, "iamkit_e2e"))
+	keyFile := filepath.Join(t.TempDir(), "mgmt.json")
+	if err := os.WriteFile(keyFile, []byte(fmt.Sprintf(`{"management_key":%q}`, mgmtKey)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := ahoyConfig(iamURL, freshDatabase(t, ahoyAdmin, "ahoy_e2e"), keyFile)
+
+	// ── Provisioning is idempotent ─────────────────────────────────────
+	pool, err := database.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := database.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	first, err := bootstrap.Provision(ctx, cfg, pool, log)
+	if err != nil {
+		t.Fatalf("first provision: %v", err)
+	}
+	second, err := bootstrap.Provision(ctx, cfg, pool, log)
+	if err != nil {
+		t.Fatalf("second provision: %v", err)
+	}
+	a, _ := json.Marshal(first)
+	b, _ := json.Marshal(second)
+	if string(a) != string(b) {
+		t.Fatalf("provisioning is not idempotent:\n%s\n%s", a, b)
+	}
+	for _, role := range []string{"owner", "admin", "member", "observer"} {
+		if first.Roles[role] == "" {
+			t.Errorf("role %s not provisioned: %v", role, first.Roles)
+		}
+	}
+	if first.ClientID == "" || first.OwnerUserID == "" {
+		t.Fatalf("incomplete result: %+v", first)
+	}
+	assertCatalog(t, iamURL, mgmtKey, first)
+
+	// ── Full app, browser login ────────────────────────────────────────
+	app, err := bootstrap.New(ctx, cfg, log)
+	if err != nil {
+		t.Fatalf("bootstrap.New: %v", err)
+	}
+	defer app.Close()
+
+	ahoy := func(method, path string, headers map[string]string, body string, cookies ...*http.Cookie) *http.Response {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		res, err := app.Fiber.Test(req, fiber.TestConfig{Timeout: 15 * time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	cookie := func(res *http.Response, name string) *http.Cookie {
+		for _, c := range res.Cookies() {
+			if c.Name == name {
+				return c
+			}
+		}
+		return nil
+	}
+
+	loginRes := ahoy("GET", "/auth/login?next=/workspaces", nil, "")
+	if loginRes.StatusCode != 303 {
+		t.Fatalf("/auth/login: %d", loginRes.StatusCode)
+	}
+	authorizeURL := loginRes.Header.Get("Location")
+	if !strings.HasPrefix(authorizeURL, iamURL+"/oauth/authorize?") || !strings.Contains(authorizeURL, "code_challenge_method=S256") {
+		t.Fatalf("authorize URL: %s", authorizeURL)
+	}
+	loginCookie := cookie(loginRes, "ahoy_login")
+
+	redirect := newBrowser(t).hostedLogin(authorizeURL)
+	cb := ahoy("GET", "/auth/callback?"+redirect.RawQuery, nil, "", loginCookie)
+	if cb.StatusCode != 303 || cb.Header.Get("Location") != publicURL+"/workspaces" {
+		t.Fatalf("callback: %d -> %s", cb.StatusCode, cb.Header.Get("Location"))
+	}
+	session := cookie(cb, "ahoy_session")
+	if session == nil {
+		t.Fatal("no session cookie")
+	}
+
+	// /api/v1/me reflects the real token's claims.
+	meRes := ahoy("GET", "/api/v1/me", nil, "", session)
+	var me struct {
+		User           struct{ ID, Email, Name string }
+		Tenant         struct{ ID, Name string }
+		OrganizationID string `json:"organization_id"`
+		Permissions    []string
+	}
+	_ = json.NewDecoder(meRes.Body).Decode(&me)
+	if meRes.StatusCode != 200 || me.User.Email != ownerEmail || me.User.ID != first.OwnerUserID ||
+		me.OrganizationID != first.OrganizationID || me.Tenant.Name != cfg.IAM.OrganizationName {
+		t.Fatalf("me: %d %+v", meRes.StatusCode, me)
+	}
+	if len(me.Permissions) != len(permission.All()) {
+		t.Fatalf("owner should hold the whole catalog (%d), got %v", len(permission.All()), me.Permissions)
+	}
+
+	// Workspaces through the real permission check.
+	origin := map[string]string{"Origin": publicURL}
+	cr := ahoy("POST", "/api/v1/workspaces", origin, `{"handle":"e2e","name":"E2E workspace"}`, session)
+	var ws struct{ ID string }
+	_ = json.NewDecoder(cr.Body).Decode(&ws)
+	if cr.StatusCode != 201 || ws.ID == "" {
+		t.Fatalf("create workspace: %d", cr.StatusCode)
+	}
+	if res := ahoy("GET", "/api/v1/workspaces/"+ws.ID, nil, "", session); res.StatusCode != 200 {
+		t.Fatalf("get workspace: %d", res.StatusCode)
+	}
+
+	// ── Bearer token path (API/MCP clients): JWKS validation ───────────
+	verifier, challenge, err := authclient.NewPKCE()
+	if err != nil {
+		t.Fatal(err)
+	}
+	oauth := authclient.NewOAuth(iamURL, first.ClientID, "")
+	state, nonce := "e2e-state-0123456789", "e2e-nonce-0123456789"
+	q := url.Values{"client_id": {first.ClientID}, "redirect_uri": {cfg.RedirectURI()}, "response_type": {"code"},
+		"scope": {"openid offline_access"}, "state": {state}, "nonce": {nonce},
+		"code_challenge_method": {"S256"}, "code_challenge": {challenge}}
+	red := newBrowser(t).hostedLogin(iamURL + "/oauth/authorize?" + q.Encode())
+	tokens, err := oauth.Exchange(ctx, red.Query().Get("code"), cfg.RedirectURI(), verifier)
+	if err != nil {
+		t.Fatalf("token exchange: %v", err)
+	}
+	bearer := map[string]string{"Authorization": "Bearer " + tokens.AccessToken}
+	if res := ahoy("GET", "/api/v1/workspaces", bearer, ""); res.StatusCode != 200 {
+		t.Fatalf("bearer list workspaces: %d", res.StatusCode)
+	}
+	// the workspace created with the cookie session belongs to the same user
+	var list struct{ Items []struct{ ID string } }
+	res := ahoy("GET", "/api/v1/workspaces", bearer, "")
+	_ = json.NewDecoder(res.Body).Decode(&list)
+	if len(list.Items) != 1 || list.Items[0].ID != ws.ID {
+		t.Fatalf("bearer and cookie identify the same owner: %+v", list)
+	}
+	if res := ahoy("GET", "/api/v1/me", map[string]string{"Authorization": "Bearer " + tokens.AccessToken + "x"}, ""); res.StatusCode != 401 {
+		t.Fatalf("tampered token: %d", res.StatusCode)
+	}
+
+	// ── Logout ends the session ────────────────────────────────────────
+	lo := ahoy("POST", "/auth/logout", origin, "", session)
+	if lo.StatusCode != 200 {
+		t.Fatalf("logout: %d", lo.StatusCode)
+	}
+	if res := ahoy("GET", "/api/v1/me", nil, "", session); res.StatusCode != 401 {
+		t.Fatalf("session after logout: %d", res.StatusCode)
+	}
+}
+
+// assertCatalog checks the permission catalog and roles really landed in iamkit.
+func assertCatalog(t *testing.T, iamURL, key string, r iam.Result) {
+	t.Helper()
+	req, _ := http.NewRequest("GET", fmt.Sprintf("%s/management/v1/environments/%s/resources", iamURL, r.EnvironmentID), nil)
+	req.Header.Set("X-API-Key", key)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	raw, _ := io.ReadAll(res.Body)
+	for _, p := range permission.All() {
+		if !strings.Contains(string(raw), string(p)) {
+			t.Errorf("permission %s not registered in iamkit", p)
+		}
+	}
+}
