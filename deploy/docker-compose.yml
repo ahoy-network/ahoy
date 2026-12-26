@@ -1,0 +1,149 @@
+# Ahoy — local / single-host deployment.
+#
+#   make env      # create deploy/.env with generated secrets
+#   make keys     # create the iamkit JWT signing key
+#   make up       # build and start everything
+#
+# Open http://localhost:8080. Sign in with AHOY_BOOTSTRAP_OWNER_EMAIL / _PASSWORD.
+#
+# Start-up order: postgres -> iamkit -> iamkit-init (issues a management key)
+# -> ahoy-bootstrap (provisions iamkit and migrates Ahoy's DB) -> ahoy-server -> web.
+
+name: ahoy
+
+x-iamkit-image: &iamkit-image ghcr.io/abraxas-365/iamkit:main
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run `make env` to create deploy/.env}
+      AHOY_DB_PASSWORD: ${AHOY_DB_PASSWORD:?}
+      IAMKIT_DB_PASSWORD: ${IAMKIT_DB_PASSWORD:?}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  iamkit:
+    image: *iamkit-image
+    environment:
+      DATABASE_URL: postgres://iamkit:${IAMKIT_DB_PASSWORD}@postgres:5432/iamkit?sslmode=disable
+      SERVER_PORT: "8080"
+      JWT_PRIVATE_KEY_PATH: /secrets/jwt.pem
+      # What the BROWSER uses; it is the `iss` Ahoy validates.
+      JWT_ISSUER: ${IAMKIT_PUBLIC_URL:-http://localhost:8081}
+      OIDC_HMAC_SECRET: ${OIDC_HMAC_SECRET:?}
+      IAMKIT_ENCRYPTION_KEY: ${IAMKIT_ENCRYPTION_KEY:-}
+      # The SPA never talks to iamkit directly (the BFF does), but the hosted
+      # sign-in pages redirect back to the app origin.
+      CORS_ALLOWED_ORIGINS: ${AHOY_PUBLIC_URL:-http://localhost:8080}
+    ports:
+      - "127.0.0.1:${IAMKIT_PORT:-8081}:8080"
+    volumes:
+      - ./secrets/jwt.pem:/secrets/jwt.pem:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  # One-shot: issue the iamkit management key into ./secrets/owner.json on the
+  # first run. The key is valid 24h and only needed while provisioning; later
+  # runs of ahoy-bootstrap use --soft and keep the stored result if it expired.
+  iamkit-init:
+    image: *iamkit-image
+    user: "0"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        if [ -s /keys/owner.json ]; then
+          echo "management key already issued; nothing to do"; exit 0
+        fi
+        rm -f /keys/owner.json
+        iamkit bootstrap --email "$$OPERATOR_EMAIL" --workspace Ahoy --output /keys/owner.json
+        chmod 0644 /keys/owner.json
+    environment:
+      DATABASE_URL: postgres://iamkit:${IAMKIT_DB_PASSWORD}@postgres:5432/iamkit?sslmode=disable
+      OPERATOR_EMAIL: ${IAMKIT_OPERATOR_EMAIL:-operator@ahoy.local}
+    volumes:
+      - ./secrets:/keys
+    depends_on:
+      iamkit:
+        condition: service_healthy
+    restart: "no"
+
+  # One-shot: migrate Ahoy's DB and make iamkit know Ahoy (project, application,
+  # API resource, permissions, roles, OAuth client, redirect URIs). Idempotent.
+  ahoy-bootstrap:
+    build:
+      context: ../server
+      args:
+        VERSION: ${AHOY_VERSION:-dev}
+    image: ahoy-server:local
+    command: ["bootstrap", "--soft"]
+    environment: &ahoy-env
+      AHOY_ENV: ${AHOY_ENV:-dev}
+      AHOY_PUBLIC_URL: ${AHOY_PUBLIC_URL:-http://localhost:8080}
+      AHOY_LOG_FORMAT: json
+      AHOY_DATABASE_URL: postgres://ahoy:${AHOY_DB_PASSWORD}@postgres:5432/ahoy?sslmode=disable
+      AHOY_SESSION_SECRET: ${AHOY_SESSION_SECRET:?}
+      # Server -> iamkit over the compose network; browser -> iamkit via the public URL.
+      AHOY_IAMKIT_URL: http://iamkit:8080
+      AHOY_IAMKIT_PUBLIC_URL: ${IAMKIT_PUBLIC_URL:-http://localhost:8081}
+      AHOY_IAMKIT_MANAGEMENT_KEY_FILE: /keys/owner.json
+      AHOY_BOOTSTRAP_OWNER_EMAIL: ${AHOY_BOOTSTRAP_OWNER_EMAIL:-}
+      AHOY_BOOTSTRAP_OWNER_PASSWORD: ${AHOY_BOOTSTRAP_OWNER_PASSWORD:-}
+    volumes:
+      - ./secrets:/keys:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      iamkit:
+        condition: service_healthy
+      iamkit-init:
+        condition: service_completed_successfully
+    restart: "no"
+
+  ahoy-server:
+    image: ahoy-server:local
+    # Provisioning already happened in ahoy-bootstrap and is stored in Ahoy's
+    # DB, so the server does not need (or get) the management key.
+    environment:
+      <<: *ahoy-env
+      AHOY_IAMKIT_MANAGEMENT_KEY_FILE: ""
+      AHOY_IAMKIT_AUTO_PROVISION: "false"
+    depends_on:
+      ahoy-bootstrap:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ../web
+    image: ahoy-web:local
+    environment:
+      AHOY_UPSTREAM: http://ahoy-server:8080
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      ahoy-server:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
