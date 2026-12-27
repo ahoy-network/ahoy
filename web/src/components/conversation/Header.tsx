@@ -1,8 +1,11 @@
+import { ChevronLeft } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 
 import { AgentBadge, Avatar } from '@/components/Avatar'
 import type { Room, TeamAgent, Workspace } from '@/lib/api'
 import { agentStatus, presenceOf, type Status } from '@/lib/agents'
+import { useNarrow } from '@/lib/media'
 import { headcount, titleOf } from '@/lib/rooms'
 import { cn } from '@/lib/utils'
 
@@ -17,8 +20,18 @@ interface Props {
 
 /** The top of a conversation and of its other views: who or what it is, and how it is now. */
 export function Header({ lead, title, badge, status, children }: Props) {
+  const narrow = useNarrow()
   return (
-    <header className="flex min-h-[60px] shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2 sm:px-6">
+    <header className="flex min-h-[60px] shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-2 py-2 sm:px-6">
+      {narrow && (
+        <Link
+          to="/chats"
+          aria-label="Back to chats"
+          className="-mr-1 grid size-11 place-items-center rounded-md text-muted-foreground hover:bg-hover"
+        >
+          <ChevronLeft className="size-6" aria-hidden />
+        </Link>
+      )}
       {lead}
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">

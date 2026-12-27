@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 
+import { BottomBar } from '@/components/BottomBar'
 import { CommandPalette } from '@/components/CommandPalette'
 import { Sidebar } from '@/components/Sidebar'
+import { useNarrow } from '@/lib/media'
 import { isPaletteKey, PaletteContext } from '@/lib/palette'
 import { useLive } from '@/live/context'
 
+// What a phone reaches from its bottom bar; anything else fills the screen and goes back.
+const TOP = ['/chats', '/team', '/waiting', '/rooms', '/me', '/inbox', '/admin']
+
 export function AppShell() {
   const { lost } = useLive()
+  const narrow = useNarrow()
+  const { pathname } = useLocation()
   const [searching, setSearching] = useState(false)
   const search = useCallback(() => setSearching(true), [])
   const done = useCallback(() => setSearching(false), [])
@@ -24,8 +31,8 @@ export function AppShell() {
 
   return (
     <PaletteContext.Provider value={search}>
-      <div className="flex h-screen">
-        <Sidebar />
+      <div className="flex h-dvh">
+        {!narrow && <Sidebar />}
         <main className="flex min-w-0 flex-1 flex-col [--ring:var(--bg-main)]">
           {lost && (
             <p role="status" className="border-b bg-attention-soft px-4 py-2 text-sm text-attention">
@@ -35,6 +42,7 @@ export function AppShell() {
           <div className="min-h-0 flex-1 overflow-y-auto">
             <Outlet />
           </div>
+          {narrow && TOP.includes(pathname) && <BottomBar />}
         </main>
       </div>
       {searching && <CommandPalette onClose={done} />}

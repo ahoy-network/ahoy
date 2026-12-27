@@ -54,7 +54,7 @@ export const MessageItem = memo(function MessageItem({
   return (
     <li
       className={cn(
-        'group relative flex gap-3 px-6 py-0.5 hover:bg-sidebar',
+        'group relative flex gap-3 px-4 py-0.5 hover:bg-sidebar sm:px-6',
         !follows && 'mt-3 pt-1',
         callsMe && 'border-l-2 border-attention-dot bg-attention-soft hover:bg-attention-soft',
       )}

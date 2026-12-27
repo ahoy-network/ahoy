@@ -35,7 +35,7 @@ export function TeamPage() {
   const online = agents.data?.filter((a) => a.session?.online).length ?? 0
 
   return (
-    <div className="mx-auto max-w-[760px] px-6 py-8">
+    <div className="mx-auto max-w-[760px] px-4 py-6 sm:px-6 sm:py-8">
       <h1 className="text-2xl font-semibold">Team</h1>
       <p className="mt-1 text-muted-foreground">
         Everyone in {me?.tenant.name} and the agents they share with the team.

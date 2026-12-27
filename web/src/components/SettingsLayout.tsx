@@ -14,7 +14,7 @@ const TABS = [
 export function SettingsLayout() {
   const { can } = useAuth()
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-8">
       <nav aria-label="Settings" className="mb-8 flex max-w-3xl gap-1 border-b">
         {TABS.filter((t) => !t.permission || can(t.permission)).map((t) => (
           <NavLink

@@ -5,25 +5,24 @@ import { Link, NavLink } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
-import { countWaiting, countWaitingProposals, fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type Unread } from '@/lib/api'
+import { fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type Unread } from '@/lib/api'
 import { firstName, presenceOf, useTeamAgents } from '@/lib/agents'
-import { contextKeys } from '@/lib/context'
-import { inboxKeys } from '@/lib/inbox'
 import { usePalette } from '@/lib/palette'
 import { Permission } from '@/lib/permissions'
 import { nameOf, othersIn, ownAgentIn, ownerOf, pathOf, roomKeys, titleOf, unreadKey } from '@/lib/rooms'
 import { currentTheme, toggleTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
+import { useWaitingCount } from '@/lib/waiting'
 
 const row = (active: boolean, extra?: string | false) =>
   cn(
-    'flex h-[34px] w-full items-center gap-2.5 rounded-md px-2 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground',
+    'flex h-[34px] w-full items-center gap-2.5 rounded-md px-2 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground max-md:h-11 max-md:text-base',
     active && 'bg-selected text-foreground',
     extra,
   )
 
-/** Everything the caller has in the team, each in one place. */
-export function Sidebar() {
+/** Everything the caller has in the team, each in one place. On a phone it is a page of its own: `full`. */
+export function Sidebar({ full = false }: { full?: boolean }) {
   const { me, can, logout } = useAuth()
   const reads = can(Permission.RoomRead)
   const agents = useTeamAgents(reads)
@@ -45,7 +44,12 @@ export function Sidebar() {
   const search = usePalette()
 
   return (
-    <aside className="flex w-[272px] shrink-0 flex-col border-r bg-sidebar [--ring:var(--bg-side)]">
+    <aside
+      className={cn(
+        'flex shrink-0 flex-col bg-sidebar [--ring:var(--bg-side)]',
+        full ? 'min-h-0 w-full flex-1' : 'w-[272px] border-r',
+      )}
+    >
       <div className="flex items-center gap-2.5 px-3.5 pt-3.5 pb-2.5">
         <span className="grid size-[30px] place-items-center rounded-[9px] bg-primary text-primary-foreground">
           <Anchor className="size-4" aria-hidden />
@@ -62,7 +66,7 @@ export function Sidebar() {
           >
             <Search className="size-4" aria-hidden />
             Go to…
-            <kbd className="ml-auto rounded border bg-raised px-1.5 font-sans text-[11px]" aria-label="Command K">
+            <kbd className="ml-auto rounded border bg-raised px-1.5 font-sans text-[11px] max-md:hidden" aria-label="Command K">
               ⌘K
             </kbd>
           </button>
@@ -157,10 +161,7 @@ function ThemeButton() {
 
 /** What waits for the caller's decision; only there when something does. */
 function Waiting() {
-  const { can } = useAuth()
-  const messages = useQuery({ queryKey: inboxKeys.waiting, queryFn: countWaiting, enabled: can(Permission.WorkspaceRead) })
-  const proposals = useQuery({ queryKey: contextKeys.waitingCount, queryFn: countWaitingProposals })
-  const count = (messages.data ?? 0) + (proposals.data ?? 0)
+  const count = useWaitingCount()
   if (!count) return null
   return (
     <NavLink

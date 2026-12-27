@@ -4,6 +4,8 @@ import { useAuth } from '@/auth/context'
 import { RequireAuth, RequirePermission } from '@/auth/guards'
 import { AppShell } from '@/components/AppShell'
 import { SettingsLayout } from '@/components/SettingsLayout'
+import { Sidebar } from '@/components/Sidebar'
+import { useNarrow } from '@/lib/media'
 import { Permission } from '@/lib/permissions'
 import { LiveProvider } from '@/live/LiveProvider'
 import { AdminPage } from '@/pages/AdminPage'
@@ -29,16 +31,28 @@ function Shell() {
 
 function Padded() {
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-8">
       <Outlet />
     </div>
   )
 }
 
-/** Where someone lands: among the team, if they may see it. */
+/** Where someone lands: among the team, or their conversations on a phone, if they may see them. */
 function Home() {
   const { can } = useAuth()
-  return <Navigate to={can(Permission.RoomRead) ? '/team' : '/me'} replace />
+  const narrow = useNarrow()
+  return <Navigate to={!can(Permission.RoomRead) ? '/me' : narrow ? '/chats' : '/team'} replace />
+}
+
+/** On a phone, the conversations are a page of their own; elsewhere they are always beside. */
+function Chats() {
+  const narrow = useNarrow()
+  if (!narrow) return <Navigate to="/team" replace />
+  return (
+    <div className="flex h-full">
+      <Sidebar full />
+    </div>
+  )
 }
 
 export function AppRoutes() {
@@ -76,6 +90,7 @@ export function AppRoutes() {
             <Route path="rooms/:id/context" element={<RoomContextPage />} />
             <Route path="dms/:id" element={<RoomPage />} />
             <Route path="team" element={<TeamPage />} />
+            <Route path="chats" element={<Chats />} />
           </Route>
           <Route element={<RequirePermission permission={Permission.WorkspaceWrite} />}>
             <Route path="agents/new" element={<NewAgentPage />} />

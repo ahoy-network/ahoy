@@ -499,3 +499,38 @@ describe('details', () => {
     expect(within(theirs).getByRole('button', { name: 'Message Laptop' })).toBeInTheDocument()
   })
 })
+
+describe('on a phone', () => {
+  const phone = (narrow: boolean) =>
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: narrow,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+
+  it('land on the conversations, one screen at a time, with the sections at the bottom', async () => {
+    phone(true)
+    serve()
+    renderApp('/')
+    const sections = await screen.findByRole('navigation', { name: 'Sections' })
+    expect(within(sections).getByRole('link', { name: 'Chats' })).toHaveAttribute('aria-current', 'page')
+    expect(within(sections).getByRole('link', { name: 'Team' })).toHaveAttribute('href', '/team')
+    await userEvent.click(await screen.findByRole('link', { name: 'launch' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Launch' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Sections' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Rooms' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('link', { name: 'Back to chats' }))
+    expect(await screen.findByRole('region', { name: 'Rooms' })).toBeInTheDocument()
+  })
+
+  it('keep the sidebar beside everything on a wider screen, where the chats page is the team', async () => {
+    phone(false)
+    serve()
+    renderApp('/chats')
+    expect(await screen.findByRole('heading', { name: 'Team' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Rooms' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Sections' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Back to chats' })).not.toBeInTheDocument()
+  })
+})

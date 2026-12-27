@@ -92,7 +92,7 @@ export function Composer({
 
   return (
     <form
-      className="relative mx-auto w-full max-w-[868px] px-6 pt-1 pb-4"
+      className="relative mx-auto w-full max-w-[868px] px-3 pt-1 pb-3 sm:px-6 sm:pb-4"
       onSubmit={(e) => {
         e.preventDefault()
         send()
