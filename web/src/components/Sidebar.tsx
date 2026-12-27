@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Anchor, Hand, LogOut, Moon, Plus, Settings, Sun, UsersRound } from 'lucide-react'
+import { Anchor, Hand, LogOut, Moon, Plus, Search, Settings, Sun, UsersRound } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 
@@ -8,6 +8,7 @@ import { Avatar } from '@/components/Avatar'
 import { countWaiting, fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type Unread } from '@/lib/api'
 import { firstName, presenceOf, useTeamAgents } from '@/lib/agents'
 import { inboxKeys } from '@/lib/inbox'
+import { usePalette } from '@/lib/palette'
 import { Permission } from '@/lib/permissions'
 import { nameOf, othersIn, ownAgentIn, ownerOf, pathOf, roomKeys, titleOf, unreadKey } from '@/lib/rooms'
 import { currentTheme, toggleTheme } from '@/lib/theme'
@@ -40,6 +41,7 @@ export function Sidebar() {
     else direct.push(dm)
   }
   const online = agents.data?.filter((a) => a.session?.online).length ?? 0
+  const search = usePalette()
 
   return (
     <aside className="flex w-[272px] shrink-0 flex-col border-r bg-sidebar [--ring:var(--bg-side)]">
@@ -50,6 +52,21 @@ export function Sidebar() {
         <b className="min-w-0 flex-1 truncate text-base font-semibold">{me?.tenant.name || 'Ahoy'}</b>
         <ThemeButton />
       </div>
+      {reads && (
+        <div className="px-2.5 pb-2">
+          <button
+            type="button"
+            className="flex h-9 w-full items-center gap-2 rounded-md bg-hover px-2.5 text-sm text-faint hover:text-muted-foreground"
+            onClick={search}
+          >
+            <Search className="size-4" aria-hidden />
+            Go to…
+            <kbd className="ml-auto rounded border bg-raised px-1.5 font-sans text-[11px]" aria-label="Command K">
+              ⌘K
+            </kbd>
+          </button>
+        </div>
+      )}
       <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto px-2 pt-0.5 pb-3">
         {can(Permission.WorkspaceRead) && <Waiting />}
         {reads && (
@@ -89,7 +106,7 @@ export function Sidebar() {
           </Section>
         )}
         {reads && (
-          <Section title="Direct messages" add={can(Permission.MessageSend) ? { to: '/dms', label: 'New direct message' } : undefined}>
+          <Section title="Direct messages" add={can(Permission.MessageSend) ? { onClick: search, label: 'New direct message' } : undefined}>
             {direct.map((dm) => (
               <DirectEntry key={dm.id} dm={dm} unread={pending.get(dm.id)} />
             ))}
@@ -159,21 +176,24 @@ function Waiting() {
   )
 }
 
-function Section({ title, add, children }: { title: string; add?: { to: string; label: string }; children: ReactNode }) {
+type Add = { label: string } & ({ to: string } | { onClick: () => void })
+
+function Section({ title, add, children }: { title: string; add?: Add; children: ReactNode }) {
+  const plus = 'grid size-[22px] place-items-center rounded-md hover:bg-hover hover:text-foreground'
   return (
     <section aria-label={title}>
       <h2 className="mx-2 mt-[18px] mb-1 flex items-center justify-between text-xs font-semibold tracking-[.04em] text-faint uppercase">
         {title}
-        {add && (
-          <Link
-            to={add.to}
-            aria-label={add.label}
-            title={add.label}
-            className="grid size-[22px] place-items-center rounded-md hover:bg-hover hover:text-foreground"
-          >
-            <Plus className="size-4" aria-hidden />
-          </Link>
-        )}
+        {add &&
+          ('to' in add ? (
+            <Link to={add.to} aria-label={add.label} title={add.label} className={plus}>
+              <Plus className="size-4" aria-hidden />
+            </Link>
+          ) : (
+            <button type="button" aria-label={add.label} title={add.label} className={plus} onClick={add.onClick}>
+              <Plus className="size-4" aria-hidden />
+            </button>
+          ))}
       </h2>
       {children}
     </section>

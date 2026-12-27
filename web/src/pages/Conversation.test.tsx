@@ -348,13 +348,46 @@ describe('direct messages', () => {
     expect(screen.getByText('Bob, the owner of Laptop, can read this too.')).toBeInTheDocument()
   })
 
-  it('start by choosing someone', async () => {
-    const { sent } = serve({ room: dm('r-1', bob) })
-    renderApp('/dms')
-    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Write to' }), 'Bob (@bob)')
-    await userEvent.click(screen.getByRole('button', { name: 'Message Bob' }))
+  it('start by choosing someone from Go to', async () => {
+    const { sent } = serve({ room: dm('r-1', bob), agents: [agent({})] })
+    renderApp('/team')
+    await userEvent.click(await screen.findByRole('button', { name: 'New direct message' }))
+    const search = screen.getByRole('combobox', { name: 'Go to' })
+    await userEvent.type(search, 'bo')
+    const results = screen.getByRole('listbox', { name: 'Results' })
+    expect(await within(results).findByText('Bob’s agent')).toBeInTheDocument()
+    expect(within(results).getByText('Person')).toBeInTheDocument()
+    await userEvent.keyboard('{ArrowDown}{Enter}')
     expect(await screen.findByRole('textbox', { name: 'Message Bob' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Go to' })).not.toBeInTheDocument()
     expect(sent.find((s) => s.key === 'POST /api/v1/dms')?.body).toEqual({ user_id: 'u-2' })
+  })
+
+  it('open someone’s agent from Go to with ⌘K and the arrows', async () => {
+    const { sent } = serve({ room: dm('r-1', bob, bot), agents: [agent({})] })
+    renderApp('/team')
+    await screen.findByRole('list', { name: 'People' })
+    await userEvent.keyboard('{Meta>}k{/Meta}')
+    await userEvent.type(screen.getByRole('combobox', { name: 'Go to' }), 'bob')
+    const options = within(screen.getByRole('listbox', { name: 'Results' })).getAllByRole('option')
+    expect(options.map((o) => o.textContent)).toEqual([expect.stringContaining('Laptop'), expect.stringContaining('Bob')])
+    await userEvent.keyboard('{ArrowDown}{ArrowUp}{Enter}')
+    expect(await screen.findByRole('textbox', { name: 'Message Laptop' })).toBeInTheDocument()
+    expect(sent.find((s) => s.key === 'POST /api/v1/dms')?.body).toEqual({ workspace_id: 'w-2' })
+  })
+
+  it('are not offered in Go to without the permission to write', async () => {
+    serve({ permissions: ['ahoy:room:read'], agents: [agent({})] })
+    renderApp('/team')
+    await screen.findByRole('list', { name: 'People' })
+    expect(screen.queryByRole('button', { name: 'New direct message' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Go to/ }))
+    const results = screen.getByRole('listbox', { name: 'Results' })
+    expect(await within(results).findByText('#launch')).toBeInTheDocument()
+    expect(within(results).queryByText('Person')).not.toBeInTheDocument()
+    expect(within(results).queryByText('Bob’s agent')).not.toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Go to' })).not.toBeInTheDocument()
   })
 
   it('are not offered without the permission to write', async () => {

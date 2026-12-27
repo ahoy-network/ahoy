@@ -1,0 +1,190 @@
+import { useQuery } from '@tanstack/react-query'
+import { Search } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
+
+import { useAuth } from '@/auth/context'
+import { Avatar } from '@/components/Avatar'
+import { FormError } from '@/components/Field'
+import { fetchJoinedRooms, fetchRooms } from '@/lib/api'
+import { agentStatus, ago, firstName, ownerName, presenceOf, useEveryone, useTeamAgents } from '@/lib/agents'
+import { useOpenDM, type DMWith } from '@/lib/dm'
+import { Permission } from '@/lib/permissions'
+import { nameOf, roomKeys } from '@/lib/rooms'
+import { cn } from '@/lib/utils'
+
+const SHOWN = 8
+
+interface Hit {
+  key: string
+  name: string
+  /** Also matched, never shown: handles and owners. */
+  also: string
+  lead: ReactNode
+  status: string
+  kind: string
+  to: string | DMWith
+}
+
+/** "Go to": a person, an agent or a room, by name. Only what the caller may already see. */
+export function CommandPalette({ onClose }: { onClose: () => void }) {
+  const { me, can } = useAuth()
+  const navigate = useNavigate()
+  const reads = can(Permission.RoomRead)
+  const writes = can(Permission.MessageSend)
+  const [query, setQuery] = useState('')
+  const [selected, setSelected] = useState(0)
+  const list = useRef<HTMLDivElement>(null)
+  const people = useEveryone(reads)
+  const agents = useTeamAgents(reads)
+  const joined = useQuery({
+    queryKey: roomKeys.joined,
+    queryFn: fetchJoinedRooms,
+    enabled: reads,
+  })
+  const others = useQuery({
+    queryKey: [...roomKeys.list(false), 'first'],
+    queryFn: () => fetchRooms(false),
+    enabled: reads,
+  })
+  const open = useOpenDM(onClose)
+  const user = me?.user.id ?? ''
+
+  const hits: Hit[] = [
+    ...(agents.data ?? [])
+      .filter((a) => a.mine || writes)
+      .map((a): Hit => {
+        const owner = ownerName(a, people.data)
+        return {
+          key: `a:${a.id}`,
+          name: a.name || a.handle,
+          also: `${a.handle} ${owner}`,
+          lead: <Avatar user={a.owner_id} name={a.name || a.handle} kind="agent" size={28} presence={presenceOf(a)} />,
+          status: agentStatus(a, owner).text,
+          kind: a.mine ? 'Your agent' : `${firstName(owner)}’s agent`,
+          to: a.mine ? `/agents/${a.id}` : { workspace_id: a.id },
+        }
+      }),
+    ...(joined.data ?? []).map((r) => roomHit(r, 'Room')),
+    ...(others.data?.items ?? []).map((r) => roomHit(r, 'Room · not in it')),
+    ...(writes ? (people.data ?? []) : [])
+      .filter((p) => p.id !== user)
+      .map((p): Hit => ({
+        key: `p:${p.id}`,
+        name: nameOf(p),
+        also: p.handle,
+        lead: <Avatar user={p.id} name={nameOf(p)} size={28} />,
+        status: `Seen ${ago(p.last_seen_at)}`,
+        kind: 'Person',
+        to: { user_id: p.id },
+      })),
+  ]
+  const q = query.trim().toLowerCase()
+  const seen = new Set<string>()
+  const found = hits
+    .filter((h) => !seen.has(h.key) && !!seen.add(h.key) && (!q || `${h.name} ${h.also}`.toLowerCase().includes(q)))
+    .slice(0, SHOWN)
+  const at = Math.min(selected, Math.max(0, found.length - 1))
+
+  const go = (hit?: Hit) => {
+    if (!hit || open.isPending) return
+    if (typeof hit.to === 'string') {
+      onClose()
+      void navigate(hit.to)
+    } else open.mutate(hit.to)
+  }
+
+  useEffect(() => {
+    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [at])
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-[oklch(.15_.02_262/.4)] px-3 pt-[14vh]"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal
+        aria-label="Go to"
+        className="w-full max-w-[560px] overflow-hidden rounded-xl bg-raised shadow-overlay [--ring:var(--bg-raised)]"
+      >
+        <label className="flex items-center gap-3 border-b px-[18px] text-faint">
+          <Search className="size-[18px] shrink-0" aria-hidden />
+          <input
+            autoFocus
+            role="combobox"
+            aria-expanded
+            aria-controls="palette-results"
+            aria-activedescendant={found[at] && `palette-${found[at].key}`}
+            aria-label="Go to"
+            placeholder="Go to a person, agent or room…"
+            className="h-14 min-w-0 flex-1 bg-transparent text-[17px] text-foreground outline-none placeholder:text-faint"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value)
+              setSelected(0)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown') setSelected(Math.min(at + 1, found.length - 1))
+              else if (e.key === 'ArrowUp') setSelected(Math.max(at - 1, 0))
+              else if (e.key === 'Enter') go(found[at])
+              else if (e.key === 'Escape') onClose()
+              else return
+              e.preventDefault()
+            }}
+          />
+        </label>
+        <div
+          ref={list}
+          id="palette-results"
+          role="listbox"
+          aria-label="Results"
+          className="max-h-[52vh] overflow-y-auto p-1.5"
+        >
+          {found.map((h, i) => (
+            <div
+              key={h.key}
+              id={`palette-${h.key}`}
+              role="option"
+              aria-selected={i === at}
+              className={cn(
+                'flex h-12 cursor-pointer items-center gap-3 rounded-md px-2.5 text-muted-foreground',
+                i === at && 'bg-hover text-foreground',
+              )}
+              onMouseMove={() => i !== at && setSelected(i)}
+              onClick={() => go(h)}
+            >
+              {h.lead}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-foreground">{h.name}</span>
+                <span className="block truncate text-xs">{h.status}</span>
+              </span>
+              <span className="shrink-0 text-xs text-faint">{h.kind}</span>
+            </div>
+          ))}
+          {found.length === 0 && <p className="p-3 text-sm text-muted-foreground">Nothing by that name.</p>}
+          <div className="px-2.5">
+            <FormError error={open.error} />
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function roomHit(r: { id: string; slug: string; name: string; topic: string }, kind: string): Hit {
+  return {
+    key: `r:${r.id}`,
+    name: `#${r.slug}`,
+    also: r.name,
+    lead: (
+      <span aria-hidden className="grid size-7 place-items-center text-lg font-medium text-faint">
+        #
+      </span>
+    ),
+    status: r.topic || r.name,
+    kind,
+    to: `/rooms/${r.id}`,
+  }
+}

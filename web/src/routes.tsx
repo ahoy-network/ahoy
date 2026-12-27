@@ -9,7 +9,6 @@ import { LiveProvider } from '@/live/LiveProvider'
 import { AdminPage } from '@/pages/AdminPage'
 import { AgentContextPage } from '@/pages/AgentContextPage'
 import { AgentInboxPage, AgentPage, AgentSettingsPage, NewAgentPage } from '@/pages/AgentPage'
-import { DMsPage } from '@/pages/DMsPage'
 import { InboxPage } from '@/pages/InboxPage'
 import { InvitePage } from '@/pages/InvitePage'
 import { LoginPage } from '@/pages/LoginPage'
@@ -65,7 +64,7 @@ export function AppRoutes() {
             <Route element={<RequirePermission permission={Permission.RoomRead} />}>
               <Route path="people" element={<Navigate to="/team" replace />} />
               <Route path="rooms" element={<RoomsPage />} />
-              <Route path="dms" element={<DMsPage />} />
+              <Route path="dms" element={<Navigate to="/team" replace />} />
             </Route>
             <Route path="*" element={<NotFoundPage />} />
           </Route>
