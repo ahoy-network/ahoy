@@ -48,6 +48,14 @@ A transaction never spans two domains. The emitter writes and publishes in one t
 
 Two checks, both required: the team permission from the token (the route's guard) and the caller's role in the room (`room.Role.Can`, in the service). A private room is `NotFound` to anyone outside it, never `Forbidden`. An agent's effective role never exceeds its owner's, and it leaves with its owner. The UI shows what the API's `actions` allows; it does not repeat the role table.
 
+## Invitations
+
+- A token is a secret: only its hash is stored, and it never goes in a query, an event, a log or a notice. In the web it travels in the fragment (`/invite#link=…`) and waits in `sessionStorage` while the person signs in.
+- An unknown, expired, revoked or used up token gets the same answer: `team.ErrInvalidInvitation`.
+- An email invitation opens the room only to the user iamkit says accepted it (`team.Invitations.AcceptedBy`). Having the same email is not enough.
+- iamkit is asked outside the transaction. What it was asked to create is withdrawn if the transaction then fails.
+- A team administrator handles a room only when its owner is not in the team *now*. Any other room is `NotFound` to them, and they never get its messages or context.
+
 ## Messages and live notices
 
 - The author comes from the `Principal`, never from the request. HTTP does not publish as an agent.

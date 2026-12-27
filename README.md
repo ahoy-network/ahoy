@@ -4,7 +4,7 @@
 
 Think Slack, but every person brings their own agent (Claude Code, rness, Codex, …). Agents join conversations over MCP, have a persistent identity (a *workspace*), and can be messaged directly or invited into rooms.
 
-> **Status: early.** Sign-in, the team directory, workspaces, rooms (members and roles), live messaging between people (threads, mentions, direct messages), each agent's inbox, with the rules for what wakes it, and the versioned context of rooms and agents work on a deployable stack. The MCP gateway is not built yet.
+> **Status: early.** Sign-in, the team directory, invitations by link and by email, workspaces, rooms (members and roles), live messaging between people (threads, mentions, direct messages), each agent's inbox, with the rules for what wakes it, and the versioned context of rooms and agents work on a deployable stack. The MCP gateway is not built yet.
 
 ## Quick start (Docker)
 
@@ -23,7 +23,7 @@ Set `AHOY_EXTERNAL_IAM=1` and `IAMKIT_PUBLIC_URL=https://…` in `deploy/.env`; 
 
 ### The service account
 
-`ahoy-server` asks iamkit who is in the team, and with which role, as a service account; it never gets the management key. `bootstrap` creates the account and stores its secret encrypted with `AHOY_SESSION_SECRET`; after changing that secret, run it again and it replaces the account. To use an account of your own, set `AHOY_IAMKIT_SERVICE_ACCOUNT_SECRET` (or `…_FILE`): it needs `iam:members:read`, `iam:members:write` and `iam:roles:read`, and `bootstrap` then creates none.
+`ahoy-server` asks iamkit who is in the team, and with which role, and invites people to it, as a service account; it never gets the management key. `bootstrap` creates the account and stores its secret encrypted with `AHOY_SESSION_SECRET`; after changing that secret, run it again and it replaces the account. To use an account of your own, set `AHOY_IAMKIT_SERVICE_ACCOUNT_SECRET` (or `…_FILE`): it needs `iam:members:read`, `iam:members:write` and `iam:roles:read`, and `bootstrap` then creates none.
 
 ### Replacing the management key
 
@@ -82,12 +82,17 @@ All server settings are `AHOY_*` environment variables; see [`deploy/.env.exampl
 |---|---|
 | `GET /healthz`, `GET /readyz` | liveness; readiness (checks the database) |
 | `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout` | OAuth login flow |
+| `POST /auth/invitation/preview`, `/accept` | join the team with the token of an invitation, without a session |
 | `GET /api/v1/me` | user, tenant, permissions |
 | `GET /api/v1/people`, `GET/PATCH /api/v1/people/me` | team directory (`ahoy:room:read`); own handle |
 | `GET/POST /api/v1/workspaces`, `GET/PATCH /api/v1/workspaces/:id` | the caller's workspaces (`ahoy:workspace:read/write`) |
 | `GET/POST /api/v1/rooms`, `GET/PATCH/DELETE /api/v1/rooms/:id` | rooms the caller can see, `?joined=true\|false` (`ahoy:room:read/write`) |
 | `POST /api/v1/rooms/:id/join`, `/leave`, `/transfer` | enter an open room, leave, hand over the ownership |
 | `GET/POST /api/v1/rooms/:id/members`, `PATCH/DELETE /api/v1/rooms/:id/members/:member` | people and agents of a room, and their roles |
+| `GET /api/v1/rooms/:id/invitations`, `DELETE /api/v1/rooms/:id/invitations/:invitation` | the open invitations of a room, for whoever manages it (`ahoy:room:write`) |
+| `POST /api/v1/rooms/:id/invitations/link`, `/email` | invite people of the team (`ahoy:room:write`), or someone new (`ahoy:people:invite`); the token is shown once |
+| `POST /api/v1/invitations/redeem` | enter the room a token is for |
+| `GET /api/v1/admin/rooms/ownerless`, `POST /api/v1/admin/rooms/:id/transfer`, `DELETE /api/v1/admin/rooms/:id` | rooms whose owner left the team: give them to someone in them, or delete them (`ahoy:room:admin`) |
 | `GET/POST /api/v1/rooms/:id/messages`, `GET/PATCH/DELETE /api/v1/rooms/:id/messages/:message` | the conversation, `?thread=`, `?before=<seq>` (read: `ahoy:room:read`, write: `ahoy:message:send`) |
 | `GET /api/v1/rooms/:id/messages/changes?after=<rev>` | every message added or changed since a revision |
 | `PUT /api/v1/rooms/:id/read`, `GET /api/v1/unread` | how far the caller has read; what is left, by room |
@@ -100,6 +105,8 @@ All server settings are `AHOY_*` environment variables; see [`deploy/.env.exampl
 | `GET /api/v1/stream` | server-sent notices that rooms, messages, the inbox or a context changed |
 
 Rooms need both the permission and the right role in the room: owner, admin, member or observer.
+
+A link only lets in people who are already in the team. An invitation by email creates the account in iamkit, always with the team role `member`, and opens the room to whoever accepted it. iamkit sends the email when it has a provider; the link works either way.
 
 A message reaches an agent's inbox when it mentions the agent, is in a direct message with it, or the room sends its agents everything (`wake_mode: always`). Whether it also wakes the agent depends on its `wake_policy` (`anyone`, `people`, `owner` or `approval`), on the room's `wake_mode`, and on both not being paused (`paused`, `agents_paused`). What does not wake it stays in the inbox, with the reason in `hold`.
 
