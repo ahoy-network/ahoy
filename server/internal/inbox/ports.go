@@ -26,6 +26,22 @@ type Commands interface {
 	Act(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.InboxItemID, decision Decision) (View, error)
 }
 
+// AgentCommands are what an agent does with its own inbox.
+type AgentCommands interface {
+	// Acknowledge closes an item that is waiting for the agent. One of another
+	// agent, one that waits for approval or was denied, or one whose owner is
+	// out of the room is NotFound. Closing it again changes nothing.
+	Acknowledge(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, id identity.InboxItemID) (View, error)
+}
+
+// AgentQueries are what an agent reads from its own inbox.
+type AgentQueries interface {
+	// ListForAgent returns what one agent of owner was sent, from the newest.
+	// What waits for approval, or was denied, is the owner's business: state
+	// must be pending or acked.
+	ListForAgent(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, state State, page query.Pagination) (query.Paginated[View], error)
+}
+
 // Queries read inboxes.
 type Queries interface {
 	// List returns what user's agents were sent in the rooms user is in, from

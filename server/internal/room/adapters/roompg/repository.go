@@ -232,6 +232,11 @@ func (r *Repository) MembershipsOf(ctx context.Context, tenant identity.TenantID
 	return all(ctx, r, scanMember, "find memberships", memberSelect+` AND m.kind = 'person' AND m.user_id = $2`, tenant, user)
 }
 
+// MembershipsOfAgent implements room.Repository.
+func (r *Repository) MembershipsOfAgent(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) ([]room.Member, error) {
+	return all(ctx, r, scanMember, "find agent memberships", memberSelect+` AND m.kind = 'agent' AND m.workspace_id = $2`, tenant, workspace)
+}
+
 // PeopleIn implements room.Repository.
 func (r *Repository) PeopleIn(ctx context.Context, tenant identity.TenantID, id identity.RoomID, users []identity.UserID) ([]identity.UserID, error) {
 	return all(ctx, r, pgx.RowTo[identity.UserID], "find people", `SELECT user_id FROM room_members

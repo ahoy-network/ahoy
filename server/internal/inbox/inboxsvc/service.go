@@ -39,8 +39,10 @@ type Service struct {
 }
 
 var (
-	_ inbox.Commands = (*Service)(nil)
-	_ inbox.Queries  = (*Service)(nil)
+	_ inbox.Commands      = (*Service)(nil)
+	_ inbox.AgentCommands = (*Service)(nil)
+	_ inbox.AgentQueries  = (*Service)(nil)
+	_ inbox.Queries       = (*Service)(nil)
 )
 
 // New builds the service.
@@ -232,6 +234,20 @@ func (s *Service) Act(ctx context.Context, tenant identity.TenantID, user identi
 	if err := decision.Validate(); err != nil {
 		return inbox.View{}, err
 	}
+	return s.decide(ctx, tenant, user, identity.WorkspaceID{}, id, decision)
+}
+
+// Acknowledge closes an item for the agent it was sent to.
+func (s *Service) Acknowledge(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, id identity.InboxItemID) (inbox.View, error) {
+	if workspace.IsZero() {
+		return inbox.View{}, notFound()
+	}
+	return s.decide(ctx, tenant, owner, workspace, id, inbox.Decision{Action: inbox.ActionAck})
+}
+
+// decide applies a decision of the owner. With a workspace it is the agent's:
+// only its own items that are pending or acknowledged are its to close.
+func (s *Service) decide(ctx context.Context, tenant identity.TenantID, user identity.UserID, workspace identity.WorkspaceID, id identity.InboxItemID, decision inbox.Decision) (inbox.View, error) {
 	item, err := s.repo.Find(ctx, tenant, user, id)
 	if err != nil {
 		return inbox.View{}, err
@@ -242,6 +258,11 @@ func (s *Service) Act(ctx context.Context, tenant identity.TenantID, user identi
 		}
 		if item, err = s.repo.Find(ctx, tenant, user, id); err != nil {
 			return err
+		}
+		if !workspace.IsZero() {
+			if err := s.ownAgentItem(ctx, tenant, user, workspace, item); err != nil {
+				return err
+			}
 		}
 		in, err := s.rooms.PeopleIn(ctx, tenant, item.Room, []identity.UserID{user})
 		if err != nil {
@@ -301,6 +322,43 @@ func (s *Service) List(ctx context.Context, tenant identity.TenantID, user ident
 		rooms[i] = m.Room
 	}
 	found, err := s.repo.List(ctx, tenant, user, rooms, filter, page)
+	if err != nil {
+		return query.Paginated[inbox.View]{}, err
+	}
+	views, err := s.views(ctx, tenant, found.Items)
+	return query.Paginated[inbox.View]{Items: views, Page: found.Page}, err
+}
+
+// ownAgentItem is NotFound unless the item is the agent's, is not waiting for
+// its owner, and the agent is still in the room.
+func (s *Service) ownAgentItem(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, item inbox.Item) error {
+	if item.Workspace != workspace || !slices.Contains([]inbox.State{inbox.StatePending, inbox.StateAcked}, item.State) {
+		return notFound()
+	}
+	joined, err := s.rooms.JoinedAgent(ctx, tenant, owner, workspace)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(joined, func(m room.Member) bool { return m.Room == item.Room }) {
+		return notFound()
+	}
+	return nil
+}
+
+// ListForAgent returns what one agent of owner was sent.
+func (s *Service) ListForAgent(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, state inbox.State, page query.Pagination) (query.Paginated[inbox.View], error) {
+	if state != inbox.StatePending && state != inbox.StateAcked {
+		return query.Paginated[inbox.View]{}, errx.Validation("state must be pending or acked").WithDetail("field", "state")
+	}
+	joined, err := s.rooms.JoinedAgent(ctx, tenant, owner, workspace)
+	if err != nil {
+		return query.Paginated[inbox.View]{}, err
+	}
+	rooms := make([]identity.RoomID, len(joined))
+	for i, m := range joined {
+		rooms[i] = m.Room
+	}
+	found, err := s.repo.List(ctx, tenant, owner, rooms, inbox.Filter{State: state, Workspace: workspace}, page)
 	if err != nil {
 		return query.Paginated[inbox.View]{}, err
 	}

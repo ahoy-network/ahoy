@@ -308,6 +308,28 @@ func TestAgents(t *testing.T) {
 	w.ok(w.svc.RemoveMember(ctx, w.tenant, me, v.ID, a.ID)) // one's own, whatever the role
 }
 
+func TestJoinedAgentListsTheRoomsOfThatAgentForItsOwner(t *testing.T) {
+	w := newWorld(t, platformoss.UnlimitedPlans{}, everyone...)
+	v := w.room(room.VisibilityPrivate)
+	bot := w.agent("member")
+	_, err := w.svc.AddAgent(ctx, w.tenant, w.users["member"], v.ID, room.AddAgent{Workspace: bot})
+	w.ok(err)
+	_, err = w.svc.ChangeRole(ctx, w.tenant, w.users["owner"], v.ID, w.member(v.ID, "member").ID, room.ChangeRole{Role: room.RoleObserver})
+	w.ok(err)
+
+	got, err := w.svc.JoinedAgent(ctx, w.tenant, w.users["member"], bot)
+	w.ok(err)
+	if len(got) != 1 || got[0].Room != v.ID || got[0].EffectiveRole() != room.RoleObserver {
+		t.Fatalf("the agent never has more than its owner: %+v", got)
+	}
+	if got, err = w.svc.JoinedAgent(ctx, w.tenant, w.users["outsider"], bot); err != nil || len(got) != 0 {
+		t.Fatalf("someone else's agent is not found: %+v %v", got, err)
+	}
+	if got, err = w.svc.JoinedAgent(ctx, identity.NewTenantID(), w.users["member"], bot); err != nil || len(got) != 0 {
+		t.Fatalf("another tenant: %+v %v", got, err)
+	}
+}
+
 func TestTransferKeepsTheOldOwnerAsAdmin(t *testing.T) {
 	w := newWorld(t, platformoss.UnlimitedPlans{}, everyone...)
 	v := w.room(room.VisibilityPrivate)

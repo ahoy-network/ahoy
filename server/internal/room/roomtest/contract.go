@@ -279,6 +279,14 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) room.Reposit
 			t.Fatalf("leaked: %+v %v", mine, err)
 		}
 
+		agentIn, err := repo.MembershipsOfAgent(ctx, tenant, bot.Workspace)
+		if err != nil || len(agentIn) != 1 || agentIn[0].ID != bot.ID || agentIn[0].OwnerRole != room.RoleOwner {
+			t.Fatalf("the agent's own: %+v %v", agentIn, err)
+		}
+		if agentIn, err = repo.MembershipsOfAgent(ctx, other, bot.Workspace); err != nil || len(agentIn) != 0 {
+			t.Fatalf("leaked: %+v %v", agentIn, err)
+		}
+
 		in, err := repo.PeopleIn(ctx, tenant, second.ID, []identity.UserID{ann, bob, identity.NewUserID()})
 		if err != nil || len(in) != 1 || in[0] != bob {
 			t.Fatalf("people in: %v %v", in, err)

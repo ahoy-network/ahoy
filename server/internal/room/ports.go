@@ -79,6 +79,11 @@ type Queries interface {
 	// administrator of the team.
 	Ownerless(ctx context.Context, tenant identity.TenantID, admin identity.UserID) ([]Ownerless, error)
 
+	// JoinedAgent returns the agent's own membership of every room and direct
+	// message, with the role its owner has there. Another person's agent is
+	// not found.
+	JoinedAgent(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) ([]Member, error)
+
 	// The rest is for other domains, which answer for who may see the result.
 
 	// GetMany skips the ones it does not have.
@@ -125,6 +130,8 @@ type Repository interface {
 	MembersOf(ctx context.Context, tenant identity.TenantID, rooms []identity.RoomID) ([]Member, error)
 	// MembershipsOf returns the person's own membership of every room they are in.
 	MembershipsOf(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]Member, error)
+	// MembershipsOfAgent returns the agent's own membership of every room it is in.
+	MembershipsOfAgent(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) ([]Member, error)
 	PeopleIn(ctx context.Context, tenant identity.TenantID, room identity.RoomID, users []identity.UserID) ([]identity.UserID, error)
 	// Shared returns the agent's membership of any room user is in, or NotFound.
 	Shared(ctx context.Context, tenant identity.TenantID, user identity.UserID, workspace identity.WorkspaceID) (Member, error)

@@ -292,6 +292,13 @@ func (r *Repository) MembershipsOf(_ context.Context, tenant identity.TenantID, 
 	return r.search(tenant, func(m room.Member) bool { return m.Kind == room.KindPerson && m.User == user }), nil
 }
 
+// MembershipsOfAgent implements room.Repository.
+func (r *Repository) MembershipsOfAgent(_ context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) ([]room.Member, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.search(tenant, func(m room.Member) bool { return m.Kind == room.KindAgent && m.Workspace == workspace }), nil
+}
+
 // PeopleIn implements room.Repository.
 func (r *Repository) PeopleIn(_ context.Context, tenant identity.TenantID, id identity.RoomID, users []identity.UserID) ([]identity.UserID, error) {
 	r.mu.Lock()

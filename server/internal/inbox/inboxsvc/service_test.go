@@ -270,6 +270,89 @@ func TestApproval(t *testing.T) {
 	}
 }
 
+func TestAnAgentReadsAndClosesItsOwnInbox(t *testing.T) {
+	w := newWorld(t)
+	w.agentSettings("server", workspace.Update{WakePolicy: ptr(workspace.WakeApproval)})
+	ann, bob := w.who["laptop"], w.who["server"]
+	w.say("bob", "for @ann/laptop")
+	w.say("bob", "also @ann/laptop")
+	w.say("ann", "for @bob/server")
+	pending := func(owner room.Participant, state inbox.State) []inbox.View {
+		w.t.Helper()
+		page, err := w.svc.ListForAgent(ctx, w.tenant, owner.User, owner.Workspace, state, query.Pagination{})
+		w.ok(err)
+		return page.Items
+	}
+	mine := pending(ann, inbox.StatePending)
+	if len(mine) != 2 || mine[0].Said.Body != "also @ann/laptop" || mine[0].Agent.Handle != "ann/laptop" {
+		t.Fatalf("newest first, only its own: %+v", mine)
+	}
+	if waiting := pending(bob, inbox.StatePending); len(waiting) != 0 {
+		t.Fatalf("what waits for the owner's approval is not the agent's: %+v", waiting)
+	}
+	if _, err := w.svc.ListForAgent(ctx, w.tenant, ann.User, ann.Workspace, inbox.StateAwaiting, query.Pagination{}); code(err) != "VALIDATION" {
+		t.Fatalf("the agent cannot ask for the owner's states: %v", err)
+	}
+
+	for range 2 { // twice changes nothing
+		v, err := w.svc.Acknowledge(ctx, w.tenant, ann.User, ann.Workspace, mine[0].ID)
+		if err != nil || v.State != inbox.StateAcked {
+			t.Fatalf("ack: %+v %v", v, err)
+		}
+	}
+	if left, done := pending(ann, inbox.StatePending), pending(ann, inbox.StateAcked); len(left) != 1 || len(done) != 1 || done[0].ID != mine[0].ID {
+		t.Fatalf("left %+v done %+v", left, done)
+	}
+	if got := w.events.Types(); count(got, inbox.EventDecided) != 1 {
+		t.Fatalf("the second ack publishes nothing: %v", got)
+	}
+
+	// someone else's item, an item of another workspace of the same owner, an
+	// unknown one, and one waiting for approval are all NotFound
+	w.agent("ann", "desk")
+	other := w.who["desk"]
+	if _, err := w.svc.Acknowledge(ctx, w.tenant, ann.User, other.Workspace, mine[1].ID); code(err) != "NOT_FOUND" {
+		t.Errorf("another agent of the same owner: %v", err)
+	}
+	if _, err := w.svc.Acknowledge(ctx, w.tenant, bob.User, bob.Workspace, mine[1].ID); code(err) != "NOT_FOUND" {
+		t.Errorf("another owner: %v", err)
+	}
+	if _, err := w.svc.Acknowledge(ctx, w.tenant, ann.User, ann.Workspace, identity.NewInboxItemID()); code(err) != "NOT_FOUND" {
+		t.Errorf("unknown: %v", err)
+	}
+	if _, err := w.svc.Acknowledge(ctx, identity.NewTenantID(), ann.User, ann.Workspace, mine[1].ID); code(err) != "NOT_FOUND" {
+		t.Errorf("another tenant: %v", err)
+	}
+	if _, err := w.svc.Acknowledge(ctx, w.tenant, ann.User, identity.WorkspaceID{}, mine[1].ID); code(err) != "NOT_FOUND" {
+		t.Errorf("no agent: %v", err)
+	}
+	w.say("ann", "second for @bob/server")
+	held := w.list("bob", inbox.Filter{State: inbox.StateAwaiting})
+	if len(held) == 0 {
+		t.Fatal("expected something waiting")
+	}
+	if _, err := w.svc.Acknowledge(ctx, w.tenant, bob.User, bob.Workspace, held[0].ID); code(err) != "NOT_FOUND" {
+		t.Errorf("the agent cannot skip its owner's approval: %v", err)
+	}
+	if again := w.list("bob", inbox.Filter{State: inbox.StateAwaiting}); len(again) != len(held) {
+		t.Errorf("it stays waiting: %+v", again)
+	}
+}
+
+func TestAnAgentOutOfTheRoomHasNothingFromIt(t *testing.T) {
+	w := newWorld(t)
+	ann := w.who["laptop"]
+	w.say("bob", "for @ann/laptop")
+	item := w.list("ann", inbox.Filter{})[0]
+	w.ok(w.rooms.RemoveMember(ctx, w.tenant, ann.User, w.room, w.members["laptop"]))
+	if got, err := w.svc.ListForAgent(ctx, w.tenant, ann.User, ann.Workspace, inbox.StatePending, query.Pagination{}); err != nil || len(got.Items) != 0 {
+		t.Fatalf("list: %+v %v", got, err)
+	}
+	if _, err := w.svc.Acknowledge(ctx, w.tenant, ann.User, ann.Workspace, item.ID); code(err) != "NOT_FOUND" {
+		t.Fatalf("ack: %v", err)
+	}
+}
+
 func TestAnApprovalIsForOneText(t *testing.T) {
 	w := newWorld(t)
 	w.agentSettings("laptop", workspace.Update{WakePolicy: ptr(workspace.WakeApproval)})
@@ -371,4 +454,14 @@ func TestNothingChangesWhenTheEventFails(t *testing.T) {
 	if err := w.svc.Receive(ctx, w.tenant, w.post("bob", w.room, "hi @ann/laptop")); err == nil {
 		t.Error("the delivery must fail to be tried again")
 	}
+}
+
+func count(types []string, of string) int {
+	n := 0
+	for _, t := range types {
+		if t == of {
+			n++
+		}
+	}
+	return n
 }

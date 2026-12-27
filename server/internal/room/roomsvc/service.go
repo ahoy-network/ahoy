@@ -4,6 +4,7 @@ package roomsvc
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
@@ -495,6 +496,15 @@ func (s *Service) Access(ctx context.Context, tenant identity.TenantID, who room
 // Joined returns user's own membership of every room they are in.
 func (s *Service) Joined(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]room.Member, error) {
 	return s.repo.MembershipsOf(ctx, tenant, user)
+}
+
+// JoinedAgent returns the rooms an agent is in, as its owner's agent.
+func (s *Service) JoinedAgent(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) ([]room.Member, error) {
+	all, err := s.repo.MembershipsOfAgent(ctx, tenant, workspace)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(all, func(m room.Member) bool { return m.User != owner }), nil
 }
 
 // GetMany returns rooms for another domain, whoever is in them.

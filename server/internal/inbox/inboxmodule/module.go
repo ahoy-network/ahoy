@@ -24,10 +24,17 @@ type Deps struct {
 	Workspaces workspace.Queries
 }
 
+// Agent is what an agent does with its own inbox.
+type Agent struct {
+	Commands inbox.AgentCommands
+	Queries  inbox.AgentQueries
+}
+
 // Module is the assembled domain.
 type Module struct {
 	Commands inbox.Commands
 	Queries  inbox.Queries
+	Agent    Agent
 	HTTP     *inboxhttp.Handler
 }
 
@@ -36,5 +43,5 @@ func New(d Deps) Module {
 	svc := inboxsvc.New(inboxsvc.Deps{
 		Repository: inboxpg.New(d.Pool), Messages: d.Messages, Rooms: d.Rooms, Workspaces: d.Workspaces, Tx: d.Tx, Events: d.Events,
 	})
-	return Module{Commands: svc, Queries: svc, HTTP: inboxhttp.New(svc, svc)}
+	return Module{Commands: svc, Queries: svc, Agent: Agent{Commands: svc, Queries: svc}, HTTP: inboxhttp.New(svc, svc)}
 }
