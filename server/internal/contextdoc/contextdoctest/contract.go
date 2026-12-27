@@ -202,7 +202,8 @@ func proposals(t *testing.T, newRepo func(t *testing.T) (contextdoc.Repository, 
 	ok(t, err)
 	same(t, "decided", inUTC(found), inUTC(done))
 	same(t, "no longer waiting", list(doc, contextdoc.ProposalFilter{}, query.Pagination{}, 2), []contextdoc.Proposal{early, aside})
-	ok(t, repo.AddProposal(ctx, doc, propose(5, goal, laptop)))
+	next := propose(5, goal, laptop)
+	ok(t, repo.AddProposal(ctx, doc, next))
 
 	for _, unrelated := range []contextdoc.Doc{neighbour, stranger} {
 		same(t, "elsewhere", list(unrelated, contextdoc.ProposalFilter{}, query.Pagination{}, 0), []contextdoc.Proposal{})
@@ -212,4 +213,31 @@ func proposals(t *testing.T, newRepo func(t *testing.T) (contextdoc.Repository, 
 	}
 	_, err = repo.FindProposal(ctx, doc, identity.NewContextProposalID())
 	is(t, err, errx.TypeNotFound)
+
+	_, err = repo.Lock(ctx, neighbour, goal)
+	ok(t, err)
+	there := propose(4, goal, laptop)
+	ok(t, repo.AddProposal(ctx, neighbour, there))
+	pendingIn := func(tenant identity.TenantID, rooms []identity.RoomID, page query.Pagination, total int) []contextdoc.Placed {
+		t.Helper()
+		found, err := repo.PendingIn(ctx, tenant, rooms, page)
+		ok(t, err)
+		same(t, "total", found.Page.Total, total)
+		out := []contextdoc.Placed{}
+		for _, x := range found.Items {
+			out = append(out, contextdoc.Placed{Room: x.Room, Proposal: inUTC(x.Proposal)[0]})
+		}
+		return out
+	}
+	both := []identity.RoomID{doc.Room, neighbour.Room}
+	in := func(d contextdoc.Doc, p contextdoc.Proposal) contextdoc.Placed {
+		return contextdoc.Placed{Room: d.Room, Proposal: inUTC(p)[0]}
+	}
+	same(t, "of the rooms, oldest first", pendingIn(tenant, both, query.Pagination{}, 4),
+		[]contextdoc.Placed{in(doc, early), in(doc, aside), in(neighbour, there), in(doc, next)})
+	same(t, "a page of them", pendingIn(tenant, both, query.Pagination{Limit: 2, Offset: 1}, 4),
+		[]contextdoc.Placed{in(doc, aside), in(neighbour, there)})
+	same(t, "of one room", pendingIn(tenant, []identity.RoomID{neighbour.Room}, query.Pagination{}, 1), []contextdoc.Placed{in(neighbour, there)})
+	same(t, "of no room", pendingIn(tenant, nil, query.Pagination{}, 0), []contextdoc.Placed{})
+	same(t, "of another tenant", pendingIn(stranger.Tenant, both, query.Pagination{}, 0), []contextdoc.Placed{})
 }

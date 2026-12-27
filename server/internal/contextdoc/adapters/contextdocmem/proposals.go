@@ -80,3 +80,22 @@ func (r *Repository) Proposals(_ context.Context, doc contextdoc.Doc, filter con
 		Page:  query.Page{Limit: page.Limit, Offset: page.Offset, Total: len(found)},
 	}, nil
 }
+
+// PendingIn implements contextdoc.Repository.
+func (r *Repository) PendingIn(_ context.Context, tenant identity.TenantID, rooms []identity.RoomID, page query.Pagination) (query.Paginated[contextdoc.Placed], error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	page = page.Normalize()
+	found := []contextdoc.Placed{}
+	for _, x := range r.proposals {
+		if x.doc.Tenant == tenant && !x.doc.Room.IsZero() && slices.Contains(rooms, x.doc.Room) && x.State == contextdoc.ProposalPending {
+			found = append(found, contextdoc.Placed{Room: x.doc.Room, Proposal: x.Proposal})
+		}
+	}
+	slices.SortStableFunc(found, func(a, b contextdoc.Placed) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	from := min(page.Offset, len(found))
+	return query.Paginated[contextdoc.Placed]{
+		Items: found[from:min(from+page.Limit, len(found))],
+		Page:  query.Page{Limit: page.Limit, Offset: page.Offset, Total: len(found)},
+	}, nil
+}

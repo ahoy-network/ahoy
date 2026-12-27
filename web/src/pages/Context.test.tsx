@@ -112,6 +112,10 @@ function serve({ room = launch, permissions = [...READ, 'ahoy:context:write'], r
       if (method !== 'GET') sent.push({ key: `${method} ${path}`, body })
       if (server.refuse && method === 'PUT') return json({ error: { code: 'INTERNAL', message: 'out of order' } }, 500)
       if (path.startsWith('/api/v1/rooms/r-1/context')) return doc.answer(method, path.slice(25), body)
+      if (path === '/api/v1/context/proposals') {
+        const items = doc.proposals.map((p) => ({ ...p, room: { id: 'r-1', slug: 'launch', name: 'Launch' } }))
+        return json({ items, page: { total: items.length, limit: 50, offset: 0 } })
+      }
       if (path === '/api/v1/me') return json(makeMe({ permissions }))
       if (path === '/api/v1/rooms/r-1') return json(room)
       if (url.startsWith('/api/v1/rooms?joined=true')) {
@@ -314,6 +318,36 @@ describe('what agents propose', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Waiting for approval' })).not.toBeInTheDocument())
     expect(sent).toEqual([{ key: 'POST /api/v1/rooms/r-1/context/proposals/p-1/reject', body: undefined }])
     expect(doc.current('goal').version).toBe(0)
+  })
+})
+
+describe('what agents propose, waiting for you', () => {
+  it('is shown with the rooms of everything that waits, and approved there', async () => {
+    const { doc, sent } = serve()
+    doc.write('goal', 'one\ntwo')
+    doc.propose('goal', 'one\nthree')
+    renderApp('/team')
+    await userEvent.click(await screen.findByRole('link', { name: 'Waiting for you 1' }))
+    const card = await screen.findByRole('article', { name: 'Goal in #launch' })
+    expect(card).toHaveTextContent('Laptop wants to change Goal')
+    expect(within(card).getByRole('link', { name: '#launch · Context' })).toHaveAttribute('href', '/rooms/r-1/context')
+    await waitFor(() =>
+      expect(linesOf(within(card).getByRole('list', { name: 'What it changes in Goal' }))).toEqual(['one', '−two', '+three']),
+    )
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Approve' }))
+    expect(await screen.findByText('You approved what Laptop proposed for Goal in #launch.')).toBeInTheDocument()
+    expect(await screen.findByText('Nothing is waiting for your decision.')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Waiting for you/ })).not.toBeInTheDocument()
+    expect(sent).toEqual([{ key: 'POST /api/v1/rooms/r-1/context/proposals/p-1/approve', body: { base_version: 1 } }])
+  })
+
+  it('cannot be decided without the permission to write', async () => {
+    const { doc } = serve({ permissions: READ })
+    doc.propose('goal', 'mine')
+    renderApp('/waiting')
+    await screen.findByRole('article', { name: 'Goal in #launch' })
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
   })
 })
 

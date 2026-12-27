@@ -31,6 +31,9 @@ type Queries interface {
 	Version(ctx context.Context, doc Doc, who room.Participant, section Section, number int64) (View, error)
 	// Proposals returns the ones that wait for a person, from the oldest.
 	Proposals(ctx context.Context, doc Doc, who room.Participant, filter ProposalFilter, page query.Pagination) (query.Paginated[ProposalView], error)
+	// Waiting returns the proposals of every room where the person decides,
+	// from the oldest.
+	Waiting(ctx context.Context, tenant identity.TenantID, user identity.UserID, page query.Pagination) (query.Paginated[Waiting], error)
 }
 
 // Repository persists versions and proposals.
@@ -56,4 +59,6 @@ type Repository interface {
 	FindProposal(ctx context.Context, doc Doc, id identity.ContextProposalID) (Proposal, error)
 	// Proposals returns the pending ones, from the oldest.
 	Proposals(ctx context.Context, doc Doc, filter ProposalFilter, page query.Pagination) (query.Paginated[Proposal], error)
+	// PendingIn returns the pending ones of the rooms, from the oldest.
+	PendingIn(ctx context.Context, tenant identity.TenantID, rooms []identity.RoomID, page query.Pagination) (query.Paginated[Placed], error)
 }

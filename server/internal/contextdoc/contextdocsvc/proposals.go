@@ -156,6 +156,50 @@ func (s *Service) Proposals(ctx context.Context, doc contextdoc.Doc, who room.Pa
 	return query.Paginated[contextdoc.ProposalView]{Items: views, Page: found.Page}, nil
 }
 
+// Waiting returns the proposals of every room where the person decides, from
+// the oldest.
+func (s *Service) Waiting(ctx context.Context, tenant identity.TenantID, user identity.UserID, page query.Pagination) (query.Paginated[contextdoc.Waiting], error) {
+	none := query.Paginated[contextdoc.Waiting]{}
+	joined, err := s.rooms.Joined(ctx, tenant, user)
+	if err != nil {
+		return none, err
+	}
+	roles := map[identity.RoomID]room.Role{}
+	ids := []identity.RoomID{}
+	for _, m := range joined {
+		roles[m.Room] = m.EffectiveRole()
+		ids = append(ids, m.Room)
+	}
+	rooms, err := s.rooms.GetMany(ctx, tenant, ids)
+	if err != nil {
+		return none, err
+	}
+	byID, decides := map[identity.RoomID]room.Room{}, []identity.RoomID{}
+	for _, r := range rooms {
+		if r.Can(roles[r.ID], room.ActionEditContext) {
+			byID[r.ID] = r
+			decides = append(decides, r.ID)
+		}
+	}
+	found, err := s.repo.PendingIn(ctx, tenant, decides, page.Normalize())
+	if err != nil {
+		return none, err
+	}
+	proposals := make([]contextdoc.Proposal, len(found.Items))
+	for i, x := range found.Items {
+		proposals[i] = x.Proposal
+	}
+	views, err := s.proposalViews(ctx, tenant, proposals)
+	if err != nil {
+		return none, err
+	}
+	out := query.Paginated[contextdoc.Waiting]{Items: make([]contextdoc.Waiting, len(views)), Page: found.Page}
+	for i, v := range views {
+		out.Items[i] = contextdoc.Waiting{ProposalView: v, Room: byID[found.Items[i].Room]}
+	}
+	return out, nil
+}
+
 func (s *Service) proposalViews(ctx context.Context, tenant identity.TenantID, proposals []contextdoc.Proposal) ([]contextdoc.ProposalView, error) {
 	who := make([]room.Participant, len(proposals))
 	for i, p := range proposals {

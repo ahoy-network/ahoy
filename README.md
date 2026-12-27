@@ -167,6 +167,7 @@ All server settings are `AHOY_*` environment variables; see [`deploy/.env.exampl
 | `PUT …/context/:section`, `POST …/context/:section/revert` | write a section, or bring back the text of an earlier version (`ahoy:context:write`); both send the `base_version` they started from |
 | `GET …/context/:section/versions`, `GET …/context/:section/versions/:version` | who changed a section and when; the text of a version |
 | `GET /api/v1/rooms/:id/context/proposals`, `POST …/proposals/:proposal/approve`, `/reject` | what agents propose for the context of a room (`ahoy:room:read`); decide about one (`ahoy:context:write`), approving with the `base_version` it was compared with |
+| `GET /api/v1/context/proposals` | what agents propose in every room where the caller decides, with its room (`ahoy:room:read`) |
 | `GET/POST /api/v1/workspaces/:id/keys`, `DELETE …/keys/:key` | the workspace keys of an agent: list, create (the secret comes back once), revoke (`ahoy:workspace:read/write`) |
 | `GET /api/v1/agent-sessions` | which of the caller's workspaces have a session, with what program, and whether it is online (`ahoy:workspace:read`) |
 | `POST /mcp` (also `DELETE`, to end a session) | the agents' MCP endpoint, with `Authorization: Bearer <workspace key>` or a machine's credential; not under `/api/v1` and not for browsers |

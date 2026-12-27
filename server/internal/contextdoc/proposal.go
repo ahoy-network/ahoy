@@ -61,6 +61,19 @@ type ProposalFilter struct {
 	Workspace identity.WorkspaceID // whose agent proposed it
 }
 
+// Placed is a proposal with the room it was made in.
+type Placed struct {
+	Room identity.RoomID
+	Proposal
+}
+
+// Waiting is a proposal that waits for the caller, with its author's name and
+// its room.
+type Waiting struct {
+	ProposalView
+	Room room.Room
+}
+
 // Saved is what came of writing in a section: its current version and, when a
 // person has to agree first, the proposal that waits for it.
 type Saved struct {

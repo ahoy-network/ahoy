@@ -1,19 +1,11 @@
-import { useMutation } from '@tanstack/react-query'
-
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { Diff } from '@/components/context/Diff'
-import { useProposals, useRefresh } from '@/components/context/hooks'
+import { useDecide, useProposals } from '@/components/context/hooks'
 import { SignedBy } from '@/components/context/SignedBy'
 import { FormError } from '@/components/Field'
 import { PagedList } from '@/components/PagedList'
 import { Button } from '@/components/ui/button'
-import {
-  approveContextProposal,
-  rejectContextProposal,
-  type ContextOf,
-  type ContextProposal,
-  type ContextVersion,
-} from '@/lib/api'
+import type { ContextOf, ContextProposal, ContextVersion } from '@/lib/api'
 import { SECTIONS } from '@/lib/context'
 
 /** What agents want the context to say, against what it says now. */
@@ -49,19 +41,8 @@ function Row({
   current: ContextVersion
   canDecide: boolean
 }) {
-  const refresh = useRefresh(of)
   const { title } = SECTIONS[proposal.section]
-  // On a refusal, someone else may have decided or written meanwhile.
-  const approve = useMutation({
-    mutationFn: () => approveContextProposal(of, proposal.id, current.version),
-    onSuccess: refresh,
-    onError: () => refresh(),
-  })
-  const reject = useMutation({
-    mutationFn: () => rejectContextProposal(of, proposal.id),
-    onSettled: () => refresh(),
-  })
-  const busy = approve.isPending || reject.isPending
+  const { approve, reject, busy, error } = useDecide(of, proposal, current)
 
   return (
     <>
@@ -89,7 +70,7 @@ function Row({
           </p>
         )}
         <Diff label={`What it changes in ${title}`} from={current.body} to={proposal.body} />
-        <FormError error={approve.error ?? reject.error} />
+        <FormError error={error} />
       </div>
     </>
   )

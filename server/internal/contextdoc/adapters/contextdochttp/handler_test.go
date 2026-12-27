@@ -33,6 +33,7 @@ type stub struct {
 	who     room.Participant
 	section contextdoc.Section
 	asked   any
+	room    identity.RoomID // of what waits
 }
 
 func (s *stub) note(doc contextdoc.Doc, who room.Participant, section contextdoc.Section, asked any) {
@@ -65,6 +66,12 @@ func (s *stub) Proposals(_ context.Context, doc contextdoc.Doc, who room.Partici
 	return query.Paginated[contextdoc.ProposalView]{Items: []contextdoc.ProposalView{p}, Page: query.Page{Total: 1}}, nil
 }
 
+func (s *stub) Waiting(_ context.Context, tenant identity.TenantID, user identity.UserID, page query.Pagination) (query.Paginated[contextdoc.Waiting], error) {
+	found, _ := s.Proposals(context.Background(), contextdoc.Doc{Tenant: tenant}, room.Participant{User: user}, contextdoc.ProposalFilter{}, page)
+	r := room.Room{ID: s.room, Settings: room.Settings{Slug: "launch", Name: "Launch"}}
+	return query.Paginated[contextdoc.Waiting]{Items: []contextdoc.Waiting{{ProposalView: found.Items[0], Room: r}}, Page: found.Page}, nil
+}
+
 func (s *stub) Revert(_ context.Context, doc contextdoc.Doc, who room.Participant, section contextdoc.Section, in contextdoc.Revert) (contextdoc.View, error) {
 	s.note(doc, who, section, in)
 	return s.view, nil
@@ -91,7 +98,7 @@ func (s *stub) Version(_ context.Context, doc contextdoc.Doc, who room.Participa
 
 func newStub() *stub {
 	agent := room.Participant{User: identity.NewUserID(), Workspace: identity.NewWorkspaceID()}
-	return &stub{tenant: identity.NewTenantID(), user: identity.NewUserID(), view: contextdoc.View{
+	return &stub{tenant: identity.NewTenantID(), user: identity.NewUserID(), room: identity.NewRoomID(), view: contextdoc.View{
 		Version: contextdoc.Version{
 			Section: contextdoc.SectionGoal, Number: 3, Body: "", RevertedFrom: 1,
 			Author:    contextdoc.Author{Participant: agent, Tool: "claude"},
@@ -246,6 +253,24 @@ func TestProposals(t *testing.T) {
 	_, body = call(t, s, permission.ContextWrite, "POST", path+"/"+id.String()+"/approve", `{"base_version":3}`)
 	if !reflect.DeepEqual(body["approved_by"], map[string]any{"handle": "ann", "name": "Ann"}) {
 		t.Errorf("approved: %v", body)
+	}
+}
+
+func TestWaiting(t *testing.T) {
+	s := newStub()
+	status, body := call(t, s, permission.RoomRead, "GET", "/context/proposals?limit=5", "")
+	if status != 200 || s.doc != (contextdoc.Doc{Tenant: s.tenant}) || s.who != (room.Participant{User: s.user}) || s.asked != (query.Pagination{Limit: 5}) {
+		t.Fatalf("%d %v, asked %+v", status, body, s)
+	}
+	want := map[string]any{
+		"id": identity.ContextProposalID{}.String(), "section": "goal", "base_version": 3.0, "body": "text", "created_at": at,
+		"author": s.wire()["author"], "room": map[string]any{"id": s.room.String(), "slug": "launch", "name": "Launch"},
+	}
+	if got := body["items"].([]any)[0]; !reflect.DeepEqual(got, want) {
+		t.Errorf("waiting:\n got %v\nwant %v", got, want)
+	}
+	if status, _ := call(t, newStub(), permission.MessageSend, "GET", "/context/proposals", ""); status != 403 {
+		t.Errorf("without permission: %d", status)
 	}
 }
 

@@ -3,9 +3,10 @@ import { useInfiniteQuery, type QueryKey } from '@tanstack/react-query'
 import type { Paginated } from '@/lib/api'
 
 /** Loads a paginated list page by page. */
-export function usePaged<T>(queryKey: QueryKey, fetchPage: (offset: number) => Promise<Paginated<T>>) {
+export function usePaged<T>(queryKey: QueryKey, fetchPage: (offset: number) => Promise<Paginated<T>>, enabled = true) {
   return useInfiniteQuery({
     queryKey,
+    enabled,
     queryFn: ({ pageParam }) => fetchPage(pageParam),
     initialPageParam: 0,
     getNextPageParam: ({ items, page }: Paginated<T>) => {

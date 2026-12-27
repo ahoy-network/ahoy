@@ -38,6 +38,8 @@ function serve(items: InboxItem[], me = writer) {
     'GET /api/v1/inbox?state=awaiting_approval&limit=1': of('awaiting_approval'),
     'GET /api/v1/inbox?state=awaiting_approval&offset=0': of('awaiting_approval'),
     'GET /api/v1/inbox?state=pending&offset=0': of('pending'),
+    'GET /api/v1/context/proposals?limit=1': page([]),
+    'GET /api/v1/context/proposals?offset=0': page([]),
     'GET /api/v1/inbox?state=pending&workspace_id=w-1&offset=0': of('pending'),
     'POST /api/v1/inbox/i-1/approve': () => {
       const sent = mock.fetch.mock.calls.filter(([, init]) => init?.method === 'POST').at(-1)?.[1]?.body
@@ -62,7 +64,7 @@ describe('inbox page', () => {
     const waiting = await entry()
     expect(waiting).toHaveTextContent('to Laptop in #launch')
     expect(within(waiting).getByRole('link', { name: '#launch' })).toHaveAttribute('href', '/rooms/r-1')
-    expect(await screen.findByRole('link', { name: 'Waiting for you 1' })).toHaveAttribute('href', '/inbox')
+    expect(await screen.findByRole('link', { name: 'Waiting for you 1' })).toHaveAttribute('href', '/waiting')
 
     await userEvent.click(within(waiting).getByRole('button', { name: 'Approve' }))
     expect(await screen.findByText('Nothing is waiting for your approval.')).toBeInTheDocument()
@@ -71,6 +73,20 @@ describe('inbox page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Pending' }))
     expect(await entry()).toHaveTextContent('Does not wake it: agents are paused in the room.')
     expect(screen.getByRole('button', { name: 'Mark as done' })).toBeInTheDocument()
+  })
+
+  it('waits for you with why it asks, and says what you decided', async () => {
+    serve([asked])
+    renderApp('/waiting')
+    const card = await entry()
+    expect(card).toHaveTextContent('In your agent Laptop')
+    expect(card).toHaveTextContent('Bob wants to write to Laptop in #launch')
+    expect(card).toHaveTextContent('It asks because Laptop only wakes with your permission.')
+    expect(within(card).getByRole('link', { name: 'its settings' })).toHaveAttribute('href', '/agents/w-1/settings')
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Approve' }))
+    expect(await screen.findByText('You approved Bob’s message to Laptop.')).toBeInTheDocument()
+    expect(await screen.findByText('All caught up')).toBeInTheDocument()
   })
 
   it('does not approve a text that changed while it was read, and shows the new one', async () => {

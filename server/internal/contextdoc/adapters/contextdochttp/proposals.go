@@ -28,6 +28,45 @@ type ApproveRequest struct {
 	BaseVersion int64 `json:"base_version"` // the one the person compared it with
 }
 
+// Room is the wire representation of where a proposal waits.
+type Room struct {
+	ID   string `json:"id"`
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
+// Waiting is the wire representation of a proposal that waits for the caller.
+type Waiting struct {
+	Proposal
+	Room Room `json:"room"`
+}
+
+func proposalOfView(p contextdoc.ProposalView) Proposal {
+	return Proposal{
+		ID: p.ID.String(), Section: p.Section, BaseVersion: p.Base, Body: p.Body, Author: authorOf(p.Author, p.By), CreatedAt: p.CreatedAt,
+	}
+}
+
+func (h *Handler) waiting(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	page, err := httpx.ParsePagination(c)
+	if err != nil {
+		return err
+	}
+	found, err := h.queries.Waiting(c.Context(), p.Tenant, p.User, page)
+	if err != nil {
+		return err
+	}
+	out := query.Paginated[Waiting]{Items: make([]Waiting, len(found.Items)), Page: found.Page}
+	for i, w := range found.Items {
+		out.Items[i] = Waiting{Proposal: proposalOfView(w.ProposalView), Room: Room{ID: w.Room.ID.String(), Slug: w.Room.Slug, Name: w.Room.Name}}
+	}
+	return c.JSON(out)
+}
+
 func (h *Handler) proposals(c fiber.Ctx) error {
 	at, err := document(ofRoom).target(c)
 	if err != nil {
@@ -43,9 +82,7 @@ func (h *Handler) proposals(c fiber.Ctx) error {
 	}
 	out := query.Paginated[Proposal]{Items: make([]Proposal, len(found.Items)), Page: found.Page}
 	for i, p := range found.Items {
-		out.Items[i] = Proposal{
-			ID: p.ID.String(), Section: p.Section, BaseVersion: p.Base, Body: p.Body, Author: authorOf(p.Author, p.By), CreatedAt: p.CreatedAt,
-		}
+		out.Items[i] = proposalOfView(p)
 	}
 	return c.JSON(out)
 }

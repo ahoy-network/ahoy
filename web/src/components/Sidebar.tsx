@@ -5,8 +5,9 @@ import { Link, NavLink } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
-import { countWaiting, fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type Unread } from '@/lib/api'
+import { countWaiting, countWaitingProposals, fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type Unread } from '@/lib/api'
 import { firstName, presenceOf, useTeamAgents } from '@/lib/agents'
+import { contextKeys } from '@/lib/context'
 import { inboxKeys } from '@/lib/inbox'
 import { usePalette } from '@/lib/palette'
 import { Permission } from '@/lib/permissions'
@@ -68,7 +69,7 @@ export function Sidebar() {
         </div>
       )}
       <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto px-2 pt-0.5 pb-3">
-        {can(Permission.WorkspaceRead) && <Waiting />}
+        {reads && <Waiting />}
         {reads && (
           <NavLink to="/team" className={({ isActive }) => row(isActive)}>
             <span className="grid w-6 place-items-center">
@@ -156,11 +157,14 @@ function ThemeButton() {
 
 /** What waits for the caller's decision; only there when something does. */
 function Waiting() {
-  const { data: count } = useQuery({ queryKey: inboxKeys.waiting, queryFn: countWaiting })
+  const { can } = useAuth()
+  const messages = useQuery({ queryKey: inboxKeys.waiting, queryFn: countWaiting, enabled: can(Permission.WorkspaceRead) })
+  const proposals = useQuery({ queryKey: contextKeys.waitingCount, queryFn: countWaitingProposals })
+  const count = (messages.data ?? 0) + (proposals.data ?? 0)
   if (!count) return null
   return (
     <NavLink
-      to="/inbox"
+      to="/waiting"
       className={({ isActive }) =>
         row(isActive, cn('font-semibold text-attention hover:text-attention', isActive && 'bg-attention-soft'))
       }

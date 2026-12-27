@@ -193,3 +193,47 @@ func TestAProposalOutlivesTheSetting(t *testing.T) {
 		t.Fatalf("approved: %+v %v", v, err)
 	}
 }
+
+func TestWhatWaitsForAPersonInEveryRoom(t *testing.T) {
+	w := guarded(t)
+	p := w.propose(goal, 0, "mine")
+	ann := w.who["ann"].User
+	other, err := w.rooms.Create(ctx, w.tenant, ann, room.Settings{Slug: "ops", Name: "Ops", ContextRequiresApproval: true})
+	w.ok(err)
+	_, err = w.rooms.AddAgent(ctx, w.tenant, ann, other.ID, room.AddAgent{Workspace: w.who["laptop"].Workspace})
+	w.ok(err)
+	saved, err := w.svc.Save(ctx, contextdoc.OfRoom(w.tenant, other.ID), w.who["laptop"], goal, contextdoc.Save{Base: 0, Body: "theirs"})
+	w.ok(err)
+	q := *saved.Proposal
+
+	waiting := func(who string) []string {
+		t.Helper()
+		page, err := w.svc.Waiting(ctx, w.tenant, w.who[who].User, query.Pagination{})
+		w.ok(err)
+		out := []string{}
+		for _, x := range page.Items {
+			if x.By.Handle != "ann/laptop" {
+				t.Errorf("by: %+v", x.By)
+			}
+			out = append(out, x.Room.Slug+" "+x.ID.String())
+		}
+		if page.Page.Total != len(out) {
+			t.Errorf("%s total: %+v", who, page.Page)
+		}
+		return out
+	}
+	for who, want := range map[string][]string{
+		"ann": {"launch " + p.ID.String(), "ops " + q.ID.String()},
+		"bob": {"launch " + p.ID.String()}, // not in ops
+		"eve": {},                          // an observer does not decide
+		"dan": {},
+	} {
+		if got := waiting(who); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %v, want %v", who, got, want)
+		}
+	}
+	w.ok(w.svc.Reject(ctx, w.room, w.who["bob"], p.ID))
+	if got := waiting("ann"); !reflect.DeepEqual(got, []string{"ops " + q.ID.String()}) {
+		t.Errorf("after deciding: %v", got)
+	}
+}

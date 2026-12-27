@@ -33,6 +33,8 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	h.mount(r, guard, "/rooms/:id/context", permission.RoomRead, ofRoom)
 	h.mount(r, guard, "/workspaces/:id/context", permission.WorkspaceRead, ofWorkspace)
 
+	r.Get("/context/proposals", guard(permission.RoomRead), h.waiting)
+
 	const proposals = "/rooms/:id/context/proposals"
 	r.Get(proposals, guard(permission.RoomRead), h.proposals)
 	r.Post(proposals+"/:proposal/approve", guard(permission.ContextWrite), h.approve)

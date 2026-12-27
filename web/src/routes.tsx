@@ -17,6 +17,7 @@ import { NotFoundPage } from '@/pages/NotFoundPage'
 import { RoomContextPage, RoomPage, RoomSettingsPage } from '@/pages/RoomPage'
 import { RoomsPage } from '@/pages/RoomsPage'
 import { TeamPage } from '@/pages/TeamPage'
+import { WaitingPage } from '@/pages/WaitingPage'
 
 function Shell() {
   return (
@@ -65,6 +66,7 @@ export function AppRoutes() {
               <Route path="people" element={<Navigate to="/team" replace />} />
               <Route path="rooms" element={<RoomsPage />} />
               <Route path="dms" element={<Navigate to="/team" replace />} />
+              <Route path="waiting" element={<WaitingPage />} />
             </Route>
             <Route path="*" element={<NotFoundPage />} />
           </Route>

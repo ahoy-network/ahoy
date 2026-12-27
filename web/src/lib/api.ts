@@ -274,6 +274,11 @@ export interface ContextProposal {
   created_at: string
 }
 
+/** A proposal that waits for the caller, with the room it is in. */
+export interface WaitingProposal extends ContextProposal {
+  room: Pick<Room, 'id' | 'slug' | 'name'>
+}
+
 /** An invitation to a room that still works. */
 export interface Invitation {
   id: string
@@ -663,6 +668,16 @@ export function fetchContextVersion(of: ContextOf, section: ContextSection, vers
 /** One page of what waits for a person, oldest first. */
 export function fetchContextProposals(of: ContextOf, offset = 0): Promise<Paginated<ContextProposal>> {
   return request('GET', `${contextPath(of)}/proposals?limit=20&offset=${offset}`)
+}
+
+/** What agents propose in every room where the caller decides. */
+export function fetchWaitingProposals(offset = 0): Promise<Paginated<WaitingProposal>> {
+  return request('GET', `/api/v1/context/proposals?offset=${offset}`)
+}
+
+/** How many proposals wait for the caller's decision. */
+export async function countWaitingProposals(): Promise<number> {
+  return (await request<Paginated<WaitingProposal>>('GET', '/api/v1/context/proposals?limit=1')).page.total
 }
 
 /** Refused with a conflict when base is no longer the current version. */
