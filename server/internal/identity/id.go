@@ -114,6 +114,7 @@ type (
 	messageTag      struct{}
 	inboxItemTag    struct{}
 	invitationTag   struct{}
+	workspaceKeyTag struct{}
 )
 
 func tagName[T any]() string {
@@ -141,10 +142,15 @@ func tagName[T any]() string {
 		return "inbox_item_id"
 	case invitationTag:
 		return "invitation_id"
+	case workspaceKeyTag:
+		return "workspace_key_id"
 	default:
 		return "id"
 	}
 }
+
+// WorkspaceKeyID identifies a key of a workspace.
+type WorkspaceKeyID = ID[workspaceKeyTag]
 
 // TenantID identifies a tenant. Core runs single-tenant; cloud supplies many.
 type TenantID = ID[tenantTag]
@@ -200,6 +206,8 @@ func NewMemberID() MemberID                                  { return NewID[memb
 func ParseMemberID(raw string) (MemberID, error)             { return ParseID[memberTag](raw) }
 func NewMessageID() MessageID                                { return NewID[messageTag]() }
 func ParseMessageID(raw string) (MessageID, error)           { return ParseID[messageTag](raw) }
+func NewWorkspaceKeyID() WorkspaceKeyID                      { return NewID[workspaceKeyTag]() }
+func ParseWorkspaceKeyID(raw string) (WorkspaceKeyID, error) { return ParseID[workspaceKeyTag](raw) }
 func NewInboxItemID() InboxItemID                            { return NewID[inboxItemTag]() }
 func ParseInboxItemID(raw string) (InboxItemID, error)       { return ParseID[inboxItemTag](raw) }
 func NewInvitationID() InvitationID                          { return NewID[invitationTag]() }

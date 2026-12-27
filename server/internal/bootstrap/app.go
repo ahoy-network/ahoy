@@ -40,6 +40,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamhttp"
 	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamiamkit"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacemodule"
+	"github.com/ahoy-network/ahoy/server/internal/workspacekey/workspacekeymodule"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -310,13 +311,14 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	contextMod := contextdocmodule.New(contextdocmodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries, Workspaces: wsMod.Queries,
 	})
+	keyMod := workspacekeymodule.New(workspacekeymodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries})
 	liveMod := livemodule.New(livemodule.Deps{Pool: pool, Rooms: roomMod.Queries, Log: log})
 	auditMod := auditmodule.New(auditmodule.Deps{Pool: pool})
 	subscribe(bus, personMod.Commands, auditMod.Commands, roomMod.Commands, inboxMod.Commands, liveMod.Commands)
 
 	app := server.New(server.Deps{
 		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version,
-		Domains: []server.Registrar{wsMod.HTTP, personMod.HTTP, roomMod.HTTP, messageMod.HTTP, inboxMod.HTTP, contextMod.HTTP, liveMod.HTTP},
+		Domains: []server.Registrar{wsMod.HTTP, personMod.HTTP, roomMod.HTTP, messageMod.HTTP, inboxMod.HTTP, contextMod.HTTP, keyMod.HTTP, liveMod.HTTP},
 		Public:  []server.PublicRegistrar{teamhttp.New(directory)},
 	})
 	ok = true

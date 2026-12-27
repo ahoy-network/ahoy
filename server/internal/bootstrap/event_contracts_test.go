@@ -24,6 +24,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
+	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
 )
 
 var update = flag.Bool("update", false, "rewrite the event contracts in testdata/events")
@@ -53,6 +54,10 @@ func eventSamples() []event.Event {
 		ID:     must(identity.ParseMemberID("77777777-7777-4777-8777-777777777777")),
 		Tenant: tenant, Room: launch.ID, Kind: room.KindAgent, MemberTenant: tenant, User: user, Workspace: ws,
 		Role: room.RoleMember, AddedBy: user, JoinedAt: at,
+	}
+	laptopKey := workspacekey.Key{
+		ID:     must(identity.ParseWorkspaceKeyID("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")),
+		Tenant: tenant, Workspace: ws, Owner: user, Name: "laptop", CreatedAt: at,
 	}
 	said := message.Message{
 		ID:     must(identity.ParseMessageID("88888888-8888-4888-8888-888888888888")),
@@ -90,6 +95,8 @@ func eventSamples() []event.Event {
 		person.NewHandleChanged(ann, "annie", at),
 		workspace.NewCreated(laptop),
 		workspace.NewUpdated(laptop, []string{"name"}),
+		workspacekey.NewCreated(laptopKey),
+		workspacekey.NewRevoked(laptopKey, at),
 		room.NewCreated(launch, user),
 		room.NewUpdated(launch, user, []string{"topic"}),
 		room.NewDeleted(launch, user, []string{invitation.TeamInvitation}, at),
