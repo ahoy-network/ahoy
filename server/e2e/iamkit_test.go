@@ -7,6 +7,7 @@
 package e2e_test
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -419,6 +420,47 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 	if res := ahoy("POST", "/api/v1/rooms/"+room.ID+"/members", origin, `{"workspace_id":"`+ws.ID+`","role":"member"}`, session); res.StatusCode != 201 {
 		t.Fatalf("add agent to room: %d", res.StatusCode)
 	}
+
+	// ── A message reaches an open stream, through the outbox ───────────
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = app.Fiber.Listener(ln, fiber.ListenConfig{DisableStartupMessage: true}) }()
+	defer func() {
+		sctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if err := app.Shutdown(sctx); err != nil {
+			t.Errorf("shutdown with an open stream: %v", err)
+		}
+	}()
+	streamReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+ln.Addr().String()+"/api/v1/stream", nil)
+	streamReq.AddCookie(session)
+	stream, err := http.DefaultClient.Do(streamReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = stream.Body.Close() }()
+	if stream.StatusCode != 200 {
+		t.Fatalf("stream: %d", stream.StatusCode)
+	}
+	heard := make(chan string, 100)
+	go func() {
+		for s := bufio.NewScanner(stream.Body); s.Scan(); {
+			heard <- s.Text()
+		}
+	}()
+	if res := ahoy("POST", "/api/v1/rooms/"+room.ID+"/messages", origin, `{"body":"hello @owner/e2e"}`, session); res.StatusCode != 201 {
+		t.Fatalf("post message: %d", res.StatusCode)
+	}
+	eventually(t, "the message to reach the stream", func() bool {
+		select {
+		case line := <-heard:
+			return strings.HasPrefix(line, `data: {"room_id":"`+room.ID+`"`)
+		default:
+			return false
+		}
+	})
 
 	// ── Events reached the other domains: directory and audit log ──────
 	eventually(t, "the sign-in to reach the directory", func() bool {

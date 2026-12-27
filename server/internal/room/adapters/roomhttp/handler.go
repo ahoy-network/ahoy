@@ -29,6 +29,8 @@ func New(commands room.Commands, queries room.Queries) *Handler {
 // guard checks the team permission; the service adds the role in the room.
 // Someone who may only read can still join and leave.
 func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
+	r.Get("/dms", guard(permission.RoomRead), h.listDMs)
+	r.Post("/dms", guard(permission.MessageSend), h.openDM)
 	r.Get("/rooms", guard(permission.RoomRead), h.list)
 	r.Post("/rooms", guard(permission.RoomWrite), h.create)
 	r.Get("/rooms/:id", guard(permission.RoomRead), h.get)
@@ -43,9 +45,11 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Delete("/rooms/:id/members/:member", guard(permission.RoomWrite), h.removeMember)
 }
 
-// Room is the wire representation, as the caller sees it.
+// Room is the wire representation, as the caller sees it. A direct message is
+// a room of kind dm.
 type Room struct {
 	ID         string        `json:"id"`
+	Kind       string        `json:"kind"`
 	Slug       string        `json:"slug"`
 	Name       string        `json:"name"`
 	Topic      string        `json:"topic"`
@@ -55,6 +59,7 @@ type Room struct {
 	Actions    []room.Action `json:"actions"` // what that role allows
 	People     int           `json:"people"`
 	Agents     int           `json:"agents"`
+	With       []Member      `json:"with,omitempty"` // of a direct message: everyone else in it
 	CreatedAt  time.Time     `json:"created_at"`
 	UpdatedAt  time.Time     `json:"updated_at"`
 }
@@ -108,11 +113,22 @@ type ChangeRoleRequest struct {
 	Role room.Role `json:"role"`
 }
 
+// OpenDMRequest is the body of POST /dms: a person or an agent.
+type OpenDMRequest struct {
+	UserID      identity.UserID      `json:"user_id"`
+	WorkspaceID identity.WorkspaceID `json:"workspace_id"`
+}
+
 func toWire(v room.View) Room {
-	return Room{
-		ID: v.ID.String(), Slug: v.Slug, Name: v.Name, Topic: v.Topic, Visibility: string(v.Visibility), JoinPolicy: string(v.JoinPolicy),
-		Role: string(v.Role), Actions: v.Role.Allowed(), People: v.People, Agents: v.Agents, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
+	out := Room{
+		ID: v.ID.String(), Kind: string(v.Kind), Slug: v.Slug, Name: v.Name, Topic: v.Topic,
+		Visibility: string(v.Visibility), JoinPolicy: string(v.JoinPolicy),
+		Role: string(v.Role), Actions: v.Allowed(v.Role), People: v.People, Agents: v.Agents, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
 	}
+	for _, p := range v.With {
+		out.With = append(out.With, memberToWire(p))
+	}
+	return out
 }
 
 func memberToWire(p room.Profile) Member {
@@ -171,7 +187,7 @@ func (h *Handler) list(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	var filter room.Filter
+	filter := room.Filter{Kind: room.KindRoom}
 	if raw := c.Query("joined"); raw != "" {
 		joined, err := strconv.ParseBool(raw)
 		if err != nil {
@@ -184,6 +200,39 @@ func (h *Handler) list(c fiber.Ctx) error {
 		return err
 	}
 	return c.JSON(pageToWire(res, toWire))
+}
+
+func (h *Handler) listDMs(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	page, err := httpx.ParsePagination(c)
+	if err != nil {
+		return err
+	}
+	res, err := h.queries.List(c.Context(), p.Tenant, p.User, room.Filter{Kind: room.KindDM}, page)
+	if err != nil {
+		return err
+	}
+	return c.JSON(pageToWire(res, toWire))
+}
+
+func (h *Handler) openDM(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	var body OpenDMRequest
+	if err := bind(c, &body); err != nil {
+		return err
+	}
+	v, err := h.commands.OpenDM(c.Context(), p.Tenant, p.User, room.OpenDM{User: body.UserID, Workspace: body.WorkspaceID})
+	if err != nil {
+		return err
+	}
+	c.Set(fiber.HeaderLocation, "/api/v1/rooms/"+v.ID.String())
+	return c.Status(fiber.StatusCreated).JSON(toWire(v))
 }
 
 func (h *Handler) create(c fiber.Ctx) error {

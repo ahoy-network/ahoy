@@ -41,13 +41,21 @@ func (m Member) EffectiveRole() Role {
 	return m.Role
 }
 
-// Profile is a member with the names to show. They are empty for a person the
-// directory does not know yet.
-type Profile struct {
-	Member
+// Named is how to show a participant. It is empty for a person the directory
+// does not know yet.
+type Named struct {
 	Handle string // ann, or ann/laptop for an agent
 	Name   string
 }
+
+// Profile is a member with the names to show.
+type Profile struct {
+	Member
+	Named
+}
+
+// Participant is who the member is.
+func (m Member) Participant() Participant { return Participant{User: m.User, Workspace: m.Workspace} }
 
 // AddPerson is the input to add someone of the team.
 type AddPerson struct {

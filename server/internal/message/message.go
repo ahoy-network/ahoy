@@ -1,0 +1,161 @@
+// Package message is the Messages domain: what people and agents say in a room
+// or a direct message, in threads, and how far each person has read.
+package message
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/room"
+)
+
+// MaxBodyLen is the longest message, in characters.
+const MaxBodyLen = 16000
+
+var clientKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// Author signs a message. Tenant is the author's own, which may differ from
+// the room's. For an agent, User is its owner.
+type Author struct {
+	Tenant identity.TenantID
+	room.Participant
+	Tool string // what the agent runs on; empty for a person
+}
+
+// Message is something said in a room.
+type Message struct {
+	ID          identity.MessageID
+	Tenant      identity.TenantID // the room's
+	Room        identity.RoomID
+	Seq         int64              // position in the room; never changes
+	Rev         int64              // of its last change; see Stream
+	Thread      identity.MessageID // the message it replies to; zero outside a thread
+	Author      Author
+	Body        string // empty when deleted
+	ClientKey   string // may be empty
+	Mentions    []Mention
+	Replies     int // not deleted
+	LastReplyAt *time.Time
+	CreatedAt   time.Time
+	EditedAt    *time.Time
+	DeletedAt   *time.Time
+}
+
+// Stream holds the counters of a room's conversation. Seq is the position of
+// the last message. Rev grows with every change to any message, so a reader
+// who asks for what changed after a Rev misses nothing.
+type Stream struct {
+	Tenant identity.TenantID
+	Room   identity.RoomID
+	Seq    int64
+	Rev    int64
+}
+
+// Action is something a participant may do with a message.
+type Action string
+
+// Actions.
+const (
+	ActionEdit   Action = "edit"
+	ActionDelete Action = "delete"
+)
+
+// Allowed returns what someone with that access may do. Only who wrote a
+// message edits it: not even an agent's owner puts words in its mouth. The
+// owner may delete them, like who manages the room.
+func (m Message) Allowed(a room.Access) []Action {
+	out := []Action{}
+	if m.DeletedAt != nil {
+		return out
+	}
+	me := a.Member.Participant()
+	wrote := m.Author.Participant == me
+	if wrote && a.Can(room.ActionPost) {
+		out = append(out, ActionEdit)
+	}
+	ownsAuthor := me.Workspace.IsZero() && m.Author.User == me.User
+	if wrote || ownsAuthor || a.Can(room.ActionManage) {
+		out = append(out, ActionDelete)
+	}
+	return out
+}
+
+// Can reports whether someone with that access may do the action.
+func (m Message) Can(a room.Access, action Action) bool { return slices.Contains(m.Allowed(a), action) }
+
+// View is a message as one participant sees it.
+type View struct {
+	Message
+	By      room.Named
+	Actions []Action
+}
+
+// Page is part of a conversation. Rev is where to ask for changes from, and
+// Seq the position of the last message, in a thread or not.
+type Page struct {
+	Items []View
+	More  bool
+	Rev   int64
+	Seq   int64
+}
+
+// Post is the input to say something.
+type Post struct {
+	Body      string
+	Thread    identity.MessageID // zero to start outside a thread
+	ClientKey string             // sending the same one again returns the first message
+	Tool      string             // set by the transport an agent uses, never by a request body
+}
+
+// Validate checks the input.
+func (p Post) Validate() error {
+	if p.ClientKey != "" && !clientKeyPattern.MatchString(p.ClientKey) {
+		return errx.Validation("client_key must be 1-64 letters, digits, hyphens or underscores").WithDetail("field", "client_key")
+	}
+	return validateBody(p.Body)
+}
+
+// Edit is the input to rewrite a message.
+type Edit struct{ Body string }
+
+// Validate checks the input.
+func (e Edit) Validate() error { return validateBody(e.Body) }
+
+// Clean is the body as stored.
+func Clean(body string) string { return strings.TrimSpace(body) }
+
+func validateBody(body string) error {
+	body = Clean(body)
+	if body == "" || len([]rune(body)) > MaxBodyLen {
+		return errx.Validation("a message must have between 1 and 16000 characters").WithDetail("field", "body")
+	}
+	if strings.ContainsRune(body, 0) {
+		return errx.Validation("a message cannot contain the null character").WithDetail("field", "body")
+	}
+	return nil
+}
+
+// Range selects messages: the last ones before a position, or the very last
+// ones when Before is zero.
+type Range struct {
+	Thread identity.MessageID // the replies to it; zero for what is outside threads
+	Before int64
+	Limit  int
+}
+
+// Membership is a room someone is in, and since when.
+type Membership struct {
+	Room  identity.RoomID
+	Since time.Time
+}
+
+// Unread is what someone has not read in a room.
+type Unread struct {
+	Room     identity.RoomID
+	Messages int
+	Mentions int // of the person, among Messages
+}

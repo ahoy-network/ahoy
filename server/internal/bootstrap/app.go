@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/audit/auditmodule"
@@ -24,6 +25,8 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/iam/adapters/iamkitprov"
 	"github.com/ahoy-network/ahoy/server/internal/iam/iammodule"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/live/livemodule"
+	"github.com/ahoy-network/ahoy/server/internal/message/messagemodule"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/person/personmodule"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
@@ -46,7 +49,8 @@ type App struct {
 	Log   *slog.Logger
 	cfg   config.Config
 
-	stopEvents func()
+	stopEvents  func()
+	stopStreams func()
 }
 
 // Close stops delivering events and releases resources. A delivery cut short
@@ -56,8 +60,12 @@ func (a *App) Close() {
 	a.Pool.Close()
 }
 
-// Shutdown stops the HTTP server gracefully.
-func (a *App) Shutdown(ctx context.Context) error { return a.Fiber.ShutdownWithContext(ctx) }
+// Shutdown stops the HTTP server gracefully. Live streams would keep it
+// waiting, so they end first.
+func (a *App) Shutdown(ctx context.Context) error {
+	a.stopStreams()
+	return a.Fiber.ShutdownWithContext(ctx)
+}
 
 // Listen blocks serving HTTP.
 func (a *App) Listen() error {
@@ -241,22 +249,25 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	roomMod := roommodule.New(roommodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Plans: plat.Plans, People: personMod.Queries, Workspaces: wsMod.Queries,
 	})
+	messageMod := messagemodule.New(messagemodule.Deps{Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries})
+	liveMod := livemodule.New(livemodule.Deps{Pool: pool, Rooms: roomMod.Queries, Log: log})
 	auditMod := auditmodule.New(auditmodule.Deps{Pool: pool})
-	subscribe(bus, personMod.Commands, auditMod.Commands)
+	subscribe(bus, personMod.Commands, auditMod.Commands, liveMod.Commands)
 
 	app := server.New(server.Deps{
 		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version,
-		Domains: []server.Registrar{wsMod.HTTP, personMod.HTTP, roomMod.HTTP},
+		Domains: []server.Registrar{wsMod.HTTP, personMod.HTTP, roomMod.HTTP, messageMod.HTTP, liveMod.HTTP},
 	})
 	ok = true
 
 	dctx, stop := context.WithCancel(context.WithoutCancel(ctx))
-	stopped := make(chan struct{})
-	go func() {
-		defer close(stopped)
-		eventpg.NewDispatcher(pool, bus, log).Run(dctx)
-	}()
-	return &App{Fiber: app, Pool: pool, Log: log, cfg: cfg, stopEvents: func() { stop(); <-stopped }}, nil
+	var running sync.WaitGroup
+	running.Go(func() { eventpg.NewDispatcher(pool, bus, log).Run(dctx) })
+	running.Go(func() { liveMod.Listen(dctx) })
+	return &App{
+		Fiber: app, Pool: pool, Log: log, cfg: cfg,
+		stopEvents: func() { stop(); running.Wait() }, stopStreams: liveMod.Stop,
+	}, nil
 }
 
 // Describe is a one-line summary for startup logs.

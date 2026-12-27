@@ -6,12 +6,16 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/audit"
 	"github.com/ahoy-network/ahoy/server/internal/auth"
 	"github.com/ahoy-network/ahoy/server/internal/event"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/live"
+	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/person"
+	"github.com/ahoy-network/ahoy/server/internal/room"
 )
 
 // subscribe is the only place where one domain reacts to another: it turns
 // the emitter's event into a command of the consumer.
-func subscribe(bus *event.Bus, people person.Commands, trail audit.Commands) {
+func subscribe(bus *event.Bus, people person.Commands, trail audit.Commands, notices live.Commands) {
 	event.SubscribeAll(bus, "audit.record", func(ctx context.Context, e event.Event) error {
 		return trail.Record(ctx, audit.Entry{
 			ID: e.ID, Tenant: e.Tenant,
@@ -23,5 +27,46 @@ func subscribe(bus *event.Bus, people person.Commands, trail audit.Commands) {
 		return people.RecordSignIn(ctx, person.SignIn{
 			Tenant: e.Tenant, User: p.User, Organization: p.Organization, Name: p.Name, Email: p.Email, At: e.OccurredAt,
 		})
+	})
+
+	said := func(ctx context.Context, e event.Event, in identity.RoomID, rev int64) error {
+		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicMessages, Room: in, Rev: rev})
+	}
+	event.Subscribe(bus, message.EventPosted, 1, "live.message_posted", func(ctx context.Context, e event.Event, p message.Posted) error {
+		return said(ctx, e, p.Room, p.Rev)
+	})
+	event.Subscribe(bus, message.EventEdited, 1, "live.message_edited", func(ctx context.Context, e event.Event, p message.Edited) error {
+		return said(ctx, e, p.Room, p.Rev)
+	})
+	event.Subscribe(bus, message.EventDeleted, 1, "live.message_deleted", func(ctx context.Context, e event.Event, p message.Deleted) error {
+		return said(ctx, e, p.Room, p.Rev)
+	})
+
+	// Who enters or leaves hears it too, even when no longer in the room.
+	changed := func(ctx context.Context, e event.Event, in identity.RoomID, users ...identity.UserID) error {
+		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicRooms, Room: in, Users: users})
+	}
+	event.Subscribe(bus, room.EventCreated, 1, "live.room_created", func(ctx context.Context, e event.Event, p room.Created) error {
+		return changed(ctx, e, p.Room)
+	})
+	event.Subscribe(bus, room.EventUpdated, 1, "live.room_updated", func(ctx context.Context, e event.Event, p room.Updated) error {
+		return changed(ctx, e, p.Room)
+	})
+	event.Subscribe(bus, room.EventTransferred, 1, "live.room_transferred", func(ctx context.Context, e event.Event, p room.Transferred) error {
+		return changed(ctx, e, p.Room)
+	})
+	event.Subscribe(bus, room.EventMemberAdded, 1, "live.room_member_added", func(ctx context.Context, e event.Event, p room.MemberAdded) error {
+		return changed(ctx, e, p.Room, p.User)
+	})
+	event.Subscribe(bus, room.EventMemberRemoved, 1, "live.room_member_removed", func(ctx context.Context, e event.Event, p room.MemberRemoved) error {
+		return changed(ctx, e, p.Room, p.User)
+	})
+	event.Subscribe(bus, room.EventMemberRoleChanged, 1, "live.room_member_role_changed", func(ctx context.Context, e event.Event, p room.MemberRoleChanged) error {
+		return changed(ctx, e, p.Room, p.User)
+	})
+	// Its members are gone with it, so the whole team hears that some room
+	// changed.
+	event.Subscribe(bus, room.EventDeleted, 1, "live.room_deleted", func(ctx context.Context, e event.Event, _ room.Deleted) error {
+		return changed(ctx, e, identity.RoomID{})
 	})
 }

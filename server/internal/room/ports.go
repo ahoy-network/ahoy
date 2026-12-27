@@ -22,6 +22,11 @@ type Commands interface {
 	// Leave takes user's agents along. The owner must transfer the room first.
 	Leave(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID) error
 
+	// OpenDM returns the direct message with someone, creating it the first
+	// time. An agent must be user's own or share a room with them; its owner is
+	// in the conversation too.
+	OpenDM(ctx context.Context, tenant identity.TenantID, user identity.UserID, input OpenDM) (View, error)
+
 	AddPerson(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, input AddPerson) (Profile, error)
 	// AddAgent brings one of user's own agents.
 	AddAgent(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, input AddAgent) (Profile, error)
@@ -35,15 +40,31 @@ type Commands interface {
 // visible to the team.
 type Queries interface {
 	Get(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID) (View, error)
-	// List returns rooms by slug.
+	// List returns rooms by slug, and direct messages from the newest.
 	List(ctx context.Context, tenant identity.TenantID, user identity.UserID, filter Filter, page query.Pagination) (query.Paginated[View], error)
 	// Members returns people first, then agents, each by role.
 	Members(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, page query.Pagination) (query.Paginated[Profile], error)
+
+	// Access returns who's place in a room. Someone outside gets NotFound for
+	// a private room, and Forbidden for one they can see.
+	Access(ctx context.Context, tenant identity.TenantID, who Participant, id identity.RoomID) (Access, error)
+	// Joined returns user's own membership of every room and direct message.
+	Joined(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]Member, error)
+
+	// The rest is for other domains, which answer for who may see the result.
+
+	// Everyone returns every member of a room.
+	Everyone(ctx context.Context, tenant identity.TenantID, id identity.RoomID) ([]Profile, error)
+	// PeopleIn returns the ones among users who are in the room.
+	PeopleIn(ctx context.Context, tenant identity.TenantID, id identity.RoomID, users []identity.UserID) ([]identity.UserID, error)
+	// Names returns how participants are called, in a room or not.
+	Names(ctx context.Context, tenant identity.TenantID, who []Participant) (map[Participant]Named, error)
 }
 
 // Repository persists rooms and their members. Another tenant's are NotFound.
 type Repository interface {
-	// Create returns Conflict when the slug is taken. Update does too.
+	// Create returns Conflict when the slug is taken, or the direct message
+	// exists. Update does too for the slug.
 	Create(ctx context.Context, r Room) error
 	Update(ctx context.Context, r Room) error
 	// Delete removes the room and its members.
@@ -51,15 +72,27 @@ type Repository interface {
 	// Lock returns the room and holds it until the transaction ends. Every
 	// change takes it first, so what was checked still holds when writing.
 	Lock(ctx context.Context, tenant identity.TenantID, id identity.RoomID) (Room, error)
+	// Find is Lock without holding the room.
+	Find(ctx context.Context, tenant identity.TenantID, id identity.RoomID) (Room, error)
 	// View returns NotFound for a room viewer cannot see.
 	View(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, id identity.RoomID) (View, error)
 	List(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, filter Filter, page query.Pagination) (query.Paginated[View], error)
+	// FindDM returns the direct message with that key.
+	FindDM(ctx context.Context, tenant identity.TenantID, key string) (Room, error)
 
 	// AddMember returns Conflict when the person or agent is already in.
 	AddMember(ctx context.Context, m Member) error
 	FindMember(ctx context.Context, tenant identity.TenantID, room identity.RoomID, id identity.MemberID) (Member, error)
 	FindPerson(ctx context.Context, tenant identity.TenantID, room identity.RoomID, user identity.UserID) (Member, error)
+	FindAgent(ctx context.Context, tenant identity.TenantID, room identity.RoomID, workspace identity.WorkspaceID) (Member, error)
 	AgentsOf(ctx context.Context, tenant identity.TenantID, room identity.RoomID, owner identity.UserID) ([]Member, error)
+	// MembersOf returns every member of several rooms, in the order of Members.
+	MembersOf(ctx context.Context, tenant identity.TenantID, rooms []identity.RoomID) ([]Member, error)
+	// MembershipsOf returns the person's own membership of every room they are in.
+	MembershipsOf(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]Member, error)
+	PeopleIn(ctx context.Context, tenant identity.TenantID, room identity.RoomID, users []identity.UserID) ([]identity.UserID, error)
+	// Shared returns the agent's membership of any room user is in, or NotFound.
+	Shared(ctx context.Context, tenant identity.TenantID, user identity.UserID, workspace identity.WorkspaceID) (Member, error)
 	Members(ctx context.Context, tenant identity.TenantID, room identity.RoomID, page query.Pagination) (query.Paginated[Member], error)
 	// UpdateRole returns Conflict for a second owner.
 	UpdateRole(ctx context.Context, tenant identity.TenantID, id identity.MemberID, role Role) error

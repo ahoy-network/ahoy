@@ -106,11 +106,35 @@ func (a *api) must(status int, user, method, path, body string) map[string]any {
 	return out
 }
 
+func TestDirectMessages(t *testing.T) {
+	a := newAPI(t)
+	dm := a.must(201, "ann", "POST", "/dms", fmt.Sprintf(`{"user_id":%q}`, a.users["bob"]))
+	if dm["kind"] != "dm" || !reflect.DeepEqual(dm["actions"], []any{"post"}) {
+		t.Fatalf("opened: %v", dm)
+	}
+	list := a.must(200, "bob", "GET", "/dms", "")["items"].([]any)
+	if len(list) != 1 {
+		t.Fatalf("bob's: %v", list)
+	}
+	with := list[0].(map[string]any)["with"].([]any)
+	if len(with) != 1 || with[0].(map[string]any)["handle"] != "ann" {
+		t.Fatalf("with: %v", with)
+	}
+	if rooms := a.must(200, "bob", "GET", "/rooms", "")["items"].([]any); len(rooms) != 0 {
+		t.Fatalf("a direct message is not a room to browse: %v", rooms)
+	}
+	a.must(201, "ann", "POST", "/dms", fmt.Sprintf(`{"workspace_id":%q}`, a.bot))
+	a.must(400, "ann", "POST", "/dms", `{}`)
+	if got, _ := a.call("ann", "POST", "/dms", `{}`, "X-Permissions", "ahoy:room:read"); got != 403 {
+		t.Fatalf("read only: %d", got)
+	}
+}
+
 func TestRoomLifecycle(t *testing.T) {
 	a := newAPI(t)
 	r := a.must(201, "ann", "POST", "/rooms", `{"slug":"launch","name":"Launch","visibility":"team","join_policy":"open"}`)
 	path := "/rooms/" + r["id"].(string)
-	if r["role"] != "owner" || !reflect.DeepEqual(r["actions"], []any{"add_agents", "manage", "transfer", "delete"}) || r["people"] != 1.0 {
+	if r["role"] != "owner" || !reflect.DeepEqual(r["actions"], []any{"post", "add_agents", "manage", "transfer", "delete"}) || r["people"] != 1.0 {
 		t.Fatalf("created: %v", r)
 	}
 

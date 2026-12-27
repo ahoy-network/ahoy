@@ -11,6 +11,15 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 )
 
+// Kind tells rooms from direct messages.
+type Kind string
+
+// Kinds.
+const (
+	KindRoom Kind = "room"
+	KindDM   Kind = "dm" // no slug, name or topic: it is called after who is in it
+)
+
 // Visibility says who may find a room.
 type Visibility string
 
@@ -87,6 +96,8 @@ func (s Settings) Validate() error {
 type Room struct {
 	ID     identity.RoomID
 	Tenant identity.TenantID
+	Kind   Kind
+	DMKey  string // of a direct message, unique in the team; see OpenDM.Key
 	Settings
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -94,7 +105,17 @@ type Room struct {
 
 // New builds a room from validated settings.
 func New(tenant identity.TenantID, settings Settings, at time.Time) Room {
-	return Room{ID: identity.NewRoomID(), Tenant: tenant, Settings: settings.normalized(), CreatedAt: at, UpdatedAt: at}
+	return Room{
+		ID: identity.NewRoomID(), Tenant: tenant, Kind: KindRoom, Settings: settings.normalized(), CreatedAt: at, UpdatedAt: at,
+	}
+}
+
+// Label is how to call the room in a sentence.
+func (r Room) Label() string {
+	if r.Kind == KindDM {
+		return "a direct message"
+	}
+	return "#" + r.Slug
 }
 
 // Update is a partial change of settings; nil keeps the current value.
@@ -157,7 +178,11 @@ type View struct {
 	Role   Role // the viewer's; empty when they are not a member
 	People int
 	Agents int
+	With   []Profile // of a direct message: everyone else in it
 }
 
 // Filter narrows a listing. Joined nil lists every room the viewer can see.
-type Filter struct{ Joined *bool }
+type Filter struct {
+	Kind   Kind // required
+	Joined *bool
+}

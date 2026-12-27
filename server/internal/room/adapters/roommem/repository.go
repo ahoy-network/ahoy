@@ -34,7 +34,13 @@ func (r *Repository) room(tenant identity.TenantID, id identity.RoomID) int {
 }
 
 func (r *Repository) slugTaken(x room.Room) bool {
-	return slices.ContainsFunc(r.rooms, func(o room.Room) bool { return o.Tenant == x.Tenant && o.Slug == x.Slug && o.ID != x.ID })
+	return slices.ContainsFunc(r.rooms, func(o room.Room) bool {
+		return x.Kind == room.KindRoom && o.Kind == x.Kind && o.Tenant == x.Tenant && o.Slug == x.Slug && o.ID != x.ID
+	})
+}
+
+func (r *Repository) dm(tenant identity.TenantID, key string) int {
+	return slices.IndexFunc(r.rooms, func(x room.Room) bool { return x.Kind == room.KindDM && x.Tenant == tenant && x.DMKey == key })
 }
 
 func (r *Repository) member(tenant identity.TenantID, id identity.MemberID) int {
@@ -57,16 +63,21 @@ func (r *Repository) hasOwner(id identity.RoomID, except identity.MemberID) bool
 	})
 }
 
-// selectMembers returns the matching members, ordered, with their owner's role.
+// selectMembers returns the matching members of a room.
 func (r *Repository) selectMembers(tenant identity.TenantID, id identity.RoomID, match func(room.Member) bool) []room.Member {
+	return r.search(tenant, func(m room.Member) bool { return m.Room == id && match(m) })
+}
+
+// search returns the matching members, ordered, with their owner's role.
+func (r *Repository) search(tenant identity.TenantID, match func(room.Member) bool) []room.Member {
 	out := []room.Member{}
 	for _, m := range r.members {
-		if m.Tenant != tenant || m.Room != id || !match(m) {
+		if m.Tenant != tenant || !match(m) {
 			continue
 		}
 		m.OwnerRole = ""
 		if m.Kind == room.KindAgent {
-			m.OwnerRole = r.roleIn(id, m.User)
+			m.OwnerRole = r.roleIn(m.Room, m.User)
 		}
 		out = append(out, m)
 	}
@@ -95,6 +106,9 @@ func (r *Repository) Create(_ context.Context, x room.Room) error {
 	defer r.mu.Unlock()
 	if r.slugTaken(x) {
 		return errx.Conflict("there is already a room #"+x.Slug).WithDetail("field", "slug")
+	}
+	if x.Kind == room.KindDM && r.dm(x.Tenant, x.DMKey) >= 0 {
+		return errx.Conflict("the direct message already exists")
 	}
 	r.rooms = append(r.rooms, x)
 	return nil
@@ -129,7 +143,23 @@ func (r *Repository) Delete(_ context.Context, tenant identity.TenantID, id iden
 }
 
 // Lock implements room.Repository, without holding anything.
-func (r *Repository) Lock(_ context.Context, tenant identity.TenantID, id identity.RoomID) (room.Room, error) {
+func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, id identity.RoomID) (room.Room, error) {
+	return r.Find(ctx, tenant, id)
+}
+
+// FindDM implements room.Repository.
+func (r *Repository) FindDM(_ context.Context, tenant identity.TenantID, key string) (room.Room, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	i := r.dm(tenant, key)
+	if i < 0 {
+		return room.Room{}, errx.NotFound("direct message not found")
+	}
+	return r.rooms[i], nil
+}
+
+// Find implements room.Repository.
+func (r *Repository) Find(_ context.Context, tenant identity.TenantID, id identity.RoomID) (room.Room, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	i := r.room(tenant, id)
@@ -158,7 +188,9 @@ func (r *Repository) views(tenant identity.TenantID, viewer identity.UserID) []r
 		}
 		out = append(out, v)
 	}
-	slices.SortFunc(out, func(a, b room.View) int { return strings.Compare(a.Slug, b.Slug) })
+	slices.SortFunc(out, func(a, b room.View) int {
+		return cmp.Or(strings.Compare(a.Slug, b.Slug), b.CreatedAt.Compare(a.CreatedAt), strings.Compare(a.ID.String(), b.ID.String()))
+	})
 	return out
 }
 
@@ -179,7 +211,7 @@ func (r *Repository) List(_ context.Context, tenant identity.TenantID, viewer id
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	views := slices.DeleteFunc(r.views(tenant, viewer), func(v room.View) bool {
-		return filter.Joined != nil && (v.Role != "") != *filter.Joined
+		return v.Kind != filter.Kind || (filter.Joined != nil && (v.Role != "") != *filter.Joined)
 	})
 	return paged(views, page), nil
 }
@@ -218,6 +250,51 @@ func (r *Repository) FindMember(_ context.Context, tenant identity.TenantID, id 
 // FindPerson implements room.Repository.
 func (r *Repository) FindPerson(_ context.Context, tenant identity.TenantID, id identity.RoomID, user identity.UserID) (room.Member, error) {
 	return r.one(tenant, id, func(m room.Member) bool { return m.Kind == room.KindPerson && m.User == user })
+}
+
+// FindAgent implements room.Repository.
+func (r *Repository) FindAgent(_ context.Context, tenant identity.TenantID, id identity.RoomID, workspace identity.WorkspaceID) (room.Member, error) {
+	return r.one(tenant, id, func(m room.Member) bool { return m.Kind == room.KindAgent && m.Workspace == workspace })
+}
+
+// Shared implements room.Repository.
+func (r *Repository) Shared(_ context.Context, tenant identity.TenantID, user identity.UserID, workspace identity.WorkspaceID) (room.Member, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	found := r.search(tenant, func(m room.Member) bool {
+		return m.Kind == room.KindAgent && m.Workspace == workspace && r.roleIn(m.Room, user) != ""
+	})
+	if len(found) == 0 {
+		return room.Member{}, errx.NotFound("member not found")
+	}
+	return found[0], nil
+}
+
+// MembershipsOf implements room.Repository.
+func (r *Repository) MembershipsOf(_ context.Context, tenant identity.TenantID, user identity.UserID) ([]room.Member, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.search(tenant, func(m room.Member) bool { return m.Kind == room.KindPerson && m.User == user }), nil
+}
+
+// PeopleIn implements room.Repository.
+func (r *Repository) PeopleIn(_ context.Context, tenant identity.TenantID, id identity.RoomID, users []identity.UserID) ([]identity.UserID, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []identity.UserID
+	for _, m := range r.selectMembers(tenant, id, func(m room.Member) bool { return m.Kind == room.KindPerson }) {
+		if slices.Contains(users, m.User) {
+			out = append(out, m.User)
+		}
+	}
+	return out, nil
+}
+
+// MembersOf implements room.Repository.
+func (r *Repository) MembersOf(_ context.Context, tenant identity.TenantID, rooms []identity.RoomID) ([]room.Member, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.search(tenant, func(m room.Member) bool { return slices.Contains(rooms, m.Room) }), nil
 }
 
 // AgentsOf implements room.Repository.

@@ -18,6 +18,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/auth"
 	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
@@ -51,7 +52,17 @@ func eventSamples() []event.Event {
 		Tenant: tenant, Room: launch.ID, Kind: room.KindAgent, MemberTenant: tenant, User: user, Workspace: ws,
 		Role: room.RoleMember, AddedBy: user, JoinedAt: at,
 	}
+	said := message.Message{
+		ID:     must(identity.ParseMessageID("88888888-8888-4888-8888-888888888888")),
+		Tenant: tenant, Room: launch.ID, Seq: 4, Rev: 9,
+		Thread:   must(identity.ParseMessageID("99999999-9999-4999-8999-999999999999")),
+		Author:   message.Author{Tenant: tenant, Participant: agent.Participant()},
+		Mentions: []message.Mention{{Participant: room.Participant{User: bob}, Handle: "bob"}}, CreatedAt: at,
+	}
 	return []event.Event{
+		message.NewPosted(said, launch.Label(), 9),
+		message.NewEdited(said, launch.Label(), 10, at),
+		message.NewDeleted(said, launch.Label(), 11, event.Actor{Tenant: tenant, User: bob}, at),
 		auth.NewSignedIn(session),
 		auth.NewSignedOut(session, at),
 		person.NewJoined(ann),

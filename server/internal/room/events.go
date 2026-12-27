@@ -19,9 +19,11 @@ const (
 	EventMemberRoleChanged = "room.member_role_changed"
 )
 
-// Created v1. Add fields freely; renaming or removing one means v2.
+// Created v1. Owner is who opened it when it is a direct message, which nobody
+// owns. Add fields freely; renaming or removing one means v2.
 type Created struct {
 	Room  identity.RoomID `json:"room"`
+	Kind  Kind            `json:"kind"`
 	Slug  string          `json:"slug"`
 	Owner identity.UserID `json:"owner"`
 }
@@ -80,12 +82,16 @@ type MemberRoleChanged struct {
 
 // NewCreated is published when owner creates r.
 func NewCreated(r Room, owner identity.UserID) event.Event {
-	return newEvent(EventCreated, r, owner, "Created room #"+r.Slug, r.CreatedAt, Created{Room: r.ID, Slug: r.Slug, Owner: owner})
+	summary := "Created room " + r.Label()
+	if r.Kind == KindDM {
+		summary = "Opened " + r.Label()
+	}
+	return newEvent(EventCreated, r, owner, summary, r.CreatedAt, Created{Room: r.ID, Kind: r.Kind, Slug: r.Slug, Owner: owner})
 }
 
 // NewUpdated is published when the named settings of r, already updated, change.
 func NewUpdated(r Room, by identity.UserID, changed []string) event.Event {
-	return newEvent(EventUpdated, r, by, "Changed "+strings.Join(changed, ", ")+" of #"+r.Slug, r.UpdatedAt,
+	return newEvent(EventUpdated, r, by, "Changed "+strings.Join(changed, ", ")+" of "+r.Label(), r.UpdatedAt,
 		Updated{Room: r.ID, Slug: r.Slug, Visibility: r.Visibility, JoinPolicy: r.JoinPolicy, Changed: changed})
 }
 
@@ -101,9 +107,9 @@ func NewTransferred(r Room, from, to identity.UserID, at time.Time) event.Event 
 
 // NewMemberAdded is published when m enters r, by themselves or not.
 func NewMemberAdded(r Room, m Member) event.Event {
-	summary := "Added " + noun(m) + " to #" + r.Slug + " as " + string(m.Role)
+	summary := "Added " + noun(m) + " to " + r.Label() + " as " + string(m.Role)
 	if m.Kind == KindPerson && m.AddedBy == m.User {
-		summary = "Joined #" + r.Slug
+		summary = "Joined " + r.Label()
 	}
 	return newEvent(EventMemberAdded, r, m.AddedBy, summary, m.JoinedAt,
 		MemberAdded{Room: r.ID, Member: m.ID, Kind: m.Kind, User: m.User, Workspace: m.Workspace, Role: m.Role})
@@ -111,9 +117,9 @@ func NewMemberAdded(r Room, m Member) event.Event {
 
 // NewMemberRemoved is published when m leaves r, by themselves or not.
 func NewMemberRemoved(r Room, m Member, by identity.UserID, at time.Time) event.Event {
-	summary := "Removed " + noun(m) + " from #" + r.Slug
+	summary := "Removed " + noun(m) + " from " + r.Label()
 	if m.Kind == KindPerson && by == m.User {
-		summary = "Left #" + r.Slug
+		summary = "Left " + r.Label()
 	}
 	return newEvent(EventMemberRemoved, r, by, summary, at,
 		MemberRemoved{Room: r.ID, Member: m.ID, Kind: m.Kind, User: m.User, Workspace: m.Workspace})
@@ -122,7 +128,7 @@ func NewMemberRemoved(r Room, m Member, by identity.UserID, at time.Time) event.
 // NewMemberRoleChanged is published when m, still with its old role, gets to.
 func NewMemberRoleChanged(r Room, m Member, to Role, by identity.UserID, at time.Time) event.Event {
 	return newEvent(EventMemberRoleChanged, r, by,
-		"Changed the role of "+noun(m)+" in #"+r.Slug+" from "+string(m.Role)+" to "+string(to), at,
+		"Changed the role of "+noun(m)+" in "+r.Label()+" from "+string(m.Role)+" to "+string(to), at,
 		MemberRoleChanged{Room: r.ID, Member: m.ID, Kind: m.Kind, User: m.User, Workspace: m.Workspace, From: m.Role, To: to})
 }
 

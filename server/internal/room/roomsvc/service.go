@@ -55,9 +55,12 @@ func New(d Deps) *Service {
 // WithClock replaces the clock (tests).
 func (s *Service) WithClock(now func() time.Time) *Service { s.now = now; return s }
 
-func isNotFound(err error) bool {
+func isNotFound(err error) bool { return isType(err, errx.TypeNotFound) }
+func isConflict(err error) bool { return isType(err, errx.TypeConflict) }
+
+func isType(err error, typ errx.Type) bool {
 	var ex *errx.Error
-	return errors.As(err, &ex) && ex.Type == errx.TypeNotFound
+	return errors.As(err, &ex) && ex.Type == typ
 }
 
 // enter locks the room and returns it with user's membership. Someone outside
@@ -68,19 +71,28 @@ func (s *Service) enter(ctx context.Context, tenant identity.TenantID, user iden
 		return room.Room{}, room.Member{}, err
 	}
 	me, err := s.repo.FindPerson(ctx, tenant, id, user)
-	if isNotFound(err) {
-		if r.Visibility == room.VisibilityPrivate {
-			return room.Room{}, room.Member{}, errx.NotFound("room not found")
-		}
-		return room.Room{}, room.Member{}, errx.Forbidden("you are not a member of this room")
+	if err != nil {
+		return room.Room{}, room.Member{}, outside(r, err)
 	}
-	return r, me, err
+	return r, me, nil
+}
+
+// outside turns "member not found" into what someone who is not in r may know.
+func outside(r room.Room, err error) error {
+	switch {
+	case !isNotFound(err):
+		return err
+	case r.Visibility == room.VisibilityPrivate:
+		return errx.NotFound("room not found")
+	default:
+		return errx.Forbidden("you are not a member of this room")
+	}
 }
 
 // authorize is enter for a member whose role allows the action.
 func (s *Service) authorize(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, action room.Action) (room.Room, room.Member, error) {
 	r, me, err := s.enter(ctx, tenant, user, id)
-	if err == nil && !me.Role.Can(action) {
+	if err == nil && !r.Can(me.Role, action) {
 		err = errx.Forbidden("your role in this room does not allow it")
 	}
 	return r, me, err
@@ -357,7 +369,7 @@ func (s *Service) RemoveMember(ctx context.Context, tenant identity.TenantID, us
 		if err != nil {
 			return err
 		}
-		if m.User != user && !me.Role.Can(room.ActionManage) {
+		if m.User != user && !r.Can(me.Role, room.ActionManage) {
 			return errx.Forbidden("your role in this room does not allow it")
 		}
 		return s.remove(ctx, r, m, user)
@@ -366,6 +378,9 @@ func (s *Service) RemoveMember(ctx context.Context, tenant identity.TenantID, us
 
 // remove takes m out, with their agents when m is a person.
 func (s *Service) remove(ctx context.Context, r room.Room, m room.Member, by identity.UserID) error {
+	if r.Kind == room.KindDM {
+		return errx.Conflict("nobody can leave a direct message")
+	}
 	if m.Role == room.RoleOwner {
 		return errx.Conflict("the owner must transfer the room before leaving it")
 	}
@@ -391,12 +406,89 @@ func (s *Service) remove(ctx context.Context, r room.Room, m room.Member, by ide
 
 // Get returns a room user can see.
 func (s *Service) Get(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID) (room.View, error) {
-	return s.repo.View(ctx, tenant, user, id)
+	v, err := s.repo.View(ctx, tenant, user, id)
+	if err != nil {
+		return room.View{}, err
+	}
+	views := []room.View{v}
+	err = s.fillWith(ctx, tenant, user, views)
+	return views[0], err
 }
 
-// List returns the rooms user can see, by slug.
+// List returns the rooms user can see, by slug, or their direct messages.
 func (s *Service) List(ctx context.Context, tenant identity.TenantID, user identity.UserID, filter room.Filter, page query.Pagination) (query.Paginated[room.View], error) {
-	return s.repo.List(ctx, tenant, user, filter, page.Normalize())
+	res, err := s.repo.List(ctx, tenant, user, filter, page.Normalize())
+	if err != nil {
+		return res, err
+	}
+	return res, s.fillWith(ctx, tenant, user, res.Items)
+}
+
+// fillWith sets who else is in each direct message.
+func (s *Service) fillWith(ctx context.Context, tenant identity.TenantID, user identity.UserID, views []room.View) error {
+	at := map[identity.RoomID]int{}
+	var ids []identity.RoomID
+	for i, v := range views {
+		if v.Kind == room.KindDM {
+			at[v.ID] = i
+			ids = append(ids, v.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	members, err := s.repo.MembersOf(ctx, tenant, ids)
+	if err != nil {
+		return err
+	}
+	profiles, err := s.profiles(ctx, tenant, members)
+	if err != nil {
+		return err
+	}
+	me := room.Participant{User: user}
+	for _, p := range profiles {
+		if p.Participant() != me {
+			views[at[p.Room]].With = append(views[at[p.Room]].With, p)
+		}
+	}
+	return nil
+}
+
+// Access returns who's place in a room.
+func (s *Service) Access(ctx context.Context, tenant identity.TenantID, who room.Participant, id identity.RoomID) (room.Access, error) {
+	r, err := s.repo.Find(ctx, tenant, id)
+	if err != nil {
+		return room.Access{}, err
+	}
+	var m room.Member
+	if who.Workspace.IsZero() {
+		m, err = s.repo.FindPerson(ctx, tenant, id, who.User)
+	} else if m, err = s.repo.FindAgent(ctx, tenant, id, who.Workspace); err == nil && m.User != who.User {
+		err = errx.NotFound("member not found")
+	}
+	if err != nil {
+		return room.Access{}, outside(r, err)
+	}
+	return room.Access{Room: r, Member: m}, nil
+}
+
+// Joined returns user's own membership of every room they are in.
+func (s *Service) Joined(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]room.Member, error) {
+	return s.repo.MembershipsOf(ctx, tenant, user)
+}
+
+// Everyone returns every member of a room.
+func (s *Service) Everyone(ctx context.Context, tenant identity.TenantID, id identity.RoomID) ([]room.Profile, error) {
+	members, err := s.repo.MembersOf(ctx, tenant, []identity.RoomID{id})
+	if err != nil {
+		return nil, err
+	}
+	return s.profiles(ctx, tenant, members)
+}
+
+// PeopleIn returns the ones among users who are in the room.
+func (s *Service) PeopleIn(ctx context.Context, tenant identity.TenantID, id identity.RoomID, users []identity.UserID) ([]identity.UserID, error) {
+	return s.repo.PeopleIn(ctx, tenant, id, users)
 }
 
 // Members returns who is in a room user can see.
@@ -422,12 +514,29 @@ func (s *Service) profile(ctx context.Context, tenant identity.TenantID, m room.
 
 // profiles puts names to the members, keeping their order.
 func (s *Service) profiles(ctx context.Context, tenant identity.TenantID, members []room.Member) ([]room.Profile, error) {
+	who := make([]room.Participant, len(members))
+	for i, m := range members {
+		who[i] = m.Participant()
+	}
+	names, err := s.Names(ctx, tenant, who)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]room.Profile, len(members))
+	for i, m := range members {
+		out[i] = room.Profile{Member: m, Named: names[who[i]]}
+	}
+	return out, nil
+}
+
+// Names returns how participants are called.
+func (s *Service) Names(ctx context.Context, tenant identity.TenantID, who []room.Participant) (map[room.Participant]room.Named, error) {
 	var users []identity.UserID
 	var ids []identity.WorkspaceID
-	for _, m := range members {
-		users = append(users, m.User)
-		if m.Kind == room.KindAgent {
-			ids = append(ids, m.Workspace)
+	for _, w := range who {
+		users = append(users, w.User)
+		if !w.Workspace.IsZero() {
+			ids = append(ids, w.Workspace)
 		}
 	}
 	people, err := s.people.GetMany(ctx, tenant, users)
@@ -446,15 +555,14 @@ func (s *Service) profiles(ctx context.Context, tenant identity.TenantID, member
 	for _, w := range workspaces {
 		agentOf[w.ID] = w
 	}
-	out := make([]room.Profile, 0, len(members))
-	for _, m := range members {
-		p := personOf[m.User]
-		profile := room.Profile{Member: m, Handle: p.Handle, Name: p.Name}
-		if m.Kind == room.KindAgent {
-			w := agentOf[m.Workspace]
-			profile.Handle, profile.Name = p.Handle+"/"+w.Handle, w.Name
+	out := make(map[room.Participant]room.Named, len(who))
+	for _, w := range who {
+		p := personOf[w.User]
+		out[w] = room.Named{Handle: p.Handle, Name: p.Name}
+		if !w.Workspace.IsZero() {
+			agent := agentOf[w.Workspace]
+			out[w] = room.Named{Handle: p.Handle + "/" + agent.Handle, Name: agent.Name}
 		}
-		out = append(out, profile)
 	}
 	return out, nil
 }

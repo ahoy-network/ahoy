@@ -37,6 +37,7 @@ type Action string
 
 // Actions.
 const (
+	ActionPost      Action = "post"       // write messages
 	ActionAddAgents Action = "add_agents" // bring one's own agents
 	ActionManage    Action = "manage"     // settings, members and their roles
 	ActionTransfer  Action = "transfer"
@@ -45,14 +46,14 @@ const (
 
 // Actions returns every action.
 func Actions() []Action {
-	return []Action{ActionAddAgents, ActionManage, ActionTransfer, ActionDelete}
+	return []Action{ActionPost, ActionAddAgents, ActionManage, ActionTransfer, ActionDelete}
 }
 
 // Can reports whether the role allows the action. No role (not a member)
 // allows nothing.
 func (r Role) Can(a Action) bool {
 	switch a {
-	case ActionAddAgents:
+	case ActionPost, ActionAddAgents:
 		return r == RoleOwner || r == RoleAdmin || r == RoleMember
 	case ActionManage:
 		return r == RoleOwner || r == RoleAdmin
@@ -62,11 +63,17 @@ func (r Role) Can(a Action) bool {
 	return false
 }
 
-// Allowed returns the actions the role allows.
-func (r Role) Allowed() []Action {
+// Can reports whether the role allows the action in this room. All there is to
+// do in a direct message is to talk.
+func (r Room) Can(role Role, a Action) bool {
+	return role.Can(a) && (r.Kind != KindDM || a == ActionPost)
+}
+
+// Allowed returns the actions the role allows in this room.
+func (r Room) Allowed(role Role) []Action {
 	out := []Action{}
 	for _, a := range Actions() {
-		if r.Can(a) {
+		if r.Can(role, a) {
 			out = append(out, a)
 		}
 	}

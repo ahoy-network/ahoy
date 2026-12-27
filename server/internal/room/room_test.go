@@ -13,21 +13,46 @@ import (
 // added here on purpose.
 func TestRolePowers(t *testing.T) {
 	want := map[room.Role][]room.Action{
-		room.RoleOwner:    {room.ActionAddAgents, room.ActionManage, room.ActionTransfer, room.ActionDelete},
-		room.RoleAdmin:    {room.ActionAddAgents, room.ActionManage},
-		room.RoleMember:   {room.ActionAddAgents},
+		room.RoleOwner:    {room.ActionPost, room.ActionAddAgents, room.ActionManage, room.ActionTransfer, room.ActionDelete},
+		room.RoleAdmin:    {room.ActionPost, room.ActionAddAgents, room.ActionManage},
+		room.RoleMember:   {room.ActionPost, room.ActionAddAgents},
 		room.RoleObserver: {},
 	}
 	if len(want) != len(room.Roles()) {
 		t.Fatalf("roles without a row: %v", room.Roles())
 	}
+	channel, dm := room.Room{Kind: room.KindRoom}, room.Room{Kind: room.KindDM}
 	for _, r := range room.Roles() {
-		if got := r.Allowed(); !slices.Equal(got, want[r]) {
+		if got := channel.Allowed(r); !slices.Equal(got, want[r]) {
 			t.Errorf("%s: got %v, want %v", r, got, want[r])
 		}
 	}
-	if got := room.Role("").Allowed(); len(got) != 0 {
+	if got := channel.Allowed(""); len(got) != 0 {
 		t.Errorf("someone outside: %v", got)
+	}
+	if got := dm.Allowed(room.RoleMember); !slices.Equal(got, []room.Action{room.ActionPost}) {
+		t.Errorf("a direct message is only for talking: %v", got)
+	}
+}
+
+func TestDMKeyIsTheSameFromBothSides(t *testing.T) {
+	ann, bob, bot := identity.NewUserID(), identity.NewUserID(), identity.NewWorkspaceID()
+	if (room.OpenDM{User: bob}).Key(ann) != (room.OpenDM{User: ann}).Key(bob) {
+		t.Fatal("two people have one conversation")
+	}
+	if (room.OpenDM{Workspace: bot}).Key(ann) == (room.OpenDM{Workspace: bot}).Key(bob) {
+		t.Fatal("each person has their own conversation with an agent")
+	}
+	for name, tc := range map[string]struct {
+		input room.OpenDM
+		ok    bool
+	}{
+		"person": {room.OpenDM{User: bob}, true}, "agent": {room.OpenDM{Workspace: bot}, true},
+		"nobody": {room.OpenDM{}, false}, "both": {room.OpenDM{User: bob, Workspace: bot}, false},
+	} {
+		if err := tc.input.Validate(); (err == nil) != tc.ok {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

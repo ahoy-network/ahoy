@@ -135,7 +135,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) room.Reposit
 		want(t, errx.TypeNotFound, repo.UpdateRole(ctx, other, owner.ID, room.RoleAdmin))
 		want(t, errx.TypeNotFound, repo.RemoveMember(ctx, other, owner.ID))
 		want(t, errx.TypeNotFound, repo.Delete(ctx, other, r.ID))
-		rooms, err := repo.List(ctx, other, ann, room.Filter{}, query.Pagination{})
+		rooms, err := repo.List(ctx, other, ann, room.Filter{Kind: room.KindRoom}, query.Pagination{})
 		ok(t, err)
 		members, err := repo.Members(ctx, other, r.ID, query.Pagination{})
 		ok(t, err)
@@ -181,16 +181,105 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) room.Reposit
 			{ann, nil, "all-hands launch "}, {ann, &yes, "launch "}, {ann, &no, "all-hands "},
 			{bob, nil, "all-hands "}, {bob, &no, ""},
 		} {
-			got, err := repo.List(ctx, tenant, tc.viewer, room.Filter{Joined: tc.joined}, query.Pagination{})
+			got, err := repo.List(ctx, tenant, tc.viewer, room.Filter{Kind: room.KindRoom, Joined: tc.joined}, query.Pagination{})
 			ok(t, err)
 			if slugs(got) != tc.want || got.Page.Total != len(got.Items) || got.Items == nil {
 				t.Errorf("list: got %q total %d, want %q", slugs(got), got.Page.Total, tc.want)
 			}
 		}
-		second, err := repo.List(ctx, tenant, ann, room.Filter{}, query.Pagination{Limit: 1, Offset: 1})
+		second, err := repo.List(ctx, tenant, ann, room.Filter{Kind: room.KindRoom}, query.Pagination{Limit: 1, Offset: 1})
 		ok(t, err)
 		if slugs(second) != "launch " || second.Page.Total != 2 {
 			t.Fatalf("second page: %+v", second)
+		}
+	})
+
+	t.Run("direct messages", func(t *testing.T) {
+		repo, _, _ := setup(t)
+		key := room.OpenDM{User: bob}.Key(ann)
+		older, dm := room.NewDM(tenant, "agent:x", at.Add(-time.Hour)), room.NewDM(tenant, key, at)
+		for _, r := range []room.Room{older, dm} { // no slug, and that is no conflict
+			ok(t, repo.Create(ctx, r))
+			ok(t, repo.AddMember(ctx, person(r, ann, room.RoleMember)))
+		}
+		ok(t, repo.AddMember(ctx, person(dm, bob, room.RoleMember)))
+		want(t, errx.TypeConflict, repo.Create(ctx, room.NewDM(tenant, key, at)))
+		ok(t, repo.Create(ctx, room.NewDM(other, key, at)))
+
+		got, err := repo.FindDM(ctx, tenant, key)
+		ok(t, err)
+		if got.ID != dm.ID || got.Kind != room.KindDM || got.DMKey != key || got.Visibility != room.VisibilityPrivate {
+			t.Fatalf("found: %+v", got)
+		}
+		_, err = repo.FindDM(ctx, tenant, "people:nobody")
+		want(t, errx.TypeNotFound, err)
+
+		list, err := repo.List(ctx, tenant, ann, room.Filter{Kind: room.KindDM}, query.Pagination{})
+		ok(t, err)
+		if list.Page.Total != 2 || len(list.Items) != 2 || list.Items[0].ID != dm.ID || list.Items[1].ID != older.ID {
+			t.Fatalf("newest first: %+v", list)
+		}
+		rooms, err := repo.List(ctx, tenant, ann, room.Filter{Kind: room.KindRoom}, query.Pagination{})
+		ok(t, err)
+		if len(rooms.Items) != 1 || rooms.Items[0].Kind != room.KindRoom {
+			t.Fatalf("rooms: %+v", rooms)
+		}
+	})
+
+	t.Run("who is where", func(t *testing.T) {
+		repo, r, owner := setup(t)
+		second := newRoom(tenant, "second", room.VisibilityPrivate)
+		ok(t, repo.Create(ctx, second))
+		b, bot := person(second, bob, room.RoleOwner), agent(r, ann, room.RoleMember)
+		ok(t, repo.AddMember(ctx, b))
+		ok(t, repo.AddMember(ctx, bot))
+
+		_, err := repo.Find(ctx, tenant, r.ID)
+		ok(t, err)
+		_, err = repo.Find(ctx, other, r.ID)
+		want(t, errx.TypeNotFound, err)
+
+		m, err := repo.FindAgent(ctx, tenant, r.ID, bot.Workspace)
+		if err != nil || m.ID != bot.ID || m.OwnerRole != room.RoleOwner {
+			t.Fatalf("agent: %+v %v", m, err)
+		}
+		_, err = repo.FindAgent(ctx, tenant, second.ID, bot.Workspace)
+		want(t, errx.TypeNotFound, err)
+
+		_, err = repo.Shared(ctx, tenant, bob, bot.Workspace)
+		want(t, errx.TypeNotFound, err)
+		ok(t, repo.AddMember(ctx, person(r, bob, room.RoleObserver)))
+		if m, err = repo.Shared(ctx, tenant, bob, bot.Workspace); err != nil || m.User != ann {
+			t.Fatalf("shared: %+v %v", m, err)
+		}
+		_, err = repo.Shared(ctx, other, bob, bot.Workspace)
+		want(t, errx.TypeNotFound, err)
+
+		mine, err := repo.MembershipsOf(ctx, tenant, ann)
+		if err != nil || len(mine) != 1 || mine[0].ID != owner.ID {
+			t.Fatalf("only the person's own: %+v %v", mine, err)
+		}
+		if mine, err = repo.MembershipsOf(ctx, other, ann); err != nil || len(mine) != 0 {
+			t.Fatalf("leaked: %+v %v", mine, err)
+		}
+
+		in, err := repo.PeopleIn(ctx, tenant, second.ID, []identity.UserID{ann, bob, identity.NewUserID()})
+		if err != nil || len(in) != 1 || in[0] != bob {
+			t.Fatalf("people in: %v %v", in, err)
+		}
+		if in, err = repo.PeopleIn(ctx, tenant, second.ID, nil); err != nil || len(in) != 0 {
+			t.Fatalf("nobody: %v %v", in, err)
+		}
+		if in, err = repo.PeopleIn(ctx, other, second.ID, []identity.UserID{bob}); err != nil || len(in) != 0 {
+			t.Fatalf("leaked: %v %v", in, err)
+		}
+
+		all, err := repo.MembersOf(ctx, tenant, []identity.RoomID{r.ID, second.ID})
+		if err != nil || len(all) != 4 || all[3].ID != bot.ID {
+			t.Fatalf("members of both: %+v %v", all, err)
+		}
+		if all, err = repo.MembersOf(ctx, other, []identity.RoomID{r.ID, second.ID}); err != nil || len(all) != 0 {
+			t.Fatalf("leaked: %+v %v", all, err)
 		}
 	})
 

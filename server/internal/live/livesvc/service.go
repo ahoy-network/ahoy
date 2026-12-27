@@ -1,0 +1,184 @@
+// Package livesvc implements the live ports over the connections of this
+// replica.
+package livesvc
+
+import (
+	"context"
+	"log/slog"
+	"sync"
+
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/live"
+	"github.com/ahoy-network/ahoy/server/internal/room"
+)
+
+type connections map[identity.UserID]map[*subscription]struct{}
+
+// Service keeps the open connections and decides who hears each notice.
+type Service struct {
+	announcer live.Announcer
+	rooms     room.Queries
+	log       *slog.Logger
+
+	mu      sync.Mutex
+	open    map[identity.TenantID]connections
+	done    chan struct{}
+	stopped bool
+}
+
+var (
+	_ live.Commands = (*Service)(nil)
+	_ live.Queries  = (*Service)(nil)
+	_ live.Receiver = (*Service)(nil)
+)
+
+// New builds the service.
+func New(announcer live.Announcer, rooms room.Queries, log *slog.Logger) *Service {
+	return &Service{announcer: announcer, rooms: rooms, log: log, open: map[identity.TenantID]connections{}, done: make(chan struct{})}
+}
+
+// Announce sends a notice to every replica.
+func (s *Service) Announce(ctx context.Context, n live.Notice) error {
+	return s.announcer.Announce(ctx, n)
+}
+
+// Subscribe opens a connection.
+func (s *Service) Subscribe(tenant identity.TenantID, user identity.UserID) live.Subscription {
+	sub := &subscription{ready: make(chan struct{}, 1), done: s.done}
+	sub.close = func() { s.remove(tenant, user, sub) }
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.open[tenant] == nil {
+		s.open[tenant] = connections{}
+	}
+	if s.open[tenant][user] == nil {
+		s.open[tenant][user] = map[*subscription]struct{}{}
+	}
+	s.open[tenant][user][sub] = struct{}{}
+	sub.add(func(p *live.Signals) { p.Sync = true })
+	return sub
+}
+
+func (s *Service) remove(tenant identity.TenantID, user identity.UserID, sub *subscription) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.open[tenant][user], sub)
+	if len(s.open[tenant][user]) == 0 {
+		delete(s.open[tenant], user)
+	}
+	if len(s.open[tenant]) == 0 {
+		delete(s.open, tenant)
+	}
+}
+
+// Stop ends every connection, present and future.
+func (s *Service) Stop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.stopped {
+		s.stopped = true
+		close(s.done)
+	}
+}
+
+func (s *Service) connected(tenant identity.TenantID) []identity.UserID {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	users := make([]identity.UserID, 0, len(s.open[tenant]))
+	for u := range s.open[tenant] {
+		users = append(users, u)
+	}
+	return users
+}
+
+func (s *Service) tell(tenant identity.TenantID, users []identity.UserID, change func(*live.Signals)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, u := range users {
+		for sub := range s.open[tenant][u] {
+			sub.add(change)
+		}
+	}
+}
+
+// Deliver passes a notice to the connections it is for.
+func (s *Service) Deliver(ctx context.Context, n live.Notice) {
+	users := s.connected(n.Tenant)
+	if len(users) == 0 {
+		return
+	}
+	if !n.Room.IsZero() {
+		inside, err := s.rooms.PeopleIn(ctx, n.Tenant, n.Room, users)
+		if err != nil {
+			s.log.Error("cannot tell who hears a notice; asking everyone to sync", "err", err)
+			s.tell(n.Tenant, users, func(p *live.Signals) { p.Sync = true })
+			return
+		}
+		users = append(inside, n.Users...)
+	} else if len(n.Users) > 0 {
+		users = n.Users
+	}
+	s.tell(n.Tenant, users, func(p *live.Signals) {
+		switch n.Topic {
+		case live.TopicMessages:
+			if p.Messages == nil {
+				p.Messages = map[identity.RoomID]int64{}
+			}
+			p.Messages[n.Room] = max(p.Messages[n.Room], n.Rev)
+		case live.TopicRooms:
+			p.Rooms = true
+		default: // from a newer replica during a deploy
+			p.Sync = true
+		}
+	})
+}
+
+// Resync asks every connection to sync.
+func (s *Service) Resync() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, users := range s.open {
+		for _, subs := range users {
+			for sub := range subs {
+				sub.add(func(p *live.Signals) { p.Sync = true })
+			}
+		}
+	}
+}
+
+type subscription struct {
+	ready chan struct{}
+	done  <-chan struct{}
+	close func()
+
+	mu      sync.Mutex
+	pending live.Signals
+}
+
+func (s *subscription) add(change func(*live.Signals)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	change(&s.pending)
+	select {
+	case s.ready <- struct{}{}:
+	default: // already waiting to be taken
+	}
+}
+
+// Ready implements live.Subscription.
+func (s *subscription) Ready() <-chan struct{} { return s.ready }
+
+// Done implements live.Subscription.
+func (s *subscription) Done() <-chan struct{} { return s.done }
+
+// Close implements live.Subscription.
+func (s *subscription) Close() { s.close() }
+
+// Take implements live.Subscription.
+func (s *subscription) Take() live.Signals {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.pending
+	s.pending = live.Signals{}
+	return out
+}

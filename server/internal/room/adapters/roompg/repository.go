@@ -24,7 +24,8 @@ var _ room.Repository = (*Repository)(nil)
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
 const (
-	roomColumns = `r.id, r.tenant_id, r.slug, r.name, r.topic, r.visibility, r.join_policy, r.created_at, r.updated_at`
+	roomColumns = `r.id, r.tenant_id, r.kind, coalesce(r.dm_key, ''), r.slug, r.name, r.topic, r.visibility, r.join_policy,
+		r.created_at, r.updated_at`
 
 	// me is the viewer's membership: $1 is the tenant and $2 the viewer.
 	viewFrom = ` FROM rooms r LEFT JOIN room_members me ON me.room_id = r.id AND me.kind = 'person' AND me.user_id = $2
@@ -41,7 +42,15 @@ const (
 )
 
 func roomFields(r *room.Room) []any {
-	return []any{&r.ID, &r.Tenant, &r.Slug, &r.Name, &r.Topic, &r.Visibility, &r.JoinPolicy, &r.CreatedAt, &r.UpdatedAt}
+	return []any{
+		&r.ID, &r.Tenant, &r.Kind, &r.DMKey, &r.Slug, &r.Name, &r.Topic, &r.Visibility, &r.JoinPolicy, &r.CreatedAt, &r.UpdatedAt,
+	}
+}
+
+func scanRoom(row pgx.CollectableRow) (room.Room, error) {
+	var r room.Room
+	err := row.Scan(roomFields(&r)...)
+	return r, err
 }
 
 func scanView(row pgx.CollectableRow) (room.View, error) {
@@ -95,8 +104,12 @@ func slugError(err error, slug, what string) error {
 // Create implements room.Repository.
 func (r *Repository) Create(ctx context.Context, x room.Room) error {
 	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO rooms
-		(id, tenant_id, slug, name, topic, visibility, join_policy, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		x.ID, x.Tenant, x.Slug, x.Name, x.Topic, string(x.Visibility), string(x.JoinPolicy), x.CreatedAt, x.UpdatedAt)
+		(id, tenant_id, kind, dm_key, slug, name, topic, visibility, join_policy, created_at, updated_at)
+		VALUES ($1,$2,$3,nullif($4, ''),$5,$6,$7,$8,$9,$10,$11)`,
+		x.ID, x.Tenant, string(x.Kind), x.DMKey, x.Slug, x.Name, x.Topic, string(x.Visibility), string(x.JoinPolicy), x.CreatedAt, x.UpdatedAt)
+	if violates(err, "rooms_dm_key") {
+		return errx.Conflict("the direct message already exists")
+	}
 	return slugError(err, x.Slug, "insert room")
 }
 
@@ -127,13 +140,21 @@ func found(tag pgconn.CommandTag, noun string) error {
 	return nil
 }
 
+const findRoom = `SELECT ` + roomColumns + ` FROM rooms r WHERE r.tenant_id = $1 AND `
+
 // Lock implements room.Repository.
 func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, id identity.RoomID) (room.Room, error) {
-	return one(ctx, r, func(row pgx.CollectableRow) (room.Room, error) {
-		var x room.Room
-		err := row.Scan(roomFields(&x)...)
-		return x, err
-	}, "room", `SELECT `+roomColumns+` FROM rooms r WHERE r.tenant_id = $1 AND r.id = $2 FOR UPDATE`, tenant, id)
+	return one(ctx, r, scanRoom, "room", findRoom+`r.id = $2 FOR UPDATE`, tenant, id)
+}
+
+// Find implements room.Repository.
+func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, id identity.RoomID) (room.Room, error) {
+	return one(ctx, r, scanRoom, "room", findRoom+`r.id = $2`, tenant, id)
+}
+
+// FindDM implements room.Repository.
+func (r *Repository) FindDM(ctx context.Context, tenant identity.TenantID, key string) (room.Room, error) {
+	return one(ctx, r, scanRoom, "direct message", findRoom+`r.dm_key = $2`, tenant, key)
 }
 
 // View implements room.Repository.
@@ -143,15 +164,17 @@ func (r *Repository) View(ctx context.Context, tenant identity.TenantID, viewer 
 
 // List implements room.Repository.
 func (r *Repository) List(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, filter room.Filter, page query.Pagination) (query.Paginated[room.View], error) {
-	const joined = ` AND ($3::boolean IS NULL OR (me.id IS NOT NULL) = $3::boolean)`
+	const matching = ` AND ($3::boolean IS NULL OR (me.id IS NOT NULL) = $3::boolean) AND r.kind = $4`
 	page = page.Normalize()
 	out := query.Paginated[room.View]{Page: query.Page{Limit: page.Limit, Offset: page.Offset}}
-	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*)`+viewFrom+joined, tenant, viewer, filter.Joined).Scan(&out.Page.Total); err != nil {
+	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*)`+viewFrom+matching,
+		tenant, viewer, filter.Joined, string(filter.Kind)).Scan(&out.Page.Total); err != nil {
 		return out, errx.Wrap(err, "count rooms", errx.TypeInternal)
 	}
 	var err error
-	out.Items, err = all(ctx, r, scanView, "list rooms", viewSelect+joined+` ORDER BY r.slug COLLATE "C" LIMIT $4 OFFSET $5`,
-		tenant, viewer, filter.Joined, page.Limit, page.Offset)
+	out.Items, err = all(ctx, r, scanView, "list rooms",
+		viewSelect+matching+` ORDER BY r.slug COLLATE "C", r.created_at DESC, r.id LIMIT $5 OFFSET $6`,
+		tenant, viewer, filter.Joined, string(filter.Kind), page.Limit, page.Offset)
 	return out, err
 }
 
@@ -184,7 +207,35 @@ func (r *Repository) FindPerson(ctx context.Context, tenant identity.TenantID, i
 	return one(ctx, r, scanMember, "member", memberSelect+` AND m.room_id = $2 AND m.kind = 'person' AND m.user_id = $3`, tenant, id, user)
 }
 
+// FindAgent implements room.Repository.
+func (r *Repository) FindAgent(ctx context.Context, tenant identity.TenantID, id identity.RoomID, workspace identity.WorkspaceID) (room.Member, error) {
+	return one(ctx, r, scanMember, "member", memberSelect+` AND m.room_id = $2 AND m.workspace_id = $3`, tenant, id, workspace)
+}
+
+// Shared implements room.Repository.
+func (r *Repository) Shared(ctx context.Context, tenant identity.TenantID, user identity.UserID, workspace identity.WorkspaceID) (room.Member, error) {
+	return one(ctx, r, scanMember, "member", memberSelect+` AND m.workspace_id = $3 AND EXISTS (
+		SELECT 1 FROM room_members me WHERE me.room_id = m.room_id AND me.kind = 'person' AND me.user_id = $2) LIMIT 1`,
+		tenant, user, workspace)
+}
+
+// MembershipsOf implements room.Repository.
+func (r *Repository) MembershipsOf(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]room.Member, error) {
+	return all(ctx, r, scanMember, "find memberships", memberSelect+` AND m.kind = 'person' AND m.user_id = $2`, tenant, user)
+}
+
+// PeopleIn implements room.Repository.
+func (r *Repository) PeopleIn(ctx context.Context, tenant identity.TenantID, id identity.RoomID, users []identity.UserID) ([]identity.UserID, error) {
+	return all(ctx, r, pgx.RowTo[identity.UserID], "find people", `SELECT user_id FROM room_members
+		WHERE tenant_id = $1 AND room_id = $2 AND kind = 'person' AND user_id = ANY($3::uuid[])`, tenant, id, identity.Strings(users))
+}
+
 const memberOrder = ` ORDER BY m.kind DESC, array_position(ARRAY['owner', 'admin', 'member', 'observer'], m.role), m.joined_at, m.id`
+
+// MembersOf implements room.Repository.
+func (r *Repository) MembersOf(ctx context.Context, tenant identity.TenantID, rooms []identity.RoomID) ([]room.Member, error) {
+	return all(ctx, r, scanMember, "find members", memberSelect+` AND m.room_id = ANY($2::uuid[])`+memberOrder, tenant, identity.Strings(rooms))
+}
 
 // AgentsOf implements room.Repository.
 func (r *Repository) AgentsOf(ctx context.Context, tenant identity.TenantID, id identity.RoomID, owner identity.UserID) ([]room.Member, error) {

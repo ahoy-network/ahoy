@@ -1,0 +1,329 @@
+// Package messagehttp exposes the message use cases over Fiber. The author is
+// always the person who calls: nobody can write as an agent through it.
+package messagehttp
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/httpx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/permission"
+	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/gofiber/fiber/v3"
+)
+
+// Handler serves the messages of /rooms/:id. It depends only on the
+// Commands/Queries ports.
+type Handler struct {
+	commands message.Commands
+	queries  message.Queries
+}
+
+// New builds the handler.
+func New(commands message.Commands, queries message.Queries) *Handler {
+	return &Handler{commands: commands, queries: queries}
+}
+
+// Register mounts the routes on an authenticated router (e.g. /api/v1).
+func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
+	r.Get("/unread", guard(permission.RoomRead), h.unread)
+	r.Put("/rooms/:id/read", guard(permission.RoomRead), h.markRead)
+	r.Get("/rooms/:id/messages", guard(permission.RoomRead), h.list)
+	r.Post("/rooms/:id/messages", guard(permission.MessageSend), h.post)
+	r.Get("/rooms/:id/messages/changes", guard(permission.RoomRead), h.changes)
+	r.Get("/rooms/:id/messages/:message", guard(permission.RoomRead), h.get)
+	r.Patch("/rooms/:id/messages/:message", guard(permission.MessageSend), h.edit)
+	r.Delete("/rooms/:id/messages/:message", guard(permission.MessageSend), h.delete)
+}
+
+// Author is the wire representation of who wrote a message.
+type Author struct {
+	Kind        string `json:"kind"`    // person or agent
+	UserID      string `json:"user_id"` // the person, or the agent's owner
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	Handle      string `json:"handle"`
+	Name        string `json:"name"`
+	Tool        string `json:"tool,omitempty"`
+}
+
+// Mention is the wire representation of someone called in a message.
+type Mention struct {
+	UserID      string `json:"user_id"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	Handle      string `json:"handle"` // as written in the body
+}
+
+// Message is the wire representation, as the caller sees it.
+type Message struct {
+	ID          string           `json:"id"`
+	RoomID      string           `json:"room_id"`
+	ThreadID    string           `json:"thread_id,omitempty"` // the message it replies to
+	Seq         int64            `json:"seq"`
+	Rev         int64            `json:"rev"`
+	Author      Author           `json:"author"`
+	Body        string           `json:"body"` // empty when deleted
+	Mentions    []Mention        `json:"mentions"`
+	ClientKey   string           `json:"client_key,omitempty"`
+	Replies     int              `json:"replies"`
+	LastReplyAt *time.Time       `json:"last_reply_at,omitempty"`
+	Actions     []message.Action `json:"actions"` // what the caller may do
+	CreatedAt   time.Time        `json:"created_at"`
+	EditedAt    *time.Time       `json:"edited_at,omitempty"`
+	DeletedAt   *time.Time       `json:"deleted_at,omitempty"`
+}
+
+// Page is where a list of messages is in the conversation.
+type Page struct {
+	More bool  `json:"more"` // older ones for a list, newer ones for changes
+	Rev  int64 `json:"rev"`  // ask for changes after it
+	Seq  int64 `json:"seq"`  // of the last message of the room, threads included
+}
+
+// List is the body of the routes that return messages.
+type List struct {
+	Items []Message `json:"items"`
+	Page  Page      `json:"page"`
+}
+
+// Unread is what the caller has not read in a room.
+type Unread struct {
+	RoomID   string `json:"room_id"`
+	Messages int    `json:"messages"`
+	Mentions int    `json:"mentions"`
+}
+
+// PostRequest is the body of POST /rooms/:id/messages.
+type PostRequest struct {
+	Body      string             `json:"body"`
+	ThreadID  identity.MessageID `json:"thread_id"`
+	ClientKey string             `json:"client_key"`
+}
+
+// EditRequest is the body of PATCH /rooms/:id/messages/:message.
+type EditRequest struct {
+	Body string `json:"body"`
+}
+
+// ReadRequest is the body of PUT /rooms/:id/read.
+type ReadRequest struct {
+	Seq int64 `json:"seq"`
+}
+
+func toWire(v message.View) Message {
+	out := Message{
+		ID: v.ID.String(), RoomID: v.Room.String(), Seq: v.Seq, Rev: v.Rev, Body: v.Body, Mentions: []Mention{}, ClientKey: v.ClientKey,
+		Author:  Author{Kind: string(room.KindPerson), UserID: v.Author.User.String(), Handle: v.By.Handle, Name: v.By.Name, Tool: v.Author.Tool},
+		Replies: v.Replies, LastReplyAt: v.LastReplyAt, Actions: v.Actions,
+		CreatedAt: v.CreatedAt, EditedAt: v.EditedAt, DeletedAt: v.DeletedAt,
+	}
+	if !v.Thread.IsZero() {
+		out.ThreadID = v.Thread.String()
+	}
+	if !v.Author.Workspace.IsZero() {
+		out.Author.Kind, out.Author.WorkspaceID = string(room.KindAgent), v.Author.Workspace.String()
+	}
+	for _, m := range v.Mentions {
+		w := Mention{UserID: m.User.String(), Handle: m.Handle}
+		if !m.Workspace.IsZero() {
+			w.WorkspaceID = m.Workspace.String()
+		}
+		out.Mentions = append(out.Mentions, w)
+	}
+	return out
+}
+
+func pageToWire(p message.Page) List {
+	out := List{Items: make([]Message, len(p.Items)), Page: Page{More: p.More, Rev: p.Rev, Seq: p.Seq}}
+	for i, v := range p.Items {
+		out.Items[i] = toWire(v)
+	}
+	return out
+}
+
+// place is who calls and the room in the path.
+type place struct {
+	tenant identity.TenantID
+	who    room.Participant
+	room   identity.RoomID
+}
+
+// target reads the place. A malformed id names nothing.
+func target(c fiber.Ctx) (place, error) {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return place{}, err
+	}
+	id, err := identity.ParseRoomID(c.Params("id"))
+	if err != nil {
+		return place{}, errx.NotFound("room not found")
+	}
+	return place{tenant: p.Tenant, who: room.Participant{User: p.User}, room: id}, nil
+}
+
+func messageTarget(c fiber.Ctx) (place, identity.MessageID, error) {
+	at, err := target(c)
+	if err != nil {
+		return at, identity.MessageID{}, err
+	}
+	id, err := identity.ParseMessageID(c.Params("message"))
+	if err != nil {
+		return at, id, errx.NotFound("message not found")
+	}
+	return at, id, nil
+}
+
+func bind(c fiber.Ctx, body any) error {
+	if err := c.Bind().JSON(body); err != nil {
+		return errx.Validation("request body must be valid JSON")
+	}
+	return nil
+}
+
+// number reads an optional query parameter; absent is zero.
+func number(c fiber.Ctx, name string) (int64, error) {
+	raw := c.Query(name)
+	if raw == "" {
+		return 0, nil
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || n < 0 {
+		return 0, errx.Validation(name + " must be an integer >= 0")
+	}
+	return n, nil
+}
+
+func (h *Handler) list(c fiber.Ctx) error {
+	at, err := target(c)
+	if err != nil {
+		return err
+	}
+	page, err := httpx.ParsePagination(c)
+	if err != nil {
+		return err
+	}
+	r := message.Range{Limit: page.Limit}
+	if r.Before, err = number(c, "before"); err != nil {
+		return err
+	}
+	if raw := c.Query("thread"); raw != "" {
+		if r.Thread, err = identity.ParseMessageID(raw); err != nil {
+			return errx.Validation("thread must be a message id")
+		}
+	}
+	res, err := h.queries.List(c.Context(), at.tenant, at.who, at.room, r)
+	if err != nil {
+		return err
+	}
+	return c.JSON(pageToWire(res))
+}
+
+func (h *Handler) changes(c fiber.Ctx) error {
+	at, err := target(c)
+	if err != nil {
+		return err
+	}
+	page, err := httpx.ParsePagination(c)
+	if err != nil {
+		return err
+	}
+	after, err := number(c, "after")
+	if err != nil {
+		return err
+	}
+	res, err := h.queries.Changes(c.Context(), at.tenant, at.who, at.room, after, page.Limit)
+	if err != nil {
+		return err
+	}
+	return c.JSON(pageToWire(res))
+}
+
+func (h *Handler) get(c fiber.Ctx) error {
+	at, id, err := messageTarget(c)
+	if err != nil {
+		return err
+	}
+	v, err := h.queries.Get(c.Context(), at.tenant, at.who, at.room, id)
+	if err != nil {
+		return err
+	}
+	return c.JSON(toWire(v))
+}
+
+func (h *Handler) post(c fiber.Ctx) error {
+	at, err := target(c)
+	if err != nil {
+		return err
+	}
+	var body PostRequest
+	if err := bind(c, &body); err != nil {
+		return err
+	}
+	v, err := h.commands.Post(c.Context(), at.tenant, at.who, at.room,
+		message.Post{Body: body.Body, Thread: body.ThreadID, ClientKey: body.ClientKey})
+	if err != nil {
+		return err
+	}
+	c.Set(fiber.HeaderLocation, "/api/v1/rooms/"+v.Room.String()+"/messages/"+v.ID.String())
+	return c.Status(fiber.StatusCreated).JSON(toWire(v))
+}
+
+func (h *Handler) edit(c fiber.Ctx) error {
+	at, id, err := messageTarget(c)
+	if err != nil {
+		return err
+	}
+	var body EditRequest
+	if err := bind(c, &body); err != nil {
+		return err
+	}
+	v, err := h.commands.Edit(c.Context(), at.tenant, at.who, at.room, id, message.Edit(body))
+	if err != nil {
+		return err
+	}
+	return c.JSON(toWire(v))
+}
+
+func (h *Handler) delete(c fiber.Ctx) error {
+	at, id, err := messageTarget(c)
+	if err != nil {
+		return err
+	}
+	if err := h.commands.Delete(c.Context(), at.tenant, at.who, at.room, id); err != nil {
+		return err
+	}
+	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func (h *Handler) markRead(c fiber.Ctx) error {
+	at, err := target(c)
+	if err != nil {
+		return err
+	}
+	var body ReadRequest
+	if err := bind(c, &body); err != nil {
+		return err
+	}
+	if err := h.commands.MarkRead(c.Context(), at.tenant, at.who.User, at.room, body.Seq); err != nil {
+		return err
+	}
+	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func (h *Handler) unread(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	found, err := h.queries.Unread(c.Context(), p.Tenant, p.User)
+	if err != nil {
+		return err
+	}
+	items := make([]Unread, len(found))
+	for i, u := range found {
+		items[i] = Unread{RoomID: u.Room.String(), Messages: u.Messages, Mentions: u.Mentions}
+	}
+	return c.JSON(fiber.Map{"items": items})
+}

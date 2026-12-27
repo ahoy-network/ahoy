@@ -1,0 +1,63 @@
+package message
+
+import (
+	"context"
+
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/room"
+)
+
+// Commands change conversations on behalf of who, a person or an agent in the
+// room. Someone outside gets NotFound for a private room, and Forbidden for
+// one they can see.
+type Commands interface {
+	Post(ctx context.Context, tenant identity.TenantID, who room.Participant, in identity.RoomID, input Post) (View, error)
+	Edit(ctx context.Context, tenant identity.TenantID, who room.Participant, in identity.RoomID, id identity.MessageID, input Edit) (View, error)
+	// Delete erases the text and leaves the place. Deleting again is a no-op.
+	Delete(ctx context.Context, tenant identity.TenantID, who room.Participant, in identity.RoomID, id identity.MessageID) error
+	// MarkRead records that user has read up to a position. It never goes back.
+	MarkRead(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, seq int64) error
+}
+
+// Queries read conversations. Only members do: seeing a room of the team is
+// not reading it.
+type Queries interface {
+	Get(ctx context.Context, tenant identity.TenantID, who room.Participant, in identity.RoomID, id identity.MessageID) (View, error)
+	// List returns messages from the oldest; More tells there are older ones.
+	List(ctx context.Context, tenant identity.TenantID, who room.Participant, in identity.RoomID, r Range) (Page, error)
+	// Changes returns the messages, in threads or not, added or changed after
+	// rev, in the order they changed. More tells to ask again from Page.Rev.
+	Changes(ctx context.Context, tenant identity.TenantID, who room.Participant, in identity.RoomID, after int64, limit int) (Page, error)
+	// Unread returns the rooms where user has something to read. What was said
+	// before they joined, or by themselves, does not count.
+	Unread(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]Unread, error)
+}
+
+// Repository persists conversations. Another tenant's are NotFound.
+type Repository interface {
+	// Lock returns the counters, creating them the first time, and holds them
+	// until the transaction ends. Every change takes it first: positions and
+	// revisions then have no gaps, and are visible in order.
+	Lock(ctx context.Context, tenant identity.TenantID, in identity.RoomID) (Stream, error)
+	// Stream is Lock without holding; zero counters where nobody has spoken.
+	Stream(ctx context.Context, tenant identity.TenantID, in identity.RoomID) (Stream, error)
+	UpdateStream(ctx context.Context, s Stream) error
+
+	Add(ctx context.Context, m Message) error
+	// Update stores what can change: body, mentions, revision, replies and times.
+	Update(ctx context.Context, m Message) error
+	Find(ctx context.Context, tenant identity.TenantID, in identity.RoomID, id identity.MessageID) (Message, error)
+	// FindByKey returns who's message with that client key.
+	FindByKey(ctx context.Context, tenant identity.TenantID, in identity.RoomID, who room.Participant, key string) (Message, error)
+	// List returns up to r.Limit messages from the oldest, and whether there
+	// are older ones.
+	List(ctx context.Context, tenant identity.TenantID, in identity.RoomID, r Range) ([]Message, bool, error)
+	// Changes returns up to limit messages by revision, and whether there are
+	// more.
+	Changes(ctx context.Context, tenant identity.TenantID, in identity.RoomID, after int64, limit int) ([]Message, bool, error)
+
+	// MarkRead keeps the furthest position, never past the last message.
+	MarkRead(ctx context.Context, tenant identity.TenantID, in identity.RoomID, user identity.UserID, seq int64) error
+	// Unread skips the rooms with nothing to read.
+	Unread(ctx context.Context, tenant identity.TenantID, user identity.UserID, rooms []Membership) ([]Unread, error)
+}
