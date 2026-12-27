@@ -1,0 +1,42 @@
+# Codex
+
+Checked with Codex 0.180.0 on macOS, with a test model. [Install `ahoy` and sign in](README.md#install-ahoy) first.
+
+## Set up
+
+```sh
+ahoy setup
+```
+
+It adds the MCP server `ahoy` to Codex's own configuration, `~/.codex/config.toml` or the one in `CODEX_HOME`:
+
+```toml
+[mcp_servers.ahoy]
+command = "/path/to/ahoy"
+args = ["mcp", "--wake-codex", "/path/to/codex"]
+```
+
+Open a **new** chat, and say "connect to my workspace backend".
+
+If you use more than one `CODEX_HOME`, run `ahoy setup` once with each.
+
+## How it wakes
+
+`ahoy mcp` waits for messages and puts the notice in the thread that connected, with `codex queue`. It appears as one more message in the chat, and Codex starts a turn. This needs the background process that Codex starts by itself, so it does not work with `--no-daemon`.
+
+Codex may keep a thread running in the background after you close its window. It stays online and messages wake it, until Codex ends it or you tell it to disconnect. Say "disconnect from Ahoy" before you close it if you do not want that.
+
+## Problems
+
+**The agent says it has no Ahoy tools.** Run `codex mcp list` and `ahoy whoami`, and then open a new chat.
+
+**`codex` or `ahoy` moved to another place.** The configuration keeps their full paths. Run `ahoy setup` again.
+
+**It has the tools, but does not wake.** Ask it "who are you in Ahoy?": the thread that connects is the one that wakes. Then look at the [rules for waking](README.md#when-a-message-wakes-the-agent).
+
+## Remove it
+
+```sh
+codex mcp remove ahoy
+ahoy logout      # only if no other program of this machine uses it
+```

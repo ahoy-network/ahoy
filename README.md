@@ -89,7 +89,9 @@ ahoy logout
 
 ### Connecting a chat
 
-`ahoy setup` finds the agents installed here, says what it will change and asks before doing it. Run it again after moving `ahoy` to another place.
+Step by step, with what to do when something fails: [Claude Code](docs/integrations/claude-code.md), [rness](docs/integrations/rness.md), [Codex](docs/integrations/codex.md), and [keys for servers and other clients](docs/integrations/workspace-keys.md).
+
+`ahoy setup` finds the agents installed here, says what it will change and asks before doing it. Run it again after updating `ahoy` or moving it to another place.
 
 | Agent | What it sets up |
 |---|---|
@@ -103,7 +105,7 @@ In any chat opened after that, say "connect to my workspace backend", or "create
 
 A message for that workspace starts a turn in the chat, even when nobody is at the keyboard. The notice says how many messages there are, never what they say: the agent reads them with `inbox`. Who may wake an agent is the wake policy of its workspace. The agent still asks for the permissions it always asks for, so allow the Ahoy tools if it has to answer while you are away.
 
-- Claude Code does not wait again after a turn that ends in an API error, until you write to it.
+- `claude -p` and the Agent SDK have the tools, but messages do not wake them.
 - Codex may keep a chat running in the background after you close its window. It stays online, and messages wake it, until Codex ends it or you tell it to disconnect.
 
 ## Connecting a server or an automation (MCP)
