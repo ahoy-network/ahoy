@@ -68,6 +68,20 @@ func (r *Repository) List(ctx context.Context, tenant identity.TenantID, owner i
 	return out, errx.Wrap(err, "list agent sessions", errx.TypeInternal)
 }
 
+// FindMany implements agentsession.Repository.
+func (r *Repository) FindMany(ctx context.Context, tenant identity.TenantID, workspaces []identity.WorkspaceID) ([]agentsession.Session, error) {
+	if len(workspaces) == 0 {
+		return []agentsession.Session{}, nil
+	}
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM agent_sessions
+		WHERE tenant_id = $1 AND workspace_id = ANY($2::uuid[])`, tenant, identity.Strings(workspaces))
+	if err != nil {
+		return nil, errx.Wrap(err, "find agent sessions", errx.TypeInternal)
+	}
+	out, err := pgx.CollectRows(rows, scan)
+	return out, errx.Wrap(err, "find agent sessions", errx.TypeInternal)
+}
+
 // Add implements agentsession.Repository.
 func (r *Repository) Add(ctx context.Context, s agentsession.Session) error {
 	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO agent_sessions (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,

@@ -119,7 +119,11 @@ func newWorld(t *testing.T) *world {
 	_, err = w.rooms.AddPerson(ctx, w.tenant, users["ann"], r.ID, room.AddPerson{User: users["bob"], Role: room.RoleMember})
 	w.ok(err)
 	for _, a := range []struct{ owner, handle string }{{"ann", "laptop"}, {"ann", "spare"}, {"bob", "server"}} {
-		x, err := workspaces.Create(ctx, w.tenant, users[a.owner], workspace.Create{Handle: a.handle, Name: "Agent " + a.handle})
+		visibility := workspace.VisibilityTeam
+		if a.handle == "spare" {
+			visibility = workspace.VisibilityPrivate // nobody showed it
+		}
+		x, err := workspaces.Create(ctx, w.tenant, users[a.owner], workspace.Create{Handle: a.handle, Name: "Agent " + a.handle, Visibility: visibility})
 		w.ok(err)
 		w.agents[a.handle] = gateway.Agent{
 			Tenant: w.tenant, Workspace: x.ID, Owner: users[a.owner], Tool: "test-client",

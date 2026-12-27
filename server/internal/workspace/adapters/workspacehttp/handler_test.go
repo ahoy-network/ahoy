@@ -97,7 +97,7 @@ func TestCreateListGet(t *testing.T) {
 		t.Fatalf("create: %d %v", res.StatusCode, body)
 	}
 	id, _ := body["id"].(string)
-	if id == "" || body["handle"] != "main" || body["visibility"] != "private" || body["owner_id"] != alice.String() {
+	if id == "" || body["handle"] != "main" || body["visibility"] != "team" || body["owner_id"] != alice.String() {
 		t.Fatalf("unexpected body %v", body)
 	}
 

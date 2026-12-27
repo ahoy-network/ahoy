@@ -25,6 +25,13 @@ type Queries interface {
 	// particular order. It is for other domains to name the agents they
 	// already show; the caller answers for who may see the result.
 	GetMany(ctx context.Context, tenant identity.TenantID, ids []identity.WorkspaceID) ([]Workspace, error)
+	// Directory lists the viewer's own workspaces and, of every other owner of
+	// the tenant, the ones visible to the team, ordered by owner and handle.
+	Directory(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, page query.Pagination) (query.Paginated[Workspace], error)
+	// GetVisible returns a workspace of any owner of the tenant when the team
+	// may see it, and NotFound otherwise. The caller answers for what it does
+	// with it.
+	GetVisible(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID) (Workspace, error)
 }
 
 // Repository is the persistence contract, used only by the service.
@@ -39,4 +46,9 @@ type Repository interface {
 	// Update stores everything but the handle and the creation time.
 	Update(ctx context.Context, workspace Workspace) error
 	List(ctx context.Context, tenant identity.TenantID, filter Filter, page query.Pagination) (query.Paginated[Workspace], error)
+	// ListVisible pages the viewer's own workspaces and the visible to the team
+	// of the other owners, ordered by owner and handle.
+	ListVisible(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, page query.Pagination) (query.Paginated[Workspace], error)
+	// FindVisible returns NotFound unless the workspace is visible to the team.
+	FindVisible(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID) (Workspace, error)
 }

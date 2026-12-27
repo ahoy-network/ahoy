@@ -211,10 +211,24 @@ func (s *Service) List(ctx context.Context, tenant identity.TenantID, owner iden
 	if err != nil {
 		return nil, err
 	}
+	return s.presence(there), nil
+}
+
+// Presence returns the sessions in the given workspaces and whether each is
+// alive.
+func (s *Service) Presence(ctx context.Context, tenant identity.TenantID, workspaces []identity.WorkspaceID) ([]agentsession.Presence, error) {
+	there, err := s.repo.FindMany(ctx, tenant, workspaces)
+	if err != nil {
+		return nil, err
+	}
+	return s.presence(there), nil
+}
+
+func (s *Service) presence(there []agentsession.Session) []agentsession.Presence {
 	now := s.now()
 	out := make([]agentsession.Presence, len(there))
 	for i, x := range there {
 		out[i] = agentsession.Presence{Session: x, Online: x.Online(now)}
 	}
-	return out, nil
+	return out
 }

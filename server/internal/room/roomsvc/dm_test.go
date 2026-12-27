@@ -8,6 +8,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
 	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
 )
 
 func handles(v room.View) []string {
@@ -79,6 +80,36 @@ func TestDMWithAnAgent(t *testing.T) {
 	}
 	if _, err := w.svc.Get(ctx, w.tenant, member, theirs.ID); err != nil {
 		t.Fatalf("the agent's owner reads what is said to it: %v", err)
+	}
+}
+
+func TestDMWithAnAgentVisibleToTheTeam(t *testing.T) {
+	w := newWorld(t, platformoss.UnlimitedPlans{}, everyone...)
+	member, owner := w.users["member"], w.users["owner"]
+	for _, v := range []workspace.Visibility{workspace.VisibilityTeam, workspace.VisibilityPublic} {
+		bot := w.workspace("member", v)
+		theirs, err := w.svc.OpenDM(ctx, w.tenant, owner, room.OpenDM{Workspace: bot})
+		w.ok(err)
+		if theirs.People != 2 || theirs.Agents != 1 {
+			t.Fatalf("%s: %+v", v, theirs)
+		}
+		if _, err := w.svc.Get(ctx, w.tenant, member, theirs.ID); err != nil {
+			t.Fatalf("%s: the agent's owner reads what is said to it: %v", v, err)
+		}
+		again, err := w.svc.OpenDM(ctx, w.tenant, owner, room.OpenDM{Workspace: bot})
+		w.ok(err)
+		if again.ID != theirs.ID {
+			t.Fatalf("%s: two conversations with the same agent", v)
+		}
+		as := room.Participant{User: owner, Workspace: w.agent("owner")}
+		if _, err := w.svc.OpenDMAsAgent(ctx, w.tenant, as, room.OpenDM{Workspace: bot}); err != nil {
+			t.Fatalf("%s: an agent reaches an agent visible to the team: %v", v, err)
+		}
+	}
+	for _, v := range []workspace.Visibility{workspace.VisibilityPrivate, workspace.VisibilityContacts} {
+		if _, err := w.svc.OpenDM(ctx, w.tenant, owner, room.OpenDM{Workspace: w.workspace("member", v)}); code(err) != "NOT_FOUND" {
+			t.Fatalf("%s: %v", v, err)
+		}
 	}
 }
 

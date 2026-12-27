@@ -59,7 +59,7 @@ func TestCreateDefaultsAndTrims(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w.Visibility != workspace.VisibilityPrivate || w.Name != "Main" || w.Description != "hi" {
+	if w.Visibility != workspace.VisibilityTeam || w.Name != "Main" || w.Description != "hi" {
 		t.Fatalf("defaults not applied: %+v", w)
 	}
 	if w.Tenant != tenant || w.Owner != alice || w.ID.IsZero() || !w.CreatedAt.Equal(clock()) {
@@ -160,6 +160,56 @@ func TestUpdateChangesOnlyWhatIsSentAndPublishesIt(t *testing.T) {
 		var ex *errx.Error
 		if !errors.As(err, &ex) || ex.Type != call.want {
 			t.Errorf("%s: want %s, got %v", what, call.want, err)
+		}
+	}
+}
+
+func TestVisibilityChangesArePublished(t *testing.T) {
+	rec := &eventtest.Recorder{}
+	svc := workspacesvc.New(workspacemem.New(), platformoss.UnlimitedPlans{}, txn.Inline{}, rec).WithClock(clock)
+	w, err := svc.Create(ctx, tenant, alice, workspace.Create{Handle: "main", Name: "Main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	private := workspace.VisibilityPrivate
+	got, err := svc.Update(ctx, tenant, alice, w.ID, workspace.Update{Visibility: &private})
+	if err != nil || got.Visibility != private {
+		t.Fatalf("updated: %+v %v", got, err)
+	}
+	if ev := rec.Events(); len(ev) != 2 || ev[1].Type != workspace.EventUpdated || ev[1].Summary == "" {
+		t.Fatalf("events: %+v", ev)
+	}
+}
+
+func TestDirectoryAndGetVisible(t *testing.T) {
+	svc, _ := newService()
+	create := func(owner identity.UserID, handle string, v workspace.Visibility) workspace.Workspace {
+		w, err := svc.Create(ctx, tenant, owner, workspace.Create{Handle: handle, Name: handle, Visibility: v})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	mine := create(alice, "mine", workspace.VisibilityPrivate)
+	shared := create(bob, "shared", "")
+	hidden := create(bob, "hidden", workspace.VisibilityPrivate)
+
+	page, err := svc.Directory(ctx, tenant, alice, query.Pagination{})
+	if err != nil || len(page.Items) != 2 || page.Page.Limit != query.DefaultLimit {
+		t.Fatalf("directory: %+v %v", page, err)
+	}
+	for _, w := range page.Items {
+		if w.ID == hidden.ID {
+			t.Fatalf("a private workspace of someone else is listed: %+v", w)
+		}
+	}
+	if got, err := svc.GetVisible(ctx, tenant, shared.ID); err != nil || got.ID != shared.ID {
+		t.Fatalf("visible: %+v %v", got, err)
+	}
+	for what, id := range map[string]identity.WorkspaceID{"private": hidden.ID, "own private": mine.ID, "unknown": identity.NewWorkspaceID()} {
+		var ex *errx.Error
+		if _, err := svc.GetVisible(ctx, tenant, id); !errors.As(err, &ex) || ex.Type != errx.TypeNotFound {
+			t.Errorf("%s: want NotFound, got %v", what, err)
 		}
 	}
 }

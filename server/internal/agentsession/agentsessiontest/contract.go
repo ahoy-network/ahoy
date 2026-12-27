@@ -144,6 +144,31 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 		same(t, got[1], first)
 	})
 
+	t.Run("finds the sessions of some workspaces, whoever owns them", func(t *testing.T) {
+		r := setup(t)
+		mine := add(t, r, in(backend, onMachine(), t0))
+		theirs := add(t, r, in(server, onKey(), t0))
+		add(t, r, in(laptop, onMachine(), t0))
+		add(t, r, in(abroad, onMachine(), t0))
+		got, err := r.FindMany(ctx, tenantA, []identity.WorkspaceID{backend.ID, server.ID, abroad.ID, identity.NewWorkspaceID()})
+		if err != nil || len(got) != 2 {
+			t.Fatalf("find many: %+v %v", got, err)
+		}
+		for _, x := range got {
+			switch x.Workspace {
+			case mine.Workspace:
+				same(t, x, mine)
+			case theirs.Workspace:
+				same(t, x, theirs)
+			default:
+				t.Fatalf("unexpected %+v", x)
+			}
+		}
+		if got, err := r.FindMany(ctx, tenantA, nil); err != nil || got == nil || len(got) != 0 {
+			t.Fatalf("no workspaces: %+v %v", got, err)
+		}
+	})
+
 	t.Run("the expiry only moves forward", func(t *testing.T) {
 		r := setup(t)
 		s := add(t, r, in(backend, onMachine(), t0))

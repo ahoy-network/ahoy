@@ -70,6 +70,9 @@ func TestAPersonSeesOnlyTheirOwnSessions(t *testing.T) {
 	if len(got.Items) != 1 || got.Items[0].WorkspaceID != w.ID.String() || !got.Items[0].Online || got.Items[0].Tool != "claude-code" {
 		t.Fatalf("ann sees %s", raw)
 	}
+	if got.Items[0].Via != "machine" || got.Items[0].LastSeenAt.IsZero() || !got.Items[0].LastSeenAt.Equal(got.Items[0].AttachedAt) {
+		t.Fatalf("how ann sees it: %s", raw)
+	}
 	if strings.Contains(raw, ref.ID.String()) {
 		t.Fatalf("the id of the session is told: %s", raw)
 	}

@@ -138,3 +138,47 @@ func (r *Repository) List(ctx context.Context, tenant identity.TenantID, f works
 	out.Page.Limit, out.Page.Offset = page.Limit, page.Offset
 	return out, nil
 }
+
+// visibleToTeam is the visibilities the whole team may see.
+const visibleToTeam = `('team', 'public')`
+
+// ListVisible implements workspace.Repository.
+func (r *Repository) ListVisible(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, page query.Pagination) (query.Paginated[workspace.Workspace], error) {
+	page = page.Normalize()
+	out := query.Paginated[workspace.Workspace]{Items: []workspace.Workspace{}}
+	where := `tenant_id = $1 AND (owner_id = $2 OR visibility IN ` + visibleToTeam + `)`
+	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*) FROM workspaces WHERE `+where, tenant, viewer).Scan(&out.Page.Total); err != nil {
+		return out, errx.Wrap(err, "count workspaces", errx.TypeInternal)
+	}
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM workspaces WHERE `+where+
+		` ORDER BY owner_id, handle COLLATE "C" LIMIT $3 OFFSET $4`, tenant, viewer, page.Limit, page.Offset)
+	if err != nil {
+		return out, errx.Wrap(err, "list workspaces", errx.TypeInternal)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		w, err := scan(rows)
+		if err != nil {
+			return out, errx.Wrap(err, "scan workspace", errx.TypeInternal)
+		}
+		out.Items = append(out.Items, w)
+	}
+	if err := rows.Err(); err != nil {
+		return out, errx.Wrap(err, "list workspaces", errx.TypeInternal)
+	}
+	out.Page.Limit, out.Page.Offset = page.Limit, page.Offset
+	return out, nil
+}
+
+// FindVisible implements workspace.Repository.
+func (r *Repository) FindVisible(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID) (workspace.Workspace, error) {
+	w, err := scan(database.Q(ctx, r.pool).QueryRow(ctx,
+		`SELECT `+columns+` FROM workspaces WHERE tenant_id = $1 AND id = $2 AND visibility IN `+visibleToTeam, tenant, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return workspace.Workspace{}, errx.NotFound("workspace not found")
+	}
+	if err != nil {
+		return workspace.Workspace{}, errx.Wrap(err, "find workspace", errx.TypeInternal)
+	}
+	return w, nil
+}

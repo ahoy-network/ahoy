@@ -28,6 +28,8 @@ type Session struct {
 	Tool        string    `json:"tool"`
 	Online      bool      `json:"online"`
 	AttachedAt  time.Time `json:"attached_at"`
+	LastSeenAt  time.Time `json:"last_seen_at"`
+	Via         string    `json:"via"` // "machine" or "key"
 }
 
 // List is the body of GET /agent-sessions: one per workspace at most, so it has no
@@ -47,7 +49,7 @@ func (h *Handler) list(c fiber.Ctx) error {
 	}
 	out := List{Items: make([]Session, len(there))}
 	for i, s := range there {
-		out.Items[i] = Session{WorkspaceID: s.Workspace.String(), Tool: s.Tool, Online: s.Online, AttachedAt: s.AttachedAt}
+		out.Items[i] = Session{WorkspaceID: s.Workspace.String(), Tool: s.Tool, Online: s.Online, AttachedAt: s.AttachedAt, LastSeenAt: s.LastSeen(), Via: s.Via()}
 	}
 	return c.JSON(out)
 }

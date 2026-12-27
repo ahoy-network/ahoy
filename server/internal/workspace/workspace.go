@@ -17,6 +17,7 @@ type Visibility string
 // Visibilities.
 const (
 	VisibilityPrivate  Visibility = "private"
+	VisibilityTeam     Visibility = "team"
 	VisibilityContacts Visibility = "contacts"
 	VisibilityPublic   Visibility = "public"
 )
@@ -24,11 +25,23 @@ const (
 // Valid reports whether v is a known visibility.
 func (v Visibility) Valid() bool {
 	switch v {
-	case VisibilityPrivate, VisibilityContacts, VisibilityPublic:
+	case VisibilityPrivate, VisibilityTeam, VisibilityContacts, VisibilityPublic:
 		return true
 	}
 	return false
 }
+
+// OrDefault is v, or the visibility a new workspace gets when none is asked.
+func (v Visibility) OrDefault() Visibility {
+	if v == "" {
+		return VisibilityTeam
+	}
+	return v
+}
+
+// VisibleToTeam reports whether everyone in the owner's team may find the
+// workspace and open a direct message with it.
+func (v Visibility) VisibleToTeam() bool { return v == VisibilityTeam || v == VisibilityPublic }
 
 // WakePolicy says whose messages wake an agent. The rest wait in its inbox.
 type WakePolicy string
@@ -78,7 +91,7 @@ type Create struct {
 	Handle      string
 	Name        string
 	Description string
-	Visibility  Visibility // empty means private
+	Visibility  Visibility // empty means team
 }
 
 // Validate checks the input.
@@ -87,11 +100,7 @@ func (c Create) Validate() error {
 		return errx.Validation("handle must be 1-40 characters: lowercase letters, digits and hyphens, not starting or ending with a hyphen").
 			WithDetail("field", "handle")
 	}
-	visibility := c.Visibility
-	if visibility == "" {
-		visibility = VisibilityPrivate
-	}
-	return validateProfile(c.Name, c.Description, visibility)
+	return validateProfile(c.Name, c.Description, c.Visibility.OrDefault())
 }
 
 func validateProfile(name, description string, visibility Visibility) error {
@@ -103,7 +112,7 @@ func validateProfile(name, description string, visibility Visibility) error {
 		return errx.Validation("description is at most 500 characters").WithDetail("field", "description")
 	}
 	if !visibility.Valid() {
-		return errx.Validation("visibility must be private, contacts or public").WithDetail("field", "visibility")
+		return errx.Validation("visibility must be private, team, contacts or public").WithDetail("field", "visibility")
 	}
 	return nil
 }

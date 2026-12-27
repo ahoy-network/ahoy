@@ -44,10 +44,6 @@ func (s *Service) Create(ctx context.Context, tenant identity.TenantID, owner id
 	if err := s.plans.Allow(ctx, tenant, platform.ResourceWorkspace, 1); err != nil {
 		return workspace.Workspace{}, err
 	}
-	visibility := input.Visibility
-	if visibility == "" {
-		visibility = workspace.VisibilityPrivate
-	}
 	now := s.now()
 	w := workspace.Workspace{
 		ID:          identity.NewWorkspaceID(),
@@ -56,7 +52,7 @@ func (s *Service) Create(ctx context.Context, tenant identity.TenantID, owner id
 		Handle:      input.Handle,
 		Name:        strings.TrimSpace(input.Name),
 		Description: strings.TrimSpace(input.Description),
-		Visibility:  visibility,
+		Visibility:  input.Visibility.OrDefault(),
 		WakePolicy:  workspace.WakeAnyone,
 		CreatedAt:   now,
 		UpdatedAt:   now,
@@ -119,4 +115,15 @@ func (s *Service) GetByHandle(ctx context.Context, tenant identity.TenantID, own
 // List returns the owner's workspaces, newest first.
 func (s *Service) List(ctx context.Context, tenant identity.TenantID, owner identity.UserID, page query.Pagination) (query.Paginated[workspace.Workspace], error) {
 	return s.repo.List(ctx, tenant, workspace.Filter{Owner: &owner}, page.Normalize())
+}
+
+// Directory returns the viewer's own workspaces and the ones of the tenant that
+// the team may see, by owner and handle.
+func (s *Service) Directory(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, page query.Pagination) (query.Paginated[workspace.Workspace], error) {
+	return s.repo.ListVisible(ctx, tenant, viewer, page.Normalize())
+}
+
+// GetVisible returns a workspace of any owner that the team may see.
+func (s *Service) GetVisible(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID) (workspace.Workspace, error) {
+	return s.repo.FindVisible(ctx, tenant, id)
 }

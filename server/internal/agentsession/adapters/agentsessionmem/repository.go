@@ -61,6 +61,19 @@ func (r *Repository) List(_ context.Context, tenant identity.TenantID, owner ide
 	return out, nil
 }
 
+// FindMany implements agentsession.Repository.
+func (r *Repository) FindMany(_ context.Context, tenant identity.TenantID, workspaces []identity.WorkspaceID) ([]agentsession.Session, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []agentsession.Session{}
+	for _, x := range r.rows {
+		if x.Tenant == tenant && slices.Contains(workspaces, x.Workspace) {
+			out = append(out, x)
+		}
+	}
+	return out, nil
+}
+
 // Add implements agentsession.Repository.
 func (r *Repository) Add(_ context.Context, s agentsession.Session) error {
 	r.mu.Lock()

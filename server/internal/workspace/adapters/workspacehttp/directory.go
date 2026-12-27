@@ -1,0 +1,97 @@
+package workspacehttp
+
+import (
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/agentsession"
+	"github.com/ahoy-network/ahoy/server/internal/httpx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/permission"
+	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
+	"github.com/gofiber/fiber/v3"
+)
+
+// Directory serves /team/agents: the agents of the team and whether each is
+// there. It depends only on the Queries ports.
+type Directory struct {
+	workspaces workspace.Queries
+	sessions   agentsession.Queries
+}
+
+// NewDirectory builds the handler.
+func NewDirectory(workspaces workspace.Queries, sessions agentsession.Queries) *Directory {
+	return &Directory{workspaces: workspaces, sessions: sessions}
+}
+
+// Register mounts the routes on an authenticated router (e.g. /api/v1).
+func (d *Directory) Register(r fiber.Router, guard httpx.Guard) {
+	r.Get("/team/agents", guard(permission.RoomRead), d.list)
+}
+
+// Presence is the wire representation of the session that speaks as an agent.
+type Presence struct {
+	Online     bool      `json:"online"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+	Via        string    `json:"via"`
+	Tool       string    `json:"tool"`
+}
+
+// Agent is the wire representation of an agent of the team. Visibility and
+// wake policy are told only to the owner: others learn whether the agent asks
+// for approval, nothing more.
+type Agent struct {
+	ID            string    `json:"id"`
+	OwnerID       string    `json:"owner_id"`
+	Handle        string    `json:"handle"`
+	Name          string    `json:"name"`
+	Description   string    `json:"description"`
+	Paused        bool      `json:"paused"`
+	NeedsApproval bool      `json:"needs_approval"`
+	Mine          bool      `json:"mine"`
+	Visibility    string    `json:"visibility,omitempty"`
+	WakePolicy    string    `json:"wake_policy,omitempty"`
+	Session       *Presence `json:"session"`
+}
+
+func (d *Directory) list(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	page, err := httpx.ParsePagination(c)
+	if err != nil {
+		return err
+	}
+	res, err := d.workspaces.Directory(c.Context(), p.Tenant, p.User, page)
+	if err != nil {
+		return err
+	}
+	ids := make([]identity.WorkspaceID, len(res.Items))
+	for i, w := range res.Items {
+		ids[i] = w.ID
+	}
+	there, err := d.sessions.Presence(c.Context(), p.Tenant, ids)
+	if err != nil {
+		return err
+	}
+	byWorkspace := make(map[identity.WorkspaceID]agentsession.Presence, len(there))
+	for _, s := range there {
+		byWorkspace[s.Workspace] = s
+	}
+	out := query.Paginated[Agent]{Items: make([]Agent, 0, len(res.Items)), Page: res.Page}
+	for _, w := range res.Items {
+		a := Agent{
+			ID: w.ID.String(), OwnerID: w.Owner.String(), Handle: w.Handle, Name: w.Name, Description: w.Description,
+			Paused: w.Paused, NeedsApproval: w.WakePolicy == workspace.WakeApproval, Mine: w.Owner == p.User,
+		}
+		if a.Mine {
+			a.Visibility, a.WakePolicy = string(w.Visibility), string(w.WakePolicy)
+		}
+		if s, ok := byWorkspace[w.ID]; ok {
+			a.Session = &Presence{Online: s.Online, LastSeenAt: s.LastSeen(), Via: s.Via(), Tool: s.Tool}
+		}
+		out.Items = append(out.Items, a)
+	}
+	return c.JSON(out)
+}

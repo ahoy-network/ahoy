@@ -28,6 +28,9 @@ type Queries interface {
 	// List returns the sessions in the owner's workspaces, one per workspace at
 	// most.
 	List(ctx context.Context, tenant identity.TenantID, owner identity.UserID) ([]Presence, error)
+	// Presence returns the sessions in the given workspaces, whoever owns them,
+	// in no particular order. The caller answers for who may see the result.
+	Presence(ctx context.Context, tenant identity.TenantID, workspaces []identity.WorkspaceID) ([]Presence, error)
 }
 
 // Repository persists attached sessions.
@@ -39,6 +42,9 @@ type Repository interface {
 	Find(ctx context.Context, tenant identity.TenantID, ref Ref) (Session, error)
 	// List returns the owner's sessions, the latest attached first.
 	List(ctx context.Context, tenant identity.TenantID, owner identity.UserID) ([]Session, error)
+	// FindMany returns the sessions in the given workspaces, whoever owns them,
+	// in no particular order.
+	FindMany(ctx context.Context, tenant identity.TenantID, workspaces []identity.WorkspaceID) ([]Session, error)
 	// Add returns Conflict when the workspace or the session is taken.
 	Add(ctx context.Context, session Session) error
 	// Remove takes the session out; one that is not there changes nothing.

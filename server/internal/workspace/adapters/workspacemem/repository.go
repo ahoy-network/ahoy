@@ -139,3 +139,47 @@ func (r *Repository) List(_ context.Context, tenant identity.TenantID, f workspa
 	}
 	return out, nil
 }
+
+// ListVisible implements workspace.Repository.
+func (r *Repository) ListVisible(_ context.Context, tenant identity.TenantID, viewer identity.UserID, page query.Pagination) (query.Paginated[workspace.Workspace], error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := query.Paginated[workspace.Workspace]{Items: []workspace.Workspace{}}
+	if r.Err != nil {
+		return out, r.Err
+	}
+	page = page.Normalize()
+	var match []workspace.Workspace
+	for _, x := range r.rows {
+		if x.Tenant == tenant && (x.Owner == viewer || x.Visibility.VisibleToTeam()) {
+			match = append(match, x)
+		}
+	}
+	sort.SliceStable(match, func(i, j int) bool {
+		if a, b := match[i].Owner.String(), match[j].Owner.String(); a != b {
+			return a < b
+		}
+		return match[i].Handle < match[j].Handle
+	})
+	out.Page = query.Page{Total: len(match), Limit: page.Limit, Offset: page.Offset}
+	if page.Offset < len(match) {
+		end := min(page.Offset+page.Limit, len(match))
+		out.Items = append(out.Items, match[page.Offset:end]...)
+	}
+	return out, nil
+}
+
+// FindVisible implements workspace.Repository.
+func (r *Repository) FindVisible(_ context.Context, tenant identity.TenantID, id identity.WorkspaceID) (workspace.Workspace, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Err != nil {
+		return workspace.Workspace{}, r.Err
+	}
+	for _, x := range r.rows {
+		if x.Tenant == tenant && x.ID == id && x.Visibility.VisibleToTeam() {
+			return x, nil
+		}
+	}
+	return workspace.Workspace{}, errx.NotFound("workspace not found")
+}

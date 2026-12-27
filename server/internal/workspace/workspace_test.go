@@ -51,12 +51,26 @@ func TestCreateValidate(t *testing.T) {
 }
 
 func TestVisibilityValid(t *testing.T) {
-	for _, v := range []workspace.Visibility{workspace.VisibilityPrivate, workspace.VisibilityContacts, workspace.VisibilityPublic} {
+	for _, v := range []workspace.Visibility{workspace.VisibilityPrivate, workspace.VisibilityTeam, workspace.VisibilityContacts, workspace.VisibilityPublic} {
 		if !v.Valid() {
 			t.Errorf("%q should be valid", v)
 		}
 	}
 	if workspace.Visibility("").Valid() || workspace.Visibility("x").Valid() {
 		t.Error("empty and unknown must be invalid")
+	}
+}
+
+func TestVisibleToTeam(t *testing.T) {
+	for v, want := range map[workspace.Visibility]bool{
+		workspace.VisibilityTeam: true, workspace.VisibilityPublic: true,
+		workspace.VisibilityPrivate: false, workspace.VisibilityContacts: false, "": false,
+	} {
+		if v.VisibleToTeam() != want {
+			t.Errorf("%q: want %v", v, want)
+		}
+	}
+	if workspace.Visibility("").OrDefault() != workspace.VisibilityTeam || workspace.VisibilityPrivate.OrDefault() != workspace.VisibilityPrivate {
+		t.Error("a new workspace is visible to the team unless asked otherwise")
 	}
 }

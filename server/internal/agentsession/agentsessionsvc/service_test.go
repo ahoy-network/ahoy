@@ -252,3 +252,29 @@ func TestARevokedCredentialTakesItsSessionsOutAndNoOthers(t *testing.T) {
 		t.Fatalf("no credential: %v", err)
 	}
 }
+
+func TestPresenceOfSomeWorkspacesWhoeverOwnsThem(t *testing.T) {
+	f := newFixture(t)
+	f.attach(f.chat(), f.backend)
+	theirs, err := f.svc.Attach(ctx, f.tenant, f.bob, agentsession.Attach{
+		Ref:       agentsession.Ref{ID: identity.NewAgentSessionID(), Credential: agentsession.Credential{Key: identity.NewWorkspaceKeyID()}},
+		Workspace: f.foreign, Tool: "codex",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.svc.Presence(ctx, f.tenant, []identity.WorkspaceID{f.foreign, f.laptop})
+	if err != nil || len(got) != 1 || got[0].Workspace != f.foreign || !got[0].Online {
+		t.Fatalf("presence: %+v %v", got, err)
+	}
+	if got[0].Via() != "key" || got[0].Tool != "codex" || !got[0].LastSeen().Equal(f.now) {
+		t.Fatalf("how it was seen: via %s, tool %s, last seen %v", got[0].Via(), got[0].Tool, got[0].LastSeen())
+	}
+	f.now = f.now.Add(time.Hour)
+	if got, err := f.svc.Presence(ctx, f.tenant, []identity.WorkspaceID{theirs.Session.Workspace}); err != nil || len(got) != 1 || got[0].Online || !got[0].LastSeen().Equal(f.now.Add(-time.Hour)) {
+		t.Fatalf("a silent one stays, offline, with when it was last seen: %+v %v", got, err)
+	}
+	if got, err := f.svc.Presence(ctx, identity.NewTenantID(), []identity.WorkspaceID{f.foreign}); err != nil || len(got) != 0 {
+		t.Fatalf("another tenant: %+v %v", got, err)
+	}
+}

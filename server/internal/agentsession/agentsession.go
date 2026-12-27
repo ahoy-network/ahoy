@@ -66,7 +66,19 @@ type Session struct {
 // stays attached: it is back as soon as it says something.
 func (s Session) Online(now time.Time) bool { return now.Before(s.ExpiresAt) }
 
-// Presence is a session as its owner sees it.
+// Via names what a session was opened with: "machine" or "key".
+func (r Ref) Via() string {
+	if r.Credential.Key.IsZero() {
+		return "machine"
+	}
+	return "key"
+}
+
+// LastSeen is when the session last gave a sign of life: its expiry less the
+// lease it was given.
+func (s Session) LastSeen() time.Time { return s.ExpiresAt.Add(-s.Lease()) }
+
+// Presence is a session as seen by whoever asks about the workspace.
 type Presence struct {
 	Session
 	Online bool

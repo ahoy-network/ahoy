@@ -152,6 +152,60 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) workspace.Re
 		}
 	})
 
+	t.Run("the team sees its own and the visible ones, by owner and handle", func(t *testing.T) {
+		r := newRepo(t)
+		mine := sample(tenantA, alice, "z-private", t0)
+		team, public := sample(tenantA, bob, "b-team", t0), sample(tenantA, bob, "a-public", t0)
+		team.Visibility, public.Visibility = workspace.VisibilityTeam, workspace.VisibilityPublic
+		hidden, contacts := sample(tenantA, bob, "hidden", t0), sample(tenantA, bob, "contacts", t0)
+		contacts.Visibility = workspace.VisibilityContacts
+		foreign := sample(tenantB, bob, "foreign", t0)
+		foreign.Visibility = workspace.VisibilityTeam
+		for _, w := range []workspace.Workspace{mine, team, public, hidden, contacts, foreign} {
+			if err := r.Create(ctx, w); err != nil {
+				t.Fatal(err)
+			}
+		}
+		page, err := r.ListVisible(ctx, tenantA, alice, query.Pagination{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]bool{}
+		for _, w := range page.Items {
+			got[w.Handle] = true
+		}
+		if page.Page.Total != 3 || len(page.Items) != 3 || !got["z-private"] || !got["b-team"] || !got["a-public"] {
+			t.Fatalf("want own, team and public of the tenant, got %+v", page)
+		}
+		var bobs []string
+		for _, w := range page.Items {
+			if w.Owner == bob {
+				bobs = append(bobs, w.Handle)
+			}
+		}
+		if len(bobs) != 2 || bobs[0] != "a-public" || bobs[1] != "b-team" {
+			t.Fatalf("an owner's are by handle, got %v", bobs)
+		}
+		if first, err := r.ListVisible(ctx, tenantA, alice, query.Pagination{Limit: 1, Offset: 2}); err != nil || len(first.Items) != 1 || first.Page.Total != 3 {
+			t.Fatalf("paginated: %+v %v", first, err)
+		}
+
+		if w, err := r.FindVisible(ctx, tenantA, team.ID); err != nil || w.ID != team.ID || w.Owner != bob {
+			t.Fatalf("team: %+v %v", w, err)
+		}
+		if _, err := r.FindVisible(ctx, tenantA, public.ID); err != nil {
+			t.Fatalf("public: %v", err)
+		}
+		for _, w := range []workspace.Workspace{hidden, contacts, mine} {
+			if _, err := r.FindVisible(ctx, tenantA, w.ID); code(err) != errx.TypeNotFound {
+				t.Errorf("%s: want NotFound, got %v", w.Handle, err)
+			}
+		}
+		if _, err := r.FindVisible(ctx, tenantB, team.ID); code(err) != errx.TypeNotFound {
+			t.Fatalf("other tenant: want NotFound, got %v", err)
+		}
+	})
+
 	t.Run("update is scoped and keeps the handle", func(t *testing.T) {
 		r := newRepo(t)
 		w := sample(tenantA, alice, "main", t0)

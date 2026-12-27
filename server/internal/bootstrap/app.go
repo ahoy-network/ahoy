@@ -42,6 +42,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/server"
 	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamhttp"
 	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamiamkit"
+	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacehttp"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacemodule"
 	"github.com/ahoy-network/ahoy/server/internal/workspacekey/workspacekeymodule"
 	"github.com/gofiber/fiber/v3"
@@ -328,7 +329,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 
 	app := server.New(server.Deps{
 		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version, Agents: gatewayMod.MCP.Handle(),
-		Domains: []server.Registrar{wsMod.HTTP, personMod.HTTP, roomMod.HTTP, messageMod.HTTP, inboxMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, sessionMod.HTTP, liveMod.HTTP},
+		Domains: []server.Registrar{wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries), personMod.HTTP, roomMod.HTTP, messageMod.HTTP, inboxMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, sessionMod.HTTP, liveMod.HTTP},
 		Public:  []server.PublicRegistrar{teamhttp.New(directory), machineMod.HTTP},
 	})
 	ok = true

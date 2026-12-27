@@ -78,9 +78,14 @@ func (w *world) ok(err error) {
 	}
 }
 
+// agent creates a private workspace: only whoever shares a room with it reaches it.
 func (w *world) agent(owner string) identity.WorkspaceID {
+	return w.workspace(owner, workspace.VisibilityPrivate)
+}
+
+func (w *world) workspace(owner string, v workspace.Visibility) identity.WorkspaceID {
 	w.t.Helper()
-	ws, err := w.workspaces.Create(ctx, w.tenant, w.users[owner], workspace.Create{Handle: "bot-" + identity.NewEventID().String()[:8], Name: "Bot"})
+	ws, err := w.workspaces.Create(ctx, w.tenant, w.users[owner], workspace.Create{Handle: "bot-" + identity.NewEventID().String()[:8], Name: "Bot", Visibility: v})
 	w.ok(err)
 	return ws.ID
 }

@@ -56,6 +56,11 @@ Two checks, both required: the team permission from the token (the route's guard
 - iamkit is asked outside the transaction. What it was asked to create is withdrawn if the transaction then fails.
 - A team administrator handles a room only when its owner is not in the team *now*. Any other room is `NotFound` to them, and they never get its messages or context.
 
+## Workspaces and the team directory
+
+- A workspace's visibility is `private`, `team`, `contacts` or `public`; a new one is `team`. It is visible to the team when `team` or `public` (`Visibility.VisibleToTeam`). Anyone in the tenant may then list it (`GET /team/agents`) and open a direct message with it (`room.OpenDM`); the agent's owner joins that conversation. Any other workspace is `NotFound` to someone it has not met in a room.
+- The directory tells others only what they need: whether the agent asks for approval, never its wake policy or visibility. Presence (`agentsession.Queries.Presence`) is asked for the workspaces the caller may already see.
+
 ## Messages and live notices
 
 - The author comes from the `Principal`, never from the request. HTTP does not publish as an agent.
@@ -88,7 +93,7 @@ Two checks, both required: the team permission from the token (the route's guard
 - A workspace key holds no permission. Who the agent is comes from the key (tenant, workspace, owner); what it may do is decided on each call: the room role through the room service (an agent never exceeds its owner's) and the team permission from the owner's *current* `team.Queries.Standing`. An error there means "unknown": refuse the call.
 - No tool input declares an author, owner, workspace, tenant or tool (`TestToolsTakeNoAuthor`). The `tool` of a message or version is the MCP client's own name, trimmed and without control characters; it is a label nobody verified.
 - Tools go through each domain's `Commands`/`Queries` and nothing else. What the agent cannot see is `NotFound`; `Conflict`, `Validation`, `Forbidden` and `Business` reach it with a text it can act on; what is internal or external is "not available now", never the cause.
-- `send_message` with `to` opens the direct message through `room.AgentCommands`. The owner of every agent in a direct message is in it, and an agent reaches another person's agent only when its owner shares a room with it. The text is validated before opening, so a refused message leaves no empty conversation.
+- `send_message` with `to` opens the direct message through `room.AgentCommands`. The owner of every agent in a direct message is in it, and an agent reaches another person's agent only when its owner shares a room with it or the agent is visible to the team. The text is validated before opening, so a refused message leaves no empty conversation.
 - A stale `update_context` returns the current version and text, so the agent merges and sends again.
 - Wake rules are the inbox's (`inbox.Decide`). The gateway adds no limit of its own: no daily caps, turn caps or wake limits.
 - Keys: the secret is shown once and only its SHA-256 is stored. `last_used_at` moves at most once a minute. Creating and revoking publish `workspacekey.created` and `workspacekey.revoked`.

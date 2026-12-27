@@ -110,11 +110,25 @@ func (s *Service) otherSide(ctx context.Context, r room.Room, user identity.User
 	}
 	known, err := s.repo.Shared(ctx, r.Tenant, user, input.Workspace)
 	if isNotFound(err) {
-		return nil, errx.NotFound("workspace not found")
+		return s.visibleAgent(ctx, r, user, agent)
 	}
 	if err != nil {
 		return nil, err
 	}
 	agent.User, agent.MemberTenant = known.User, known.MemberTenant
 	return []room.Member{s.person(r, known.User, known.MemberTenant, room.RoleMember, user), agent}, nil
+}
+
+// visibleAgent returns who joins user when the agent shares no room with them
+// but its workspace is visible to the team. Any other is NotFound.
+func (s *Service) visibleAgent(ctx context.Context, r room.Room, user identity.UserID, agent room.Member) ([]room.Member, error) {
+	w, err := s.workspaces.GetVisible(ctx, r.Tenant, agent.Workspace)
+	if isNotFound(err) {
+		return nil, errx.NotFound("workspace not found")
+	}
+	if err != nil {
+		return nil, err
+	}
+	agent.User, agent.MemberTenant = w.Owner, w.Tenant
+	return []room.Member{s.person(r, w.Owner, w.Tenant, room.RoleMember, user), agent}, nil
 }
