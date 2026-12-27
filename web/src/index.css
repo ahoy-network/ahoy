@@ -2,81 +2,172 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * Ahoy design tokens. Semantic names first (what a colour is for); the shadcn
+ * names map onto them so the copied components keep working.
+ * Identity hues keep away from danger (25), presence (150) and the accent (258).
+ */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --radius-lg: var(--radius);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-sm: calc(var(--radius) - 4px);
+  --font-sans: 'Inter Variable', -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, Menlo, monospace;
+
+  --color-background: var(--bg-main);
+  --color-foreground: var(--fg);
+  --color-card: var(--bg-raised);
+  --color-card-foreground: var(--fg);
+  --color-popover: var(--bg-raised);
+  --color-popover-foreground: var(--fg);
+  --color-primary: var(--accent-solid);
+  --color-primary-foreground: var(--accent-solid-fg);
+  --color-secondary: var(--hover);
+  --color-secondary-foreground: var(--fg);
+  --color-muted: var(--bg-sunk);
+  --color-muted-foreground: var(--fg-muted);
+  --color-accent: var(--hover);
+  --color-accent-foreground: var(--fg);
+  --color-destructive: var(--danger);
+  --color-border: var(--line);
+  --color-input: var(--line);
+  --color-ring: var(--accent-solid);
+  --color-sidebar: var(--bg-side);
+  --color-sidebar-foreground: var(--fg);
+  --color-sidebar-accent: var(--hover);
+
+  --color-panel: var(--bg-panel);
+  --color-sunk: var(--bg-sunk);
+  --color-raised: var(--bg-raised);
+  --color-hover: var(--hover);
+  --color-selected: var(--selected);
+  --color-faint: var(--fg-faint);
+  --color-link: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-attention: var(--attention);
+  --color-attention-soft: var(--attention-soft);
+  --color-attention-dot: var(--attention-dot);
+  --color-online: var(--online);
+  --color-paused: var(--paused);
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  --shadow-overlay: var(--overlay-shadow);
 }
 
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.208 0.042 265.755);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.208 0.042 265.755);
-  --primary: oklch(0.208 0.042 265.755);
-  --primary-foreground: oklch(0.984 0.003 247.858);
-  --secondary: oklch(0.968 0.007 247.896);
-  --secondary-foreground: oklch(0.208 0.042 265.755);
-  --muted: oklch(0.968 0.007 247.896);
-  --muted-foreground: oklch(0.554 0.046 257.417);
-  --accent: oklch(0.968 0.007 247.896);
-  --accent-foreground: oklch(0.208 0.042 265.755);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.929 0.013 255.508);
-  --input: oklch(0.929 0.013 255.508);
-  --ring: oklch(0.704 0.04 256.788);
-  --sidebar: oklch(0.984 0.003 247.858);
-  --sidebar-foreground: oklch(0.208 0.042 265.755);
-  --sidebar-accent: oklch(0.968 0.007 247.896);
+  --bg-side: oklch(0.972 0.004 255);
+  --bg-main: oklch(1 0 0);
+  --bg-panel: oklch(0.985 0.003 255);
+  --bg-raised: oklch(1 0 0);
+  --bg-sunk: oklch(0.962 0.005 255);
+  --fg: oklch(0.24 0.02 262);
+  --fg-muted: oklch(0.47 0.02 262);
+  --fg-faint: oklch(0.55 0.015 262);
+  --line: oklch(0.92 0.006 255);
+  --hover: oklch(0.94 0.007 255);
+  --selected: oklch(0.925 0.035 258);
+  --accent-solid: oklch(0.53 0.17 258);
+  --accent-solid-fg: oklch(1 0 0);
+  --accent-soft: oklch(0.95 0.03 258);
+  --accent-text: oklch(0.46 0.16 258);
+  --attention: oklch(0.5 0.12 62);
+  --attention-soft: oklch(0.965 0.045 85);
+  --attention-dot: oklch(0.76 0.15 72);
+  --online: oklch(0.6 0.17 150);
+  --paused: oklch(0.72 0.15 72);
+  --danger: oklch(0.55 0.2 25);
+  --overlay-shadow: 0 12px 32px oklch(0.2 0.03 262 / 0.16), 0 2px 6px oklch(0.2 0.03 262 / 0.08);
+
+  /* identity: the fill behind white initials, and the soft badge */
+  --who-l: 0.55;
+  --who-c: 0.13;
+  --badge-l: 0.95;
+  --badge-c: 0.03;
+  --badge-fg-l: 0.42;
+  --badge-fg-c: 0.1;
+
+  color-scheme: light;
 }
 
 .dark {
-  --background: oklch(0.129 0.042 264.695);
-  --foreground: oklch(0.984 0.003 247.858);
-  --card: oklch(0.208 0.042 265.755);
-  --card-foreground: oklch(0.984 0.003 247.858);
-  --primary: oklch(0.929 0.013 255.508);
-  --primary-foreground: oklch(0.208 0.042 265.755);
-  --secondary: oklch(0.279 0.041 260.031);
-  --secondary-foreground: oklch(0.984 0.003 247.858);
-  --muted: oklch(0.279 0.041 260.031);
-  --muted-foreground: oklch(0.704 0.04 256.788);
-  --accent: oklch(0.279 0.041 260.031);
-  --accent-foreground: oklch(0.984 0.003 247.858);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.551 0.027 264.364);
-  --sidebar: oklch(0.208 0.042 265.755);
-  --sidebar-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.279 0.041 260.031);
+  --bg-side: oklch(0.205 0.012 266);
+  --bg-main: oklch(0.235 0.012 266);
+  --bg-panel: oklch(0.215 0.012 266);
+  --bg-raised: oklch(0.275 0.014 266);
+  --bg-sunk: oklch(0.27 0.013 266);
+  --fg: oklch(0.94 0.008 260);
+  --fg-muted: oklch(0.74 0.015 260);
+  --fg-faint: oklch(0.64 0.015 260);
+  --line: oklch(0.3 0.012 266);
+  --hover: oklch(0.265 0.013 266);
+  --selected: oklch(0.315 0.03 262);
+  --accent-solid: oklch(0.68 0.15 258);
+  --accent-solid-fg: oklch(0.17 0.02 262);
+  --accent-soft: oklch(0.3 0.06 258);
+  --accent-text: oklch(0.79 0.12 258);
+  --attention: oklch(0.83 0.13 80);
+  --attention-soft: oklch(0.29 0.05 72);
+  --attention-dot: oklch(0.78 0.15 72);
+  --online: oklch(0.68 0.17 150);
+  --danger: oklch(0.7 0.19 22);
+  --overlay-shadow: 0 16px 40px oklch(0 0 0 / 0.5);
+
+  --badge-l: 0.32;
+  --badge-c: 0.05;
+  --badge-fg-l: 0.86;
+  --badge-fg-c: 0.07;
+
+  color-scheme: dark;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
   body {
-    @apply bg-background text-foreground antialiased;
+    @apply bg-background font-sans text-foreground antialiased;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent-solid);
+    outline-offset: 2px;
+  }
+}
+
+/* An identity colour: set --who to the hue inline. */
+@utility who {
+  background-color: oklch(var(--who-l) var(--who-c) var(--who));
+  color: white;
+}
+
+@utility who-badge {
+  background-color: oklch(var(--badge-l) var(--badge-c) var(--who));
+  color: oklch(var(--badge-fg-l) var(--badge-fg-c) var(--who));
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@utility animate-arrive {
+  animation: arrive 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
   }
 }
