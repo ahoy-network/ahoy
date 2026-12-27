@@ -14,6 +14,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authfake"
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authhttp"
 	"github.com/ahoy-network/ahoy/server/internal/auth/authmodule"
+	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
 	"github.com/ahoy-network/ahoy/server/internal/httpx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
@@ -33,13 +34,14 @@ var (
 )
 
 type rig struct {
-	app *fiber.App
-	idp *authfake.Provider
+	app  *fiber.App
+	idp  *authfake.Provider
+	repo *authfake.Repository
 }
 
 func newRig(t *testing.T, perms ...permission.Permission) *rig {
 	t.Helper()
-	idp := authfake.NewProvider()
+	idp, repo := authfake.NewProvider(), authfake.NewRepository()
 	box, err := secretbox.New(strings.Repeat("s", 40))
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +49,7 @@ func newRig(t *testing.T, perms ...permission.Permission) *rig {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	plat := platformmodule.New(platform.Tenant{ID: identity.NewTenantID(), Name: "Acme"})
 	mod := authmodule.New(authmodule.Deps{
-		Repository: authfake.NewRepository(), Tx: txn.Inline{}, Events: &eventtest.Recorder{}, Provider: idp, Verifier: authfake.Verifier{P: idp},
+		Repository: repo, Tx: txn.Inline{}, Events: &eventtest.Recorder{}, Provider: idp, Verifier: authfake.Verifier{P: idp},
 		Authorizer: authfake.Authorizer{FromPrincipal: true}, Tenants: plat.Tenants, Box: box, Log: log,
 		SessionTTL: time.Hour, PostLogoutURL: publicURL + "/login",
 		HTTP: authhttp.Options{PublicURL: publicURL, AllowedOrigins: []string{publicURL}, CookieSecure: true, Edition: "community"},
@@ -59,7 +61,7 @@ func newRig(t *testing.T, perms ...permission.Permission) *rig {
 	api.Get("/needs-read", mod.HTTP.Guard()(permission.WorkspaceRead), func(c fiber.Ctx) error { return c.SendString("ok") })
 	api.Post("/changes", func(c fiber.Ctx) error { return c.SendString("changed") })
 	idp.Codes["code-1"] = authfake.Identity{User: user, Org: org, Email: "ann@acme.test", Name: "Ann", Permissions: perms}
-	return &rig{app: app, idp: idp}
+	return &rig{app: app, idp: idp, repo: repo}
 }
 
 func (r *rig) do(t *testing.T, method, path string, headers map[string]string, cookies ...*http.Cookie) *http.Response {
@@ -172,6 +174,23 @@ func TestUnauthenticatedIs401(t *testing.T) {
 	}
 	if c := cookieNamed(res, authhttp.SessionCookie); c == nil || c.Value != "" {
 		t.Fatal("an invalid session cookie should be cleared")
+	}
+}
+
+func TestAnOutageDoesNotSignAnyoneOut(t *testing.T) {
+	r := newRig(t)
+	session := r.signIn(t)
+	r.repo.FailFind = func() error { return errx.Internal("database down") }
+	res := r.do(t, "GET", "/api/v1/me", nil, session)
+	if res.StatusCode != 500 {
+		t.Fatalf("during the outage: %d", res.StatusCode)
+	}
+	if c := cookieNamed(res, authhttp.SessionCookie); c != nil {
+		t.Fatalf("the cookie of a session that may be valid was touched: %+v", c)
+	}
+	r.repo.FailFind = nil
+	if res := r.do(t, "GET", "/api/v1/me", nil, session); res.StatusCode != 200 {
+		t.Fatalf("after the outage: %d", res.StatusCode)
 	}
 }
 

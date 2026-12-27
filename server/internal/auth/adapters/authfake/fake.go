@@ -176,6 +176,9 @@ func (v Verifier) Verify(_ context.Context, token string) (auth.Claims, error) {
 type Repository struct {
 	mu       sync.Mutex
 	sessions map[identity.SessionID]auth.Session
+
+	// FailFind, when set, answers each FindByTokenHash; nil lets it through.
+	FailFind func() error
 }
 
 var _ auth.Repository = (*Repository)(nil)
@@ -197,6 +200,11 @@ func (r *Repository) Create(_ context.Context, s auth.Session) error {
 func (r *Repository) FindByTokenHash(_ context.Context, hash []byte) (auth.Session, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.FailFind != nil {
+		if err := r.FailFind(); err != nil {
+			return auth.Session{}, err
+		}
+	}
 	for _, s := range r.sessions {
 		if string(s.TokenHash) == string(hash) {
 			return s, nil

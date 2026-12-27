@@ -190,6 +190,61 @@ func TestProviderOutageKeepsSession(t *testing.T) {
 	}
 }
 
+func TestDatabaseOutageWhileRefreshingIsNotASignOut(t *testing.T) {
+	e := newEnv(t)
+	e.idp.Codes["c"] = e.identity(time.Hour)
+	g, _ := e.svc.CompleteLogin(ctx, "c", "v")
+	e.now = e.now.Add(2 * time.Hour)
+	finds := 0
+	e.repo.FailFind = func() error {
+		if finds++; finds == 2 { // the one under the refresh lock
+			return errx.Internal("database down")
+		}
+		return nil
+	}
+	if _, err := e.svc.Session(ctx, g.Token); errType(err) != errx.TypeInternal {
+		t.Fatalf("want internal error, got %v", err)
+	}
+	if _, err := e.svc.Session(ctx, g.Token); err != nil {
+		t.Fatalf("session should recover with the database: %v", err)
+	}
+}
+
+// flakyVerifier fails with err while it is set.
+type flakyVerifier struct {
+	auth.Verifier
+	err error
+}
+
+func (v *flakyVerifier) Verify(ctx context.Context, token string) (auth.Claims, error) {
+	if v.err != nil {
+		return auth.Claims{}, v.err
+	}
+	return v.Verifier.Verify(ctx, token)
+}
+
+func TestVerifierOutageWhileRefreshingKeepsTheNewTokens(t *testing.T) {
+	e := newEnv(t)
+	verifier := &flakyVerifier{Verifier: authfake.Verifier{P: e.idp, Now: e.clock}}
+	svc := authsvc.New(e.idp, verifier, e.repo, platformmodule.New(tenant).Tenants, txn.Inline{}, e.rec,
+		authsvc.Options{SessionTTL: 24 * time.Hour}, slog.New(slog.NewTextHandler(io.Discard, nil))).WithClock(e.clock)
+	e.idp.Codes["c"] = e.identity(time.Hour)
+	g, _ := svc.CompleteLogin(ctx, "c", "v")
+	e.now = e.now.Add(2 * time.Hour)
+	verifier.err = errx.External("keys unavailable")
+	if _, err := svc.Session(ctx, g.Token); errType(err) != errx.TypeExternal {
+		t.Fatalf("want external error, got %v", err)
+	}
+	verifier.err = nil
+	minted := len(e.idp.Tokens)
+	if _, err := svc.Session(ctx, g.Token); err != nil {
+		t.Fatalf("session should recover with the verifier: %v", err)
+	}
+	if len(e.idp.Tokens) != minted {
+		t.Fatal("the tokens of the first refresh were lost")
+	}
+}
+
 func TestBearer(t *testing.T) {
 	e := newEnv(t)
 	e.idp.Tokens["tok"] = e.identity(time.Hour)

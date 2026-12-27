@@ -157,8 +157,7 @@ func (s *Service) Session(ctx context.Context, token string) (identity.Principal
 	}
 	session, err := s.repo.FindByTokenHash(ctx, HashToken(token))
 	if err != nil {
-		var ex *errx.Error
-		if errors.As(err, &ex) && ex.Type == errx.TypeNotFound {
+		if hasType(err, errx.TypeNotFound) {
 			return identity.Principal{}, errx.Unauthorized("session not found")
 		}
 		return identity.Principal{}, err
@@ -180,14 +179,23 @@ func (s *Service) Session(ctx context.Context, token string) (identity.Principal
 	return principal(session, claims), nil
 }
 
-// refresh renews the provider tokens; a failed refresh ends the session.
+func hasType(err error, t errx.Type) bool {
+	var ex *errx.Error
+	return errors.As(err, &ex) && ex.Type == t
+}
+
+// refresh renews the provider tokens. A refused refresh ends the session; an
+// outage only fails the request.
 func (s *Service) refresh(ctx context.Context, stale auth.Session) (auth.Session, error) {
 	s.refreshMu.Lock()
 	defer s.refreshMu.Unlock()
 	// Another request may have refreshed while we waited for the lock.
 	current, err := s.repo.FindByTokenHash(ctx, stale.TokenHash)
-	if err != nil {
+	if hasType(err, errx.TypeNotFound) {
 		return stale, errx.Unauthorized("session not found")
+	}
+	if err != nil {
+		return stale, err
 	}
 	if s.now().Add(refreshLeeway).Before(current.AccessExpiresAt) {
 		return current, nil
@@ -198,17 +206,22 @@ func (s *Service) refresh(ctx context.Context, stale auth.Session) (auth.Session
 	}
 	tokens, err := s.provider.Refresh(ctx, current.RefreshToken)
 	if err != nil {
-		var ex *errx.Error
-		if errors.As(err, &ex) && ex.Type == errx.TypeExternal {
+		if hasType(err, errx.TypeExternal) {
 			return current, err // provider unreachable: keep the session, fail this request
 		}
 		_ = s.repo.Delete(ctx, current.ID)
 		return current, errx.Unauthorized("session expired")
 	}
 	claims, err := s.verifier.Verify(ctx, tokens.Access)
-	if err != nil {
+	if hasType(err, errx.TypeAuthorization) {
 		_ = s.repo.Delete(ctx, current.ID)
 		return current, err
+	}
+	if err != nil {
+		// The old refresh token may be spent: store the new ones unverified.
+		// Nobody gets a principal from them before they are verified.
+		s.log.Warn("cannot verify refreshed tokens yet", "err", err)
+		claims = auth.Claims{}
 	}
 	current.AccessToken = tokens.Access
 	if tokens.Refresh != "" {

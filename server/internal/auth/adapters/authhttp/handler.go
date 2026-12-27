@@ -6,6 +6,7 @@ package authhttp
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/url"
 	"strings"
@@ -114,7 +115,11 @@ func (h *Handler) Authenticate() fiber.Handler {
 		}
 		p, err := h.queries.Session(c.Context(), cookie)
 		if err != nil {
-			h.clearSession(c)
+			// Any other failure says nothing about the session.
+			var ex *errx.Error
+			if errors.As(err, &ex) && ex.Type == errx.TypeAuthorization {
+				h.clearSession(c)
+			}
 			return err
 		}
 		httpx.SetPrincipal(c, p)
