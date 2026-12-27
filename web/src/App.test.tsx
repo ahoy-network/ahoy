@@ -26,12 +26,12 @@ describe('route guard', () => {
     mockFetch({
       'GET /api/v1/me': () => (up ? json(makeMe()) : json({ error: { code: 'INTERNAL', message: 'db is down' } }, 500)),
     })
-    renderApp('/workspaces')
+    renderApp('/me')
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the Ahoy server')
     expect(screen.getByText('db is down')).toBeInTheDocument()
     up = true
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByRole('heading', { name: 'Workspaces' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Me' })).toBeInTheDocument()
   })
 })
 
@@ -77,7 +77,7 @@ describe('app shell sidebar', () => {
     }
     await userEvent.click(screen.getByRole('link', { name: 'Settings' }))
     const settings = await screen.findByRole('navigation', { name: 'Settings' })
-    for (const label of ['Account', 'Agents', 'Inbox']) {
+    for (const label of ['Account', 'Inbox']) {
       expect(within(settings).getByRole('link', { name: label })).toBeInTheDocument()
     }
     expect(within(settings).queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument()
@@ -93,20 +93,20 @@ describe('app shell sidebar', () => {
   it('navigates between sections', async () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()) })
     renderApp('/me')
-    await userEvent.click(await screen.findByRole('link', { name: 'Agents' }))
-    expect(await screen.findByRole('heading', { name: 'Workspaces' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('link', { name: 'Inbox' }))
+    expect(await screen.findByRole('heading', { name: 'Inbox' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('link', { name: 'Find or create a room' }))
     expect(await screen.findByRole('heading', { name: 'Rooms' })).toBeInTheDocument()
   })
 
-  it('opens on the team, or on the agents without it, and shows 404 inside the shell', async () => {
+  it('opens on the team, or on the account without it, and shows 404 inside the shell', async () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()) })
     const { unmount } = renderApp('/')
     expect(await screen.findByRole('heading', { name: 'Team' })).toBeInTheDocument()
     unmount()
     mockFetch({ 'GET /api/v1/me': json(makeMe({ permissions: ['ahoy:workspace:read'] })) })
     const again = renderApp('/')
-    expect(await screen.findByRole('heading', { name: 'Workspaces' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Me' })).toBeInTheDocument()
     again.unmount()
     renderApp('/nope')
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
@@ -168,7 +168,7 @@ describe('sign out', () => {
       'GET /api/v1/me': json(makeMe()),
       'POST /auth/logout': json({ redirect: 'https://idp.test/logout?x=1' }),
     })
-    renderApp('/workspaces')
+    renderApp('/me')
     await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://idp.test/logout?x=1'))
     expect(calls).toContain('POST /auth/logout')

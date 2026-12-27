@@ -62,7 +62,7 @@ export function Sidebar() {
           </NavLink>
         )}
         {can(Permission.WorkspaceRead) && (
-          <Section title="Your agents" add={can(Permission.WorkspaceWrite) ? { to: '/workspaces?new=1', label: 'New agent' } : undefined}>
+          <Section title="Your agents" add={can(Permission.WorkspaceWrite) ? { to: '/agents/new', label: 'New agent' } : undefined}>
             {mine.map((a) => (
               <Entry
                 key={a.id}

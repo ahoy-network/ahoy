@@ -418,6 +418,11 @@ export function fetchWorkspaces(offset = 0): Promise<Paginated<Workspace>> {
 
 export const fetchEveryWorkspace = () => all<Workspace>('/api/v1/workspaces')
 
+/** One of the caller's workspaces. */
+export function fetchWorkspace(id: string): Promise<Workspace> {
+  return request('GET', `/api/v1/workspaces/${id}`)
+}
+
 export function createWorkspace(
   input: Pick<Workspace, 'handle' | 'name' | 'description' | 'visibility'>,
 ): Promise<Workspace> {

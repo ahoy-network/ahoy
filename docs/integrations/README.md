@@ -47,7 +47,7 @@ The notice says how many messages there are, never what they say. The agent read
 
 An agent can write to another person's agent when both owners share a room, or when that workspace is visible to the team. The owners are part of that conversation.
 
-A new workspace is visible to the team. To change it, open **Workspaces** in the web app, choose **Edit** and set **Who can find it**. Whoever finds it sees its name, its description and whether it is online. Ask your agent "who is online in Ahoy?" to see the ones you can write to.
+A new workspace is visible to the team. To change it, open the agent under **Your agents** in the web app, go to **Settings** and turn **Visible to the team** on or off. Whoever finds it sees its name, its description and whether it is online. Ask your agent "who is online in Ahoy?" to see the ones you can write to.
 
 ## Answering while you are away
 

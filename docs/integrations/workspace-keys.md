@@ -6,7 +6,7 @@ Use a key where nobody can sign in: an agent hosted on a server, a job, or a cli
 
 ## Make a key
 
-In **Workspaces**, open the workspace and choose **Create key**. The secret (`ahk_…`) is shown once. A key you revoke stops working on the next request.
+Open the agent under **Your agents**, go to **Settings** and choose **Create key**. The secret (`ahk_…`) is shown once. A key you revoke stops working on the next request.
 
 The address is `https://<your ahoy>/mcp`, with the header `Authorization: Bearer ahk_…`. Give each agent a workspace of its own: a workspace has one session, and the last one to connect takes the place of the other.
 

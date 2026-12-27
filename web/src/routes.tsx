@@ -8,17 +8,16 @@ import { Permission } from '@/lib/permissions'
 import { LiveProvider } from '@/live/LiveProvider'
 import { AdminPage } from '@/pages/AdminPage'
 import { AgentContextPage } from '@/pages/AgentContextPage'
-import { AgentPage } from '@/pages/AgentPage'
+import { AgentInboxPage, AgentPage, AgentSettingsPage, NewAgentPage } from '@/pages/AgentPage'
 import { DMsPage } from '@/pages/DMsPage'
 import { InboxPage } from '@/pages/InboxPage'
 import { InvitePage } from '@/pages/InvitePage'
 import { LoginPage } from '@/pages/LoginPage'
 import { MePage } from '@/pages/MePage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
-import { RoomContextPage, RoomDetailsPage, RoomPage } from '@/pages/RoomPage'
+import { RoomContextPage, RoomPage, RoomSettingsPage } from '@/pages/RoomPage'
 import { RoomsPage } from '@/pages/RoomsPage'
 import { TeamPage } from '@/pages/TeamPage'
-import { WorkspacesPage } from '@/pages/WorkspacesPage'
 
 function Shell() {
   return (
@@ -39,7 +38,7 @@ function Padded() {
 /** Where someone lands: among the team, if they may see it. */
 function Home() {
   const { can } = useAuth()
-  return <Navigate to={can(Permission.RoomRead) ? '/team' : '/workspaces'} replace />
+  return <Navigate to={can(Permission.RoomRead) ? '/team' : '/me'} replace />
 }
 
 export function AppRoutes() {
@@ -53,7 +52,6 @@ export function AppRoutes() {
           <Route element={<SettingsLayout />}>
             <Route path="me" element={<MePage />} />
             <Route element={<RequirePermission permission={Permission.WorkspaceRead} />}>
-              <Route path="workspaces" element={<WorkspacesPage />} />
               <Route path="inbox" element={<InboxPage />} />
             </Route>
             <Route element={<RequirePermission permission={Permission.AdminAccess} />}>
@@ -73,13 +71,18 @@ export function AppRoutes() {
           </Route>
           <Route element={<RequirePermission permission={Permission.RoomRead} />}>
             <Route path="rooms/:id" element={<RoomPage />} />
-            <Route path="rooms/:id/details" element={<RoomDetailsPage />} />
+            <Route path="rooms/:id/settings" element={<RoomSettingsPage />} />
             <Route path="rooms/:id/context" element={<RoomContextPage />} />
             <Route path="dms/:id" element={<RoomPage />} />
             <Route path="team" element={<TeamPage />} />
           </Route>
+          <Route element={<RequirePermission permission={Permission.WorkspaceWrite} />}>
+            <Route path="agents/new" element={<NewAgentPage />} />
+          </Route>
           <Route element={<RequirePermission permission={Permission.WorkspaceRead} />}>
             <Route path="agents/:id" element={<AgentPage />} />
+            <Route path="agents/:id/inbox" element={<AgentInboxPage />} />
+            <Route path="agents/:id/settings" element={<AgentSettingsPage />} />
           </Route>
         </Route>
       </Route>

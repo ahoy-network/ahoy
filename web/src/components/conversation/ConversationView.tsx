@@ -1,11 +1,11 @@
-import { Settings2, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { AgentBadge, Avatar } from '@/components/Avatar'
-import { ContextLink } from '@/components/context/ContextLink'
 import { Composer } from '@/components/conversation/Composer'
+import { Header, RoomHeader } from '@/components/conversation/Header'
 import { MessageItem } from '@/components/conversation/MessageItem'
 import { Timeline } from '@/components/conversation/Timeline'
 import { Button } from '@/components/ui/button'
@@ -13,7 +13,7 @@ import type { Room, RoomMember } from '@/lib/api'
 import { agentStatus, ago, firstName, hintFor, presenceOf, type Hint, type Status } from '@/lib/agents'
 import type { Conversation, ConversationState } from '@/lib/conversation'
 import { Permission } from '@/lib/permissions'
-import { handlesOf, nameOf, othersIn, ownerIn, pathOf, titleOf } from '@/lib/rooms'
+import { handlesOf, nameOf, othersIn, ownerIn, titleOf } from '@/lib/rooms'
 import { useSubject, type Subject } from '@/lib/subject'
 import { cn } from '@/lib/utils'
 import { useLive } from '@/live/context'
@@ -24,8 +24,8 @@ const onVisibility = (listener: () => void) => {
 }
 const isVisible = () => document.visibilityState === 'visible'
 
-/** What is said in a room or a direct message the caller is in. */
-export function ConversationView({ room }: { room: Room }) {
+/** What is said in a room or a direct message the caller is in. `tabs` are its other views. */
+export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode }) {
   const { can } = useAuth()
   const [params] = useSearchParams()
   const conversation = useLive().conversation(room.id)
@@ -49,7 +49,9 @@ export function ConversationView({ room }: { room: Room }) {
   return (
     <div className="flex h-full">
       <section aria-label="Conversation" className={cn('flex min-w-0 flex-1 flex-col', thread && 'hidden lg:flex')}>
-        <Header room={room} subject={subject} />
+        <ConversationHeader room={room} subject={subject}>
+          {tabs}
+        </ConversationHeader>
         <Timeline
           conversation={conversation}
           state={state}
@@ -71,44 +73,19 @@ export function ConversationView({ room }: { room: Room }) {
   )
 }
 
-function Header({ room, subject }: { room: Room; subject: Subject }) {
-  const status = statusOf(room, subject)
+function ConversationHeader({ room, subject, children }: { room: Room; subject: Subject; children?: ReactNode }) {
+  if (room.kind === 'room') return <RoomHeader room={room}>{children}</RoomHeader>
   return (
-    <header className="flex min-h-[60px] shrink-0 items-center gap-3 border-b px-4 py-2 sm:px-6">
-      <Lead subject={subject} size={32} />
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <h1 className="truncate text-base font-semibold">
-{titleOf(room)}
-          </h1>
-          {subject.kind === 'agent' && (
-            <AgentBadge user={subject.member.user_id} owner={subject.owner} mine={subject.mine} />
-          )}
-        </div>
-        {status && (
-          <p
-            className={cn(
-              'truncate text-[13px] text-muted-foreground',
-              status.tone === 'online' && 'text-online',
-              status.tone === 'attention' && 'text-attention',
-            )}
-          >
-            {status.text}
-          </p>
-        )}
-      </div>
-      {room.kind === 'room' && (
-        <div className="flex shrink-0 gap-2">
-          <ContextLink room={room} />
-          <Button asChild variant="outline" size="sm">
-            <Link to={`${pathOf(room)}/details`}>
-              <Settings2 aria-hidden />
-              Details
-            </Link>
-          </Button>
-        </div>
-      )}
-    </header>
+    <Header
+      lead={<Lead subject={subject} size={32} />}
+      title={titleOf(room)}
+      badge={
+        subject.kind === 'agent' && <AgentBadge user={subject.member.user_id} owner={subject.owner} mine={subject.mine} />
+      }
+      status={statusOf(room, subject)}
+    >
+      {children}
+    </Header>
   )
 }
 
@@ -130,13 +107,8 @@ function Lead({ subject, size }: { subject: Subject; size: number }) {
   return null
 }
 
-/** The line under the conversation's name. */
+/** The line under a direct message's name. */
 function statusOf(room: Room, subject: Subject): Status | undefined {
-  if (room.kind === 'room') {
-    const people = `${room.people} ${room.people === 1 ? 'person' : 'people'}`
-    const agents = `${room.agents} ${room.agents === 1 ? 'agent' : 'agents'}`
-    return { text: [`#${room.slug}`, room.topic, people, agents].filter(Boolean).join(' · ') }
-  }
   if (subject.kind === 'person') {
     return subject.person && { text: `Seen ${ago(subject.person.last_seen_at)}` }
   }

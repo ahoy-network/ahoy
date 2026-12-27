@@ -6,12 +6,11 @@ import { cn } from '@/lib/utils'
 
 const TABS = [
   { to: '/me', label: 'Account' },
-  { to: '/workspaces', label: 'Agents', permission: Permission.WorkspaceRead },
   { to: '/inbox', label: 'Inbox', permission: Permission.WorkspaceRead },
   { to: '/admin', label: 'Admin', permission: Permission.AdminAccess },
 ]
 
-/** What the gear opens: the caller's account, agents and inbox, and the team's administration. */
+/** What the gear opens: the caller's account and inbox, and the team's administration. */
 export function SettingsLayout() {
   const { can } = useAuth()
   return (

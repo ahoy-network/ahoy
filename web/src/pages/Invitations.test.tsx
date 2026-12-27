@@ -57,7 +57,7 @@ describe('invitations of a room', () => {
       ...room(),
       'POST /api/v1/rooms/r-1/invitations/link': json({ ...link, id: 'i-2', token: 'a+b' }, 201),
     })
-    renderApp('/rooms/r-1/details')
+    renderApp('/rooms/r-1/settings')
     const form = await screen.findByRole('form', { name: 'Invite with a link' })
     await userEvent.selectOptions(within(form).getByRole('combobox', { name: 'Role' }), 'observer')
     await userEvent.selectOptions(within(form).getByRole('combobox', { name: 'Works for' }), '1 day')
@@ -81,7 +81,7 @@ describe('invitations of a room', () => {
         201,
       ),
     })
-    renderApp('/rooms/r-1/details')
+    renderApp('/rooms/r-1/settings')
     const form = await screen.findByRole('form', { name: 'Invite someone new' })
     await userEvent.type(within(form).getByRole('textbox', { name: 'Email' }), 'new@acme.test')
     await userEvent.click(within(form).getByRole('button', { name: 'Invite' }))
@@ -94,7 +94,7 @@ describe('invitations of a room', () => {
       ...room(),
       'DELETE /api/v1/rooms/r-1/invitations/i-1': () => new Response(null, { status: 204 }),
     })
-    renderApp('/rooms/r-1/details')
+    renderApp('/rooms/r-1/settings')
     const open = await screen.findByRole('list', { name: 'Invitations' })
     expect(open).toHaveTextContent('member · 2 of 5 uses · by @ann')
     await userEvent.click(within(open).getByRole('button', { name: 'Revoke' }))
@@ -104,13 +104,13 @@ describe('invitations of a room', () => {
 
   it('shows what the role and the permissions allow', async () => {
     mockFetch(room(makeMe({ permissions: ['ahoy:room:read', 'ahoy:room:write'] })))
-    const { unmount } = renderApp('/rooms/r-1/details')
+    const { unmount } = renderApp('/rooms/r-1/settings')
     await screen.findByRole('form', { name: 'Invite with a link' })
     expect(screen.queryByRole('form', { name: 'Invite someone new' })).not.toBeInTheDocument()
     unmount()
 
     const { calls } = mockFetch(room(manager, { ...launch, role: 'member', actions: ['post'] }))
-    renderApp('/rooms/r-1/details')
+    renderApp('/rooms/r-1/settings')
     await screen.findByRole('heading', { name: 'Members' })
     expect(screen.queryByRole('heading', { name: 'Invitations' })).not.toBeInTheDocument()
     expect(calls).not.toContain('GET /api/v1/rooms/r-1/invitations?offset=0')

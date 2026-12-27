@@ -141,7 +141,7 @@ describe('room page', () => {
       'POST /api/v1/rooms/r-1/transfer': json({ ...launch, role: 'admin' }),
       'DELETE /api/v1/rooms/r-1': new Response(null, { status: 204 }),
     })
-    renderApp('/rooms/r-1/details')
+    renderApp('/rooms/r-1/settings')
     const bobRow = await row('Bob')
     await userEvent.selectOptions(within(bobRow).getByRole('combobox', { name: 'Role of Bob' }), 'admin')
     expect(sent(fetch, 'PATCH')).toEqual({ role: 'admin' })
@@ -172,11 +172,10 @@ describe('room page', () => {
         return json(stored)
       },
     })
-    renderApp('/rooms/r-1/details')
-    await userEvent.click(await screen.findByRole('button', { name: 'Pause agents' }))
+    renderApp('/rooms/r-1/settings')
+    await userEvent.click(await screen.findByRole('switch', { name: 'Pause agents', checked: false }))
     expect(sent(fetch, 'PATCH')).toEqual({ agents_paused: true })
-    expect(await screen.findByRole('button', { name: 'Resume agents' })).toBeInTheDocument()
-    expect(screen.getByText('Agents paused')).toBeInTheDocument()
+    expect(await screen.findByRole('switch', { name: 'Pause agents', checked: true })).toBeInTheDocument()
 
     fetch.mockClear()
     await userEvent.click(screen.getByRole('button', { name: 'Edit settings' }))
@@ -191,7 +190,7 @@ describe('room page', () => {
 
   it('offers agents only the roles they can have, and says when the owner caps them', async () => {
     mockFetch(room())
-    renderApp('/rooms/r-1/details')
+    renderApp('/rooms/r-1/settings')
     const agent = await row('Laptop')
     const roles = within(within(agent).getByRole('combobox')).getAllByRole('option')
     expect(roles.map((o) => o.textContent)).toEqual(['member', 'observer'])
@@ -201,7 +200,7 @@ describe('room page', () => {
 
   it('adds someone who is not in yet', async () => {
     const { fetch } = mockFetch({ ...room(), 'POST /api/v1/rooms/r-1/members': json({ ...bob, id: 'm-9' }, 201) })
-    renderApp('/rooms/r-1/details')
+    renderApp('/rooms/r-1/settings')
     await row('Bob')
     const form = await screen.findByRole('form', { name: 'Add person' })
     const picker = within(form).getByRole('combobox', { name: 'Person' })
@@ -222,7 +221,7 @@ describe('room page', () => {
       ]),
       'DELETE /api/v1/rooms/r-1/members/m-3': new Response(null, { status: 204 }),
     })
-    renderApp('/rooms/r-1/details')
+    renderApp('/rooms/r-1/settings')
     const desk = await row('Desk')
     expect(within(await row('Bob')).queryByRole('button')).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Role of Desk' })).not.toBeInTheDocument()
@@ -247,9 +246,9 @@ describe('room page', () => {
         return json(open)
       },
     })
-    renderApp('/rooms/r-1/details')
+    renderApp('/rooms/r-1/settings')
     await userEvent.click(await screen.findByRole('button', { name: 'Join room' }))
-    expect(await screen.findByText('You: member')).toBeInTheDocument()
+    expect(await screen.findByRole('navigation', { name: 'Room' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Join room' })).not.toBeInTheDocument()
   })
 
@@ -260,7 +259,7 @@ describe('room page', () => {
       'PATCH /api/v1/rooms/r-1': () =>
         refuse ? json({ error: { code: 'CONFLICT', message: 'there is already a room #ship' } }, 409) : json(launch),
     })
-    renderApp('/rooms/r-1/details')
+    renderApp('/rooms/r-1/settings')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit settings' }))
     const address = screen.getByRole('textbox', { name: 'Address' })
     await userEvent.clear(address)
@@ -279,7 +278,7 @@ describe('room page', () => {
       ...room(),
       'GET /api/v1/rooms/r-1': json({ error: { code: 'NOT_FOUND', message: 'room not found' } }, 404),
     })
-    renderApp('/rooms/r-1/details')
+    renderApp('/rooms/r-1/settings')
     expect(await screen.findByRole('alert')).toHaveTextContent('does not exist, or you don’t have access')
     expect(screen.getByRole('link', { name: 'See your rooms' })).toHaveAttribute('href', '/rooms')
   })

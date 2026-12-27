@@ -1,0 +1,236 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+
+import type { IssuedKey, TeamAgent, Workspace, WorkspaceKey } from '@/lib/api'
+import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
+
+const writer = makeMe({ permissions: ['ahoy:workspace:read', 'ahoy:workspace:write', 'ahoy:room:read'] })
+const reader = makeMe({ permissions: ['ahoy:workspace:read', 'ahoy:room:read'] })
+const laptop: Workspace = {
+  id: 'w-1',
+  owner_id: 'u-1',
+  handle: 'laptop',
+  name: 'Laptop',
+  description: 'Runs on my machine',
+  visibility: 'private',
+  wake_policy: 'anyone',
+  paused: false,
+  created_at: '2026-01-02T12:00:00Z',
+  updated_at: '2026-01-02T12:00:00Z',
+}
+const present: TeamAgent = {
+  ...laptop,
+  mine: true,
+  needs_approval: false,
+  session: { online: true, last_seen_at: '2026-01-02T12:00:00Z', via: 'machine', tool: 'claude-code' },
+}
+const list = (...items: unknown[]) => json({ items, page: { total: items.length, limit: 200, offset: 0 } })
+const emptyContext = json({ sections: [], actions: ['edit'] })
+const sent = (fetch: ReturnType<typeof mockFetch>['fetch'], method: string) =>
+  fetch.mock.calls.filter(([, init]) => init?.method === method).map(([, init]) => JSON.parse(String(init?.body)))
+
+/** One of the caller's agents, as the server keeps it. */
+function serve(me = writer, start = laptop) {
+  let stored = start
+  const mock = mockFetch({
+    'GET /api/v1/me': json(me),
+    'GET /api/v1/workspaces/w-1': () => json(stored),
+    'PATCH /api/v1/workspaces/w-1': () => {
+      const body = JSON.parse(String(mock.fetch.mock.calls.at(-1)?.[1]?.body)) as Partial<Workspace>
+      stored = { ...stored, ...body }
+      return json(stored)
+    },
+    'GET /api/v1/team/agents?limit=200&offset=0': list(present),
+    'GET /api/v1/workspaces/w-1/keys?offset=0': list(),
+    'GET /api/v1/workspaces/w-1/context': emptyContext,
+    'GET /api/v1/workspaces/w-1/context/proposals?limit=20&offset=0': list(),
+  })
+  return mock
+}
+
+describe('a new agent', () => {
+  it('is made from its name, and opens on its settings', async () => {
+    const { fetch } = mockFetch({
+      'GET /api/v1/me': json(writer),
+      'POST /api/v1/workspaces': json(laptop, 201),
+      'GET /api/v1/workspaces/w-1': json(laptop),
+      'GET /api/v1/workspaces/w-1/keys?offset=0': list(),
+      'GET /api/v1/workspaces/w-1/context': emptyContext,
+    })
+    renderApp('/agents/new')
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), 'Laptop')
+    expect(screen.getByRole('textbox', { name: 'Handle' })).toHaveValue('laptop')
+    await userEvent.click(screen.getByRole('button', { name: 'Create agent' }))
+    expect(await screen.findByRole('heading', { name: 'Settings of Laptop' })).toBeInTheDocument()
+    expect(sent(fetch, 'POST')).toEqual([{ handle: 'laptop', name: 'Laptop', description: '', visibility: 'team' }])
+  })
+
+  it('may be kept to its owner', async () => {
+    const { fetch } = mockFetch({
+      'GET /api/v1/me': json(writer),
+      'POST /api/v1/workspaces': json({ error: { code: 'CONFLICT', message: 'you already have @laptop' } }, 409),
+    })
+    renderApp('/agents/new')
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), 'Laptop')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Who can find it' }), 'Only me')
+    await userEvent.click(screen.getByRole('button', { name: 'Create agent' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('you already have @laptop')
+    expect(sent(fetch, 'POST')).toMatchObject([{ visibility: 'private' }])
+  })
+
+  it('is not offered without the write permission', async () => {
+    mockFetch({ 'GET /api/v1/me': json(reader) })
+    renderApp('/agents/new')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not allowed')
+  })
+})
+
+describe('the settings of an agent of mine', () => {
+  it('show it under its tabs, with its presence', async () => {
+    serve()
+    renderApp('/agents/w-1/settings')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Laptop' })).toBeInTheDocument()
+    const tabs = screen.getByRole('navigation', { name: 'Agent' })
+    expect(within(tabs).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual([
+      '/agents/w-1',
+      '/agents/w-1/inbox',
+      '/agents/w-1/settings',
+    ])
+    expect(await screen.findByText('Online · claude-code')).toBeInTheDocument()
+  })
+
+  it('change who wakes it, whether the team sees it and whether it is paused, at once', async () => {
+    const { fetch } = serve()
+    renderApp('/agents/w-1/settings')
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Who wakes it' }), 'approval')
+    const visible = screen.getByRole('switch', { name: 'Visible to the team' })
+    expect(visible).toHaveAttribute('aria-checked', 'false')
+    await userEvent.click(visible)
+    expect(await screen.findByRole('switch', { name: 'Visible to the team', checked: true })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('switch', { name: 'Paused' }))
+    expect(await screen.findByRole('switch', { name: 'Paused', checked: true })).toBeInTheDocument()
+    expect(sent(fetch, 'PATCH')).toEqual([{ wake_policy: 'approval' }, { visibility: 'team' }, { paused: true }])
+  })
+
+  it('edit its name without offering to change its handle, and explain a refusal', async () => {
+    const { fetch } = mockFetch({
+      'GET /api/v1/me': json(writer),
+      'GET /api/v1/workspaces/w-1': json(laptop),
+      'GET /api/v1/team/agents?limit=200&offset=0': list(present),
+      'GET /api/v1/workspaces/w-1/keys?offset=0': list(),
+      'GET /api/v1/workspaces/w-1/context': emptyContext,
+      'PATCH /api/v1/workspaces/w-1': json({ error: { code: 'VALIDATION', message: 'name is required' } }, 400),
+    })
+    renderApp('/agents/w-1/settings')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    expect(screen.queryByRole('textbox', { name: 'Handle' })).not.toBeInTheDocument()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ' 2')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('name is required')
+    expect(sent(fetch, 'PATCH')).toEqual([{ name: 'Laptop 2', description: 'Runs on my machine' }])
+  })
+
+  it('are read-only without the write permission', async () => {
+    serve(reader)
+    renderApp('/agents/w-1/settings')
+    expect(await screen.findByRole('combobox', { name: 'Who wakes it' })).toBeDisabled()
+    expect(screen.getByRole('switch', { name: 'Paused' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+  })
+
+  it('say so when the agent is not mine', async () => {
+    mockFetch({
+      'GET /api/v1/me': json(writer),
+      'GET /api/v1/workspaces/w-9': json({ error: { code: 'NOT_FOUND', message: 'workspace not found' } }, 404),
+    })
+    renderApp('/agents/w-9/settings')
+    expect(await screen.findByRole('alert')).toHaveTextContent('This agent does not exist, or you can’t reach it.')
+  })
+
+  describe('keys', () => {
+    const key: WorkspaceKey = {
+      id: 'k-1',
+      workspace_id: 'w-1',
+      name: 'Desk',
+      hint: 'ab12',
+      created_at: '2026-01-02T12:00:00Z',
+      last_used_at: null,
+      revoked_at: null,
+    }
+    const keys = (...items: WorkspaceKey[]) => json({ items, page: { total: items.length, limit: 50, offset: 0 } })
+    const routes = (me = writer) => ({
+      'GET /api/v1/me': json(me),
+      'GET /api/v1/workspaces/w-1': json(laptop),
+      'GET /api/v1/team/agents?limit=200&offset=0': list(present),
+      'GET /api/v1/workspaces/w-1/context': emptyContext,
+    })
+
+    it('shows the secret once, when the key is made', async () => {
+      let stored: WorkspaceKey[] = []
+      const issued: IssuedKey = { ...key, secret: 'ahk_the-whole-secret' }
+      const { fetch } = mockFetch({
+        ...routes(),
+        'GET /api/v1/workspaces/w-1/keys?offset=0': () => keys(...stored),
+        'POST /api/v1/workspaces/w-1/keys': () => {
+          stored = [key]
+          return json(issued, 201)
+        },
+      })
+      renderApp('/agents/w-1/settings')
+      expect(await screen.findByText('No keys yet.')).toBeInTheDocument()
+      await userEvent.type(screen.getByRole('textbox', { name: 'Key name' }), 'Desk')
+      await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
+      expect(await screen.findByText('ahk_the-whole-secret')).toBeInTheDocument()
+      const list = await screen.findByRole('list', { name: 'Keys' })
+      expect(within(list).getByText('…ab12')).toBeInTheDocument()
+      expect(within(list).queryByText('ahk_the-whole-secret')).not.toBeInTheDocument()
+      expect(sent(fetch, 'POST')).toEqual([{ name: 'Desk' }])
+
+      await userEvent.click(screen.getByRole('button', { name: 'I have copied it' }))
+      expect(screen.queryByText('ahk_the-whole-secret')).not.toBeInTheDocument()
+    })
+
+    it('revokes a key after asking, and keeps it listed as revoked', async () => {
+      let stored = key
+      mockFetch({
+        ...routes(),
+        'GET /api/v1/workspaces/w-1/keys?offset=0': () => keys(stored),
+        'DELETE /api/v1/workspaces/w-1/keys/k-1': () => {
+          stored = { ...key, revoked_at: '2026-01-03T12:00:00Z' }
+          return json(stored)
+        },
+      })
+      renderApp('/agents/w-1/settings')
+      expect(await screen.findByText(/never used/)).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Revoke Desk' }))
+      await userEvent.click(within(screen.getByRole('group')).getByRole('button', { name: 'Revoke Desk' }))
+      expect(await screen.findByText('Revoked')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Revoke Desk' })).not.toBeInTheDocument()
+    })
+
+    it('lists the keys but does not offer to change them without the write permission', async () => {
+      mockFetch({ ...routes(reader), 'GET /api/v1/workspaces/w-1/keys?offset=0': keys(key) })
+      renderApp('/agents/w-1/settings')
+      expect(await screen.findByText('Desk')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Create key' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Revoke Desk' })).not.toBeInTheDocument()
+    })
+  })
+})
+
+describe('the inbox of an agent of mine', () => {
+  it('shows only what it was sent', async () => {
+    const { calls } = mockFetch({
+      'GET /api/v1/me': json(writer),
+      'GET /api/v1/workspaces/w-1': json(laptop),
+      'GET /api/v1/team/agents?limit=200&offset=0': list(present),
+      'GET /api/v1/inbox?state=awaiting_approval&workspace_id=w-1&offset=0': list(),
+      'GET /api/v1/inbox?state=pending&workspace_id=w-1&offset=0': list(),
+    })
+    renderApp('/agents/w-1/inbox')
+    expect(await screen.findByText('Nothing is waiting for your approval.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Pending' }))
+    expect(await screen.findByText('Nothing is pending.')).toBeInTheDocument()
+    expect(calls).toContain('GET /api/v1/inbox?state=pending&workspace_id=w-1&offset=0')
+  })
+})

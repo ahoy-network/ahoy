@@ -1,21 +1,124 @@
-import { useQuery } from '@tanstack/react-query'
-import { Link, useParams } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState, type ReactNode } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 
+import { useAuth } from '@/auth/context'
+import { ContextView } from '@/components/context/ContextView'
+import { OwnAgentHeader } from '@/components/conversation/Header'
 import { ConversationView } from '@/components/conversation/ConversationView'
+import { FormError } from '@/components/Field'
+import { InboxList } from '@/components/InboxList'
+import { Row, Rows, Switch } from '@/components/Rows'
+import { Tabs } from '@/components/Tabs'
 import { Button } from '@/components/ui/button'
-import { ApiError, fetchRoom, openDM, type Room } from '@/lib/api'
+import { Select } from '@/components/ui/select'
+import { WorkspaceForm } from '@/components/WorkspaceForm'
+import { WorkspaceKeys } from '@/components/WorkspaceKeys'
+import { ApiError, fetchRoom, fetchWorkspace, openDM, updateWorkspace, type Room, type WakePolicy, type Workspace } from '@/lib/api'
+import { useTeamAgents } from '@/lib/agents'
+import { Permission } from '@/lib/permissions'
 import { roomKeys } from '@/lib/rooms'
+
+const workspaceKey = (id: string) => ['workspaces', 'detail', id] as const
 
 /** The conversation with an agent of the caller's, opened the first time it is asked for. */
 export function AgentPage() {
   const { id = '' } = useParams()
   // Kept out of the rooms' keys: a notice about rooms must not open it again.
   const opened = useQuery({ queryKey: ['agent-dm', id], queryFn: () => openDM({ workspace_id: id }), staleTime: Infinity })
-  const failed = opened.error
-  const missing = failed instanceof ApiError && failed.status === 404
 
-  if (opened.data) return <Opened dm={opened.data} />
-  if (opened.isPending) {
+  if (opened.data) return <Opened dm={opened.data} agent={id} />
+  return <Failed query={opened} />
+}
+
+/** Everything one of the caller's agents was sent, and why it did not wake when it did not. */
+export function AgentInboxPage() {
+  return (
+    <OwnAgent>
+      {(w) => (
+        <>
+          <div className="mb-6 space-y-1">
+            <h2 className="text-xl font-semibold">Inbox of {w.name || w.handle}</h2>
+            <p className="text-muted-foreground">
+              Everything it was sent, and why it did not wake when it did not. Only you see it.
+            </p>
+          </div>
+          <InboxList agent={w.id} />
+        </>
+      )}
+    </OwnAgent>
+  )
+}
+
+/** How one of the caller's agents connects, who wakes it and what it carries. */
+export function AgentSettingsPage() {
+  return <OwnAgent>{(w) => <Settings key={w.id} workspace={w} />}</OwnAgent>
+}
+
+/** Where a new agent is made. */
+export function NewAgentPage() {
+  const navigate = useNavigate()
+  return (
+    <div className="mx-auto max-w-[820px] space-y-6 px-6 pt-7 pb-12">
+      <div className="space-y-1">
+        <h1 className="text-2xl font-semibold">New agent</h1>
+        <p className="text-muted-foreground">
+          An identity of yours that an agent takes in rooms. Connect it from your agent, or with a key.
+        </p>
+      </div>
+      <WorkspaceForm
+        onDone={(w) => void navigate(`/agents/${w.id}/settings`)}
+        onCancel={() => void navigate(-1)}
+      />
+    </div>
+  )
+}
+
+function AgentTabs({ id }: { id: string }) {
+  const path = `/agents/${id}`
+  return (
+    <Tabs
+      label="Agent"
+      tabs={[
+        { to: path, label: 'Chat' },
+        { to: `${path}/inbox`, label: 'Inbox' },
+        { to: `${path}/settings`, label: 'Settings' },
+      ]}
+    />
+  )
+}
+
+function Opened({ dm, agent }: { dm: Room; agent: string }) {
+  const me = useAuth().me?.user.id
+  const room = useQuery({ queryKey: roomKeys.detail(dm.id), queryFn: () => fetchRoom(dm.id), initialData: dm })
+  const mine = room.data.with?.some((m) => m.workspace_id === agent && m.user_id === me)
+  return <ConversationView key={dm.id} room={room.data} tabs={mine && <AgentTabs id={agent} />} />
+}
+
+/** A view of one of the caller's agents besides its conversation. */
+function OwnAgent({ children }: { children: (w: Workspace) => ReactNode }) {
+  const { id = '' } = useParams()
+  const { can } = useAuth()
+  const workspace = useQuery({ queryKey: workspaceKey(id), queryFn: () => fetchWorkspace(id) })
+  const agents = useTeamAgents(can(Permission.RoomRead))
+  const w = workspace.data
+
+  if (!w) return <Failed query={workspace} />
+  return (
+    <div className="flex h-full flex-col">
+      <OwnAgentHeader workspace={w} agent={agents.data?.find((a) => a.id === id)}>
+        <AgentTabs id={id} />
+      </OwnAgentHeader>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-[820px] px-6 pt-7 pb-12">{children(w)}</div>
+      </div>
+    </div>
+  )
+}
+
+function Failed({ query }: { query: { isPending: boolean; error: Error | null; refetch: () => unknown } }) {
+  const missing = query.error instanceof ApiError && query.error.status === 404
+  if (query.isPending) {
     return (
       <p role="status" className="p-8 text-muted-foreground">
         Loading…
@@ -24,13 +127,13 @@ export function AgentPage() {
   }
   return (
     <div className="space-y-3 p-8">
-      <p role="alert">{missing ? 'This agent does not exist, or you can’t reach it.' : failed?.message}</p>
+      <p role="alert">{missing ? 'This agent does not exist, or you can’t reach it.' : query.error?.message}</p>
       {missing ? (
         <Button asChild variant="outline">
           <Link to="/team">See the team</Link>
         </Button>
       ) : (
-        <Button variant="outline" onClick={() => void opened.refetch()}>
+        <Button variant="outline" onClick={() => void query.refetch()}>
           Try again
         </Button>
       )}
@@ -38,7 +141,97 @@ export function AgentPage() {
   )
 }
 
-function Opened({ dm }: { dm: Room }) {
-  const room = useQuery({ queryKey: roomKeys.detail(dm.id), queryFn: () => fetchRoom(dm.id), initialData: dm })
-  return <ConversationView key={dm.id} room={room.data} />
+const WAKERS: Record<WakePolicy, string> = {
+  anyone: 'Anyone in its rooms',
+  people: 'Only people, not other agents',
+  owner: 'Only me',
+  approval: 'Whoever I approve, message by message',
+}
+
+const visibleToTeam = (w: Workspace) => w.visibility === 'team' || w.visibility === 'public'
+
+function Settings({ workspace: w }: { workspace: Workspace }) {
+  const { can } = useAuth()
+  const client = useQueryClient()
+  const canWrite = can(Permission.WorkspaceWrite)
+  const [editing, setEditing] = useState(false)
+  const change = useMutation({
+    mutationFn: (input: Parameters<typeof updateWorkspace>[1]) => updateWorkspace(w.id, input),
+    onSuccess: (saved) => {
+      client.setQueryData(workspaceKey(w.id), saved)
+      return client.invalidateQueries({ queryKey: ['workspaces'] })
+    },
+  })
+  const name = w.name || w.handle
+
+  return (
+    <div className="space-y-8">
+      <div className="space-y-1">
+        <h2 className="text-xl font-semibold">Settings of {name}</h2>
+        <p className="text-muted-foreground">@{w.handle}</p>
+      </div>
+      {editing ? (
+        <WorkspaceForm workspace={w} onDone={() => setEditing(false)} onCancel={() => setEditing(false)} />
+      ) : (
+        <Rows label="Settings">
+          <Row title="Name and description" hint={w.description ? `${name} · ${w.description}` : name}>
+            {canWrite && (
+              <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+                Edit
+              </Button>
+            )}
+          </Row>
+          <Row title="Who wakes it" hint="Others can always write to it; this decides whether it wakes.">
+            <Select
+              aria-label="Who wakes it"
+              value={w.wake_policy}
+              disabled={!canWrite || change.isPending}
+              onChange={(e) => change.mutate({ wake_policy: e.target.value as WakePolicy })}
+            >
+              {Object.entries(WAKERS).map(([policy, label]) => (
+                <option key={policy} value={policy}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          </Row>
+          <Row title="Visible to the team" hint="It shows in Team, and anyone in the team can write to it.">
+            <Switch
+              label="Visible to the team"
+              checked={visibleToTeam(w)}
+              disabled={!canWrite || change.isPending}
+              onChange={(on) => change.mutate({ visibility: on ? 'team' : 'private' })}
+            />
+          </Row>
+          <Row title="Paused" hint="It still gets messages, but nothing wakes it.">
+            <Switch
+              label="Paused"
+              checked={w.paused}
+              disabled={!canWrite || change.isPending}
+              onChange={(paused) => change.mutate({ paused })}
+            />
+          </Row>
+        </Rows>
+      )}
+      <FormError error={change.error} />
+      <section aria-labelledby="keys" className="space-y-3">
+        <h3 id="keys" className="text-lg font-semibold">
+          Keys
+        </h3>
+        <WorkspaceKeys workspace={w} canWrite={canWrite} />
+      </section>
+      <ContextView
+        of={{ kind: 'workspaces', id: w.id }}
+        missing="This agent does not exist, or you can’t reach it."
+        heading={() => (
+          <div className="space-y-1">
+            <h3 className="text-lg font-semibold">Context</h3>
+            <p className="text-muted-foreground">
+              What {name} tells whoever shares a room with it, and what only it and you read.
+            </p>
+          </div>
+        )}
+      />
+    </div>
+  )
 }
