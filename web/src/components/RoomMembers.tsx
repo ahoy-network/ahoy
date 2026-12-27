@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { useAuth } from '@/auth/context'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { Field, FormError } from '@/components/Field'
+import { MessageButton } from '@/components/MessageButton'
 import { PagedList } from '@/components/PagedList'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -107,6 +108,12 @@ function MemberRow({
           </Select>
         ) : (
           <Badge variant="outline">{member.role}</Badge>
+        )}
+        {room.role && (agent || !mine) && (
+          <MessageButton
+            to={member.workspace_id ? { workspace_id: member.workspace_id } : { user_id: member.user_id }}
+            name={name}
+          />
         )}
         {canReceive && (
           <ConfirmButton

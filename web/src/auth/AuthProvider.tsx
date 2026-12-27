@@ -24,7 +24,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthState>(() => {
     const me = query.data ?? null
     const permissions = new Set(me?.permissions ?? [])
-    const status = query.isPending ? 'loading' : query.isError ? 'error' : me ? 'authenticated' : 'anonymous'
+    // A failed check does not end a session known to be good.
+    const status = me ? 'authenticated' : query.isPending ? 'loading' : query.isError ? 'error' : 'anonymous'
     return {
       status,
       me,

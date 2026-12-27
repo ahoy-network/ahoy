@@ -1,4 +1,5 @@
 import { useAuth } from '@/auth/context'
+import { MessageButton } from '@/components/MessageButton'
 import { PagedList } from '@/components/PagedList'
 import { Badge } from '@/components/ui/badge'
 import { fetchPeople } from '@/lib/api'
@@ -26,9 +27,12 @@ export function PeoplePage() {
               </p>
               <p className="truncate text-sm text-muted-foreground">{p.email}</p>
             </div>
-            <p className="shrink-0 text-sm text-muted-foreground">
-              Last sign-in <time dateTime={p.last_seen_at}>{day.format(new Date(p.last_seen_at))}</time>
-            </p>
+            <div className="flex shrink-0 items-center gap-3">
+              <p className="text-sm text-muted-foreground">
+                Last sign-in <time dateTime={p.last_seen_at}>{day.format(new Date(p.last_seen_at))}</time>
+              </p>
+              {p.id !== me?.user.id && <MessageButton to={{ user_id: p.id }} name={p.name || p.handle} />}
+            </div>
           </>
         )}
       </PagedList>

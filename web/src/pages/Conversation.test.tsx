@@ -1,0 +1,295 @@
+import { act, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+
+import type { Paginated, Room, RoomMember, Unread } from '@/lib/api'
+import { FakeEventSource } from '@/test/eventSource'
+import { FakeRoom } from '@/test/room'
+import { json, makeMe, renderApp } from '@/test/utils'
+
+const PERMISSIONS = ['ahoy:workspace:read', 'ahoy:room:read', 'ahoy:room:write', 'ahoy:message:send']
+
+function list<T>(...items: T[]): Response {
+  return json({ items, page: { total: items.length, limit: 200, offset: 0 } } satisfies Paginated<T>)
+}
+
+const launch: Room = {
+  id: 'r-1',
+  kind: 'room',
+  slug: 'launch',
+  name: 'Launch',
+  topic: 'Ship it',
+  visibility: 'private',
+  join_policy: 'invite',
+  role: 'member',
+  actions: ['post', 'add_agents'],
+  people: 2,
+  agents: 1,
+  created_at: '2026-01-02T12:00:00Z',
+  updated_at: '2026-01-02T12:00:00Z',
+}
+const ann: RoomMember = {
+  id: 'm-1',
+  kind: 'person',
+  user_id: 'u-1',
+  handle: 'ann',
+  name: 'Ann',
+  role: 'member',
+  effective_role: 'member',
+  joined_at: '2026-01-02T12:00:00Z',
+}
+const bob: RoomMember = { ...ann, id: 'm-2', user_id: 'u-2', handle: 'bob', name: 'Bob' }
+const bot: RoomMember = { ...bob, id: 'm-3', kind: 'agent', workspace_id: 'w-2', handle: 'bob/laptop', name: 'Laptop' }
+
+const dm = (id: string, ...others: RoomMember[]): Room => ({
+  ...launch,
+  id,
+  kind: 'dm',
+  slug: '',
+  name: '',
+  topic: '',
+  actions: ['post'],
+  with: others,
+})
+
+interface Setup {
+  room?: Room
+  dms?: Room[]
+  unread?: Unread[]
+  permissions?: string[]
+}
+
+/** A server with one room and its conversation. */
+function serve({ room = launch, dms = [], unread = [], permissions = PERMISSIONS }: Setup = {}) {
+  const talk = new FakeRoom()
+  const sent: { key: string; body: unknown }[] = []
+  const routes: Record<string, () => Response> = {
+    'GET /api/v1/me': () => json(makeMe({ permissions })),
+    'GET /api/v1/rooms/r-1': () => json(room),
+    'GET /api/v1/rooms/r-1/members': () => list(ann, bob, bot),
+    'GET /api/v1/rooms': () => list(...(room.kind === 'room' ? [room] : [])),
+    'GET /api/v1/dms': () => list(...dms),
+    'GET /api/v1/unread': () => json({ items: unread }),
+    'GET /api/v1/people': () => list({ id: 'u-2', handle: 'bob', name: 'Bob', email: '', last_seen_at: launch.created_at }),
+    'GET /api/v1/workspaces': () => list(),
+    'POST /api/v1/dms': () => json({ ...dm('r-1', bob) }, 201),
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET'
+      const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
+      const key = `${method} ${path.split('?')[0]}`
+      sent.push({ key, body })
+      return talk.answer(method, path, body) ?? routes[key]?.() ?? json({ error: { message: `no mock for ${key}` } }, 404)
+    }),
+  )
+  return { talk, sent, unread }
+}
+
+const box = () => screen.findByRole('textbox', { name: 'Message #launch' })
+const messages = () => screen.getByRole('list', { name: 'Messages' })
+const shown = async (body: string) => (await within(messages()).findByText(body)).closest('li') as HTMLLIElement
+const opened = async () => {
+  await box()
+  act(() => FakeEventSource.last.open())
+}
+
+describe('conversation', () => {
+  it('shows what is said, sends with Enter and marks it read', async () => {
+    const { talk } = serve()
+    talk.say('hello there')
+    renderApp('/rooms/r-1')
+    const input = await box()
+    expect(await shown('hello there')).toHaveTextContent('Bob@bob')
+    await waitFor(() => expect(talk.read).toBe(1))
+
+    await userEvent.type(input, 'line one{Shift>}{Enter}{/Shift}line two{Enter}')
+    expect(input).toHaveValue('')
+    await waitFor(() => expect(talk.messages[1]?.body).toBe('line one\nline two'))
+    await waitFor(() => expect(messages()).toHaveTextContent('line one line two'))
+    expect(screen.queryByText('Sending…')).not.toBeInTheDocument()
+  })
+
+  it('hears others live, and misses nothing after the connection is cut', async () => {
+    const { talk } = serve()
+    renderApp('/rooms/r-1')
+    await opened()
+    expect(await screen.findByText('Nobody has said anything yet.')).toBeInTheDocument()
+    talk.say('live')
+    act(() => FakeEventSource.last.say('messages', { room_id: 'r-1', rev: 1 }))
+    await shown('live')
+
+    act(() => FakeEventSource.last.fail())
+    talk.say('while away')
+    talk.change('msg-1', { body: 'live, edited', edited_at: '2026-01-02T12:30:00Z' })
+    act(() => FakeEventSource.last.open())
+    await shown('while away')
+    expect(await shown('live, edited')).toHaveTextContent('(edited)')
+  })
+
+  it('says when the connection is lost', async () => {
+    serve()
+    renderApp('/rooms/r-1')
+    await opened()
+    act(() => FakeEventSource.last.fail())
+    expect(await screen.findByText(/Connection lost/, {}, { timeout: 5000 })).toBeInTheDocument()
+    act(() => FakeEventSource.last.open())
+    expect(screen.queryByText(/Connection lost/)).not.toBeInTheDocument()
+  }, 10_000)
+
+  it('keeps a message that could not be sent, to send it again', async () => {
+    const { talk } = serve()
+    renderApp('/rooms/r-1')
+    const input = await box()
+    await screen.findByText('Nobody has said anything yet.')
+    talk.offline = true
+    await userEvent.type(input, 'hello{Enter}')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not sent: Failed to fetch')
+    talk.offline = false
+    await userEvent.click(screen.getByRole('button', { name: 'Send again' }))
+    await waitFor(() => expect(talk.messages).toHaveLength(1))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    await shown('hello')
+  })
+
+  it('completes mentions with people and agents', async () => {
+    const { talk } = serve()
+    renderApp('/rooms/r-1')
+    const input = await box()
+    await userEvent.type(input, 'hey @b')
+    const options = await screen.findByRole('listbox')
+    expect(within(options).getAllByRole('option').map((o) => o.textContent)).toEqual(['Bob@bob', 'Laptop@bob/laptop'])
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    expect(input).toHaveValue('hey @bob/laptop ')
+    expect(talk.messages).toHaveLength(0)
+    await userEvent.type(input, 'hi{Enter}')
+    await waitFor(() => expect(talk.messages[0]?.body).toBe('hey @bob/laptop hi'))
+  })
+
+  it('replies in a thread', async () => {
+    const { talk } = serve()
+    talk.say('question')
+    renderApp('/rooms/r-1')
+    await box()
+    await userEvent.click(within(await shown('question')).getByRole('link', { name: 'Reply' }))
+    const thread = await screen.findByRole('region', { name: 'Thread' })
+    expect(within(thread).getByText('question')).toBeInTheDocument()
+    await userEvent.type(within(thread).getByRole('textbox', { name: 'Reply in thread' }), 'answer{Enter}')
+    await waitFor(() => expect(talk.messages[1]).toMatchObject({ body: 'answer', thread_id: 'msg-1' }))
+    const replies = within(thread).getByRole('list', { name: 'Replies' })
+    expect(await within(replies).findByText('answer')).toBeInTheDocument()
+    expect(within(messages()).queryByText('answer')).not.toBeInTheDocument()
+
+    act(() => FakeEventSource.last.open())
+    expect(await within(messages()).findByRole('link', { name: '1 reply' })).toHaveAttribute(
+      'href',
+      '/rooms/r-1?thread=msg-1',
+    )
+    await userEvent.click(within(thread).getByRole('link', { name: 'Close thread' }))
+    expect(screen.queryByRole('region', { name: 'Thread' })).not.toBeInTheDocument()
+  })
+
+  it('edits and deletes what the server allows', async () => {
+    const { talk } = serve()
+    talk.say('from bob')
+    talk.say('typo', { actions: ['edit', 'delete'] })
+    renderApp('/rooms/r-1')
+    await box()
+    expect(within(await shown('from bob')).queryByRole('button')).not.toBeInTheDocument()
+
+    await userEvent.click(within(await shown('typo')).getByRole('button', { name: 'Edit' }))
+    const input = screen.getByRole('textbox', { name: 'Edit message' })
+    await userEvent.clear(input)
+    await userEvent.type(input, 'fixed{Enter}')
+    const fixed = await shown('fixed')
+
+    await userEvent.click(within(fixed).getByRole('button', { name: 'Delete' }))
+    expect(talk.messages[1]?.deleted_at).toBeUndefined()
+    await userEvent.click(within(fixed).getByRole('button', { name: 'Delete' }))
+    expect(await shown('This message was deleted.')).toBeInTheDocument()
+  })
+
+  it('lets observers read only', async () => {
+    const { talk } = serve({ room: { ...launch, role: 'observer', actions: [] } })
+    talk.say('hello')
+    renderApp('/rooms/r-1')
+    expect(await screen.findByText(/not write in it/)).toBeInTheDocument()
+    expect(within(await shown('hello')).queryByRole('link', { name: 'Reply' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  })
+
+  it('never turns a message into markup', async () => {
+    const { talk } = serve()
+    talk.say('<img src=x onerror=alert(1)> javascript:alert(1)')
+    renderApp('/rooms/r-1')
+    await box()
+    const item = await shown('<img src=x onerror=alert(1)> javascript:alert(1)')
+    expect(within(item).queryByRole('img')).not.toBeInTheDocument()
+  })
+
+  it('keeps an unsent draft while visiting another page', async () => {
+    serve()
+    renderApp('/rooms/r-1')
+    await userEvent.type(await box(), 'half a thought')
+    await userEvent.click(screen.getByRole('link', { name: 'People' }))
+    await screen.findByRole('heading', { name: 'People' })
+    await userEvent.click(screen.getByRole('link', { name: 'launch' }))
+    expect(await box()).toHaveValue('half a thought')
+  })
+})
+
+describe('sidebar', () => {
+  it('counts mentions in rooms and every message in direct messages', async () => {
+    const { unread } = serve({
+      dms: [dm('r-2', bob), dm('r-3', bob, bot)],
+      unread: [
+        { room_id: 'r-1', messages: 5, mentions: 0 },
+        { room_id: 'r-2', messages: 3, mentions: 0 },
+      ],
+    })
+    renderApp('/people')
+    const rooms = await screen.findByRole('navigation', { name: 'My rooms' })
+    expect(await within(rooms).findByRole('link', { name: 'launch unread' })).toHaveAttribute('href', '/rooms/r-1')
+    const dms = await screen.findByRole('navigation', { name: 'Direct messages' })
+    expect(within(dms).getByRole('link', { name: 'Bob 3 unread' })).toHaveAttribute('href', '/dms/r-2')
+    expect(within(dms).getByRole('link', { name: 'Laptop' })).toBeInTheDocument()
+
+    unread[0]!.mentions = 2
+    act(() => FakeEventSource.last.say('messages', { room_id: 'r-1', rev: 9 }))
+    expect(await within(rooms).findByRole('link', { name: 'launch 2 mentions' })).toBeInTheDocument()
+  })
+})
+
+describe('direct messages', () => {
+  it('open from the directory, called after the other person', async () => {
+    const { sent } = serve({ room: dm('r-1', bob) })
+    renderApp('/people')
+    await userEvent.click(await screen.findByRole('button', { name: 'Message Bob' }))
+    expect(await screen.findByRole('heading', { name: 'Bob' })).toBeInTheDocument()
+    expect(sent.find((s) => s.key === 'POST /api/v1/dms')?.body).toEqual({ user_id: 'u-2' })
+    expect(screen.queryByRole('link', { name: 'Details' })).not.toBeInTheDocument()
+  })
+
+  it('say that the owner of an agent reads them too', async () => {
+    serve({ room: dm('r-1', bob, bot) })
+    renderApp('/dms/r-1')
+    expect(await screen.findByRole('heading', { name: 'Laptop' })).toBeInTheDocument()
+    expect(screen.getByText('Bob, its owner, can read this too.')).toBeInTheDocument()
+  })
+
+  it('start by choosing someone', async () => {
+    const { sent } = serve({ room: dm('r-1', bob) })
+    renderApp('/dms')
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Write to' }), 'Bob (@bob)')
+    await userEvent.click(screen.getByRole('button', { name: 'Message Bob' }))
+    expect(await screen.findByRole('textbox', { name: 'Message Bob' })).toBeInTheDocument()
+    expect(sent.find((s) => s.key === 'POST /api/v1/dms')?.body).toEqual({ user_id: 'u-2' })
+  })
+
+  it('are not offered without the permission to write', async () => {
+    serve({ permissions: ['ahoy:room:read'] })
+    renderApp('/people')
+    expect(await screen.findByRole('list', { name: 'People' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Message Bob' })).not.toBeInTheDocument()
+  })
+})

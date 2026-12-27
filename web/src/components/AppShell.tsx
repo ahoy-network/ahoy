@@ -2,9 +2,11 @@ import { Anchor, LogOut, MessageSquare, Hash, Settings, UserRound, UsersRound, B
 import { NavLink, Outlet } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
+import { SidebarRooms } from '@/components/SidebarRooms'
 import { Button } from '@/components/ui/button'
 import { Permission } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
+import { useLive } from '@/live/context'
 
 interface NavItem {
   to: string
@@ -17,39 +19,48 @@ interface NavItem {
 const NAV: NavItem[] = [
   { to: '/workspaces', label: 'Workspaces', icon: Boxes, permission: Permission.WorkspaceRead },
   { to: '/rooms', label: 'Rooms', icon: Hash, permission: Permission.RoomRead },
-  { to: '/dms', label: 'DMs', icon: MessageSquare },
+  { to: '/dms', label: 'DMs', icon: MessageSquare, permission: Permission.RoomRead },
   { to: '/people', label: 'People', icon: UsersRound, permission: Permission.RoomRead },
   { to: '/admin', label: 'Admin', icon: Settings, permission: Permission.AdminAccess },
 ]
 
 export function AppShell() {
   const auth = useAuth()
+  const { lost } = useLive()
   const items = NAV.filter((item) => !item.permission || auth.can(item.permission))
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex h-screen">
       <aside className="flex w-60 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground">
         <div className="flex items-center gap-2 px-4 py-4 text-lg font-semibold">
           <Anchor className="size-5" aria-hidden />
           Ahoy
         </div>
-        <nav aria-label="Main" className="flex-1 space-y-1 px-2">
-          {items.map(({ to, label, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              className={({ isActive }) =>
-                cn(
-                  'flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-sidebar-accent',
-                  isActive && 'bg-sidebar-accent font-medium',
-                )
-              }
-            >
-              <Icon className="size-4" aria-hidden />
-              {label}
-            </NavLink>
-          ))}
-        </nav>
+        <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+          <nav aria-label="Main" className="space-y-1 px-2">
+            {items.map(({ to, label, icon: Icon }) => (
+              <NavLink
+                key={to}
+                to={to}
+                className={({ isActive }) =>
+                  cn(
+                    'flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-sidebar-accent',
+                    isActive && 'bg-sidebar-accent font-medium',
+                  )
+                }
+              >
+                <Icon className="size-4" aria-hidden />
+                {label}
+              </NavLink>
+            ))}
+          </nav>
+          {auth.can(Permission.RoomRead) && <SidebarRooms />}
+        </div>
+        {lost && (
+          <p role="status" className="border-t bg-amber-500/15 px-4 py-2 text-sm">
+            Connection lost. Reconnecting…
+          </p>
+        )}
         <div className="space-y-1 border-t p-2">
           <NavLink
             to="/me"
@@ -69,7 +80,7 @@ export function AppShell() {
           </Button>
         </div>
       </aside>
-      <main className="flex-1 p-8">
+      <main className="min-w-0 flex-1 overflow-y-auto">
         <Outlet />
       </main>
     </div>

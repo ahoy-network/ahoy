@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { ConfirmButton } from '@/components/ConfirmButton'
+import { ConversationView } from '@/components/conversation/ConversationView'
 import { FormError } from '@/components/Field'
 import { RoomForm } from '@/components/RoomForm'
 import { RoomMembers } from '@/components/RoomMembers'
@@ -11,42 +12,74 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ApiError, deleteRoom, fetchRoom, joinRoom, leaveRoom, updateRoom, type Room } from '@/lib/api'
 import { Permission } from '@/lib/permissions'
-import { roomKeys } from '@/lib/rooms'
+import { pathOf, roomKeys } from '@/lib/rooms'
 
+/** The conversation of a room or a direct message; for someone outside, how to get in. */
 export function RoomPage() {
+  return (
+    <WithRoom>
+      {(room) =>
+        room.role ? (
+          <ConversationView key={room.id} room={room} />
+        ) : (
+          <div className="p-8">
+            <RoomDetails key={room.id} room={room} />
+          </div>
+        )
+      }
+    </WithRoom>
+  )
+}
+
+export function RoomDetailsPage() {
+  return (
+    <WithRoom>
+      {(room) =>
+        room.kind === 'dm' ? (
+          <Navigate to={pathOf(room)} replace />
+        ) : (
+          <div className="p-8">
+            <RoomDetails key={room.id} room={room} />
+          </div>
+        )
+      }
+    </WithRoom>
+  )
+}
+
+function WithRoom({ children }: { children: (room: Room) => React.ReactNode }) {
   const { id = '' } = useParams()
   const room = useQuery({ queryKey: roomKeys.detail(id), queryFn: () => fetchRoom(id) })
+  const missing = room.error instanceof ApiError && room.error.status === 404
 
+  // A room already on screen stays there while the server cannot be reached.
+  if (room.data && !missing) return children(room.data)
   if (room.isPending) {
     return (
-      <p role="status" className="text-muted-foreground">
+      <p role="status" className="p-8 text-muted-foreground">
         Loading…
       </p>
     )
   }
-  if (room.isError) {
-    const missing = room.error instanceof ApiError && room.error.status === 404
-    return (
-      <div className="space-y-3">
-        <p role="alert">
-          {missing ? 'This room does not exist, or you don’t have access to it.' : room.error.message}
-        </p>
-        {missing ? (
-          <Button asChild variant="outline">
-            <Link to="/rooms">See your rooms</Link>
-          </Button>
-        ) : (
-          <Button variant="outline" onClick={() => void room.refetch()}>
-            Try again
-          </Button>
-        )}
-      </div>
-    )
-  }
-  return <RoomView key={id} room={room.data} />
+  return (
+    <div className="space-y-3 p-8">
+      <p role="alert">
+        {missing ? 'This room does not exist, or you don’t have access to it.' : room.error?.message}
+      </p>
+      {missing ? (
+        <Button asChild variant="outline">
+          <Link to="/rooms">See your rooms</Link>
+        </Button>
+      ) : (
+        <Button variant="outline" onClick={() => void room.refetch()}>
+          Try again
+        </Button>
+      )}
+    </div>
+  )
 }
 
-function RoomView({ room }: { room: Room }) {
+function RoomDetails({ room }: { room: Room }) {
   const { can } = useAuth()
   const client = useQueryClient()
   const navigate = useNavigate()
@@ -82,6 +115,11 @@ function RoomView({ room }: { room: Room }) {
         </div>
         {room.topic && <p className="text-muted-foreground">{room.topic}</p>}
         <div className="flex flex-wrap items-center gap-2">
+          {room.role && (
+            <Button asChild size="sm">
+              <Link to={pathOf(room)}>Open conversation</Link>
+            </Button>
+          )}
           {!room.role && room.join_policy === 'open' && (
             <Button size="sm" disabled={join.isPending} onClick={() => join.mutate()}>
               Join room

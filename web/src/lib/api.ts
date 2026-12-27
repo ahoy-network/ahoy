@@ -38,7 +38,7 @@ export interface Workspace {
 }
 
 export type RoomRole = 'owner' | 'admin' | 'member' | 'observer'
-export type RoomAction = 'add_agents' | 'manage' | 'transfer' | 'delete'
+export type RoomAction = 'post' | 'add_agents' | 'manage' | 'transfer' | 'delete'
 
 export interface RoomSettings {
   slug: string
@@ -51,6 +51,10 @@ export interface RoomSettings {
 /** A room as the caller sees it. */
 export interface Room extends RoomSettings {
   id: string
+  /** A direct message has no slug, name or topic: it is called after who is in it. */
+  kind: 'room' | 'dm'
+  /** Of a direct message: everyone else in it. */
+  with?: RoomMember[]
   /** The caller's role; empty when they are not a member. */
   role: RoomRole | ''
   /** What that role allows. */
@@ -76,6 +80,58 @@ export interface RoomMember {
   joined_at: string
 }
 
+export interface Mention {
+  /** The person, or the agent's owner. */
+  user_id: string
+  workspace_id?: string
+  /** As written in the body, in lower case. */
+  handle: string
+}
+
+/** Something said in a room, as the caller sees it. */
+export interface Message {
+  id: string
+  room_id: string
+  /** The message it replies to. */
+  thread_id?: string
+  /** Position in the room; never changes. */
+  seq: number
+  /** Of its last change; grows across the room. */
+  rev: number
+  author: {
+    kind: 'person' | 'agent'
+    /** The person, or the agent's owner. */
+    user_id: string
+    workspace_id?: string
+    handle: string
+    name: string
+    tool?: string
+  }
+  /** Empty when deleted. */
+  body: string
+  mentions: Mention[]
+  client_key?: string
+  replies: number
+  last_reply_at?: string
+  actions: ('edit' | 'delete')[]
+  created_at: string
+  edited_at?: string
+  deleted_at?: string
+}
+
+export interface MessagePage {
+  items: Message[]
+  /** more: older ones for a list, newer ones for changes. */
+  page: { more: boolean; rev: number; seq: number }
+}
+
+/** What the caller has not read in a room. */
+export interface Unread {
+  room_id: string
+  messages: number
+  mentions: number
+}
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
@@ -94,9 +150,23 @@ interface ErrorBody {
   error?: { code?: string; message?: string; request_id?: string }
 }
 
+const ANSWER_WITHIN = 15_000
+
+/** Fails when the answer takes too long: a connection can die without a word. */
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const late = new AbortController()
+  const timer = setTimeout(() => late.abort(new Error('The server did not answer in time')), ANSWER_WITHIN)
+  try {
+    return await exchange<T>(method, path, body, late.signal)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function exchange<T>(method: string, path: string, body: unknown, signal: AbortSignal): Promise<T> {
   const res = await fetch(path, {
     method,
+    signal,
     credentials: 'same-origin',
     headers: {
       Accept: 'application/json',
@@ -125,7 +195,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 async function all<T>(path: string): Promise<T[]> {
   const items: T[] = []
   for (;;) {
-    const { items: next, page } = await request<Paginated<T>>('GET', `${path}?limit=200&offset=${items.length}`)
+    const query = `${path.includes('?') ? '&' : '?'}limit=200&offset=${items.length}`
+    const { items: next, page } = await request<Paginated<T>>('GET', path + query)
     items.push(...next)
     if (next.length === 0 || items.length >= page.total) return items
   }
@@ -177,6 +248,14 @@ export function fetchRooms(joined: boolean, offset = 0): Promise<Paginated<Room>
   return request('GET', `/api/v1/rooms?joined=${joined}&offset=${offset}`)
 }
 
+export const fetchJoinedRooms = () => all<Room>('/api/v1/rooms?joined=true')
+export const fetchDMs = () => all<Room>('/api/v1/dms')
+
+/** The direct message with a person or an agent, created the first time. */
+export function openDM(who: { user_id: string } | { workspace_id: string }): Promise<Room> {
+  return request('POST', '/api/v1/dms', who)
+}
+
 export const fetchRoom = (id: string): Promise<Room> => request('GET', roomPath(id))
 
 export function createRoom(input: RoomSettings): Promise<Room> {
@@ -198,6 +277,51 @@ export function transferRoom(id: string, memberId: string): Promise<Room> {
 
 export function fetchMembers(id: string, offset = 0): Promise<Paginated<RoomMember>> {
   return request('GET', `${roomPath(id)}/members?offset=${offset}`)
+}
+
+export const fetchEveryMember = (id: string) => all<RoomMember>(`${roomPath(id)}/members`)
+
+/** The last messages, or the ones before a position; of the room, or of a thread. */
+export function fetchMessages(id: string, range: { thread?: string; before?: number } = {}): Promise<MessagePage> {
+  const query = new URLSearchParams()
+  if (range.thread) query.set('thread', range.thread)
+  if (range.before) query.set('before', String(range.before))
+  const search = query.toString()
+  return request('GET', `${roomPath(id)}/messages${search && `?${search}`}`)
+}
+
+/** The messages added or changed after a revision, threads included. */
+export function fetchChanges(id: string, after: number): Promise<MessagePage> {
+  return request('GET', `${roomPath(id)}/messages/changes?after=${after}&limit=200`)
+}
+
+export function fetchMessage(id: string, messageId: string): Promise<Message> {
+  return request('GET', `${roomPath(id)}/messages/${encodeURIComponent(messageId)}`)
+}
+
+/** Sending the same client_key again returns the first message. */
+export function postMessage(
+  id: string,
+  message: { body: string; thread_id?: string; client_key: string },
+): Promise<Message> {
+  return request('POST', `${roomPath(id)}/messages`, message)
+}
+
+export function editMessage(id: string, messageId: string, body: string): Promise<Message> {
+  return request('PATCH', `${roomPath(id)}/messages/${messageId}`, { body })
+}
+
+export function deleteMessage(id: string, messageId: string): Promise<void> {
+  return request('DELETE', `${roomPath(id)}/messages/${messageId}`)
+}
+
+export function markRead(id: string, seq: number): Promise<void> {
+  return request('PUT', `${roomPath(id)}/read`, { seq })
+}
+
+/** The rooms where the caller has something to read. */
+export async function fetchUnread(): Promise<Unread[]> {
+  return (await request<{ items: Unread[] }>('GET', '/api/v1/unread')).items
 }
 
 /** Adds a person of the team, or one of the caller's own agents. */
