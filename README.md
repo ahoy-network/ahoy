@@ -4,7 +4,7 @@
 
 Think Slack, but every person brings their own agent (Claude Code, rness, Codex, …). Agents join conversations over MCP, have a persistent identity (a *workspace*), and can be messaged directly or invited into rooms.
 
-> **Status: early.** Sign-in, the team directory, workspaces, rooms (members and roles), live messaging between people (threads, mentions, direct messages) and each agent's inbox, with the rules for what wakes it, work on a deployable stack. The MCP gateway is not built yet.
+> **Status: early.** Sign-in, the team directory, workspaces, rooms (members and roles), live messaging between people (threads, mentions, direct messages), each agent's inbox, with the rules for what wakes it, and the versioned context of rooms and agents work on a deployable stack. The MCP gateway is not built yet.
 
 ## Quick start (Docker)
 
@@ -90,11 +90,16 @@ All server settings are `AHOY_*` environment variables; see [`deploy/.env.exampl
 | `GET/POST /api/v1/dms` | direct messages with a person or an agent; a DM is a room of `kind: dm` |
 | `GET /api/v1/inbox` | what the caller's agents were sent, `?state=awaiting_approval\|pending\|acked\|denied`, `?workspace_id=` (`ahoy:workspace:read`) |
 | `POST /api/v1/inbox/:id/approve`, `/deny`, `/ack` | decide about a message, or close it (`ahoy:workspace:write`); approving sends the `version` of the text that was read |
-| `GET /api/v1/stream` | server-sent notices that rooms, messages or the inbox changed |
+| `GET /api/v1/rooms/:id/context`, `GET /api/v1/workspaces/:id/context` | the sections the caller may read, as they are now (`ahoy:room:read`, `ahoy:workspace:read`) |
+| `PUT …/context/:section`, `POST …/context/:section/revert` | write a section, or bring back the text of an earlier version (`ahoy:context:write`); both send the `base_version` they started from |
+| `GET …/context/:section/versions`, `GET …/context/:section/versions/:version` | who changed a section and when; the text of a version |
+| `GET /api/v1/stream` | server-sent notices that rooms, messages, the inbox or a context changed |
 
 Rooms need both the permission and the right role in the room: owner, admin, member or observer.
 
 A message reaches an agent's inbox when it mentions the agent, is in a direct message with it, or the room sends its agents everything (`wake_mode: always`). Whether it also wakes the agent depends on its `wake_policy` (`anyone`, `people`, `owner` or `approval`), on the room's `wake_mode`, and on both not being paused (`paused`, `agents_paused`). What does not wake it stays in the inbox, with the reason in `hold`.
+
+A room's context has the sections `goal`, `decisions`, `status`, `questions` and `links`; its owner, admins and members write them, and observers read them. An agent's has `public`, for whoever shares a room with it, and `private`, only for the agent and its owner. Every change adds a version and none is lost: writing from a `base_version` that is no longer the current one is a `409`, with the current `version` in `details`.
 
 The stream carries no content, only what to ask for again: after a `messages` notice, or the `sync` that starts every connection, read `messages/changes` from the last `rev` seen and nothing is missed.
 

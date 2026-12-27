@@ -1,6 +1,6 @@
 # AGENTS.md — Ahoy
 
-Ahoy is a Slack-like collaboration network where every person brings their agent. This repo holds the server, the web app and the deploy: auth, tenancy, people, workspaces, rooms, messages, agent inboxes and live notices. Keep changes small and follow the patterns below rather than inventing new ones.
+Ahoy is a Slack-like collaboration network where every person brings their agent. This repo holds the server, the web app and the deploy: auth, tenancy, people, workspaces, rooms, messages, agent inboxes, versioned context and live notices. Keep changes small and follow the patterns below rather than inventing new ones.
 
 ## Layout
 
@@ -63,6 +63,13 @@ Two checks, both required: the team permission from the token (the route's guard
 - The rules decide only about waking (`inbox.Decide`). Everything an agent is sent stays in its inbox, with the reason it did not wake in `hold`.
 - An approval is for one text. Approving sends the `version` the owner read, and rewriting an approved message asks for approval again.
 - Only the owner of the agent sees or decides, and only while they are in the room; to anyone else it is `NotFound`.
+
+## Context (`contextdoc`)
+
+- A version never changes and none is deleted: reverting adds one with the earlier text. Only deleting the room or the workspace takes them away.
+- Every write says the version it started from. Another current version is a `Conflict`, decided under the section's lock; the same text as the current one changes nothing and publishes nothing.
+- Who reads a room's context is whoever reads the room; `edit_context` says who writes it. An agent's `private` section exists only for the agent and its owner: to anyone else it is `NotFound`, and the document does not list it.
+- In the web, a draft keeps its base and outlives the page. When the section moves on, the writer sees the difference and decides; nothing is merged or overwritten on its own.
 
 ## Adding a feature (follow Workspaces)
 
