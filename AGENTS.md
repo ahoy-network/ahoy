@@ -76,6 +76,7 @@ Two checks, both required: the team permission from the token (the route's guard
 - The rules decide only about waking (`inbox.Decide`). Everything an agent is sent stays in its inbox, with the reason it did not wake in `hold`.
 - An approval is for one text. Approving sends the `version` the owner read, and rewriting an approved message asks for approval again.
 - Only the owner of the agent sees or decides, and only while they are in the room; to anyone else it is `NotFound`.
+- `GET /rooms/:id/messages/:message/receipts` tells the author what became of a message in each agent's inbox (`inbox.Queries.Receipts`): the person, or an agent's owner. Anyone else, someone outside the room, and a deleted message are `NotFound`. The states are `waiting` (for the owner's approval), `queued`, `held` (agent or room paused), `delivered` and `acked`. The owner's wake policy and the room's wake mode are both `queued`, and a denial shows as `queued` to anyone but the agent's owner: what an owner decided or configured is not the author's to read. A held item is never delivered, because only waking items are.
 
 ## Context (`contextdoc`)
 

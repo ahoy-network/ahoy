@@ -156,3 +156,30 @@ func TestReopen(t *testing.T) {
 		}
 	}
 }
+
+func TestReceiptFor(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, tc := range []struct {
+		name  string
+		item  inbox.Item
+		owner bool
+		want  inbox.ReceiptState
+	}{
+		{"awaiting", inbox.Item{State: inbox.StateAwaiting}, false, inbox.ReceiptWaiting},
+		{"agent paused", inbox.Item{State: inbox.StatePending, Hold: inbox.HoldAgentPaused}, false, inbox.ReceiptHeld},
+		{"room paused", inbox.Item{State: inbox.StatePending, Hold: inbox.HoldRoomPaused}, false, inbox.ReceiptHeld},
+		{"policy", inbox.Item{State: inbox.StatePending, Hold: inbox.HoldPolicy}, false, inbox.ReceiptQueued},
+		{"policy, owner", inbox.Item{State: inbox.StatePending, Hold: inbox.HoldPolicy}, true, inbox.ReceiptQueued},
+		{"room inbox", inbox.Item{State: inbox.StatePending, Hold: inbox.HoldRoomInbox}, false, inbox.ReceiptQueued},
+		{"held, then heard", inbox.Item{State: inbox.StatePending, Hold: inbox.HoldPolicy, DeliveredAt: &at}, false, inbox.ReceiptQueued},
+		{"waiting to wake", inbox.Item{State: inbox.StatePending}, false, inbox.ReceiptQueued},
+		{"heard", inbox.Item{State: inbox.StatePending, DeliveredAt: &at}, false, inbox.ReceiptDelivered},
+		{"acked", inbox.Item{State: inbox.StateAcked}, false, inbox.ReceiptAcked},
+		{"denied", inbox.Item{State: inbox.StateDenied}, false, inbox.ReceiptQueued},
+		{"denied, owner", inbox.Item{State: inbox.StateDenied}, true, inbox.ReceiptDenied},
+	} {
+		if got := tc.item.ReceiptFor(tc.owner); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}

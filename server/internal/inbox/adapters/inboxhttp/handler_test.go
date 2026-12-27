@@ -30,6 +30,17 @@ type stub struct {
 	filter inbox.Filter
 	page   query.Pagination
 	action inbox.Decision
+
+	receipts []inbox.Receipt
+	asked    [3]string // user, room and message of the last Receipts
+}
+
+func (s *stub) Receipts(_ context.Context, _ identity.TenantID, user identity.UserID, in identity.RoomID, id identity.MessageID) ([]inbox.Receipt, error) {
+	s.asked = [3]string{user.String(), in.String(), id.String()}
+	if id != s.view.Said.ID {
+		return nil, errx.NotFound("message not found")
+	}
+	return s.receipts, nil
 }
 
 func (s *stub) List(_ context.Context, _ identity.TenantID, _ identity.UserID, f inbox.Filter, page query.Pagination) (query.Paginated[inbox.View], error) {
@@ -145,5 +156,37 @@ func TestAct(t *testing.T) {
 	s := newStub()
 	if status, _ := call(t, s, permission.WorkspaceWrite, "POST", "/inbox/"+s.view.ID.String()+"/approve", `{"version":"soon"}`); status != 400 {
 		t.Errorf("malformed version: %d", status)
+	}
+}
+
+func TestReceipts(t *testing.T) {
+	s := newStub()
+	agent := identity.NewWorkspaceID()
+	s.receipts = []inbox.Receipt{{Workspace: agent, Agent: room.Named{Handle: "ann/laptop", Name: "Laptop"}, State: inbox.ReceiptHeld}}
+	path := "/rooms/" + s.view.Room.ID.String() + "/messages/" + s.view.Said.ID.String() + "/receipts"
+	status, body := call(t, s, permission.RoomRead, "GET", path, "")
+	want := []any{map[string]any{"agent": map[string]any{"workspace_id": agent.String(), "handle": "ann/laptop", "name": "Laptop"}, "state": "held"}}
+	if status != 200 || !reflect.DeepEqual(body["items"], want) {
+		t.Errorf("receipts: %d %v", status, body)
+	}
+	if s.asked != [3]string{s.view.Owner.String(), s.view.Room.ID.String(), s.view.Said.ID.String()} {
+		t.Errorf("asked: %v", s.asked)
+	}
+	if status, _ = call(t, s, permission.RoomWrite, "GET", path, ""); status != 403 {
+		t.Errorf("without permission: %d", status)
+	}
+
+	s.receipts = nil
+	if status, body = call(t, s, permission.RoomRead, "GET", path, ""); status != 200 || !reflect.DeepEqual(body["items"], []any{}) {
+		t.Errorf("none: %d %v", status, body)
+	}
+	for _, bad := range []string{
+		"/rooms/nope/messages/" + s.view.Said.ID.String() + "/receipts",
+		"/rooms/" + s.view.Room.ID.String() + "/messages/nope/receipts",
+		"/rooms/" + s.view.Room.ID.String() + "/messages/" + identity.NewMessageID().String() + "/receipts",
+	} {
+		if status, _ = call(t, s, permission.RoomRead, "GET", bad, ""); status != 404 {
+			t.Errorf("%s: %d", bad, status)
+		}
 	}
 }

@@ -54,6 +54,10 @@ type Queries interface {
 	// List returns what user's agents were sent in the rooms user is in, from
 	// the newest.
 	List(ctx context.Context, tenant identity.TenantID, user identity.UserID, filter Filter, page query.Pagination) (query.Paginated[View], error)
+	// Receipts returns what happened to a message in each agent's inbox, to
+	// who wrote it: the person, or the owner of the agent. It is NotFound for
+	// anyone else, for someone outside the room, and for a deleted message.
+	Receipts(ctx context.Context, tenant identity.TenantID, user identity.UserID, room identity.RoomID, message identity.MessageID) ([]Receipt, error)
 }
 
 // Repository persists items. Another tenant's or owner's are NotFound.

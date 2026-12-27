@@ -329,6 +329,40 @@ func (s *Service) List(ctx context.Context, tenant identity.TenantID, user ident
 	return query.Paginated[inbox.View]{Items: views, Page: found.Page}, err
 }
 
+// Receipts returns what happened to a message in each agent's inbox, to who
+// wrote it.
+func (s *Service) Receipts(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, id identity.MessageID) ([]inbox.Receipt, error) {
+	inRoom, err := s.rooms.PeopleIn(ctx, tenant, in, []identity.UserID{user})
+	if err != nil {
+		return nil, err
+	}
+	m, found, err := s.message(ctx, tenant, id)
+	if err != nil {
+		return nil, err
+	}
+	// For an agent's message, Author.User is its owner.
+	if len(inRoom) == 0 || !found || m.Room != in || m.DeletedAt != nil || m.Author.User != user {
+		return nil, errx.NotFound("message not found")
+	}
+	items, err := s.repo.OfMessage(ctx, tenant, in, id)
+	if err != nil {
+		return nil, err
+	}
+	who := make([]room.Participant, len(items))
+	for n, i := range items {
+		who[n] = room.Participant{User: i.Owner, Workspace: i.Workspace}
+	}
+	names, err := s.rooms.Names(ctx, tenant, who)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]inbox.Receipt, len(items))
+	for n, i := range items {
+		out[n] = inbox.Receipt{Workspace: i.Workspace, Agent: names[who[n]], State: i.ReceiptFor(i.Owner == user)}
+	}
+	return out, nil
+}
+
 // ownAgentItem is NotFound unless the item is the agent's, is not waiting for
 // its owner, and the agent is still in the room.
 func (s *Service) ownAgentItem(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, item inbox.Item) error {

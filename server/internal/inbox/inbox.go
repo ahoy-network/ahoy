@@ -109,6 +109,52 @@ func Held(w workspace.Workspace, r room.Room) Hold {
 	return HoldNone
 }
 
+// ReceiptState is what the author of a message sees of one agent's item. It
+// says less than the item: holds and decisions belong to the agent's owner.
+type ReceiptState string
+
+// Receipt states.
+const (
+	ReceiptWaiting   ReceiptState = "waiting"   // for its owner's permission
+	ReceiptQueued    ReceiptState = "queued"    // in the inbox, not told to the agent yet
+	ReceiptHeld      ReceiptState = "held"      // the agent or the room is paused
+	ReceiptDelivered ReceiptState = "delivered" // the agent heard of it
+	ReceiptAcked     ReceiptState = "acked"     // dealt with
+	ReceiptDenied    ReceiptState = "denied"    // the owner said no
+)
+
+// Receipt is what happened to a message in one agent's inbox.
+type Receipt struct {
+	Workspace identity.WorkspaceID
+	Agent     room.Named
+	State     ReceiptState
+}
+
+// ReceiptFor is what the item looks like to someone who is not necessarily
+// the agent's owner. Only the owner sees a denial; to anyone else it is as if
+// the item still waited in the inbox. The owner's wake policy and the room's
+// wake mode are never told apart: both are queued.
+func (i Item) ReceiptFor(owner bool) ReceiptState {
+	switch i.State {
+	case StateAwaiting:
+		return ReceiptWaiting
+	case StateAcked:
+		return ReceiptAcked
+	case StateDenied:
+		if owner {
+			return ReceiptDenied
+		}
+		return ReceiptQueued
+	}
+	switch {
+	case i.Hold == HoldAgentPaused || i.Hold == HoldRoomPaused:
+		return ReceiptHeld
+	case i.Hold == HoldNone && i.DeliveredAt != nil:
+		return ReceiptDelivered
+	}
+	return ReceiptQueued
+}
+
 // Action is something the owner may do with an item.
 type Action string
 

@@ -516,3 +516,132 @@ func count(types []string, of string) int {
 	}
 	return n
 }
+
+func (w *world) receipts(who string, id identity.MessageID) ([]string, error) {
+	w.t.Helper()
+	got, err := w.svc.Receipts(ctx, w.tenant, w.who[who].User, w.room, id)
+	out := []string{}
+	for _, r := range got {
+		out = append(out, r.Agent.Handle+" "+string(r.State))
+	}
+	return out, err
+}
+
+func (w *world) expectReceipts(who string, id identity.MessageID, want ...string) {
+	w.t.Helper()
+	got, err := w.receipts(who, id)
+	w.ok(err)
+	if !reflect.DeepEqual(got, append([]string{}, want...)) {
+		w.t.Fatalf("receipts for %s:\n got %q\nwant %q", who, got, want)
+	}
+}
+
+func TestReceiptsTellTheAuthorWhatHappened(t *testing.T) {
+	w := newWorld(t)
+	w.agent("bob", "desk")
+	w.agentSettings("desk", workspace.Update{WakePolicy: ptr(workspace.WakeApproval)})
+	id := w.say("ann", "@bob/server @bob/desk")
+	w.expectReceipts("ann", id, "bob/server queued", "bob/desk waiting")
+
+	server := w.list("bob", inbox.Filter{Workspace: w.who["server"].Workspace})[0]
+	waiting := w.list("bob", inbox.Filter{State: inbox.StateAwaiting})[0]
+	w.ok(w.svc.Deliver(ctx, w.tenant, w.who["bob"].User, w.who["server"].Workspace, []identity.InboxItemID{server.ID}))
+	w.expectReceipts("ann", id, "bob/server delivered", "bob/desk waiting")
+
+	_, err := w.svc.Acknowledge(ctx, w.tenant, w.who["bob"].User, w.who["server"].Workspace, server.ID)
+	w.ok(err)
+	_, err = w.svc.Act(ctx, w.tenant, w.who["bob"].User, waiting.ID, approve(waiting))
+	w.ok(err)
+	w.expectReceipts("ann", id, "bob/server acked", "bob/desk queued")
+}
+
+func TestReceiptsOfAPausedAgentAreHeld(t *testing.T) {
+	w := newWorld(t)
+	w.agentSettings("server", workspace.Update{Paused: ptr(true)})
+	id := w.say("ann", "@bob/server")
+	w.expectReceipts("ann", id, "bob/server held")
+	if got := w.list("bob", inbox.Filter{})[0]; got.DeliveredAt != nil {
+		t.Errorf("a held item is never delivered: %+v", got)
+	}
+	w.agentSettings("server", workspace.Update{Paused: ptr(false)})
+	w.roomSettings(room.Update{AgentsPaused: ptr(true)})
+	w.expectReceipts("ann", w.say("ann", "@bob/server again"), "bob/server held")
+}
+
+func TestReceiptsDoNotShowAnOwnersPolicy(t *testing.T) {
+	w := newWorld(t)
+	w.agentSettings("server", workspace.Update{WakePolicy: ptr(workspace.WakeOwner)})
+	id := w.say("ann", "@bob/server")
+	w.expectReceipts("ann", id, "bob/server queued")
+	if held := w.list("bob", inbox.Filter{})[0]; held.Hold != inbox.HoldPolicy {
+		t.Fatalf("hold: %+v", held)
+	}
+	w.roomSettings(room.Update{WakeMode: ptr(room.WakeInbox)})
+	w.expectReceipts("ann", w.say("ann", "@bob/server again"), "bob/server queued")
+}
+
+func TestReceiptsShowADenialOnlyToTheOwner(t *testing.T) {
+	w := newWorld(t)
+	w.agentSettings("server", workspace.Update{WakePolicy: ptr(workspace.WakeApproval)})
+	id := w.say("ann", "@bob/server")
+	denied := w.list("bob", inbox.Filter{})[0]
+	_, err := w.svc.Act(ctx, w.tenant, w.who["bob"].User, denied.ID, inbox.Decision{Action: inbox.ActionDeny})
+	w.ok(err)
+	w.expectReceipts("ann", id, "bob/server queued")
+
+	// ann owns both the author and the agent it wrote to.
+	w.agent("ann", "desk")
+	w.agentSettings("desk", workspace.Update{WakePolicy: ptr(workspace.WakeApproval)})
+	own := w.say("bob", "@ann/desk")
+	w.expectReceipts("bob", own, "ann/desk waiting")
+	w.agent("bob", "other")
+	id = w.say("other", "@ann/desk")
+	desk := w.list("ann", inbox.Filter{State: inbox.StateAwaiting})[0]
+	_, err = w.svc.Act(ctx, w.tenant, w.who["ann"].User, desk.ID, inbox.Decision{Action: inbox.ActionDeny})
+	w.ok(err)
+	w.expectReceipts("bob", id, "ann/desk queued")
+}
+
+func TestReceiptsOfAnAgentsMessageGoToItsOwner(t *testing.T) {
+	w := newWorld(t)
+	id := w.say("laptop", "@bob/server")
+	w.expectReceipts("ann", id, "bob/server queued")
+	if _, err := w.receipts("bob", id); code(err) != "NOT_FOUND" {
+		t.Errorf("the one it was sent to: %v", err)
+	}
+}
+
+func TestReceiptsAreOnlyForTheAuthorInTheRoom(t *testing.T) {
+	w := newWorld(t)
+	id := w.say("ann", "@bob/server")
+	ann := w.who["ann"].User
+	if _, err := w.receipts("bob", id); code(err) != "NOT_FOUND" {
+		t.Errorf("not the author: %v", err)
+	}
+	for name, call := range map[string]func() ([]inbox.Receipt, error){
+		"not in the room": func() ([]inbox.Receipt, error) {
+			return w.svc.Receipts(ctx, w.tenant, identity.NewUserID(), w.room, id)
+		},
+		"another tenant": func() ([]inbox.Receipt, error) {
+			return w.svc.Receipts(ctx, identity.NewTenantID(), ann, w.room, id)
+		},
+		"another room": func() ([]inbox.Receipt, error) {
+			return w.svc.Receipts(ctx, w.tenant, ann, identity.NewRoomID(), id)
+		},
+		"unknown message": func() ([]inbox.Receipt, error) {
+			return w.svc.Receipts(ctx, w.tenant, ann, w.room, identity.NewMessageID())
+		},
+	} {
+		if _, err := call(); code(err) != "NOT_FOUND" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+
+	w.expectReceipts("ann", w.say("ann", "no one in particular"))
+
+	gone := w.say("ann", "@bob/server")
+	w.ok(w.messages.Delete(ctx, w.tenant, w.who["ann"], w.room, gone))
+	if _, err := w.receipts("ann", gone); code(err) != "NOT_FOUND" {
+		t.Errorf("deleted: %v", err)
+	}
+}

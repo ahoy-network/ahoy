@@ -28,6 +28,7 @@ func New(commands inbox.Commands, queries inbox.Queries) *Handler {
 // Register mounts the routes on an authenticated router (e.g. /api/v1).
 func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Get("/inbox", guard(permission.WorkspaceRead), h.list)
+	r.Get("/rooms/:id/messages/:message/receipts", guard(permission.RoomRead), h.receipts)
 	r.Post("/inbox/:id/approve", guard(permission.WorkspaceWrite), h.act(inbox.ActionApprove))
 	r.Post("/inbox/:id/deny", guard(permission.WorkspaceWrite), h.act(inbox.ActionDeny))
 	r.Post("/inbox/:id/ack", guard(permission.WorkspaceWrite), h.act(inbox.ActionAck))
@@ -156,4 +157,37 @@ func (h *Handler) act(action inbox.Action) fiber.Handler {
 		}
 		return c.JSON(toWire(v))
 	}
+}
+
+// Receipt is the wire representation of what happened to a message in one
+// agent's inbox.
+type Receipt struct {
+	Agent Agent  `json:"agent"`
+	State string `json:"state"` // waiting, queued, held, delivered, acked or denied
+}
+
+func (h *Handler) receipts(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	in, err := identity.ParseRoomID(c.Params("id"))
+	if err != nil {
+		return errx.NotFound("message not found")
+	}
+	id, err := identity.ParseMessageID(c.Params("message"))
+	if err != nil {
+		return errx.NotFound("message not found")
+	}
+	found, err := h.queries.Receipts(c.Context(), p.Tenant, p.User, in, id)
+	if err != nil {
+		return err
+	}
+	out := struct {
+		Items []Receipt `json:"items"`
+	}{Items: make([]Receipt, len(found))}
+	for i, r := range found {
+		out.Items[i] = Receipt{Agent: Agent{WorkspaceID: r.Workspace.String(), Handle: r.Agent.Handle, Name: r.Agent.Name}, State: string(r.State)}
+	}
+	return c.JSON(out)
 }

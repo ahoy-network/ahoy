@@ -198,6 +198,18 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo inbox.
 		same(t, "another room", ids(got), []identity.InboxItemID{})
 	})
 
+	t.Run("a delivery and a hold survive a round trip", func(t *testing.T) {
+		repo := open(t)
+		m := repo.message(tenant, first)
+		i := repo.put(laptop, first, m, inbox.StatePending)
+		at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+		i.Hold, i.DeliveredAt = inbox.HoldAgentPaused, &at
+		ok(t, repo.Update(ctx, i))
+		got, err := repo.OfMessage(ctx, tenant, first, m)
+		ok(t, err)
+		same(t, "what the author may be told", utc(got...), utc(i))
+	})
+
 	t.Run("list", func(t *testing.T) {
 		repo := open(t)
 		a := repo.put(laptop, first, repo.message(tenant, first), inbox.StatePending)
