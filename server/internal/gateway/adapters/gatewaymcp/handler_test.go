@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc/adapters/contextdocmem"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc/contextdocsvc"
+	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
 	"github.com/ahoy-network/ahoy/server/internal/gateway/adapters/gatewaymcp"
 	"github.com/ahoy-network/ahoy/server/internal/gateway/gatewaysvc"
@@ -298,6 +300,10 @@ func TestAnAgentTakesPartThroughTheSDKClient(t *testing.T) {
 	if !strings.Contains(failed, "not a valid id") {
 		t.Fatalf("a bad id: %q", failed)
 	}
+	_, failed = call(t, s, "inbox", map[string]any{"state": "nope", "acknowledge": []string{identity.NewInboxItemID().String()}})
+	if !strings.Contains(failed, "nothing was closed") {
+		t.Fatalf("a bad state: %q", failed)
+	}
 	closed := must(t, s, "inbox", map[string]any{"acknowledge": []string{identity.NewInboxItemID().String()}})
 	if len(closed["acknowledged"].([]any)) != 0 || len(closed["not_closed"].([]any)) != 1 {
 		t.Fatalf("closing a stranger's item: %v", closed)
@@ -363,6 +369,52 @@ func TestArevokedKeyStopsAnOpenSession(t *testing.T) {
 	if _, err := s.CallTool(ctx, &mcp.CallToolParams{Name: "whoami"}); err == nil {
 		t.Fatal("a revoked key still served a call")
 	}
+}
+
+// brokenKeys cannot reach where the keys are stored.
+type brokenKeys struct{ workspacekey.Commands }
+
+func (brokenKeys) Authenticate(context.Context, string) (workspacekey.Access, error) {
+	return workspacekey.Access{}, errx.Internal("dial tcp 10.0.0.7: refused")
+}
+
+func TestAKeyThatCannotBeCheckedIsNotCalledInvalid(t *testing.T) {
+	mod := gatewaymcp.New(gatewaymcp.Deps{Keys: brokenKeys{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	app := fiber.New()
+	app.All("/mcp", mod.Handle())
+	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{}`))
+	req.Header.Set("Authorization", "Bearer ahk_any")
+	res, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusInternalServerError || strings.Contains(string(raw), "10.0.0.7") {
+		t.Fatalf("got %d %q", res.StatusCode, raw)
+	}
+}
+
+func TestGetOpensNoStream(t *testing.T) {
+	r := newRig(t, 30*time.Second, 0)
+	k := r.newKey()
+	s, err := r.connect(k.Secret, "claude-code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, r.url, nil)
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Mcp-Session-Id", s.ID())
+	req.Header.Set("Authorization", "Bearer "+k.Secret)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	must(t, s, "whoami", nil)
 }
 
 func TestAnOwnerWhoLeftStopsAnOpenSession(t *testing.T) {

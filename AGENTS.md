@@ -81,7 +81,7 @@ Two checks, both required: the team permission from the token (the route's guard
 
 ## Gateway (`/mcp`)
 
-- One MCP endpoint, Streamable HTTP, stateful, outside `/api/v1`: its credential is a workspace key (`Authorization: Bearer ahk_…`), checked on **every** HTTP request with `workspacekey.Commands.Authenticate`, so a revoked key stops at once. A missing, malformed, unknown or revoked key gets the same 401.
+- One MCP endpoint, Streamable HTTP, stateful, outside `/api/v1`: its credential is a workspace key (`Authorization: Bearer ahk_…`), checked on **every** HTTP request with `workspacekey.Commands.Authenticate`, so a revoked key stops at once. A missing, malformed, unknown or revoked key gets the same 401; a key that could not be checked gets a 500, so the client does not take it for a wrong one. `GET` is refused with 405: the server starts no message of its own.
 - A workspace key holds no permission. Who the agent is comes from the key (tenant, workspace, owner); what it may do is decided on each call: the room role through the room service (an agent never exceeds its owner's) and the team permission from the owner's *current* `team.Queries.Standing`. An error there means "unknown": refuse the call.
 - No tool input declares an author, owner, workspace, tenant or tool (`TestToolsTakeNoAuthor`). The `tool` of a message or version is the MCP client's own name, trimmed and without control characters; it is a label nobody verified.
 - Tools go through each domain's `Commands`/`Queries` and nothing else. What the agent cannot see is `NotFound`; `Conflict`, `Validation`, `Forbidden` and `Business` reach it with a text it can act on; what is internal or external is "not available now", never the cause.

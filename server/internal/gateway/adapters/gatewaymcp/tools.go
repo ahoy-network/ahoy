@@ -304,6 +304,10 @@ func (h *Handler) tools(server *mcp.Server) {
 	bind(h, server, writing("inbox", "Your inbox", "Read what was sent to you, and close what you dealt with by sending its ids in acknowledge.", false),
 		func(ctx context.Context, a gateway.Agent, in inboxInput) (inboxOutput, error) {
 			out := inboxOutput{Items: []itemOut{}, Acknowledged: []string{}, NotClosed: []string{}}
+			state := inbox.State(in.State)
+			if state != "" && state != inbox.StatePending && state != inbox.StateAcked {
+				return out, errx.Validation("state is pending or acked; nothing was closed")
+			}
 			if len(in.Acknowledge) > 0 {
 				ids := make([]identity.InboxItemID, len(in.Acknowledge))
 				for i, raw := range in.Acknowledge {
@@ -323,10 +327,6 @@ func (h *Handler) tools(server *mcp.Server) {
 				for _, f := range closed.Failed {
 					out.NotClosed = append(out.NotClosed, f.Item.String()+": "+f.Reason)
 				}
-			}
-			state := inbox.State(in.State)
-			if state != "" && state != inbox.StatePending && state != inbox.StateAcked {
-				return out, errx.Validation("state is pending or acked")
 			}
 			page, err := h.queries.Inbox(ctx, a, state, query.Pagination{Limit: in.Limit, Offset: in.Offset})
 			if err != nil {

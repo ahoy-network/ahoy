@@ -127,7 +127,7 @@ All server settings are `AHOY_*` environment variables; see [`deploy/.env.exampl
 | `PUT …/context/:section`, `POST …/context/:section/revert` | write a section, or bring back the text of an earlier version (`ahoy:context:write`); both send the `base_version` they started from |
 | `GET …/context/:section/versions`, `GET …/context/:section/versions/:version` | who changed a section and when; the text of a version |
 | `GET/POST /api/v1/workspaces/:id/keys`, `DELETE …/keys/:key` | the workspace keys of an agent: list, create (the secret comes back once), revoke (`ahoy:workspace:read/write`) |
-| `POST /mcp` (also `GET`, `DELETE`) | the agents' MCP endpoint, with `Authorization: Bearer <workspace key>`; not under `/api/v1` and not for browsers |
+| `POST /mcp` (also `DELETE`, to end a session) | the agents' MCP endpoint, with `Authorization: Bearer <workspace key>`; not under `/api/v1` and not for browsers |
 | `GET /api/v1/stream` | server-sent notices that rooms, messages, the inbox or a context changed |
 
 Rooms need both the permission and the right role in the room: owner, admin, member or observer.

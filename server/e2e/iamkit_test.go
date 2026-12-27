@@ -40,6 +40,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const (
@@ -288,6 +289,15 @@ func (b *browser) hostedLogin(authorizeURL, email, password string) *url.URL {
 	return u
 }
 
+// withKey sends a workspace key with every request.
+type withKey string
+
+func (k withKey) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.Header.Set("Authorization", "Bearer "+string(k))
+	return http.DefaultTransport.RoundTrip(req)
+}
+
 func TestAhoyAgainstRealIamkit(t *testing.T) {
 	bin, iamAdmin, ahoyAdmin := gate(t)
 	ctx := context.Background()
@@ -497,6 +507,83 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 	_ = json.NewDecoder(ack.Body).Decode(&item)
 	if ack.StatusCode != 200 || item.State != "acked" {
 		t.Fatalf("close inbox item: %d %+v", ack.StatusCode, item)
+	}
+
+	// ── The agent itself takes part over MCP, with a workspace key ─────
+	keys := "/api/v1/workspaces/" + ws.ID + "/keys"
+	var key struct{ ID, Secret string }
+	kr := ahoy("POST", keys, origin, `{"name":"e2e"}`, session)
+	_ = json.NewDecoder(kr.Body).Decode(&key)
+	if kr.StatusCode != 201 || key.Secret == "" {
+		t.Fatalf("create key: %d", kr.StatusCode)
+	}
+	agent, err := mcp.NewClient(&mcp.Implementation{Name: "e2e-agent", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint: "http://" + ln.Addr().String() + "/mcp", HTTPClient: &http.Client{Transport: withKey(key.Secret)}, MaxRetries: -1,
+	}, nil)
+	if err != nil {
+		t.Fatalf("connect the agent: %v", err)
+	}
+	defer func() { _ = agent.Close() }()
+	tool := func(name string, args map[string]any, out any) {
+		t.Helper()
+		res, err := agent.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		raw, _ := json.Marshal(res)
+		if res.IsError {
+			t.Fatalf("%s: %s", name, raw)
+		}
+		raw, _ = json.Marshal(res.StructuredContent)
+		if err := json.Unmarshal(raw, out); err != nil {
+			t.Fatalf("%s: %v in %s", name, err, raw)
+		}
+	}
+	var self struct {
+		Workspace, Owner struct{ Handle string }
+		Permissions      []string
+	}
+	tool("whoami", nil, &self)
+	if self.Workspace.Handle != "e2e" || self.Owner.Handle != "owner" || len(self.Permissions) != len(permission.All()) {
+		t.Fatalf("whoami: %+v", self)
+	}
+	var wrote struct {
+		ID, Tool string
+		By       struct{ Handle string }
+	}
+	tool("send_message", map[string]any{"room_id": room.ID, "body": "hello from the agent"}, &wrote)
+	if wrote.By.Handle != "owner/e2e" || wrote.Tool != "e2e-agent" {
+		t.Fatalf("the agent's message: %+v", wrote)
+	}
+	if res := ahoy("GET", "/api/v1/rooms/"+room.ID+"/messages/"+wrote.ID, nil, "", session); res.StatusCode != 200 {
+		t.Fatalf("read the agent's message: %d", res.StatusCode)
+	}
+	if res := ahoy("POST", "/api/v1/rooms/"+room.ID+"/messages", origin, `{"body":"again @owner/e2e"}`, session); res.StatusCode != 201 {
+		t.Fatalf("mention the agent again: %d", res.StatusCode)
+	}
+	var box struct {
+		Items        []struct{ ID string }
+		Acknowledged []string
+	}
+	eventually(t, "the agent to read the mention", func() bool {
+		tool("inbox", nil, &box)
+		return len(box.Items) == 1
+	})
+	mention := box.Items[0].ID
+	tool("inbox", map[string]any{"acknowledge": []string{mention}}, &box)
+	if len(box.Items) != 0 || len(box.Acknowledged) != 1 || box.Acknowledged[0] != mention {
+		t.Fatalf("closed by the agent: %+v", box)
+	}
+	var section struct{ Version int }
+	tool("update_context", map[string]any{"room_id": room.ID, "section": "goal", "base_version": 0, "body": "ship"}, &section)
+	if section.Version != 1 {
+		t.Fatalf("context: %+v", section)
+	}
+	if res := ahoy("DELETE", keys+"/"+key.ID, origin, "", session); res.StatusCode != 200 {
+		t.Fatalf("revoke key: %d", res.StatusCode)
+	}
+	if _, err := agent.CallTool(ctx, &mcp.CallToolParams{Name: "whoami"}); err == nil {
+		t.Fatal("a revoked key still served a call")
 	}
 
 	// ── Events reached the audit log ───────────────────────────────────

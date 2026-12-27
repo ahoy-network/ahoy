@@ -5,6 +5,7 @@ package gatewaymcp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/gateway"
 	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
 	"github.com/gofiber/fiber/v3"
@@ -61,19 +63,39 @@ func New(d Deps) *Handler {
 		// send, and a proxy in front changes the Host anyway.
 		DisableLocalhostProtection: true,
 	})
-	h.http = auth.RequireBearerToken(h.verify, &auth.RequireBearerTokenOptions{AllowMissingExpiration: true})(stream)
+	h.http = auth.RequireBearerToken(h.verify, &auth.RequireBearerTokenOptions{AllowMissingExpiration: true})(withoutStandaloneStream(stream))
 	return h
+}
+
+// withoutStandaloneStream refuses GET, as the protocol allows a server that
+// starts no message of its own. An idle stream would not notice that its
+// client left, and would answer Conflict to the one it opens to come back.
+func withoutStandaloneStream(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.Header().Set("Allow", "POST, DELETE")
+			http.Error(w, "this server opens no stream of its own", http.StatusMethodNotAllowed)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // Handle serves /mcp.
 func (h *Handler) Handle() fiber.Handler { return adaptor.HTTPHandler(h.http) }
 
 // verify turns a key into the agent behind it, on every request: a revoked key
-// stops working in the next one, whatever session it opened.
+// stops working in the next one, whatever session it opened. Not being able to
+// check a key is not the same as the key being wrong: the client may retry.
 func (h *Handler) verify(ctx context.Context, secret string, _ *http.Request) (*auth.TokenInfo, error) {
 	access, err := h.keys.Authenticate(ctx, secret)
 	if err != nil {
-		return nil, fmt.Errorf("%w", auth.ErrInvalidToken)
+		var e *errx.Error
+		if errx.As(err, &e) && e.Type == errx.TypeAuthorization {
+			return nil, fmt.Errorf("%w", auth.ErrInvalidToken)
+		}
+		h.log.Error("workspace key not checked", "err", err)
+		return nil, errors.New(unavailableText)
 	}
 	agent := gateway.AgentOf(access, "")
 	return &auth.TokenInfo{UserID: access.Key.String(), Extra: map[string]any{agentKey: agent}}, nil
