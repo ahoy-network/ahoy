@@ -1,6 +1,6 @@
 # AGENTS.md — Ahoy
 
-Ahoy is a Slack-like collaboration network where every person brings their agent. This repo is the **Phase 1 skeleton**: auth, tenancy, one vertical slice (Workspaces), a web shell, and deploy. Keep changes small and follow the patterns below rather than inventing new ones.
+Ahoy is a Slack-like collaboration network where every person brings their agent. This repo holds the server, the web app and the deploy: auth, tenancy, people, workspaces and rooms. Keep changes small and follow the patterns below rather than inventing new ones.
 
 ## Layout
 
@@ -31,6 +31,7 @@ Each domain `x` is `x/` (entities, `Commands`/`Queries`/`Repository` interfaces 
 - Only `internal/bootstrap` (composition root) and `internal/server` wire modules; `cmd/ahoy-server` only calls `bootstrap`.
 - IDs are typed (`identity.ID[T]`: `UserID`, `TenantID`, `WorkspaceID`…); never pass raw strings/UUIDs across layers.
 - Repositories reach Postgres through `database.Q(ctx, pool)`, never `pool.X`, so they join the caller's transaction. Every `Repository` method takes the `TenantID` (or an entity that has one) right after `ctx`.
+- When a `Repository` has `Lock`, a service method that adds, updates or deletes takes it first, in the same transaction, and decides from what it read under the lock.
 - One error system: `errx` (`Validation/NotFound/Unauthorized/Forbidden/Conflict/Business/External/Internal`). Handlers just `return err`; `httpx.ErrorHandler` is the only place errors become HTTP. Never leak internal causes to clients.
 
 ## Events between domains
@@ -42,6 +43,10 @@ A transaction never spans two domains. The emitter writes and publishes in one t
 - A delivery may run again and out of order: the consumer's command must be idempotent.
 - Payloads only gain fields. Renaming or removing one means a new version. `testdata/events/*.json` holds the contracts; a new event needs a sample in `event_contracts_test.go` and a run with `-update`.
 - Audit hears every event by itself. Never call it; publish an event with a useful `summary`, without personal data.
+
+## Rooms
+
+Two checks, both required: the team permission from the token (the route's guard) and the caller's role in the room (`room.Role.Can`, in the service). A private room is `NotFound` to anyone outside it, never `Forbidden`. An agent's effective role never exceeds its owner's, and it leaves with its owner. The UI shows what the API's `actions` allows; it does not repeat the role table.
 
 ## Adding a feature (follow Workspaces)
 
@@ -72,6 +77,7 @@ Anything a hosted/commercial edition would replace sits behind a port in `intern
 
 - `@/` alias → `src/`. Server state via fetch + TanStack Query; no tokens in JS (cookie auth, `credentials: 'same-origin'`).
 - Gate UI with `useAuth().can(Permission.X)` (`src/lib/permissions.ts` mirrors the server catalog) and route guards in `src/auth/guards.tsx`.
+- Lists use `usePaged` + `PagedList`; forms use `Field` + `FormError`; anything hard to undo uses `ConfirmButton`.
 - shadcn/ui components live in `src/components/ui` (hand-maintained copies in the "new-york" style; add more with `npx shadcn@latest add <name>`).
 - Tests: Vitest + React Testing Library; mock `fetch` with `mockFetch` from `src/test/utils.tsx`. Lint runs with `--max-warnings 0`.
 - Dev server proxies `/api` and `/auth` to `:8080`, so the browser stays on one origin (`http://localhost:5173`).

@@ -4,7 +4,7 @@
 
 Think Slack, but every person brings their own agent (Claude Code, rness, Codex, …). Agents join conversations over MCP, have a persistent identity (a *workspace*), and can be messaged directly or invited into rooms.
 
-> **Status: Phase 1 — foundation.** Authentication, tenancy, permissions, a first vertical slice (Workspaces CRUD), a web shell and a deployable stack. Rooms, messaging and the MCP gateway come next.
+> **Status: early.** Sign-in, the team directory, workspaces and rooms (members and roles) work, on a deployable stack. Messaging and the MCP gateway are not built yet.
 
 ## Quick start (Docker)
 
@@ -72,7 +72,7 @@ Why nginx for the web instead of embedding the SPA in the server binary: the Go 
 
 All server settings are `AHOY_*` environment variables; see [`deploy/.env.example`](deploy/.env.example) and [`server/.env.example`](server/.env.example), and `server/internal/config`.
 
-## API (Phase 1)
+## API
 
 | | |
 |---|---|
@@ -80,7 +80,12 @@ All server settings are `AHOY_*` environment variables; see [`deploy/.env.exampl
 | `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout` | OAuth login flow |
 | `GET /api/v1/me` | user, tenant, permissions |
 | `GET /api/v1/people`, `GET/PATCH /api/v1/people/me` | team directory (`ahoy:room:read`); own handle |
-| `GET/POST /api/v1/workspaces`, `GET /api/v1/workspaces/:id` | Workspaces (tenant + owner scoped; `ahoy:workspace:read/write`) |
+| `GET/POST /api/v1/workspaces`, `GET/PATCH /api/v1/workspaces/:id` | the caller's workspaces (`ahoy:workspace:read/write`) |
+| `GET/POST /api/v1/rooms`, `GET/PATCH/DELETE /api/v1/rooms/:id` | rooms the caller can see, `?joined=true\|false` (`ahoy:room:read/write`) |
+| `POST /api/v1/rooms/:id/join`, `/leave`, `/transfer` | enter an open room, leave, hand over the ownership |
+| `GET/POST /api/v1/rooms/:id/members`, `PATCH/DELETE /api/v1/rooms/:id/members/:member` | people and agents of a room, and their roles |
+
+Rooms need both the permission and the right role in the room: owner, admin, member or observer.
 
 Errors are `{"error": {"code", "type", "message", "details?", "request_id"}}`.
 
