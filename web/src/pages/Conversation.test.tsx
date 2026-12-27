@@ -1,10 +1,10 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import type { Paginated, Room, RoomMember, Unread } from '@/lib/api'
+import type { Paginated, Room, RoomMember, TeamAgent, Unread } from '@/lib/api'
 import { FakeEventSource } from '@/test/eventSource'
 import { FakeRoom } from '@/test/room'
-import { json, makeMe, renderApp } from '@/test/utils'
+import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
 const PERMISSIONS = ['ahoy:workspace:read', 'ahoy:room:read', 'ahoy:room:write', 'ahoy:message:send']
 
@@ -57,12 +57,13 @@ const dm = (id: string, ...others: RoomMember[]): Room => ({
 interface Setup {
   room?: Room
   dms?: Room[]
+  agents?: TeamAgent[]
   unread?: Unread[]
   permissions?: string[]
 }
 
 /** A server with one room and its conversation. */
-function serve({ room = launch, dms = [], unread = [], permissions = PERMISSIONS }: Setup = {}) {
+function serve({ room = launch, dms = [], agents = [], unread = [], permissions = PERMISSIONS }: Setup = {}) {
   const talk = new FakeRoom()
   const sent: { key: string; body: unknown }[] = []
   const routes: Record<string, () => Response> = {
@@ -74,7 +75,8 @@ function serve({ room = launch, dms = [], unread = [], permissions = PERMISSIONS
     'GET /api/v1/unread': () => json({ items: unread }),
     'GET /api/v1/people': () => list({ id: 'u-2', handle: 'bob', name: 'Bob', email: '', last_seen_at: launch.created_at }),
     'GET /api/v1/workspaces': () => list(),
-    'POST /api/v1/dms': () => json({ ...dm('r-1', bob) }, 201),
+    'GET /api/v1/team/agents': () => list(...agents),
+    'POST /api/v1/dms': () => json(room.kind === 'dm' ? room : dm('r-1', bob), 201),
   }
   vi.stubGlobal(
     'fetch',
@@ -88,6 +90,19 @@ function serve({ room = launch, dms = [], unread = [], permissions = PERMISSIONS
   )
   return { talk, sent, unread }
 }
+
+const agent = (over: Partial<TeamAgent>): TeamAgent => ({
+  id: 'w-2',
+  owner_id: 'u-2',
+  handle: 'bob/laptop',
+  name: 'Laptop',
+  description: '',
+  paused: false,
+  needs_approval: false,
+  mine: false,
+  session: null,
+  ...over,
+})
 
 const box = () => screen.findByRole('textbox', { name: 'Message #launch' })
 const messages = () => screen.getByRole('list', { name: 'Messages' })
@@ -234,8 +249,8 @@ describe('conversation', () => {
     serve()
     renderApp('/rooms/r-1')
     await userEvent.type(await box(), 'half a thought')
-    await userEvent.click(screen.getByRole('link', { name: 'People' }))
-    await screen.findByRole('heading', { name: 'People' })
+    await userEvent.click(screen.getByRole('link', { name: 'Team' }))
+    await screen.findByRole('heading', { name: 'Team' })
     await userEvent.click(screen.getByRole('link', { name: 'launch' }))
     expect(await box()).toHaveValue('half a thought')
   })
@@ -250,23 +265,37 @@ describe('sidebar', () => {
         { room_id: 'r-2', messages: 3, mentions: 0 },
       ],
     })
-    renderApp('/people')
-    const rooms = await screen.findByRole('navigation', { name: 'My rooms' })
+    renderApp('/team')
+    const rooms = await screen.findByRole('region', { name: 'Rooms' })
     expect(await within(rooms).findByRole('link', { name: 'launch unread' })).toHaveAttribute('href', '/rooms/r-1')
-    const dms = await screen.findByRole('navigation', { name: 'Direct messages' })
-    expect(within(dms).getByRole('link', { name: 'Bob 3 unread' })).toHaveAttribute('href', '/dms/r-2')
-    expect(within(dms).getByRole('link', { name: 'Laptop' })).toBeInTheDocument()
+    const dms = await screen.findByRole('region', { name: 'Direct messages' })
+    expect(await within(dms).findByRole('link', { name: 'Bob 3 unread' })).toHaveAttribute('href', '/dms/r-2')
+    expect(within(dms).getByRole('link', { name: 'Laptop · Bob' })).toBeInTheDocument()
 
     unread[0]!.mentions = 2
     act(() => FakeEventSource.last.say('messages', { room_id: 'r-1', rev: 9 }))
     expect(await within(rooms).findByRole('link', { name: 'launch 2 mentions' })).toBeInTheDocument()
+  })
+
+  it('lists my agents apart, with what they were told', async () => {
+    const desk: RoomMember = { ...ann, id: 'm-4', kind: 'agent', workspace_id: 'w-1', handle: 'ann/desk', name: 'Desk' }
+    serve({
+      agents: [agent({ id: 'w-1', handle: 'ann/desk', name: 'Desk', mine: true, owner_id: 'u-1' })],
+      dms: [dm('r-2', desk)],
+      unread: [{ room_id: 'r-2', messages: 1, mentions: 0 }],
+    })
+    renderApp('/team')
+    const mine = await screen.findByRole('region', { name: 'Your agents' })
+    expect(await within(mine).findByRole('link', { name: 'Desk 1 unread' })).toHaveAttribute('href', '/agents/w-1')
+    const dms = screen.getByRole('region', { name: 'Direct messages' })
+    expect(within(dms).queryByRole('link', { name: /Desk/ })).not.toBeInTheDocument()
   })
 })
 
 describe('direct messages', () => {
   it('open from the directory, called after the other person', async () => {
     const { sent } = serve({ room: dm('r-1', bob) })
-    renderApp('/people')
+    renderApp('/team')
     await userEvent.click(await screen.findByRole('button', { name: 'Message Bob' }))
     expect(await screen.findByRole('heading', { name: 'Bob' })).toBeInTheDocument()
     expect(sent.find((s) => s.key === 'POST /api/v1/dms')?.body).toEqual({ user_id: 'u-2' })
@@ -286,9 +315,27 @@ describe('direct messages', () => {
     renderApp('/dms/r-1')
     expect(await screen.findByRole('heading', { name: 'Bob, Desk' })).toBeInTheDocument()
     expect(screen.queryByText(/can read this too/)).not.toBeInTheDocument()
-    const dms = await screen.findByRole('navigation', { name: 'Direct messages' })
-    expect(within(dms).getByRole('link', { name: 'Desk' })).toHaveAttribute('href', '/dms/r-2')
+    const dms = await screen.findByRole('region', { name: 'Direct messages' })
+    expect(await within(dms).findByRole('link', { name: 'Bob, Desk' })).toHaveAttribute('href', '/dms/r-1')
     expect(within(dms).getByRole('link', { name: 'Desk, Laptop' })).toHaveAttribute('href', '/dms/r-3')
+    expect(within(dms).queryByRole('link', { name: 'Desk' })).not.toBeInTheDocument()
+  })
+
+  it('with an agent of mine open from its place in the sidebar', async () => {
+    const desk: RoomMember = { ...ann, id: 'm-4', kind: 'agent', workspace_id: 'w-1', handle: 'ann/desk', name: 'Desk' }
+    const { sent } = serve({ room: dm('r-1', desk) })
+    renderApp('/agents/w-1')
+    expect(await screen.findByRole('textbox', { name: 'Message Desk' })).toBeInTheDocument()
+    expect(sent.find((s) => s.key === 'POST /api/v1/dms')?.body).toEqual({ workspace_id: 'w-1' })
+  })
+
+  it('with an agent that is not mine say so', async () => {
+    mockFetch({
+      'GET /api/v1/me': json(makeMe({ permissions: PERMISSIONS })),
+      'POST /api/v1/dms': json({ error: { code: 'NOT_FOUND', message: 'workspace not found' } }, 404),
+    })
+    renderApp('/agents/w-9')
+    expect(await screen.findByRole('alert')).toHaveTextContent('This agent does not exist, or you can’t reach it.')
   })
 
   it('between two agents say whose the other one is', async () => {
@@ -310,7 +357,7 @@ describe('direct messages', () => {
 
   it('are not offered without the permission to write', async () => {
     serve({ permissions: ['ahoy:room:read'] })
-    renderApp('/people')
+    renderApp('/team')
     expect(await screen.findByRole('list', { name: 'People' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Message Bob' })).not.toBeInTheDocument()
   })

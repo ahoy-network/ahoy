@@ -62,11 +62,11 @@ describe('inbox page', () => {
     const waiting = await entry()
     expect(waiting).toHaveTextContent('to Laptop in #launch')
     expect(within(waiting).getByRole('link', { name: '#launch' })).toHaveAttribute('href', '/rooms/r-1')
-    expect(await screen.findByRole('link', { name: 'Inbox 1 waiting for you' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Waiting for you 1' })).toHaveAttribute('href', '/inbox')
 
     await userEvent.click(within(waiting).getByRole('button', { name: 'Approve' }))
     expect(await screen.findByText('Nothing is waiting for your approval.')).toBeInTheDocument()
-    expect(await screen.findByRole('link', { name: 'Inbox' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('link', { name: /Waiting for you/ })).not.toBeInTheDocument())
 
     await userEvent.click(screen.getByRole('button', { name: 'Pending' }))
     expect(await entry()).toHaveTextContent('Does not wake it: agents are paused in the room.')

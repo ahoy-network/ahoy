@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { Field, FormError } from '@/components/Field'
@@ -20,10 +20,17 @@ import { slugify } from '@/lib/slug'
 export function WorkspacesPage() {
   const { can } = useAuth()
   const canWrite = can(Permission.WorkspaceWrite)
-  const [open, setOpen] = useState<string>() // a workspace id, or "new"
+  const [params, setParams] = useSearchParams()
+  const [editing, setEditing] = useState<string>()
   const workspaces = usePaged(['workspaces', 'list'], fetchWorkspaces)
   const sessions = useAgentSessions()
-  const close = () => setOpen(undefined)
+  // Creating is in the address, so the sidebar can open it.
+  const open = params.has('new') ? 'new' : editing
+  const setOpen = (id: string) => (id === 'new' ? setParams({ new: '1' }, { replace: true }) : setEditing(id))
+  const close = () => {
+    setEditing(undefined)
+    if (params.has('new')) setParams({}, { replace: true })
+  }
 
   return (
     <div className="max-w-3xl space-y-6">

@@ -67,38 +67,59 @@ describe('login page', () => {
 })
 
 describe('app shell sidebar', () => {
-  it('lists the sections and hides Admin without the permission', async () => {
+  it('lists the sections, and the settings behind the gear without Admin', async () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()) })
-    renderApp('/workspaces')
+    renderApp('/team')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
-    for (const label of ['Workspaces', 'Rooms', 'DMs']) {
-      expect(within(nav).getByRole('link', { name: label })).toBeInTheDocument()
+    expect(within(nav).getByRole('link', { name: 'Team' })).toHaveAttribute('href', '/team')
+    for (const label of ['Your agents', 'Rooms', 'Direct messages']) {
+      expect(within(nav).getByRole('region', { name: label })).toBeInTheDocument()
     }
-    expect(within(nav).queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('link', { name: 'Settings' }))
+    const settings = await screen.findByRole('navigation', { name: 'Settings' })
+    for (const label of ['Account', 'Agents', 'Inbox']) {
+      expect(within(settings).getByRole('link', { name: label })).toBeInTheDocument()
+    }
+    expect(within(settings).queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument()
   })
 
   it('shows Admin with ahoy:admin:access', async () => {
     mockFetch({ 'GET /api/v1/me': json(admin) })
-    renderApp('/workspaces')
-    const nav = await screen.findByRole('navigation', { name: 'Main' })
-    expect(within(nav).getByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/admin')
+    renderApp('/me')
+    const settings = await screen.findByRole('navigation', { name: 'Settings' })
+    expect(within(settings).getByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/admin')
   })
 
   it('navigates between sections', async () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()) })
-    renderApp('/workspaces')
-    await userEvent.click(await screen.findByRole('link', { name: 'DMs' }))
-    expect(await screen.findByRole('heading', { name: 'DMs' })).toBeInTheDocument()
+    renderApp('/me')
+    await userEvent.click(await screen.findByRole('link', { name: 'Agents' }))
+    expect(await screen.findByRole('heading', { name: 'Workspaces' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('link', { name: 'Find or create a room' }))
+    expect(await screen.findByRole('heading', { name: 'Rooms' })).toBeInTheDocument()
   })
 
-  it('redirects / to Workspaces and shows 404 inside the shell', async () => {
+  it('opens on the team, or on the agents without it, and shows 404 inside the shell', async () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()) })
     const { unmount } = renderApp('/')
-    expect(await screen.findByRole('heading', { name: 'Workspaces' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Team' })).toBeInTheDocument()
     unmount()
+    mockFetch({ 'GET /api/v1/me': json(makeMe({ permissions: ['ahoy:workspace:read'] })) })
+    const again = renderApp('/')
+    expect(await screen.findByRole('heading', { name: 'Workspaces' })).toBeInTheDocument()
+    again.unmount()
     renderApp('/nope')
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument()
+  })
+
+  it('switches the theme', async () => {
+    mockFetch({ 'GET /api/v1/me': json(makeMe()) })
+    renderApp('/me')
+    const dark = document.documentElement.classList.contains('dark')
+    await userEvent.click(await screen.findByRole('button', { name: dark ? 'Use the light theme' : 'Use the dark theme' }))
+    expect(document.documentElement.classList.contains('dark')).toBe(!dark)
+    expect(screen.getByRole('button', { name: dark ? 'Use the dark theme' : 'Use the light theme' })).toBeInTheDocument()
   })
 })
 
@@ -123,7 +144,7 @@ describe('me page', () => {
     renderApp('/me')
     expect(await screen.findByRole('heading', { name: 'Me' })).toBeInTheDocument()
     expect(screen.getByText('ann@acme.test')).toBeInTheDocument()
-    expect(screen.getByText('Acme')).toBeInTheDocument()
+    expect(within(screen.getByRole('main')).getByText('Acme')).toBeInTheDocument()
     expect(screen.getByText('community')).toBeInTheDocument()
     const list = screen.getByRole('list', { name: 'Permissions' })
     expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([

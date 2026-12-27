@@ -35,7 +35,8 @@ export interface Workspace {
   handle: string
   name: string
   description: string
-  visibility: string
+  /** With team, everyone in the team sees it and may write to it. */
+  visibility: 'private' | 'team' | 'contacts' | 'public'
   wake_policy: WakePolicy
   /** Nothing wakes it until its owner resumes it. */
   paused: boolean
@@ -51,6 +52,32 @@ export interface AgentSession {
   /** False when it stopped showing signs of life without leaving. */
   online: boolean
   attached_at: string
+  last_seen_at: string
+  /** A chat started by the ahoy program, or an agent with a key that checks in from time to time. */
+  via: 'machine' | 'key'
+}
+
+/** An agent of the team, as anyone in it sees it. */
+export interface TeamAgent {
+  id: string
+  owner_id: string
+  handle: string
+  name: string
+  description: string
+  paused: boolean
+  /** Its owner decides, message by message, what reaches it. */
+  needs_approval: boolean
+  mine: boolean
+  /** Only of the caller's own. */
+  visibility?: Workspace['visibility']
+  wake_policy?: WakePolicy
+  session: Pick<AgentSession, 'online' | 'last_seen_at' | 'via' | 'tool'> | null
+}
+
+/** What became of a message in one agent's inbox, as its author sees it. */
+export interface Receipt {
+  agent: { workspace_id: string; handle: string; name: string }
+  state: 'waiting' | 'queued' | 'held' | 'delivered' | 'acked' | 'denied'
 }
 
 /** A key an agent connects with. The secret is not part of it. */
@@ -395,9 +422,15 @@ export function createWorkspace(input: { handle: string; name: string; descripti
   return request('POST', '/api/v1/workspaces', input)
 }
 
-export function updateWorkspace(id: string, input: Partial<Pick<Workspace, 'name' | 'description' | 'wake_policy' | 'paused'>>): Promise<Workspace> {
+export function updateWorkspace(
+  id: string,
+  input: Partial<Pick<Workspace, 'name' | 'description' | 'wake_policy' | 'paused' | 'visibility'>>,
+): Promise<Workspace> {
   return request('PATCH', `/api/v1/workspaces/${id}`, input)
 }
+
+/** The caller's agents and the ones visible to the team, with their presence. */
+export const fetchTeamAgents = () => all<TeamAgent>('/api/v1/team/agents')
 
 /** The sessions attached to the caller's workspaces. */
 export async function fetchAgentSessions(): Promise<AgentSession[]> {
@@ -491,6 +524,11 @@ export function postMessage(
 
 export function editMessage(id: string, messageId: string, body: string): Promise<Message> {
   return request('PATCH', `${roomPath(id)}/messages/${messageId}`, { body })
+}
+
+/** Of a message of the caller's: what became of it in each agent's inbox. */
+export async function fetchReceipts(id: string, messageId: string): Promise<Receipt[]> {
+  return (await request<{ items: Receipt[] }>('GET', `${roomPath(id)}/messages/${messageId}/receipts`)).items
 }
 
 export function deleteMessage(id: string, messageId: string): Promise<void> {

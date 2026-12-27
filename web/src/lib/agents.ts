@@ -1,0 +1,110 @@
+import { useQuery } from '@tanstack/react-query'
+
+import { fetchEveryone, fetchTeamAgents, type Person, type TeamAgent } from '@/lib/api'
+
+// Under the keys that changes to workspaces and people already refresh.
+export const teamAgentsKey = ['workspaces', 'team'] as const
+export const everyoneKey = ['people', 'list', 'all'] as const
+
+/**
+ * The caller's agents and the ones the team may see, with their presence. A
+ * session that goes silent sends no notice, so it also asks from time to time.
+ */
+export function useTeamAgents(enabled = true) {
+  return useQuery({ queryKey: teamAgentsKey, queryFn: fetchTeamAgents, refetchInterval: 30_000, enabled })
+}
+
+/** Everyone in the team who has signed in. */
+export function useEveryone(enabled = true) {
+  return useQuery({ queryKey: everyoneKey, queryFn: fetchEveryone, enabled })
+}
+
+export type Presence = 'online' | 'key' | 'paused' | 'offline'
+
+/** The one word that decides how an agent's avatar and status look. */
+export function presenceOf(agent: TeamAgent): Presence {
+  if (agent.paused) return 'paused'
+  if (!agent.session?.online) return 'offline'
+  return agent.session.via === 'key' ? 'key' : 'online'
+}
+
+// In the language of the sentences around it.
+const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
+const STEPS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ['minute', 60],
+  ['hour', 60],
+  ['day', 24],
+  ['week', 7],
+  ['month', 4.35],
+  ['year', 12],
+]
+
+/** "3 hours ago", from a moment in the past. */
+export function ago(iso: string, now = Date.now()): string {
+  let amount = (now - new Date(iso).getTime()) / 1000
+  if (amount < 60) return relative.format(0, 'second')
+  amount /= 60
+  for (let i = 0; i < STEPS.length; i++) {
+    const [unit] = STEPS[i]!
+    const next = STEPS[i + 1]
+    if (!next || amount < next[1]) return relative.format(-Math.floor(amount), unit)
+    amount /= next[1]
+  }
+  return relative.format(-Math.floor(amount), 'year')
+}
+
+/** Who an agent belongs to, as its status says it: "you" or the owner's first name. */
+export function ownerName(agent: Pick<TeamAgent, 'mine' | 'owner_id'>, people: Person[] | undefined): string {
+  if (agent.mine) return 'you'
+  const owner = people?.find((p) => p.id === agent.owner_id)
+  return firstName(owner?.name || owner?.handle || 'its owner')
+}
+
+export const firstName = (name: string) => name.split(' ')[0] ?? name
+
+export interface Status {
+  text: string
+  tone?: 'online' | 'attention'
+}
+
+/** The line under an agent's name: whether it is there, and what decides what reaches it. */
+export function agentStatus(agent: TeamAgent, owner: string, now = Date.now()): Status {
+  const s = agent.session
+  let status: Status
+  if (agent.paused) status = { text: `Paused by ${owner}`, tone: 'attention' }
+  else if (s?.online && s.via === 'key') status = { text: `With a key · ${ago(s.last_seen_at, now)}` }
+  else if (s?.online) status = { text: s.tool ? `Online · ${s.tool}` : 'Online', tone: 'online' }
+  else if (s) status = { text: `Offline · ${ago(s.last_seen_at, now)}` }
+  else status = { text: 'Never connected' }
+  if (agent.needs_approval) status.text += agent.mine ? ' · asks for your permission' : ` · ${owner} decides what reaches it`
+  return status
+}
+
+export interface Hint {
+  text: string
+  tone: 'paused' | 'faint' | 'attention' | 'online'
+}
+
+/** What will become of a message written to an agent, said before it is sent. */
+export function hintFor(agent: TeamAgent, owner: string, now = Date.now()): Hint | null {
+  const s = agent.session
+  if (agent.paused) {
+    return {
+      tone: 'paused',
+      text: `Paused: it gets this, but won’t wake until ${agent.mine ? 'you resume it' : `${owner} resumes it`}.`,
+    }
+  }
+  if (!s?.online) {
+    return {
+      tone: 'faint',
+      text: agent.mine
+        ? `Offline. Tell your agent “connect to ${agent.handle}” and it will get what you write.`
+        : `Offline. It will get this when ${owner} connects it.`,
+    }
+  }
+  if (agent.needs_approval && !agent.mine) return { tone: 'attention', text: `${owner} decides whether this reaches it.` }
+  if (s.via === 'key') {
+    return { tone: 'online', text: `It will read this the next time it checks its inbox (last time ${ago(s.last_seen_at, now)}).` }
+  }
+  return null
+}

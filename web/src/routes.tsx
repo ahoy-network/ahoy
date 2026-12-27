@@ -1,20 +1,23 @@
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom'
 
+import { useAuth } from '@/auth/context'
 import { RequireAuth, RequirePermission } from '@/auth/guards'
 import { AppShell } from '@/components/AppShell'
+import { SettingsLayout } from '@/components/SettingsLayout'
 import { Permission } from '@/lib/permissions'
 import { LiveProvider } from '@/live/LiveProvider'
 import { AdminPage } from '@/pages/AdminPage'
 import { AgentContextPage } from '@/pages/AgentContextPage'
+import { AgentPage } from '@/pages/AgentPage'
 import { DMsPage } from '@/pages/DMsPage'
 import { InboxPage } from '@/pages/InboxPage'
 import { InvitePage } from '@/pages/InvitePage'
 import { LoginPage } from '@/pages/LoginPage'
 import { MePage } from '@/pages/MePage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
-import { PeoplePage } from '@/pages/PeoplePage'
 import { RoomContextPage, RoomDetailsPage, RoomPage } from '@/pages/RoomPage'
 import { RoomsPage } from '@/pages/RoomsPage'
+import { TeamPage } from '@/pages/TeamPage'
 import { WorkspacesPage } from '@/pages/WorkspacesPage'
 
 function Shell() {
@@ -33,6 +36,12 @@ function Padded() {
   )
 }
 
+/** Where someone lands: among the team, if they may see it. */
+function Home() {
+  const { can } = useAuth()
+  return <Navigate to={can(Permission.RoomRead) ? '/team' : '/workspaces'} replace />
+}
+
 export function AppRoutes() {
   return (
     <Routes>
@@ -40,21 +49,25 @@ export function AppRoutes() {
       <Route path="/invite" element={<InvitePage />} />
       <Route element={<RequireAuth />}>
         <Route element={<Shell />}>
-          <Route index element={<Navigate to="/workspaces" replace />} />
-          <Route element={<Padded />}>
+          <Route index element={<Home />} />
+          <Route element={<SettingsLayout />}>
+            <Route path="me" element={<MePage />} />
             <Route element={<RequirePermission permission={Permission.WorkspaceRead} />}>
               <Route path="workspaces" element={<WorkspacesPage />} />
-              <Route path="workspaces/:id/context" element={<AgentContextPage />} />
               <Route path="inbox" element={<InboxPage />} />
-            </Route>
-            <Route path="me" element={<MePage />} />
-            <Route element={<RequirePermission permission={Permission.RoomRead} />}>
-              <Route path="people" element={<PeoplePage />} />
-              <Route path="rooms" element={<RoomsPage />} />
-              <Route path="dms" element={<DMsPage />} />
             </Route>
             <Route element={<RequirePermission permission={Permission.AdminAccess} />}>
               <Route path="admin" element={<AdminPage />} />
+            </Route>
+          </Route>
+          <Route element={<Padded />}>
+            <Route element={<RequirePermission permission={Permission.WorkspaceRead} />}>
+              <Route path="workspaces/:id/context" element={<AgentContextPage />} />
+            </Route>
+            <Route element={<RequirePermission permission={Permission.RoomRead} />}>
+              <Route path="people" element={<Navigate to="/team" replace />} />
+              <Route path="rooms" element={<RoomsPage />} />
+              <Route path="dms" element={<DMsPage />} />
             </Route>
             <Route path="*" element={<NotFoundPage />} />
           </Route>
@@ -63,6 +76,10 @@ export function AppRoutes() {
             <Route path="rooms/:id/details" element={<RoomDetailsPage />} />
             <Route path="rooms/:id/context" element={<RoomContextPage />} />
             <Route path="dms/:id" element={<RoomPage />} />
+            <Route path="team" element={<TeamPage />} />
+          </Route>
+          <Route element={<RequirePermission permission={Permission.WorkspaceRead} />}>
+            <Route path="agents/:id" element={<AgentPage />} />
           </Route>
         </Route>
       </Route>

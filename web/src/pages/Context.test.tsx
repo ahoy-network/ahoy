@@ -216,8 +216,8 @@ describe('context of a room', () => {
     await press('Save')
     expect(await screen.findByText('out of order')).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('link', { name: 'Workspaces' }))
-    await screen.findByRole('heading', { name: 'Workspaces' })
+    await userEvent.click(screen.getByRole('link', { name: 'Settings' }))
+    await screen.findByRole('heading', { name: 'Me' })
     server.refuse = false
     await userEvent.click(await screen.findByRole('link', { name: /launch/i }))
     await userEvent.click(await screen.findByRole('link', { name: 'Context' }))

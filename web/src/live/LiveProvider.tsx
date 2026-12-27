@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useAuth } from '@/auth/context'
 import { connect } from '@/live/connection'
 import { LiveContext, type LiveState } from '@/live/context'
+import { teamAgentsKey } from '@/lib/agents'
 import { agentSessionsKey } from '@/lib/agentSessions'
 import { coalesce } from '@/lib/coalesce'
 import { contextKeys, type ContextDraft } from '@/lib/context'
@@ -28,7 +29,12 @@ class Hub {
     this.refreshUnread = coalesce(() => client.invalidateQueries({ queryKey: unreadKey }))
     this.refreshInbox = coalesce(() => client.invalidateQueries({ queryKey: inboxKeys.all }))
     this.refreshContext = coalesce(() => client.invalidateQueries({ queryKey: contextKeys.all }))
-    this.refreshAgents = coalesce(() => client.invalidateQueries({ queryKey: agentSessionsKey }))
+    this.refreshAgents = coalesce(() =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: agentSessionsKey }),
+        client.invalidateQueries({ queryKey: teamAgentsKey }),
+      ]),
+    )
   }
 
   readonly conversation = (room: string): Conversation => {
