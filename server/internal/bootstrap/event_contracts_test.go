@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/auth"
+	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
@@ -65,7 +66,12 @@ func eventSamples() []event.Event {
 		Tenant: tenant, Owner: user, Workspace: ws, Room: launch.ID, Message: said.ID,
 		Reason: inbox.ReasonMention, State: inbox.StatePending, Hold: inbox.HoldRoomPaused, CreatedAt: at, UpdatedAt: at,
 	}
+	goal := contextdoc.Version{
+		Section: contextdoc.SectionGoal, Number: 3, RevertedFrom: 1,
+		Author: contextdoc.Author{Tenant: tenant, Participant: room.Participant{User: bob}}, CreatedAt: at,
+	}
 	return []event.Event{
+		contextdoc.NewChanged(contextdoc.OfRoom(tenant, launch.ID), goal, contextdoc.Access{Label: launch.Label()}),
 		inbox.NewReceived(item, event.Actor{Tenant: tenant, User: bob}),
 		inbox.NewDecided(item, inbox.ActionApprove),
 		inbox.NewReopened(item, event.Actor{Tenant: tenant, User: bob}),

@@ -134,7 +134,7 @@ func TestRoomLifecycle(t *testing.T) {
 	a := newAPI(t)
 	r := a.must(201, "ann", "POST", "/rooms", `{"slug":"launch","name":"Launch","visibility":"team","join_policy":"open"}`)
 	path := "/rooms/" + r["id"].(string)
-	if r["role"] != "owner" || !reflect.DeepEqual(r["actions"], []any{"post", "add_agents", "manage", "transfer", "delete"}) || r["people"] != 1.0 {
+	if r["role"] != "owner" || !reflect.DeepEqual(r["actions"], []any{"post", "edit_context", "add_agents", "manage", "transfer", "delete"}) || r["people"] != 1.0 {
 		t.Fatalf("created: %v", r)
 	}
 

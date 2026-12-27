@@ -60,6 +60,8 @@ func TestWhoHearsWhat(t *testing.T) {
 		"a room, and who left it":     {n: live.Notice{Topic: live.TopicRooms, Room: in, Users: []identity.UserID{eve}}, ann: rooms, bob: rooms, eve: rooms},
 		"only some people":            {n: live.Notice{Topic: live.TopicRooms, Users: []identity.UserID{bob}}, bob: rooms},
 		"the inbox of someone":        {n: live.Notice{Topic: live.TopicInbox, Users: []identity.UserID{bob}}, bob: live.Signals{Inbox: true}},
+		"the context of a room":       {n: live.Notice{Topic: live.TopicContext, Room: in}, ann: live.Signals{Context: true}, bob: live.Signals{Context: true}},
+		"the context of an agent":     {n: live.Notice{Topic: live.TopicContext, Users: []identity.UserID{eve}}, eve: live.Signals{Context: true}},
 		"the whole tenant":            {n: live.Notice{Topic: live.TopicRooms}, ann: rooms, bob: rooms, eve: rooms},
 		"a topic from the future":     {n: live.Notice{Topic: "tasks", Room: in}, ann: sync, bob: sync},
 		"not knowing who is in":       {n: live.Notice{Topic: live.TopicMessages, Room: gone, Rev: 1}, err: errors.New("db"), ann: sync, bob: sync, eve: sync},

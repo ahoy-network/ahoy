@@ -17,6 +17,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authiamkit"
 	"github.com/ahoy-network/ahoy/server/internal/auth/authmodule"
 	"github.com/ahoy-network/ahoy/server/internal/config"
+	"github.com/ahoy-network/ahoy/server/internal/contextdoc/contextdocmodule"
 	"github.com/ahoy-network/ahoy/server/internal/database"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/event"
@@ -254,13 +255,16 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	inboxMod := inboxmodule.New(inboxmodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Messages: messageMod.Queries, Rooms: roomMod.Queries, Workspaces: wsMod.Queries,
 	})
+	contextMod := contextdocmodule.New(contextdocmodule.Deps{
+		Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries, Workspaces: wsMod.Queries,
+	})
 	liveMod := livemodule.New(livemodule.Deps{Pool: pool, Rooms: roomMod.Queries, Log: log})
 	auditMod := auditmodule.New(auditmodule.Deps{Pool: pool})
 	subscribe(bus, personMod.Commands, auditMod.Commands, inboxMod.Commands, liveMod.Commands)
 
 	app := server.New(server.Deps{
 		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version,
-		Domains: []server.Registrar{wsMod.HTTP, personMod.HTTP, roomMod.HTTP, messageMod.HTTP, inboxMod.HTTP, liveMod.HTTP},
+		Domains: []server.Registrar{wsMod.HTTP, personMod.HTTP, roomMod.HTTP, messageMod.HTTP, inboxMod.HTTP, contextMod.HTTP, liveMod.HTTP},
 	})
 	ok = true
 

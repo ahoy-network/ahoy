@@ -111,6 +111,9 @@ func write(w *bufio.Writer, s live.Signals) {
 	if s.Inbox {
 		event(w, "inbox", struct{}{})
 	}
+	if s.Context {
+		event(w, "context", struct{}{})
+	}
 	for room, rev := range s.Messages {
 		event(w, "messages", Messages{RoomID: room.String(), Rev: rev})
 	}

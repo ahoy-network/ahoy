@@ -5,6 +5,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/audit"
 	"github.com/ahoy-network/ahoy/server/internal/auth"
+	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
@@ -60,6 +61,14 @@ func subscribe(bus *event.Bus, people person.Commands, trail audit.Commands, inb
 	})
 	event.Subscribe(bus, inbox.EventWithdrawn, 1, "live.inbox_withdrawn", func(ctx context.Context, e event.Event, p inbox.Withdrawn) error {
 		return arrived(ctx, e, p.Owner)
+	})
+
+	event.Subscribe(bus, contextdoc.EventChanged, 1, "live.context_changed", func(ctx context.Context, e event.Event, p contextdoc.Changed) error {
+		n := live.Notice{Tenant: e.Tenant, Topic: live.TopicContext, Room: p.Room}
+		if p.Room.IsZero() {
+			n.Users = []identity.UserID{p.Owner}
+		}
+		return notices.Announce(ctx, n)
 	})
 
 	said := func(ctx context.Context, e event.Event, in identity.RoomID, rev int64) error {

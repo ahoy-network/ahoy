@@ -37,23 +37,24 @@ type Action string
 
 // Actions.
 const (
-	ActionPost      Action = "post"       // write messages
-	ActionAddAgents Action = "add_agents" // bring one's own agents
-	ActionManage    Action = "manage"     // settings, members and their roles
-	ActionTransfer  Action = "transfer"
-	ActionDelete    Action = "delete"
+	ActionPost        Action = "post"         // write messages
+	ActionEditContext Action = "edit_context" // write in the shared document
+	ActionAddAgents   Action = "add_agents"   // bring one's own agents
+	ActionManage      Action = "manage"       // settings, members and their roles
+	ActionTransfer    Action = "transfer"
+	ActionDelete      Action = "delete"
 )
 
 // Actions returns every action.
 func Actions() []Action {
-	return []Action{ActionPost, ActionAddAgents, ActionManage, ActionTransfer, ActionDelete}
+	return []Action{ActionPost, ActionEditContext, ActionAddAgents, ActionManage, ActionTransfer, ActionDelete}
 }
 
 // Can reports whether the role allows the action. No role (not a member)
 // allows nothing.
 func (r Role) Can(a Action) bool {
 	switch a {
-	case ActionPost, ActionAddAgents:
+	case ActionPost, ActionEditContext, ActionAddAgents:
 		return r == RoleOwner || r == RoleAdmin || r == RoleMember
 	case ActionManage:
 		return r == RoleOwner || r == RoleAdmin

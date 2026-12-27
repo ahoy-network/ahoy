@@ -534,6 +534,15 @@ func (s *Service) profiles(ctx context.Context, tenant identity.TenantID, member
 	return out, nil
 }
 
+// Meets reports whether user is in some room or direct message with an agent.
+func (s *Service) Meets(ctx context.Context, tenant identity.TenantID, user identity.UserID, workspace identity.WorkspaceID) (bool, error) {
+	_, err := s.repo.Shared(ctx, tenant, user, workspace)
+	if isNotFound(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // Names returns how participants are called.
 func (s *Service) Names(ctx context.Context, tenant identity.TenantID, who []room.Participant) (map[room.Participant]room.Named, error) {
 	var users []identity.UserID

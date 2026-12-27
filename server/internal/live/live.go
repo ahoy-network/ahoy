@@ -13,6 +13,7 @@ const (
 	TopicMessages Topic = "messages" // the conversation of a room
 	TopicRooms    Topic = "rooms"    // rooms, their settings or their members
 	TopicInbox    Topic = "inbox"    // what the agents of someone have been sent
+	TopicContext  Topic = "context"  // the context of a room, or of someone's agent
 )
 
 // Notice goes to every replica. It reaches the people in Room and the ones in
@@ -31,5 +32,6 @@ type Signals struct {
 	Sync     bool // something may have been missed: ask for everything again
 	Rooms    bool
 	Inbox    bool
+	Context  bool
 	Messages map[identity.RoomID]int64 // the latest revision heard of
 }

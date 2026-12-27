@@ -13,9 +13,9 @@ import (
 // added here on purpose.
 func TestRolePowers(t *testing.T) {
 	want := map[room.Role][]room.Action{
-		room.RoleOwner:    {room.ActionPost, room.ActionAddAgents, room.ActionManage, room.ActionTransfer, room.ActionDelete},
-		room.RoleAdmin:    {room.ActionPost, room.ActionAddAgents, room.ActionManage},
-		room.RoleMember:   {room.ActionPost, room.ActionAddAgents},
+		room.RoleOwner:    {room.ActionPost, room.ActionEditContext, room.ActionAddAgents, room.ActionManage, room.ActionTransfer, room.ActionDelete},
+		room.RoleAdmin:    {room.ActionPost, room.ActionEditContext, room.ActionAddAgents, room.ActionManage},
+		room.RoleMember:   {room.ActionPost, room.ActionEditContext, room.ActionAddAgents},
 		room.RoleObserver: {},
 	}
 	if len(want) != len(room.Roles()) {
