@@ -52,7 +52,7 @@ describe('people page', () => {
     renderApp('/people')
     expect(await screen.findByRole('alert')).toHaveTextContent('Not allowed')
     expect(screen.queryByRole('link', { name: 'People' })).not.toBeInTheDocument()
-    expect(calls).toEqual(['GET /api/v1/me'])
+    expect(calls.filter((c) => c.includes('/people'))).toEqual([])
   })
 })
 

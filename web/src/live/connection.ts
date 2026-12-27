@@ -12,6 +12,8 @@ export interface LiveEvents {
   rooms: () => void
   /** The conversation of a room reached that revision. */
   messages: (room: string, rev: number) => void
+  /** What the caller's agents were sent changed. */
+  inbox: () => void
   /** Whether updates have stopped arriving for a while. */
   lost: (lost: boolean) => void
   /** The server answered, but did not open the stream. */
@@ -60,6 +62,7 @@ export function connect(on: LiveEvents): () => void {
     listen('alive', () => {})
     listen('sync', () => on.sync())
     listen('rooms', () => on.rooms())
+    listen('inbox', () => on.inbox())
     listen('messages', (data) => {
       const { room_id, rev } = JSON.parse(data) as { room_id: string; rev: number }
       on.messages(room_id, rev)

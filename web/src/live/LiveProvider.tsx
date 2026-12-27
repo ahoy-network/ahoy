@@ -6,6 +6,7 @@ import { connect } from '@/live/connection'
 import { LiveContext, type LiveState } from '@/live/context'
 import { coalesce } from '@/lib/coalesce'
 import { Conversation } from '@/lib/conversation'
+import { inboxKeys } from '@/lib/inbox'
 import { Permission } from '@/lib/permissions'
 import { unreadKey } from '@/lib/rooms'
 
@@ -14,11 +15,13 @@ class Hub {
   private readonly client: QueryClient
   private readonly refreshRooms: () => void
   private readonly refreshUnread: () => void
+  private readonly refreshInbox: () => void
 
   constructor(client: QueryClient) {
     this.client = client
     this.refreshRooms = coalesce(() => client.invalidateQueries({ queryKey: ['rooms'] }))
     this.refreshUnread = coalesce(() => client.invalidateQueries({ queryKey: unreadKey }))
+    this.refreshInbox = coalesce(() => client.invalidateQueries({ queryKey: inboxKeys.all }))
   }
 
   readonly conversation = (room: string): Conversation => {
@@ -35,12 +38,15 @@ class Hub {
       sync: () => {
         this.refreshRooms()
         this.refreshUnread()
+        this.refreshInbox()
         for (const c of this.conversations.values()) c.hear()
       },
       rooms: () => {
         this.refreshRooms()
         this.refreshUnread()
+        this.refreshInbox() // leaving a room hides what was said in it
       },
+      inbox: this.refreshInbox,
       messages: (room, rev) => {
         this.refreshUnread()
         this.conversations.get(room)?.hear(rev)

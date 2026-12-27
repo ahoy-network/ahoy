@@ -5,6 +5,7 @@ import { AppShell } from '@/components/AppShell'
 import { Permission } from '@/lib/permissions'
 import { LiveProvider } from '@/live/LiveProvider'
 import { DMsPage } from '@/pages/DMsPage'
+import { InboxPage } from '@/pages/InboxPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { MePage } from '@/pages/MePage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
@@ -40,6 +41,7 @@ export function AppRoutes() {
           <Route element={<Padded />}>
             <Route element={<RequirePermission permission={Permission.WorkspaceRead} />}>
               <Route path="workspaces" element={<WorkspacesPage />} />
+              <Route path="inbox" element={<InboxPage />} />
             </Route>
             <Route path="me" element={<MePage />} />
             <Route element={<RequirePermission permission={Permission.RoomRead} />}>

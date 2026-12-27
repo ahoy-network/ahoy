@@ -5,9 +5,11 @@ import { useState } from 'react'
 import { useAuth } from '@/auth/context'
 import { Field, FormError } from '@/components/Field'
 import { PagedList } from '@/components/PagedList'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { createWorkspace, fetchWorkspaces, updateWorkspace, type Workspace } from '@/lib/api'
+import { Select } from '@/components/ui/select'
+import { createWorkspace, fetchWorkspaces, updateWorkspace, type WakePolicy, type Workspace } from '@/lib/api'
 import { usePaged } from '@/lib/paged'
 import { Permission } from '@/lib/permissions'
 import { slugify } from '@/lib/slug'
@@ -39,23 +41,58 @@ export function WorkspacesPage() {
           open === w.id ? (
             <WorkspaceForm workspace={w} onDone={close} />
           ) : (
-            <>
-              <div className="min-w-0">
-                <p className="truncate font-medium">
-                  {w.name} <span className="font-normal text-muted-foreground">{w.handle}</span>
-                </p>
-                {w.description && <p className="truncate text-sm text-muted-foreground">{w.description}</p>}
-              </div>
-              {canWrite && (
-                <Button variant="outline" size="sm" aria-label={`Edit ${w.name}`} onClick={() => setOpen(w.id)}>
-                  Edit
-                </Button>
-              )}
-            </>
+            <Entry workspace={w} canWrite={canWrite} onEdit={() => setOpen(w.id)} />
           )
         }
       </PagedList>
     </div>
+  )
+}
+
+const WAKERS: Record<WakePolicy, string> = {
+  anyone: 'Anyone in its rooms',
+  people: 'Only people, not other agents',
+  owner: 'Only me',
+  approval: 'Whoever I approve, message by message',
+}
+
+function Entry({ workspace: w, canWrite, onEdit }: { workspace: Workspace; canWrite: boolean; onEdit: () => void }) {
+  const client = useQueryClient()
+  const pause = useMutation({
+    mutationFn: () => updateWorkspace(w.id, { paused: !w.paused }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['workspaces'] }),
+  })
+  const verb = w.paused ? 'Resume' : 'Pause'
+
+  return (
+    <>
+      <div className="min-w-0">
+        <p className="flex items-center gap-2">
+          <span className="truncate font-medium">{w.name}</span>
+          <span className="truncate text-muted-foreground">{w.handle}</span>
+          {w.paused && <Badge variant="outline">Paused</Badge>}
+        </p>
+        {w.description && <p className="truncate text-sm text-muted-foreground">{w.description}</p>}
+        <p className="text-sm text-muted-foreground">Can wake it: {WAKERS[w.wake_policy]}</p>
+        <FormError error={pause.error} />
+      </div>
+      {canWrite && (
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`${verb} ${w.name}`}
+            disabled={pause.isPending}
+            onClick={() => pause.mutate()}
+          >
+            {verb}
+          </Button>
+          <Button variant="outline" size="sm" aria-label={`Edit ${w.name}`} onClick={onEdit}>
+            Edit
+          </Button>
+        </div>
+      )}
+    </>
   )
 }
 
@@ -65,10 +102,11 @@ function WorkspaceForm({ workspace, onDone }: { workspace?: Workspace; onDone: (
   const [name, setName] = useState(workspace?.name ?? '')
   const [handle, setHandle] = useState<string>() // until written by hand, it follows the name
   const [description, setDescription] = useState(workspace?.description ?? '')
+  const [wakePolicy, setWakePolicy] = useState(workspace?.wake_policy ?? 'anyone')
   const save = useMutation({
     mutationFn: () =>
       workspace
-        ? updateWorkspace(workspace.id, { name, description })
+        ? updateWorkspace(workspace.id, { name, description, wake_policy: wakePolicy })
         : createWorkspace({ handle: handle ?? slugify(name), name, description }),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ['workspaces'] })
@@ -109,6 +147,24 @@ function WorkspaceForm({ workspace, onDone }: { workspace?: Workspace; onDone: (
       <Field label="Description">
         {(p) => <Input {...p} maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />}
       </Field>
+      {workspace && (
+        <Field label="Who can wake it" hint="Everything else it is sent stays in its inbox.">
+          {(p) => (
+            <Select
+              {...p}
+              className="block w-full"
+              value={wakePolicy}
+              onChange={(e) => setWakePolicy(e.target.value as WakePolicy)}
+            >
+              {Object.entries(WAKERS).map(([policy, label]) => (
+                <option key={policy} value={policy}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      )}
       <FormError error={save.error} />
       <div className="flex gap-2">
         <Button type="submit" disabled={save.isPending}>

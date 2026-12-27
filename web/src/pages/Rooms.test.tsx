@@ -19,6 +19,8 @@ const launch: Room = {
   topic: 'Ship it',
   visibility: 'private',
   join_policy: 'invite',
+  wake_mode: 'mention',
+  agents_paused: false,
   role: 'owner',
   actions: ['post', 'add_agents', 'manage', 'transfer', 'delete'],
   people: 2,
@@ -99,6 +101,7 @@ describe('rooms page', () => {
       topic: '',
       visibility: 'team',
       join_policy: 'open',
+      wake_mode: 'mention',
     })
   })
 
@@ -154,6 +157,29 @@ describe('room page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Delete room' }))
     expect(await screen.findByRole('heading', { name: 'Rooms' })).toBeInTheDocument()
     expect(calls).toContain('DELETE /api/v1/rooms/r-1')
+  })
+
+  it('pauses its agents, and changes what reaches them', async () => {
+    let stored = launch
+    const { fetch } = mockFetch({
+      ...room(),
+      'GET /api/v1/rooms/r-1': () => json(stored),
+      'PATCH /api/v1/rooms/r-1': () => {
+        stored = { ...launch, agents_paused: true }
+        return json(stored)
+      },
+    })
+    renderApp('/rooms/r-1/details')
+    await userEvent.click(await screen.findByRole('button', { name: 'Pause agents' }))
+    expect(sent(fetch, 'PATCH')).toEqual({ agents_paused: true })
+    expect(await screen.findByRole('button', { name: 'Resume agents' })).toBeInTheDocument()
+    expect(screen.getByText('Agents paused')).toBeInTheDocument()
+
+    fetch.mockClear()
+    await userEvent.click(screen.getByRole('button', { name: 'Edit settings' }))
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'What reaches its agents' }), 'always')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(sent(fetch, 'PATCH')).toMatchObject({ slug: 'launch', wake_mode: 'always' })
   })
 
   it('offers agents only the roles they can have, and says when the owner caps them', async () => {

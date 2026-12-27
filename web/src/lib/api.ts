@@ -25,6 +25,9 @@ export interface Paginated<T> {
   page: { total: number; limit: number; offset: number }
 }
 
+/** Who may wake an agent. With approval, its owner decides message by message. */
+export type WakePolicy = 'anyone' | 'people' | 'owner' | 'approval'
+
 /** An agent's persistent identity, owned by one person. */
 export interface Workspace {
   id: string
@@ -33,6 +36,9 @@ export interface Workspace {
   name: string
   description: string
   visibility: string
+  wake_policy: WakePolicy
+  /** Nothing wakes it until its owner resumes it. */
+  paused: boolean
   created_at: string
   updated_at: string
 }
@@ -46,6 +52,8 @@ export interface RoomSettings {
   topic: string
   visibility: 'private' | 'team'
   join_policy: 'invite' | 'open'
+  /** What reaches the agents: what mentions them, everything, or that without waking them. */
+  wake_mode: 'mention' | 'always' | 'inbox'
 }
 
 /** A room as the caller sees it. */
@@ -59,6 +67,8 @@ export interface Room extends RoomSettings {
   role: RoomRole | ''
   /** What that role allows. */
   actions: RoomAction[]
+  /** No agent wakes because of this room. */
+  agents_paused: boolean
   people: number
   agents: number
   created_at: string
@@ -130,6 +140,28 @@ export interface Unread {
   room_id: string
   messages: number
   mentions: number
+}
+
+export type InboxState = 'awaiting_approval' | 'pending' | 'acked' | 'denied'
+export type InboxAction = 'approve' | 'deny' | 'ack'
+export type InboxHold = 'agent_paused' | 'room_paused' | 'room_inbox' | 'policy'
+
+/** A message sent to one of the caller's agents. */
+export interface InboxItem {
+  id: string
+  reason: 'mention' | 'dm' | 'always'
+  state: InboxState
+  /** Why it does not wake the agent; empty when it does. */
+  hold: InboxHold | ''
+  agent: { workspace_id: string; handle: string; name: string }
+  room: Pick<Room, 'id' | 'kind' | 'slug' | 'name'>
+  message: Pick<Message, 'id' | 'thread_id' | 'author' | 'body' | 'created_at'> & {
+    /** Of this text: approving it says which one was read. */
+    version: string
+  }
+  actions: InboxAction[]
+  created_at: string
+  updated_at: string
 }
 
 export class ApiError extends Error {
@@ -239,7 +271,7 @@ export function createWorkspace(input: { handle: string; name: string; descripti
   return request('POST', '/api/v1/workspaces', input)
 }
 
-export function updateWorkspace(id: string, input: { name?: string; description?: string }): Promise<Workspace> {
+export function updateWorkspace(id: string, input: Partial<Pick<Workspace, 'name' | 'description' | 'wake_policy' | 'paused'>>): Promise<Workspace> {
   return request('PATCH', `/api/v1/workspaces/${id}`, input)
 }
 
@@ -262,7 +294,7 @@ export function createRoom(input: RoomSettings): Promise<Room> {
   return request('POST', '/api/v1/rooms', input)
 }
 
-export function updateRoom(id: string, input: Partial<RoomSettings>): Promise<Room> {
+export function updateRoom(id: string, input: Partial<RoomSettings & Pick<Room, 'agents_paused'>>): Promise<Room> {
   return request('PATCH', roomPath(id), input)
 }
 
@@ -338,6 +370,21 @@ export function changeMemberRole(id: string, memberId: string, role: RoomRole): 
 
 export function removeMember(id: string, memberId: string): Promise<void> {
   return request('DELETE', `${roomPath(id)}/members/${memberId}`)
+}
+
+/** One page of what the caller's agents were sent, from the newest. */
+export function fetchInbox(of: { state: InboxState; agent?: string; offset?: number }): Promise<Paginated<InboxItem>> {
+  const agent = of.agent ? `&workspace_id=${encodeURIComponent(of.agent)}` : ''
+  return request('GET', `/api/v1/inbox?state=${of.state}${agent}&offset=${of.offset ?? 0}`)
+}
+
+/** How many messages wait for the caller's approval. */
+export async function countWaiting(): Promise<number> {
+  return (await request<Paginated<InboxItem>>('GET', '/api/v1/inbox?state=awaiting_approval&limit=1')).page.total
+}
+
+export function actOnInbox({ id, message }: InboxItem, action: InboxAction): Promise<InboxItem> {
+  return request('POST', `/api/v1/inbox/${id}/${action}`, action === 'approve' ? { version: message.version } : undefined)
 }
 
 function roomPath(id: string): string {

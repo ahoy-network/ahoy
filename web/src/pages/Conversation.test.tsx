@@ -20,6 +20,8 @@ const launch: Room = {
   topic: 'Ship it',
   visibility: 'private',
   join_policy: 'invite',
+  wake_mode: 'mention',
+  agents_paused: false,
   role: 'member',
   actions: ['post', 'add_agents'],
   people: 2,

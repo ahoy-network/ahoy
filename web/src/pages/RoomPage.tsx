@@ -100,6 +100,10 @@ function RoomDetails({ room }: { room: Room }) {
       setEditing(false)
     },
   })
+  const pause = useMutation({
+    mutationFn: () => updateRoom(room.id, { agents_paused: !room.agents_paused }),
+    onSuccess: refresh,
+  })
   const join = useMutation({ mutationFn: () => joinRoom(room.id), onSuccess: refresh })
   const leave = useMutation({ mutationFn: () => leaveRoom(room.id), onSuccess: goBack })
   const remove = useMutation({ mutationFn: () => deleteRoom(room.id), onSuccess: goBack })
@@ -112,6 +116,7 @@ function RoomDetails({ room }: { room: Room }) {
           <span className="text-muted-foreground">#{room.slug}</span>
           <Badge variant="outline">{room.visibility === 'private' ? 'Private' : 'Visible to the team'}</Badge>
           {room.role && <Badge variant="secondary">You: {room.role}</Badge>}
+          {room.agents_paused && <Badge variant="outline">Agents paused</Badge>}
         </div>
         {room.topic && <p className="text-muted-foreground">{room.topic}</p>}
         <div className="flex flex-wrap items-center gap-2">
@@ -133,6 +138,11 @@ function RoomDetails({ room }: { room: Room }) {
               Edit settings
             </Button>
           )}
+          {canManage && (
+            <Button variant="outline" size="sm" disabled={pause.isPending} onClick={() => pause.mutate()}>
+              {room.agents_paused ? 'Resume agents' : 'Pause agents'}
+            </Button>
+          )}
           {room.role && room.role !== 'owner' && (
             <ConfirmButton
               label="Leave room"
@@ -150,7 +160,7 @@ function RoomDetails({ room }: { room: Room }) {
             />
           )}
         </div>
-        <FormError error={join.error ?? leave.error ?? remove.error} />
+        <FormError error={pause.error ?? join.error ?? leave.error ?? remove.error} />
       </div>
       {editing && (
         <RoomForm
@@ -160,6 +170,7 @@ function RoomDetails({ room }: { room: Room }) {
             topic: room.topic,
             visibility: room.visibility,
             join_policy: room.join_policy,
+            wake_mode: room.wake_mode,
           }}
           submitLabel="Save"
           pending={update.isPending}

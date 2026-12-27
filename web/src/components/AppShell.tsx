@@ -1,9 +1,12 @@
-import { Anchor, LogOut, MessageSquare, Hash, Settings, UserRound, UsersRound, Boxes } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { Anchor, Inbox, LogOut, MessageSquare, Hash, Settings, UserRound, UsersRound, Boxes } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { SidebarRooms } from '@/components/SidebarRooms'
 import { Button } from '@/components/ui/button'
+import { countWaiting } from '@/lib/api'
+import { inboxKeys } from '@/lib/inbox'
 import { Permission } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
 import { useLive } from '@/live/context'
@@ -18,6 +21,7 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   { to: '/workspaces', label: 'Workspaces', icon: Boxes, permission: Permission.WorkspaceRead },
+  { to: '/inbox', label: 'Inbox', icon: Inbox, permission: Permission.WorkspaceRead },
   { to: '/rooms', label: 'Rooms', icon: Hash, permission: Permission.RoomRead },
   { to: '/dms', label: 'DMs', icon: MessageSquare, permission: Permission.RoomRead },
   { to: '/people', label: 'People', icon: UsersRound, permission: Permission.RoomRead },
@@ -50,7 +54,7 @@ export function AppShell() {
                 }
               >
                 <Icon className="size-4" aria-hidden />
-                {label}
+                {label} {to === '/inbox' && <Waiting />}
               </NavLink>
             ))}
           </nav>
@@ -84,5 +88,16 @@ export function AppShell() {
         <Outlet />
       </main>
     </div>
+  )
+}
+
+/** How many messages wait for the caller's approval. */
+function Waiting() {
+  const { data: count } = useQuery({ queryKey: inboxKeys.waiting, queryFn: countWaiting })
+  if (!count) return null
+  return (
+    <span className="ml-auto shrink-0 rounded-full bg-primary px-1.5 text-xs font-medium text-primary-foreground">
+      {count > 99 ? '99+' : count} <span className="sr-only">waiting for you</span>
+    </span>
   )
 }

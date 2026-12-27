@@ -7,7 +7,14 @@ import { Select } from '@/components/ui/select'
 import type { RoomSettings } from '@/lib/api'
 import { slugify } from '@/lib/slug'
 
-const EMPTY: RoomSettings = { slug: '', name: '', topic: '', visibility: 'private', join_policy: 'invite' }
+const EMPTY: RoomSettings = {
+  slug: '',
+  name: '',
+  topic: '',
+  visibility: 'private',
+  join_policy: 'invite',
+  wake_mode: 'mention',
+}
 
 /** Creates a room, or edits the settings of an existing one. */
 export function RoomForm({
@@ -105,6 +112,20 @@ export function RoomForm({
           )}
         </Field>
       )}
+      <Field label="What reaches its agents" hint="Each owner still decides who may wake their agent.">
+        {(p) => (
+          <Select
+            {...p}
+            className="block w-full"
+            value={form.wake_mode}
+            onChange={(e) => set({ wake_mode: e.target.value as RoomSettings['wake_mode'] })}
+          >
+            <option value="mention">Messages that mention them</option>
+            <option value="always">Every message</option>
+            <option value="inbox">Messages that mention them, without waking them</option>
+          </Select>
+        )}
+      </Field>
       <FormError error={error} />
       <div className="flex gap-2">
         <Button type="submit" disabled={pending}>

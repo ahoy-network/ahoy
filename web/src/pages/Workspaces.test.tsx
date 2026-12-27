@@ -12,6 +12,8 @@ const laptop: Workspace = {
   name: 'Laptop',
   description: 'Runs on my machine',
   visibility: 'private',
+  wake_policy: 'anyone',
+  paused: false,
   created_at: '2026-01-02T12:00:00Z',
   updated_at: '2026-01-02T12:00:00Z',
 }
@@ -51,10 +53,29 @@ describe('workspaces page', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Laptop' }))
     expect(screen.queryByRole('textbox', { name: 'Handle' })).not.toBeInTheDocument()
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ' 2')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Who can wake it' }), 'approval')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('name is required')
     const patch = fetch.mock.calls.find(([, init]) => init?.method === 'PATCH')
-    expect(patch?.[1]?.body).toBe('{"name":"Laptop 2","description":"Runs on my machine"}')
+    expect(patch?.[1]?.body).toBe('{"name":"Laptop 2","description":"Runs on my machine","wake_policy":"approval"}')
+  })
+
+  it('pauses and resumes one', async () => {
+    let stored = laptop
+    const { fetch } = mockFetch({
+      'GET /api/v1/me': json(writer),
+      'GET /api/v1/workspaces?offset=0': () => page(stored),
+      'PATCH /api/v1/workspaces/w-1': () => {
+        stored = { ...laptop, paused: true }
+        return json(stored)
+      },
+    })
+    renderApp('/workspaces')
+    await userEvent.click(await screen.findByRole('button', { name: 'Pause Laptop' }))
+    expect(await screen.findByRole('button', { name: 'Resume Laptop' })).toBeInTheDocument()
+    expect(screen.getByText('Paused')).toBeInTheDocument()
+    const patch = fetch.mock.calls.find(([, init]) => init?.method === 'PATCH')
+    expect(patch?.[1]?.body).toBe('{"paused":true}')
   })
 
   it('is read-only without the write permission', async () => {
@@ -62,6 +83,7 @@ describe('workspaces page', () => {
     renderApp('/workspaces')
     expect(await screen.findByText('Laptop')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'New workspace' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Pause Laptop' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Edit Laptop' })).not.toBeInTheDocument()
   })
 })
