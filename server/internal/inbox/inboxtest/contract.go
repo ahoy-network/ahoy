@@ -42,6 +42,10 @@ func utc(items ...inbox.Item) []inbox.Item {
 	out := []inbox.Item{}
 	for _, i := range items {
 		i.Version, i.CreatedAt, i.UpdatedAt = i.Version.UTC(), i.CreatedAt.UTC(), i.UpdatedAt.UTC()
+		if i.DeliveredAt != nil {
+			when := i.DeliveredAt.UTC()
+			i.DeliveredAt = &when
+		}
 		out = append(out, i)
 	}
 	return out
@@ -103,6 +107,41 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo inbox.
 		got, err = repo.Find(ctx, tenant, ann, i.ID)
 		ok(t, err)
 		same(t, "updated", utc(got), utc(i))
+		heard := at.Add(2 * time.Hour)
+		for _, when := range []*time.Time{&heard, nil} {
+			i.DeliveredAt = when
+			ok(t, repo.Update(ctx, i))
+			got, err = repo.Find(ctx, tenant, ann, i.ID)
+			ok(t, err)
+			same(t, "delivered", utc(got), utc(i))
+		}
+	})
+
+	t.Run("what has to wake the agent", func(t *testing.T) {
+		repo := open(t)
+		a := repo.put(laptop, first, repo.message(tenant, first), inbox.StatePending)
+		b := repo.put(laptop, first, repo.message(tenant, first), inbox.StatePending)
+		held := repo.put(laptop, first, repo.message(tenant, first), inbox.StatePending)
+		heard := repo.put(laptop, first, repo.message(tenant, first), inbox.StatePending)
+		repo.put(laptop, first, repo.message(tenant, first), inbox.StateAwaiting)
+		repo.put(laptop, first, repo.message(tenant, first), inbox.StateAcked)
+		held.Hold, heard.DeliveredAt = inbox.HoldPolicy, &at
+		ok(t, repo.Update(ctx, held))
+		ok(t, repo.Update(ctx, heard))
+		for name, tc := range map[string]struct {
+			f    inbox.Filter
+			want []inbox.Item
+		}{
+			"all of it":      {inbox.Filter{Waking: true}, []inbox.Item{b, a}},
+			"among some":     {inbox.Filter{Waking: true, Items: ids([]inbox.Item{a, held, heard})}, []inbox.Item{a}},
+			"some, any kind": {inbox.Filter{Items: ids([]inbox.Item{a, held})}, []inbox.Item{held, a}},
+			"among none":     {inbox.Filter{Items: []identity.InboxItemID{}}, []inbox.Item{}},
+		} {
+			page, err := repo.List(ctx, tenant, ann, []identity.RoomID{first}, tc.f, query.Pagination{})
+			ok(t, err)
+			same(t, name, ids(page.Items), ids(tc.want))
+			same(t, name+", total", page.Page.Total, len(tc.want))
+		}
 	})
 
 	t.Run("an agent has each message once", func(t *testing.T) {

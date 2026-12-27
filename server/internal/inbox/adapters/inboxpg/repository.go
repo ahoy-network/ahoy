@@ -21,12 +21,12 @@ var _ inbox.Repository = (*Repository)(nil)
 // New returns a Repository over pool.
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
-const columns = `id, tenant_id, owner_id, workspace_id, room_id, message_id, reason, state, hold, decided_by, version, created_at, updated_at`
+const columns = `id, tenant_id, owner_id, workspace_id, room_id, message_id, reason, state, hold, decided_by, version, created_at, updated_at, delivered_at`
 
 func scan(row pgx.CollectableRow) (inbox.Item, error) {
 	var i inbox.Item
 	err := row.Scan(&i.ID, &i.Tenant, &i.Owner, &i.Workspace, &i.Room, &i.Message, &i.Reason, &i.State, &i.Hold,
-		&i.DecidedBy, &i.Version, &i.CreatedAt, &i.UpdatedAt)
+		&i.DecidedBy, &i.Version, &i.CreatedAt, &i.UpdatedAt, &i.DeliveredAt)
 	return i, err
 }
 
@@ -49,18 +49,18 @@ func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, room id
 
 // Add implements inbox.Repository.
 func (r *Repository) Add(ctx context.Context, i inbox.Item) (bool, error) {
-	tag, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO inbox_items (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO inbox_items (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
 		ON CONFLICT (workspace_id, message_id) DO NOTHING`,
 		i.ID, i.Tenant, i.Owner, i.Workspace, i.Room, i.Message, string(i.Reason), string(i.State), string(i.Hold),
-		i.DecidedBy, i.Version, i.CreatedAt, i.UpdatedAt)
+		i.DecidedBy, i.Version, i.CreatedAt, i.UpdatedAt, i.DeliveredAt)
 	return tag.RowsAffected() == 1, errx.Wrap(err, "insert inbox item", errx.TypeInternal)
 }
 
 // Update implements inbox.Repository.
 func (r *Repository) Update(ctx context.Context, i inbox.Item) error {
-	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE inbox_items SET state = $4, hold = $5, decided_by = $6, version = $7, updated_at = $8
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE inbox_items SET state = $4, hold = $5, decided_by = $6, version = $7, updated_at = $8, delivered_at = $9
 		WHERE tenant_id = $1 AND owner_id = $2 AND id = $3`,
-		i.Tenant, i.Owner, i.ID, string(i.State), string(i.Hold), i.DecidedBy, i.Version, i.UpdatedAt)
+		i.Tenant, i.Owner, i.ID, string(i.State), string(i.Hold), i.DecidedBy, i.Version, i.UpdatedAt, i.DeliveredAt)
 	if err != nil {
 		return errx.Wrap(err, "update inbox item", errx.TypeInternal)
 	}
@@ -94,13 +94,15 @@ func (r *Repository) List(ctx context.Context, tenant identity.TenantID, owner i
 	page = page.Normalize()
 	out := query.Paginated[inbox.Item]{Page: query.Page{Limit: page.Limit, Offset: page.Offset}}
 	const from = ` FROM inbox_items WHERE tenant_id = $1 AND owner_id = $2 AND room_id = ANY($3::uuid[])
-		AND ($4 = '' OR state = $4) AND ($5::uuid IS NULL OR workspace_id = $5::uuid)`
-	args := []any{tenant, owner, identity.Strings(rooms), string(f.State), f.Workspace}
+		AND ($4 = '' OR state = $4) AND ($5::uuid IS NULL OR workspace_id = $5::uuid)
+		AND (NOT $6::bool OR id = ANY($7::uuid[]))
+		AND (NOT $8::bool OR (state = 'pending' AND hold = '' AND delivered_at IS NULL))`
+	args := []any{tenant, owner, identity.Strings(rooms), string(f.State), f.Workspace, f.Items != nil, identity.Strings(f.Items), f.Waking}
 	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*)`+from, args...).Scan(&out.Page.Total); err != nil {
 		return out, errx.Wrap(err, "count inbox items", errx.TypeInternal)
 	}
 	var err error
-	out.Items, err = r.all(ctx, "list inbox items", `SELECT `+columns+from+` ORDER BY created_at DESC, id LIMIT $6 OFFSET $7`,
+	out.Items, err = r.all(ctx, "list inbox items", `SELECT `+columns+from+` ORDER BY created_at DESC, id LIMIT $9 OFFSET $10`,
 		append(args, page.Limit, page.Offset)...)
 	return out, err
 }

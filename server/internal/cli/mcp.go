@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"mime"
@@ -64,20 +65,33 @@ type relay struct {
 
 	out sync.Mutex // one message at a time
 
-	mu    sync.Mutex
-	hello []byte // the agent's initialize
-	at    place
+	mu     sync.Mutex
+	hello  []byte // the agent's initialize
+	at     place
+	thread string // of Codex, the one that attached to a workspace
 }
 
 // mcp serves the agent that started it, over standard input and output, until
 // the agent closes the input.
 func (c *CLI) mcp(ctx context.Context, args []string) error {
-	if err := c.parse("mcp", args, noFlags); err != nil {
+	var file, codex string
+	if err := c.parse("mcp", args, func(fs *flag.FlagSet) {
+		fs.StringVar(&file, "wake-file", "", "")
+		fs.StringVar(&codex, "wake-codex", "", "")
+	}); err != nil {
 		return err
+	}
+	if file != "" && codex != "" {
+		return errUsage
 	}
 	r := &relay{cli: c, chat: uuid.NewString()}
 	calls, stop := context.WithCancel(ctx)
 	defer stop()
+	agent := c.Parent()
+	if err := c.note(agent, noteChat, r.chat); err != nil {
+		c.warn("ahoy: messages will not wake this chat: %s\n", err)
+	}
+	defer c.forgetChat(agent, r.chat)
 
 	lines := make(chan []byte)
 	go func() {
@@ -102,6 +116,13 @@ func (c *CLI) mcp(ctx context.Context, args []string) error {
 			r.beat(calls)
 		}
 	}()
+	var waking sync.WaitGroup
+	switch {
+	case file != "":
+		waking.Go(func() { c.keepWaking(calls, r.chat, c.wakeByFile(file)) })
+	case codex != "":
+		waking.Go(func() { c.keepWaking(calls, r.chat, r.wakeCodex(codex)) })
+	}
 
 	var open sync.WaitGroup
 	for more := true; more; {
@@ -122,6 +143,7 @@ func (c *CLI) mcp(ctx context.Context, args []string) error {
 	case <-time.After(lastAnswers):
 	}
 	stop()
+	waking.Wait()
 	r.leave(ctx)
 	return nil
 }
@@ -142,6 +164,7 @@ func (r *relay) take(ctx context.Context, line []byte, open *sync.WaitGroup) {
 			r.fail(m, codeMethodNotFound, errNoStart.Error())
 		}
 	case m.isCall():
+		r.notice(m, line)
 		open.Go(func() {
 			if err := r.forward(ctx, line, r.write); err != nil {
 				r.refuse(m, err)

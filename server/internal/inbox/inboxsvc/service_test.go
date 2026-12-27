@@ -339,6 +339,57 @@ func TestAnAgentReadsAndClosesItsOwnInbox(t *testing.T) {
 	}
 }
 
+func TestWhatWakesAnAgent(t *testing.T) {
+	w := newWorld(t)
+	ann, bob := w.who["laptop"], w.who["server"]
+	waking := func(want ...string) []identity.InboxItemID {
+		t.Helper()
+		page, err := w.svc.Waking(ctx, w.tenant, ann.User, ann.Workspace)
+		w.ok(err)
+		ids := []identity.InboxItemID{}
+		for _, i := range page.Items {
+			ids = append(ids, i.ID)
+		}
+		if len(ids) != len(want) || page.Page.Total != len(want) {
+			t.Fatalf("waking %d of %d, want %v", len(ids), page.Page.Total, want)
+		}
+		return ids
+	}
+	waking()
+	w.say("bob", "one @ann/laptop")
+	first := waking("one")
+	w.say("bob", "two @ann/laptop")
+	both := waking("two", "one")
+
+	// a pause that came after the message holds it for as long as it lasts
+	w.agentSettings("laptop", workspace.Update{Paused: ptr(true)})
+	waking()
+	w.agentSettings("laptop", workspace.Update{Paused: ptr(false)})
+	w.roomSettings(room.Update{AgentsPaused: ptr(true)})
+	waking()
+	w.roomSettings(room.Update{AgentsPaused: ptr(false)})
+	waking("two", "one")
+
+	// only the agent they were sent to takes them as heard
+	w.ok(w.svc.Deliver(ctx, w.tenant, bob.User, bob.Workspace, both))
+	w.ok(w.svc.Deliver(ctx, identity.NewTenantID(), ann.User, ann.Workspace, both))
+	if err := w.svc.Deliver(ctx, w.tenant, ann.User, identity.WorkspaceID{}, both); code(err) != "NOT_FOUND" {
+		t.Fatalf("no agent: %v", err)
+	}
+	waking("two", "one")
+
+	for range 2 {
+		w.ok(w.svc.Deliver(ctx, w.tenant, ann.User, ann.Workspace, first))
+		waking("two")
+	}
+	if page, err := w.svc.ListForAgent(ctx, w.tenant, ann.User, ann.Workspace, inbox.StatePending, query.Pagination{}); err != nil || len(page.Items) != 2 {
+		t.Fatalf("what it heard of is still pending: %+v %v", page.Items, err)
+	}
+
+	w.ok(w.rooms.RemoveMember(ctx, w.tenant, ann.User, w.room, w.members["laptop"]))
+	waking()
+}
+
 func TestAnAgentOutOfTheRoomHasNothingFromIt(t *testing.T) {
 	w := newWorld(t)
 	ann := w.who["laptop"]

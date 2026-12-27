@@ -19,6 +19,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/inbox/adapters/inboxmem"
 	"github.com/ahoy-network/ahoy/server/internal/inbox/inboxsvc"
+	"github.com/ahoy-network/ahoy/server/internal/live/livesvc"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/message/adapters/messagemem"
 	"github.com/ahoy-network/ahoy/server/internal/message/messagesvc"
@@ -86,6 +87,7 @@ type world struct {
 	rooms    *roomsvc.Service
 	messages *messagesvc.Service
 	inbox    *inboxsvc.Service
+	live     *livesvc.Service
 	tenant   identity.TenantID
 	room     identity.RoomID
 	secret   identity.RoomID // private, ann and bob only
@@ -134,10 +136,11 @@ func newWorld(t *testing.T) *world {
 	docs := contextdocsvc.New(contextdocsvc.Deps{
 		Repository: contextdocmem.New(), Rooms: w.rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet,
 	})
+	w.live = newLive(w.rooms)
 	w.svc = gatewaysvc.New(gatewaysvc.Deps{
 		Team: w.team, Sessions: agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet}),
 		Workspaces: workspaces, People: peopleSvc, Rooms: w.rooms, DMs: w.rooms, Messages: w.messages, Posting: w.messages,
-		Inbox: w.inbox, InboxCommands: w.inbox, Contexts: docs, Writing: docs,
+		Inbox: w.inbox, InboxCommands: w.inbox, Contexts: docs, Writing: docs, Live: w.live,
 	})
 	return w
 }

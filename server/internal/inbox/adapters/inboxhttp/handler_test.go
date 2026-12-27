@@ -88,7 +88,7 @@ func TestList(t *testing.T) {
 	s := newStub()
 	agent := s.view.Workspace
 	status, body := call(t, s, permission.WorkspaceRead, "GET", "/inbox?state=awaiting_approval&limit=5&workspace_id="+agent.String(), "")
-	if status != 200 || s.filter != (inbox.Filter{State: inbox.StateAwaiting, Workspace: agent}) || s.page.Limit != 5 {
+	if status != 200 || !reflect.DeepEqual(s.filter, inbox.Filter{State: inbox.StateAwaiting, Workspace: agent}) || s.page.Limit != 5 {
 		t.Fatalf("%d %+v %+v", status, s.filter, s.page)
 	}
 	const at = "2026-01-02T03:04:05Z"

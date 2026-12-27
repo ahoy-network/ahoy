@@ -366,6 +366,88 @@ func (s *Service) ListForAgent(ctx context.Context, tenant identity.TenantID, ow
 	return query.Paginated[inbox.View]{Items: views, Page: found.Page}, err
 }
 
+// Waking returns what has to wake one agent of owner.
+func (s *Service) Waking(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) (query.Paginated[inbox.Item], error) {
+	none := query.Paginated[inbox.Item]{Items: []inbox.Item{}}
+	joined, err := s.rooms.JoinedAgent(ctx, tenant, owner, workspace)
+	if err != nil || len(joined) == 0 {
+		return none, err
+	}
+	agents, err := s.workspaces.GetMany(ctx, tenant, []identity.WorkspaceID{workspace})
+	if err != nil || len(agents) == 0 {
+		return none, err
+	}
+	ids := make([]identity.RoomID, len(joined))
+	for i, m := range joined {
+		ids[i] = m.Room
+	}
+	in, err := s.rooms.GetMany(ctx, tenant, ids)
+	if err != nil {
+		return none, err
+	}
+	awake := []identity.RoomID{}
+	for _, r := range in {
+		if inbox.Held(agents[0], r) == inbox.HoldNone {
+			awake = append(awake, r.ID)
+		}
+	}
+	return s.repo.List(ctx, tenant, owner, awake, inbox.Filter{Workspace: workspace, Waking: true}, query.Pagination{Limit: query.MaxLimit})
+}
+
+// Deliver notes that the agent heard of items.
+func (s *Service) Deliver(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, items []identity.InboxItemID) error {
+	if workspace.IsZero() {
+		return notFound()
+	}
+	byRoom := map[identity.RoomID][]identity.InboxItemID{}
+	joined, err := s.rooms.JoinedAgent(ctx, tenant, owner, workspace)
+	if err != nil {
+		return err
+	}
+	rooms := make([]identity.RoomID, len(joined))
+	for i, m := range joined {
+		rooms[i] = m.Room
+	}
+	for some := range slices.Chunk(items, query.MaxLimit) {
+		found, err := s.repo.List(ctx, tenant, owner, rooms, inbox.Filter{Workspace: workspace, Items: some, Waking: true}, query.Pagination{Limit: query.MaxLimit})
+		if err != nil {
+			return err
+		}
+		for _, i := range found.Items {
+			byRoom[i.Room] = append(byRoom[i.Room], i.ID)
+		}
+	}
+	// One room at a time: holding several could cross with another call.
+	for in, ids := range byRoom {
+		if err := s.deliver(ctx, tenant, owner, in, ids); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) deliver(ctx context.Context, tenant identity.TenantID, owner identity.UserID, in identity.RoomID, ids []identity.InboxItemID) error {
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		if err := s.repo.Lock(ctx, tenant, in); err != nil {
+			return err
+		}
+		at := s.now()
+		for some := range slices.Chunk(ids, query.MaxLimit) {
+			found, err := s.repo.List(ctx, tenant, owner, []identity.RoomID{in}, inbox.Filter{Items: some, Waking: true}, query.Pagination{Limit: query.MaxLimit})
+			if err != nil {
+				return err
+			}
+			for _, i := range found.Items {
+				i.DeliveredAt = &at
+				if err := s.repo.Update(ctx, i); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
 // views puts together what the items are about. One whose message or room has
 // just been deleted is left out.
 func (s *Service) views(ctx context.Context, tenant identity.TenantID, items []inbox.Item) ([]inbox.View, error) {

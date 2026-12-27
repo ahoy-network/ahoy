@@ -10,6 +10,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/gateway/adapters/gatewaymcp"
 	"github.com/ahoy-network/ahoy/server/internal/gateway/gatewaysvc"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
+	"github.com/ahoy-network/ahoy/server/internal/live"
 	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/person"
@@ -35,6 +36,7 @@ type Deps struct {
 	InboxCommands inbox.AgentCommands
 	Contexts      contextdoc.Queries
 	Writing       contextdoc.Commands
+	Live          live.Queries
 	Log           *slog.Logger
 }
 
@@ -49,7 +51,7 @@ type Module struct {
 func New(d Deps) Module {
 	svc := gatewaysvc.New(gatewaysvc.Deps{
 		Team: d.Team, Sessions: d.Sessions, Workspaces: d.Workspaces, People: d.People, Rooms: d.Rooms, DMs: d.DMs, Messages: d.Messages, Posting: d.Posting,
-		Inbox: d.Inbox, InboxCommands: d.InboxCommands, Contexts: d.Contexts, Writing: d.Writing,
+		Inbox: d.Inbox, InboxCommands: d.InboxCommands, Contexts: d.Contexts, Writing: d.Writing, Live: d.Live,
 	})
 	return Module{
 		Commands: svc, Queries: svc,

@@ -25,6 +25,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox/adapters/inboxmem"
 	"github.com/ahoy-network/ahoy/server/internal/inbox/inboxsvc"
+	"github.com/ahoy-network/ahoy/server/internal/live/livesvc"
 	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/machine/adapters/machinemem"
 	"github.com/ahoy-network/ahoy/server/internal/machine/machinesvc"
@@ -81,6 +82,9 @@ type rig struct {
 	machines *machinesvc.Service
 	sessions *agentsessionsvc.Service
 	team     *slowTeam
+	messages *messagesvc.Service
+	inbox    *inboxsvc.Service
+	live     *livesvc.Service
 	tenant   identity.TenantID
 	owner    identity.UserID
 	other    identity.UserID
@@ -123,16 +127,18 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	docs := contextdocsvc.New(contextdocsvc.Deps{Repository: contextdocmem.New(), Rooms: rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	r.keys = workspacekeysvc.New(workspacekeysvc.Deps{Repository: workspacekeymem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	r.sessions = agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	r.messages, r.inbox, r.live = messages, items, livesvc.New(nil, rooms, log)
 	svc := gatewaysvc.New(gatewaysvc.Deps{
 		Team: r.team, Sessions: r.sessions, Workspaces: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
-		Inbox: items, InboxCommands: items, Contexts: docs, Writing: docs,
+		Inbox: items, InboxCommands: items, Contexts: docs, Writing: docs, Live: r.live,
 	})
 	machines := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
 	r.machines = machines
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	mod := gatewaymcp.New(gatewaymcp.Deps{Keys: r.keys, Machines: machines, Commands: svc, Queries: svc, Log: log})
+	mod := gatewaymcp.New(gatewaymcp.Deps{Keys: r.keys, Machines: machines, Commands: svc, Queries: svc, Log: log, WaitFor: 50 * time.Millisecond})
 	app := fiber.New(fiber.Config{WriteTimeout: writeTimeout})
 	app.All("/mcp", mod.Handle())
+	app.All("/mcp/wake", mod.Handle())
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	ok(err)
 	go func() { _ = app.Listener(ln, fiber.ListenConfig{DisableStartupMessage: true}) }()

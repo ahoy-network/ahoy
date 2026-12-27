@@ -62,6 +62,14 @@ type Item struct {
 	Version   time.Time       // of the text it was let through with; see VersionOf
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	// DeliveredAt is when the agent heard of it; nil until then. The item is
+	// still pending: only the agent or its owner closes it.
+	DeliveredAt *time.Time
+}
+
+// Waking says whether the item has to wake the agent.
+func (i Item) Waking() bool {
+	return i.State == StatePending && i.Hold == HoldNone && i.DeliveredAt == nil
 }
 
 // VersionOf says which text of m this is: when it was written.
@@ -79,7 +87,7 @@ func Decide(w workspace.Workspace, r room.Room, author room.Participant) (State,
 	if w.WakePolicy == workspace.WakeApproval && !byOwner {
 		return StateAwaiting, HoldNone
 	}
-	if hold := held(w, r); hold != HoldNone {
+	if hold := Held(w, r); hold != HoldNone {
 		return StatePending, hold
 	}
 	if (w.WakePolicy == workspace.WakePeople && !author.Workspace.IsZero()) || (w.WakePolicy == workspace.WakeOwner && !byOwner) {
@@ -88,8 +96,8 @@ func Decide(w workspace.Workspace, r room.Room, author room.Participant) (State,
 	return StatePending, HoldNone
 }
 
-// held is what keeps w from waking in r, whoever writes.
-func held(w workspace.Workspace, r room.Room) Hold {
+// Held is what keeps w from waking in r, whoever writes.
+func Held(w workspace.Workspace, r room.Room) Hold {
 	switch {
 	case w.Paused:
 		return HoldAgentPaused
@@ -165,7 +173,7 @@ func (i Item) Apply(d Decision, m message.Message, w workspace.Workspace, r room
 		i.DecidedBy = i.Owner
 	}
 	if d.Action == ActionApprove {
-		i.Hold, i.Version = held(w, r), d.Version
+		i.Hold, i.Version = Held(w, r), d.Version
 	}
 	return i, true, nil
 }
@@ -179,7 +187,7 @@ func (i Item) Reopen(m message.Message, w workspace.Workspace, r room.Room, at t
 	if state, _ := Decide(w, r, m.Author.Participant); state != StateAwaiting {
 		return i, false
 	}
-	i.State, i.Hold, i.DecidedBy, i.UpdatedAt = StateAwaiting, HoldNone, identity.UserID{}, at
+	i.State, i.Hold, i.DecidedBy, i.UpdatedAt, i.DeliveredAt = StateAwaiting, HoldNone, identity.UserID{}, at, nil
 	return i, true
 }
 
@@ -196,6 +204,8 @@ type View struct {
 type Filter struct {
 	State     State
 	Workspace identity.WorkspaceID
+	Items     []identity.InboxItemID
+	Waking    bool // only what has to wake its agent; see Item.Waking
 }
 
 // Validate checks the filter.

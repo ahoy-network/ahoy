@@ -52,16 +52,22 @@ func (c *CLI) save(have credential) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(c.Dir, 0o700); err != nil {
+	return replace(path, append(raw, '\n'), 0o600)
+}
+
+// replace writes a whole file in one step: nobody reads half of it.
+func replace(path string, raw []byte, mode fs.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(c.Dir, "credentials-*") // created with mode 0600
+	tmp, err := os.CreateTemp(dir, ".ahoy-*") // created with mode 0600
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }()
-	_, err = tmp.Write(append(raw, '\n'))
-	if err = errors.Join(err, tmp.Close()); err != nil {
+	_, err = tmp.Write(raw)
+	if err = errors.Join(err, tmp.Chmod(mode), tmp.Close()); err != nil {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)

@@ -39,7 +39,7 @@ type Deps struct {
 	Auth    *authhttp.Handler
 	Domains []Registrar
 	Public  []PublicRegistrar
-	// Agents serves /mcp. It checks its own credentials, so it sits outside
+	// Agents serves /mcp and /mcp/wake. It checks its own credentials, so it sits outside
 	// the session and token the API asks for. Nil serves none.
 	Agents         fiber.Handler
 	DB             Pinger
@@ -92,6 +92,7 @@ func New(d Deps) *fiber.App {
 	}
 	if d.Agents != nil {
 		app.All("/mcp", d.Agents)
+		app.All("/mcp/wake", d.Agents)
 	}
 
 	api := app.Group("/api/v1", d.Auth.Authenticate())

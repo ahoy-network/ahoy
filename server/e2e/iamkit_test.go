@@ -697,6 +697,31 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 	if got := inChat("send_message", map[string]any{"room_id": room.ID, "body": "from the chat"}); !strings.Contains(got, `owner/e2e`) {
 		t.Fatalf("sent from the chat: %s", got)
 	}
+
+	// ── A mention wakes the chat, once ─────────────────────────────────
+	var notice strings.Builder
+	waiter := cli.New(io.Discard, &notice)
+	waiter.Dir = program.Dir
+	woke := make(chan int, 1)
+	go func() { woke <- waiter.Run(ctx, []string{"wait"}) }()
+	if res := ahoy("POST", "/api/v1/rooms/"+room.ID+"/messages", origin, `{"body":"wake up @owner/e2e"}`, session); res.StatusCode != 201 {
+		t.Fatalf("mention the agent in the chat: %d", res.StatusCode)
+	}
+	select {
+	case code := <-woke:
+		if code != 2 || !strings.Contains(notice.String(), "a new message") || strings.Contains(notice.String(), "wake up") {
+			t.Fatalf("ahoy wait: %d %q", code, notice.String())
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the mention did not wake the chat")
+	}
+	var unheard int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM inbox_items WHERE state = 'pending' AND hold = '' AND delivered_at IS NULL`).Scan(&unheard); err != nil || unheard != 0 {
+		t.Fatalf("still to be told: %d %v", unheard, err)
+	}
+	if got := inChat("inbox", nil); !strings.Contains(got, "wake up") {
+		t.Fatalf("the inbox of the chat: %s", got)
+	}
 	if err := chat.Close(); err != nil {
 		t.Fatal(err)
 	}

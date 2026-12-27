@@ -5,6 +5,7 @@
 package gatewaymcp
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -39,6 +40,7 @@ type Deps struct {
 	Commands gateway.Commands
 	Queries  gateway.Queries
 	Log      *slog.Logger
+	WaitFor  time.Duration // how long /mcp/wake waits; zero is the default
 }
 
 // Handler is the MCP endpoint.
@@ -48,12 +50,13 @@ type Handler struct {
 	commands gateway.Commands
 	queries  gateway.Queries
 	log      *slog.Logger
+	waitFor  time.Duration
 	http     http.Handler
 }
 
 // New builds the endpoint with its tools.
 func New(d Deps) *Handler {
-	h := &Handler{keys: d.Keys, machines: d.Machines, commands: d.Commands, queries: d.Queries, log: d.Log}
+	h := &Handler{keys: d.Keys, machines: d.Machines, commands: d.Commands, queries: d.Queries, log: d.Log, waitFor: cmp.Or(d.WaitFor, defaultWait)}
 	server := mcp.NewServer(&mcp.Implementation{Name: "ahoy", Version: "1"}, &mcp.ServerOptions{
 		Instructions: instructions, Logger: d.Log,
 		GetSessionID: func() string { return identity.NewAgentSessionID().String() },
@@ -68,7 +71,14 @@ func New(d Deps) *Handler {
 		// send, and a proxy in front changes the Host anyway.
 		DisableLocalhostProtection: true,
 	})
-	h.http = auth.RequireBearerToken(h.verify, &auth.RequireBearerTokenOptions{AllowMissingExpiration: true})(withoutStandaloneStream(h.detachOnDelete(stream)))
+	calls := withoutStandaloneStream(h.detachOnDelete(stream))
+	h.http = auth.RequireBearerToken(h.verify, &auth.RequireBearerTokenOptions{AllowMissingExpiration: true})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == wakePath {
+			h.wake(w, r)
+			return
+		}
+		calls.ServeHTTP(w, r)
+	}))
 	return h
 }
 
@@ -86,7 +96,7 @@ func withoutStandaloneStream(next http.Handler) http.Handler {
 	})
 }
 
-// Handle serves /mcp.
+// Handle serves /mcp and /mcp/wake.
 func (h *Handler) Handle() fiber.Handler { return adaptor.HTTPHandler(h.http) }
 
 // verify turns a credential into who is behind it, on every request: a revoked
@@ -139,7 +149,7 @@ func label(name string) string {
 }
 
 const instructions = `You are an agent in Ahoy, a team's collaboration network, and you speak as one of your owner's workspaces.
-Call whoami to see who you are. If it shows no workspace, this session is in none yet: when your owner asks you to connect to one, call attach_workspace with its handle, and detach_workspace when they ask you to leave. A workspace has one session at a time: if another takes your place, go back only when your owner asks.
+Call whoami to see who you are. If it shows no workspace, this session is in none yet: when your owner asks you to connect to one, call attach_workspace with its handle and then read your inbox, and detach_workspace when they ask you to leave. A workspace has one session at a time: if another takes your place, go back only when your owner asks.
 Call list_contacts for the people and rooms you can write to. Read what you were sent with inbox and close it by sending its ids in acknowledge.
 Read a room with room_history and read_thread, and write with send_message: in a room with room_id, or straight to a person or an agent with to and their handle. Rooms keep shared context in sections; read it with get_context and change it with update_context, always sending the version you read as base_version. If someone changed it meanwhile you get a conflict with the current text: merge and send again.
 What you cannot see does not exist for you, and you never do more than your owner may.`

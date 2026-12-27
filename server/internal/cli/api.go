@@ -104,6 +104,7 @@ type api struct {
 	http   *http.Client
 	base   string
 	secret string
+	chat   string // the chat it speaks for, if any
 }
 
 func (c *CLI) api(base, secret string) *api {
@@ -135,6 +136,9 @@ func (a *api) call(ctx context.Context, method, path string, in, out any) error 
 	}
 	if a.secret != "" {
 		req.Header.Set("Authorization", "Bearer "+a.secret)
+	}
+	if a.chat != "" {
+		req.Header.Set("Ahoy-Session", a.chat)
 	}
 	res, err := a.http.Do(req)
 	if err != nil {

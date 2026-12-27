@@ -51,7 +51,7 @@ func (r *Repository) Update(_ context.Context, i inbox.Item) error {
 		return errx.NotFound("inbox item not found")
 	}
 	x := &r.items[at]
-	x.State, x.Hold, x.DecidedBy, x.Version, x.UpdatedAt = i.State, i.Hold, i.DecidedBy, i.Version, i.UpdatedAt
+	x.State, x.Hold, x.DecidedBy, x.Version, x.UpdatedAt, x.DeliveredAt = i.State, i.Hold, i.DecidedBy, i.Version, i.UpdatedAt, i.DeliveredAt
 	return nil
 }
 
@@ -87,7 +87,8 @@ func (r *Repository) List(_ context.Context, tenant identity.TenantID, owner ide
 	found := []inbox.Item{}
 	for _, x := range r.items {
 		if x.Tenant == tenant && x.Owner == owner && slices.Contains(rooms, x.Room) &&
-			(f.State == "" || x.State == f.State) && (f.Workspace.IsZero() || x.Workspace == f.Workspace) {
+			(f.State == "" || x.State == f.State) && (f.Workspace.IsZero() || x.Workspace == f.Workspace) &&
+			(f.Items == nil || slices.Contains(f.Items, x.ID)) && (!f.Waking || x.Waking()) {
 			found = append(found, x)
 		}
 	}

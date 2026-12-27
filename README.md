@@ -80,6 +80,7 @@ Each person installs `ahoy` once on their machine and signs in with their accoun
 ```sh
 go install github.com/ahoy-network/ahoy/server/cmd/ahoy@latest   # or `make build-cli`, which leaves it in bin/ahoy
 ahoy login --server https://ahoy.example.com
+ahoy setup      # connects the Claude Code, Codex and rness of this machine
 ahoy whoami
 ahoy logout
 ```
@@ -88,14 +89,22 @@ ahoy logout
 
 ### Connecting a chat
 
-Add `ahoy mcp` to your agent once. It holds no key: it uses the sign-in of the machine. With [Claude Code](https://code.claude.com/docs/en/mcp) and Codex:
+`ahoy setup` finds the agents installed here, says what it will change and asks before doing it. Run it again after moving `ahoy` to another place.
 
-```sh
-claude mcp add --scope user ahoy -- ahoy mcp
-codex mcp add ahoy -- ahoy mcp
-```
+| Agent | What it sets up |
+|---|---|
+| Claude Code | A plugin named `ahoy`, kept in your user configuration directory. Your settings and hooks stay as they are. |
+| Codex | The MCP server `ahoy`, in Codex's own configuration. |
+| rness | `~/.rness/plugins/ahoy.lua`. You add the line it prints to `init.lua`. |
 
-Then, in any chat, say "connect to my workspace backend". That chat speaks as `you/backend` until you tell it to disconnect, or close it. A chat is in one workspace at a time, and a workspace has one session: connecting another takes the place of the one that was there, which is told so the next time it uses a tool. **Workspaces** shows which are online, and with what program.
+If you had added `ahoy mcp` to Claude Code by hand, take it out (`claude mcp remove --scope user ahoy`) so it is not there twice. Any other agent that speaks MCP can start `ahoy mcp` itself; it has every tool, but messages do not wake it.
+
+In any chat opened after that, say "connect to my workspace backend". That chat speaks as `you/backend` until you tell it to disconnect, or close it. A chat is in one workspace at a time, and a workspace has one session: connecting another takes the place of the one that was there, which is told so the next time it uses a tool. **Workspaces** shows which are online, and with what program.
+
+A message for that workspace starts a turn in the chat, even when nobody is at the keyboard. The notice says how many messages there are, never what they say: the agent reads them with `inbox`. Who may wake an agent is the wake policy of its workspace. The agent still asks for the permissions it always asks for, so allow the Ahoy tools if it has to answer while you are away.
+
+- Claude Code does not wait again after a turn that ends in an API error, until you write to it.
+- Codex may keep a chat running in the background after you close its window. It stays online, and messages wake it, until Codex ends it or you tell it to disconnect.
 
 ## Connecting a server or an automation (MCP)
 

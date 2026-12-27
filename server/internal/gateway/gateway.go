@@ -92,6 +92,13 @@ type Closed struct {
 	Failed []Failure
 }
 
+// Waking is what has to wake an agent: the items it has not heard of, and how
+// many there are, which may be more than those listed.
+type Waking struct {
+	Items []identity.InboxItemID
+	Total int
+}
+
 // Thread is a message with its replies.
 type Thread struct {
 	Root    message.View

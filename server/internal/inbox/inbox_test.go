@@ -127,7 +127,7 @@ func TestReopen(t *testing.T) {
 	rewritten := message.Message{Author: by, CreatedAt: at, EditedAt: &edited}
 	asks := workspace.Workspace{Owner: owner, WakePolicy: workspace.WakeApproval}
 	item := func(s inbox.State) inbox.Item {
-		return inbox.Item{Owner: owner, State: s, Hold: inbox.HoldRoomPaused, DecidedBy: owner, Version: at}
+		return inbox.Item{Owner: owner, State: s, Hold: inbox.HoldRoomPaused, DecidedBy: owner, Version: at, DeliveredAt: &at}
 	}
 	for _, tc := range []struct {
 		name string
@@ -149,7 +149,7 @@ func TestReopen(t *testing.T) {
 		got, changed := tc.item.Reopen(tc.m, tc.w, room.Room{}, later)
 		want := tc.item
 		if tc.want {
-			want.State, want.Hold, want.DecidedBy, want.UpdatedAt = inbox.StateAwaiting, inbox.HoldNone, identity.UserID{}, later
+			want.State, want.Hold, want.DecidedBy, want.UpdatedAt, want.DeliveredAt = inbox.StateAwaiting, inbox.HoldNone, identity.UserID{}, later, nil
 		}
 		if changed != tc.want || got != want {
 			t.Errorf("%s: got %+v %v, want %+v", tc.name, got, changed, want)

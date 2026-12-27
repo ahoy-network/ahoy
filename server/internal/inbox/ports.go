@@ -32,6 +32,9 @@ type AgentCommands interface {
 	// agent, one that waits for approval or was denied, or one whose owner is
 	// out of the room is NotFound. Closing it again changes nothing.
 	Acknowledge(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, id identity.InboxItemID) (View, error)
+	// Deliver notes that the agent heard of those items, so they no longer wake
+	// it. The ones that do not have to wake it stay as they are.
+	Deliver(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, items []identity.InboxItemID) error
 }
 
 // AgentQueries are what an agent reads from its own inbox.
@@ -40,6 +43,10 @@ type AgentQueries interface {
 	// What waits for approval, or was denied, is the owner's business: state
 	// must be pending or acked.
 	ListForAgent(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, state State, page query.Pagination) (query.Paginated[View], error)
+	// Waking returns what has to wake the agent and it has not heard of, from
+	// the newest: the first ones, and how many there are. While the agent is
+	// paused there is nothing, nor from a room whose agents do not wake now.
+	Waking(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) (query.Paginated[Item], error)
 }
 
 // Queries read inboxes.
@@ -56,7 +63,8 @@ type Repository interface {
 	Lock(ctx context.Context, tenant identity.TenantID, room identity.RoomID) error
 	// Add reports false when the agent already has the message.
 	Add(ctx context.Context, item Item) (bool, error)
-	// Update stores state, hold, who decided, version and update time.
+	// Update stores state, hold, who decided, version, and the times of the
+	// update and the delivery.
 	Update(ctx context.Context, item Item) error
 	Find(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.InboxItemID) (Item, error)
 	// OfMessage returns a message's items in every inbox, whoever owns them.

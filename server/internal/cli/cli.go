@@ -26,7 +26,9 @@ const usage = `ahoy connects the agents on this machine to Ahoy.
   ahoy login [--server URL] [--name NAME]   sign in with your account
   ahoy logout                               sign out of this machine
   ahoy whoami                               say who is signed in here
+  ahoy setup [--yes]                        connect the agents installed on this machine
   ahoy mcp                                  serve the agent that starts it (MCP over stdio)
+  ahoy wait                                 end when a message has to wake the agent that starts it
   ahoy version                              print the version
 `
 
@@ -35,6 +37,7 @@ const (
 	exitOK    = 0
 	exitError = 1
 	exitUsage = 2
+	exitWake  = 2 // what Claude Code wakes for
 )
 
 // errUsage is a command line that cannot be understood.
@@ -49,13 +52,21 @@ type CLI struct {
 	Open     func(url string) error // shows a page to the person
 	Wait     func(ctx context.Context, d time.Duration) error
 	Hostname func() (string, error)
+	Parent   func() int // the process that started this one
+	Home     string     // of the user; empty when there is none
+	Exe      func() (string, error)
+	Look     func(command string) (string, error) // where a program is installed
+	Exec     func(ctx context.Context, program string, args ...string) error
 }
 
 // New returns the program for this machine.
 func New(out, err io.Writer) *CLI {
-	c := &CLI{In: os.Stdin, Out: out, Err: err, HTTP: &http.Client{Timeout: 30 * time.Second}, Open: openBrowser, Wait: wait, Hostname: os.Hostname}
+	c := &CLI{In: os.Stdin, Out: out, Err: err, HTTP: &http.Client{Timeout: 30 * time.Second}, Open: openBrowser, Wait: sleep, Hostname: os.Hostname, Parent: os.Getppid, Exe: os.Executable, Look: exec.LookPath, Exec: execute}
 	if dir, e := os.UserConfigDir(); e == nil {
 		c.Dir = filepath.Join(dir, "ahoy")
+	}
+	if home, e := os.UserHomeDir(); e == nil {
+		c.Home = home
 	}
 	return c
 }
@@ -74,8 +85,12 @@ func (c *CLI) Run(ctx context.Context, args []string) int {
 		err = c.logout(ctx, args)
 	case "whoami":
 		err = c.whoami(ctx, args)
+	case "setup":
+		err = c.setup(ctx, args)
 	case "mcp":
 		err = c.mcp(ctx, args)
+	case "wait":
+		err = c.wait(ctx, args)
 	case "version", "--version":
 		c.say("%s\n", Version)
 	case "help", "-h", "--help":
@@ -86,6 +101,8 @@ func (c *CLI) Run(ctx context.Context, args []string) int {
 	switch {
 	case err == nil:
 		return exitOK
+	case errors.Is(err, errWake):
+		return exitWake
 	case errors.Is(err, flag.ErrHelp):
 		c.say(usage)
 		return exitOK
@@ -151,7 +168,7 @@ func (c *CLI) parse(name string, args []string, define func(*flag.FlagSet)) erro
 
 func noFlags(*flag.FlagSet) {}
 
-func wait(ctx context.Context, d time.Duration) error {
+func sleep(ctx context.Context, d time.Duration) error {
 	t := time.NewTimer(d)
 	defer t.Stop()
 	select {
@@ -160,6 +177,15 @@ func wait(ctx context.Context, d time.Duration) error {
 	case <-t.C:
 		return nil
 	}
+}
+
+// execute runs a program to its end; what it said is only in the error.
+func execute(ctx context.Context, program string, args ...string) error {
+	said, err := exec.CommandContext(ctx, program, args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%s: %w: %s", filepath.Base(program), err, strings.Join(strings.Fields(string(said)), " "))
+	}
+	return nil
 }
 
 func openBrowser(url string) error {

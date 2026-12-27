@@ -425,12 +425,22 @@ func (h *Handler) tools(server *mcp.Server) {
 				return out, err
 			}
 			out.Total = page.Page.Total
+			unheard := []identity.InboxItemID{}
 			for _, v := range page.Items {
+				if v.Waking() {
+					unheard = append(unheard, v.ID)
+				}
 				item := itemOut{
 					ID: v.ID.String(), Room: roomOf(v.Room), Reason: string(v.Reason), State: string(v.State), Hold: string(v.Hold),
 					Message: messageOf(message.View{Message: v.Said, By: v.By}),
 				}
 				out.Items = append(out.Items, item)
+			}
+			if len(unheard) > 0 {
+				// Not noting it only means that they may wake the agent once more.
+				if err := h.commands.Deliver(ctx, a, unheard); err != nil {
+					h.log.Warn("inbox read but not noted", "err", err)
+				}
 			}
 			return out, nil
 		})

@@ -13,6 +13,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/gateway"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
+	"github.com/ahoy-network/ahoy/server/internal/live"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/person"
@@ -36,6 +37,7 @@ type Deps struct {
 	InboxCommands inbox.AgentCommands
 	Contexts      contextdoc.Queries
 	Writing       contextdoc.Commands
+	Live          live.Queries
 }
 
 // Service orchestrates what an agent does.
@@ -52,6 +54,7 @@ type Service struct {
 	inboxCommands inbox.AgentCommands
 	contexts      contextdoc.Queries
 	writing       contextdoc.Commands
+	live          live.Queries
 }
 
 var (
@@ -63,7 +66,7 @@ var (
 func New(d Deps) *Service {
 	return &Service{
 		team: d.Team, sessions: d.Sessions, workspaces: d.Workspaces, people: d.People, rooms: d.Rooms, dms: d.DMs, messages: d.Messages,
-		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, contexts: d.Contexts, writing: d.Writing,
+		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, contexts: d.Contexts, writing: d.Writing, live: d.Live,
 	}
 }
 
