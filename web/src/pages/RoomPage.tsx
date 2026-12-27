@@ -8,6 +8,7 @@ import { ContextView } from '@/components/context/ContextView'
 import { ConversationView } from '@/components/conversation/ConversationView'
 import { FormError } from '@/components/Field'
 import { RoomForm } from '@/components/RoomForm'
+import { RoomInvitations } from '@/components/RoomInvitations'
 import { RoomMembers } from '@/components/RoomMembers'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -217,6 +218,7 @@ function RoomDetails({ room }: { room: Room }) {
         />
       )}
       <RoomMembers room={room} />
+      {canManage && <RoomInvitations room={room} />}
     </div>
   )
 }

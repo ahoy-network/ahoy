@@ -54,6 +54,7 @@ const room = (me = writer, r: Room = launch, members = [ann, bob, bot]) => ({
   'GET /api/v1/me': json(me),
   'GET /api/v1/rooms/r-1': json(r),
   'GET /api/v1/rooms/r-1/members?offset=0': list(...members),
+  'GET /api/v1/rooms/r-1/invitations?offset=0': list(),
   'GET /api/v1/people?limit=200&offset=0': list(person('u-1', 'ann'), person('u-2', 'bob'), person('u-3', 'cat')),
   'GET /api/v1/workspaces?limit=200&offset=0': list(),
   'GET /api/v1/rooms?joined=true&offset=0': list(),

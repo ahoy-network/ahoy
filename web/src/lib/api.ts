@@ -194,6 +194,47 @@ export interface ContextDocument {
   actions: 'edit'[]
 }
 
+/** An invitation to a room that still works. */
+export interface Invitation {
+  id: string
+  kind: 'link' | 'email'
+  role: RoomRole
+  /** Whom it is for, when it is by email. */
+  email?: string
+  /** Zero is unlimited. */
+  max_uses: number
+  uses: number
+  /** Handle. */
+  invited_by: string
+  created_at: string
+  expires_at: string
+}
+
+/** An invitation just made. Its token is not shown again. */
+export interface IssuedInvitation extends Invitation {
+  /** Missing when the person had a pending invitation: that one still works. */
+  token?: string
+  /** What became of the email. */
+  delivery?: 'sent' | 'failed' | 'skipped' | 'pending'
+}
+
+/** What someone without a session may know of an invitation to the team. */
+export interface InvitationPreview {
+  team: string
+  /** Masked. */
+  email: string
+  expires_at: string
+  /** It creates an account that signs in with a password. */
+  password_required: boolean
+}
+
+/** A room whose owner left the team. */
+export interface OwnerlessRoom extends Pick<Room, 'id' | 'slug' | 'name' | 'visibility' | 'created_at'> {
+  owner: RoomMember
+  /** Who can own it. */
+  people: RoomMember[]
+}
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
@@ -401,6 +442,50 @@ export function changeMemberRole(id: string, memberId: string, role: RoomRole): 
 export function removeMember(id: string, memberId: string): Promise<void> {
   return request('DELETE', `${roomPath(id)}/members/${memberId}`)
 }
+
+/** One page of the invitations that still work, newest first. */
+export function fetchInvitations(id: string, offset = 0): Promise<Paginated<Invitation>> {
+  return request('GET', `${roomPath(id)}/invitations?offset=${offset}`)
+}
+
+/** A link for people of the team. */
+export function inviteByLink(
+  id: string,
+  input: { role: RoomRole; days: number; max_uses: number },
+): Promise<IssuedInvitation> {
+  return request('POST', `${roomPath(id)}/invitations/link`, input)
+}
+
+/** Invites someone to the team and, once in it, to the room. */
+export function inviteByEmail(id: string, input: { email: string; role: RoomRole }): Promise<IssuedInvitation> {
+  return request('POST', `${roomPath(id)}/invitations/email`, input)
+}
+
+export function revokeInvitation(id: string, invitationId: string): Promise<void> {
+  return request('DELETE', `${roomPath(id)}/invitations/${invitationId}`)
+}
+
+/** Enters the room the token is for. */
+export const redeemInvitation = (token: string): Promise<Room> =>
+  request('POST', '/api/v1/invitations/redeem', { token })
+
+export const previewInvitation = (token: string): Promise<InvitationPreview> =>
+  request('POST', '/auth/invitation/preview', { token })
+
+/** Joins the team; signing in is a step apart. */
+export const acceptInvitation = (input: { token: string; name: string; password: string }): Promise<void> =>
+  request('POST', '/auth/invitation/accept', input)
+
+export async function fetchOwnerless(): Promise<OwnerlessRoom[]> {
+  return (await request<{ items: OwnerlessRoom[] }>('GET', '/api/v1/admin/rooms/ownerless')).items
+}
+
+export function transferOwnerless(id: string, memberId: string): Promise<void> {
+  return request('POST', `/api/v1/admin/rooms/${encodeURIComponent(id)}/transfer`, { member_id: memberId })
+}
+
+export const deleteOwnerless = (id: string): Promise<void> =>
+  request('DELETE', `/api/v1/admin/rooms/${encodeURIComponent(id)}`)
 
 /** One page of what the caller's agents were sent, from the newest. */
 export function fetchInbox(of: { state: InboxState; agent?: string; offset?: number }): Promise<Paginated<InboxItem>> {

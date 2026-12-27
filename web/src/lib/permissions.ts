@@ -8,6 +8,7 @@ export const Permission = {
   RoomAdmin: 'ahoy:room:admin',
   MessageSend: 'ahoy:message:send',
   ContextWrite: 'ahoy:context:write',
+  PeopleInvite: 'ahoy:people:invite',
   AdminAccess: 'ahoy:admin:access',
 } as const
 

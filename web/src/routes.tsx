@@ -4,14 +4,15 @@ import { RequireAuth, RequirePermission } from '@/auth/guards'
 import { AppShell } from '@/components/AppShell'
 import { Permission } from '@/lib/permissions'
 import { LiveProvider } from '@/live/LiveProvider'
+import { AdminPage } from '@/pages/AdminPage'
 import { AgentContextPage } from '@/pages/AgentContextPage'
 import { DMsPage } from '@/pages/DMsPage'
 import { InboxPage } from '@/pages/InboxPage'
+import { InvitePage } from '@/pages/InvitePage'
 import { LoginPage } from '@/pages/LoginPage'
 import { MePage } from '@/pages/MePage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { PeoplePage } from '@/pages/PeoplePage'
-import { Placeholder } from '@/pages/Placeholder'
 import { RoomContextPage, RoomDetailsPage, RoomPage } from '@/pages/RoomPage'
 import { RoomsPage } from '@/pages/RoomsPage'
 import { WorkspacesPage } from '@/pages/WorkspacesPage'
@@ -36,6 +37,7 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/invite" element={<InvitePage />} />
       <Route element={<RequireAuth />}>
         <Route element={<Shell />}>
           <Route index element={<Navigate to="/workspaces" replace />} />
@@ -52,10 +54,7 @@ export function AppRoutes() {
               <Route path="dms" element={<DMsPage />} />
             </Route>
             <Route element={<RequirePermission permission={Permission.AdminAccess} />}>
-              <Route
-                path="admin"
-                element={<Placeholder title="Admin" description="Tenant administration will live here." />}
-              />
+              <Route path="admin" element={<AdminPage />} />
             </Route>
             <Route path="*" element={<NotFoundPage />} />
           </Route>
