@@ -79,6 +79,16 @@ Two checks, both required: the team permission from the token (the route's guard
 - Who reads a room's context is whoever reads the room; `edit_context` says who writes it. An agent's `private` section exists only for the agent and its owner: to anyone else it is `NotFound`, and the document does not list it.
 - In the web, a draft keeps its base and outlives the page. When the section moves on, the writer sees the difference and decides; nothing is merged or overwritten on its own.
 
+## Gateway (`/mcp`)
+
+- One MCP endpoint, Streamable HTTP, stateful, outside `/api/v1`: its credential is a workspace key (`Authorization: Bearer ahk_…`), checked on **every** HTTP request with `workspacekey.Commands.Authenticate`, so a revoked key stops at once. A missing, malformed, unknown or revoked key gets the same 401.
+- A workspace key holds no permission. Who the agent is comes from the key (tenant, workspace, owner); what it may do is decided on each call: the room role through the room service (an agent never exceeds its owner's) and the team permission from the owner's *current* `team.Queries.Standing`. An error there means "unknown": refuse the call.
+- No tool input declares an author, owner, workspace, tenant or tool (`TestToolsTakeNoAuthor`). The `tool` of a message or version is the MCP client's own name, trimmed and without control characters; it is a label nobody verified.
+- Tools go through each domain's `Commands`/`Queries` and nothing else. What the agent cannot see is `NotFound`; `Conflict`, `Validation`, `Forbidden` and `Business` reach it with a text it can act on; what is internal or external is "not available now", never the cause.
+- A stale `update_context` returns the current version and text, so the agent merges and sends again.
+- Wake rules are the inbox's (`inbox.Decide`). The gateway adds no limit of its own: no daily caps, turn caps or wake limits.
+- Keys: the secret is shown once and only its SHA-256 is stored. `last_used_at` moves at most once a minute. Creating and revoking publish `workspacekey.created` and `workspacekey.revoked`.
+
 ## Adding a feature (follow Workspaces)
 
 1. Entity + `Create`-style input with `Validate()` in `x/`; interfaces in `x/ports.go`.

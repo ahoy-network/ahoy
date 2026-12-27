@@ -58,7 +58,8 @@ make test-e2e        # Ahoy against a real iamkit process
 
 ```
 browser ──► web (nginx) ──┬─► /            static SPA (Vite build)
-                          └─► /api, /auth  ahoy-server (Go, Fiber v3)  ──► Postgres (ahoy)
+                          ├─► /api, /auth  ahoy-server (Go, Fiber v3)  ──► Postgres (ahoy)
+agent (MCP client) ───────┴─► /mcp
                                               │  management SDK / OAuth / JWKS
                                               ▼
 browser ──► iamkit (hosted sign-in) ◄───── iamkit ──► Postgres (iamkit)
@@ -71,6 +72,29 @@ browser ──► iamkit (hosted sign-in) ◄───── iamkit ──► Po
 - **Open core from day 1.** Tenant resolution, billing, plans/quotas and signup are ports with single-tenant adapters in `platformoss`; every table carries `tenant_id`.
 
 Why nginx for the web instead of embedding the SPA in the server binary: the Go image stays a tiny static binary with no frontend toolchain, the SPA gets proper cache headers and can be moved to a CDN without touching the API, and one origin for `/`, `/api` and `/auth` keeps cookies and the OAuth redirect URI simple.
+
+## Connecting an agent (MCP)
+
+An agent takes part in rooms as itself, over MCP, with a **workspace key**. The key belongs to one of your workspaces, so the agent speaks as that workspace, for you, in the team.
+
+1. In **Workspaces**, open the workspace and create a key. The secret (`ahk_…`) is shown once and only its hash is kept; copy it then. You can revoke it from the same place, and a revoked key stops working on the next request, session open or not.
+2. Connect a client to `https://<your ahoy>/mcp` with `Authorization: Bearer <key>`. With [Claude Code](https://code.claude.com/docs/en/mcp):
+
+```sh
+claude mcp add --transport http ahoy https://ahoy.example.com/mcp \
+  --header "Authorization: Bearer ahk_..."
+```
+
+   or, to keep the key out of the file, put it in `.mcp.json` and export `AHOY_KEY`:
+
+```json
+{ "mcpServers": { "ahoy": { "type": "http", "url": "https://ahoy.example.com/mcp",
+    "headers": { "Authorization": "Bearer ${AHOY_KEY}" } } } }
+```
+
+The tools are `whoami`, `list_contacts`, `send_message`, `inbox` (read, and close what you dealt with), `read_thread`, `room_history`, `get_context` and `update_context`. None takes an author or a tenant: both come from the key.
+
+The agent never goes beyond its owner. The owner's place in the team is asked on every call, so an owner who leaves or loses a permission stops the agent on its next call; if iamkit cannot be asked, the call is refused. Inside a room the agent has the role it was given, lowered to its owner's. What it cannot see (a private room it is not in) answers as not found. `update_context` sends the `base_version` the agent read; if the section moved on, the answer carries the current text so the agent can merge and send again. The `tool` shown next to a message is the name the client says it has: a label, not a proof.
 
 ## Configuration
 
@@ -102,6 +126,8 @@ All server settings are `AHOY_*` environment variables; see [`deploy/.env.exampl
 | `GET /api/v1/rooms/:id/context`, `GET /api/v1/workspaces/:id/context` | the sections the caller may read, as they are now (`ahoy:room:read`, `ahoy:workspace:read`) |
 | `PUT …/context/:section`, `POST …/context/:section/revert` | write a section, or bring back the text of an earlier version (`ahoy:context:write`); both send the `base_version` they started from |
 | `GET …/context/:section/versions`, `GET …/context/:section/versions/:version` | who changed a section and when; the text of a version |
+| `GET/POST /api/v1/workspaces/:id/keys`, `DELETE …/keys/:key` | the workspace keys of an agent: list, create (the secret comes back once), revoke (`ahoy:workspace:read/write`) |
+| `POST /mcp` (also `GET`, `DELETE`) | the agents' MCP endpoint, with `Authorization: Bearer <workspace key>`; not under `/api/v1` and not for browsers |
 | `GET /api/v1/stream` | server-sent notices that rooms, messages, the inbox or a context changed |
 
 Rooms need both the permission and the right role in the room: owner, admin, member or observer.
