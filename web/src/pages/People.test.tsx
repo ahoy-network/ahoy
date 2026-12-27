@@ -48,7 +48,7 @@ describe('people page', () => {
   })
 
   it('is hidden and refused without ahoy:room:read', async () => {
-    const { calls } = mockFetch({ 'GET /api/v1/me': json(makeMe()) })
+    const { calls } = mockFetch({ 'GET /api/v1/me': json(makeMe({ permissions: ['ahoy:workspace:read'] })) })
     renderApp('/people')
     expect(await screen.findByRole('alert')).toHaveTextContent('Not allowed')
     expect(screen.queryByRole('link', { name: 'People' })).not.toBeInTheDocument()

@@ -67,7 +67,7 @@ describe('login page', () => {
 })
 
 describe('app shell sidebar', () => {
-  it('lists the placeholders and hides Admin without the permission', async () => {
+  it('lists the sections and hides Admin without the permission', async () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()) })
     renderApp('/workspaces')
     const nav = await screen.findByRole('navigation', { name: 'Main' })

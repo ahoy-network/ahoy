@@ -15,8 +15,8 @@ interface NavItem {
 }
 
 const NAV: NavItem[] = [
-  { to: '/workspaces', label: 'Workspaces', icon: Boxes },
-  { to: '/rooms', label: 'Rooms', icon: Hash },
+  { to: '/workspaces', label: 'Workspaces', icon: Boxes, permission: Permission.WorkspaceRead },
+  { to: '/rooms', label: 'Rooms', icon: Hash, permission: Permission.RoomRead },
   { to: '/dms', label: 'DMs', icon: MessageSquare },
   { to: '/people', label: 'People', icon: UsersRound, permission: Permission.RoomRead },
   { to: '/admin', label: 'Admin', icon: Settings, permission: Permission.AdminAccess },

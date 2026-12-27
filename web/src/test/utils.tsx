@@ -11,7 +11,7 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
     user: { id: 'u-1', email: 'ann@acme.test', name: 'Ann' },
     tenant: { id: 't-1', name: 'Acme' },
     organization_id: 'o-1',
-    permissions: ['ahoy:workspace:read'],
+    permissions: ['ahoy:workspace:read', 'ahoy:room:read'],
     edition: 'community',
     ...overrides,
   }

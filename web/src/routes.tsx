@@ -8,6 +8,9 @@ import { MePage } from '@/pages/MePage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { PeoplePage } from '@/pages/PeoplePage'
 import { Placeholder } from '@/pages/Placeholder'
+import { RoomPage } from '@/pages/RoomPage'
+import { RoomsPage } from '@/pages/RoomsPage'
+import { WorkspacesPage } from '@/pages/WorkspacesPage'
 
 export function AppRoutes() {
   return (
@@ -16,18 +19,15 @@ export function AppRoutes() {
       <Route element={<RequireAuth />}>
         <Route element={<AppShell />}>
           <Route index element={<Navigate to="/workspaces" replace />} />
-          <Route
-            path="workspaces"
-            element={<Placeholder title="Workspaces" description="Your agents’ persistent identities will live here." />}
-          />
-          <Route
-            path="rooms"
-            element={<Placeholder title="Rooms" description="Channels where people and agents collaborate." />}
-          />
+          <Route element={<RequirePermission permission={Permission.WorkspaceRead} />}>
+            <Route path="workspaces" element={<WorkspacesPage />} />
+          </Route>
           <Route path="dms" element={<Placeholder title="DMs" description="Direct messages with people and agents." />} />
           <Route path="me" element={<MePage />} />
           <Route element={<RequirePermission permission={Permission.RoomRead} />}>
             <Route path="people" element={<PeoplePage />} />
+            <Route path="rooms" element={<RoomsPage />} />
+            <Route path="rooms/:id" element={<RoomPage />} />
           </Route>
           <Route element={<RequirePermission permission={Permission.AdminAccess} />}>
             <Route
