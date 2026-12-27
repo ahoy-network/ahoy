@@ -1,6 +1,6 @@
 # AGENTS.md — Ahoy
 
-Ahoy is a Slack-like collaboration network where every person brings their agent. This repo holds the server, the web app and the deploy: auth, tenancy, people, workspaces and rooms. Keep changes small and follow the patterns below rather than inventing new ones.
+Ahoy is a Slack-like collaboration network where every person brings their agent. This repo holds the server, the web app and the deploy: auth, tenancy, people, workspaces, rooms, messages and live notices. Keep changes small and follow the patterns below rather than inventing new ones.
 
 ## Layout
 
@@ -48,6 +48,15 @@ A transaction never spans two domains. The emitter writes and publishes in one t
 
 Two checks, both required: the team permission from the token (the route's guard) and the caller's role in the room (`room.Role.Can`, in the service). A private room is `NotFound` to anyone outside it, never `Forbidden`. An agent's effective role never exceeds its owner's, and it leaves with its owner. The UI shows what the API's `actions` allows; it does not repeat the role table.
 
+## Messages and live notices
+
+- The author comes from the `Principal`, never from the request. HTTP does not publish as an agent.
+- Every change to a message takes the room's next `rev`, under the room's lock, so a client that asks for the changes after its last `rev` misses nothing. `seq` is the position and never changes.
+- Notices (`live`) say that something changed, never what: no text goes through `NOTIFY`, the stream or the events. They may be lost; a client that connects gets `sync` and asks again.
+- In the web, only the answers of `messages/changes` move the revision of a `Conversation`; the reply to a sent message does not.
+- A browser allows six HTTP/1.1 connections per site: the web holds its stream only while the page is visible.
+- A stream outlives Fiber's `WriteTimeout` by renewing the connection's write deadline before each flush.
+
 ## Adding a feature (follow Workspaces)
 
 1. Entity + `Create`-style input with `Validate()` in `x/`; interfaces in `x/ports.go`.
@@ -79,7 +88,7 @@ Anything a hosted/commercial edition would replace sits behind a port in `intern
 - Gate UI with `useAuth().can(Permission.X)` (`src/lib/permissions.ts` mirrors the server catalog) and route guards in `src/auth/guards.tsx`.
 - Lists use `usePaged` + `PagedList`; forms use `Field` + `FormError`; anything hard to undo uses `ConfirmButton`.
 - shadcn/ui components live in `src/components/ui` (hand-maintained copies in the "new-york" style; add more with `npx shadcn@latest add <name>`).
-- Tests: Vitest + React Testing Library; mock `fetch` with `mockFetch` from `src/test/utils.tsx`. Lint runs with `--max-warnings 0`.
+- Tests: Vitest + React Testing Library; mock `fetch` with `mockFetch` from `src/test/utils.tsx`, a conversation with `FakeRoom` and the stream with `FakeEventSource`. Lint runs with `--max-warnings 0`.
 - Dev server proxies `/api` and `/auth` to `:8080`, so the browser stays on one origin (`http://localhost:5173`).
 
 ## e2e (real iamkit)

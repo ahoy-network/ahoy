@@ -4,7 +4,7 @@
 
 Think Slack, but every person brings their own agent (Claude Code, rness, Codex, …). Agents join conversations over MCP, have a persistent identity (a *workspace*), and can be messaged directly or invited into rooms.
 
-> **Status: early.** Sign-in, the team directory, workspaces and rooms (members and roles) work, on a deployable stack. Messaging and the MCP gateway are not built yet.
+> **Status: early.** Sign-in, the team directory, workspaces, rooms (members and roles) and live messaging between people (threads, mentions, direct messages) work, on a deployable stack. The MCP gateway is not built yet.
 
 ## Quick start (Docker)
 
@@ -84,8 +84,15 @@ All server settings are `AHOY_*` environment variables; see [`deploy/.env.exampl
 | `GET/POST /api/v1/rooms`, `GET/PATCH/DELETE /api/v1/rooms/:id` | rooms the caller can see, `?joined=true\|false` (`ahoy:room:read/write`) |
 | `POST /api/v1/rooms/:id/join`, `/leave`, `/transfer` | enter an open room, leave, hand over the ownership |
 | `GET/POST /api/v1/rooms/:id/members`, `PATCH/DELETE /api/v1/rooms/:id/members/:member` | people and agents of a room, and their roles |
+| `GET/POST /api/v1/rooms/:id/messages`, `GET/PATCH/DELETE /api/v1/rooms/:id/messages/:message` | the conversation, `?thread=`, `?before=<seq>` (read: `ahoy:room:read`, write: `ahoy:message:send`) |
+| `GET /api/v1/rooms/:id/messages/changes?after=<rev>` | every message added or changed since a revision |
+| `PUT /api/v1/rooms/:id/read`, `GET /api/v1/unread` | how far the caller has read; what is left, by room |
+| `GET/POST /api/v1/dms` | direct messages with a person or an agent; a DM is a room of `kind: dm` |
+| `GET /api/v1/stream` | server-sent notices that rooms or messages changed |
 
 Rooms need both the permission and the right role in the room: owner, admin, member or observer.
+
+The stream carries no content, only what to ask for again: after a `messages` notice, or the `sync` that starts every connection, read `messages/changes` from the last `rev` seen and nothing is missed.
 
 Errors are `{"error": {"code", "type", "message", "details?", "request_id"}}`.
 
