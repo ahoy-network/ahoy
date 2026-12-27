@@ -17,6 +17,22 @@ Sign in with the owner created for you (`AHOY_BOOTSTRAP_OWNER_EMAIL` / `AHOY_BOO
 
 What starts: Postgres (two databases: `ahoy`, `iamkit`), [iamkit](https://github.com/Abraxas-365/iamkit) (identity), a one-shot job that issues iamkit's management key, a one-shot `ahoy-server bootstrap` (migrations + registers Ahoy's application, permissions and roles in iamkit), `ahoy-server`, and `web` (nginx serving the SPA and proxying `/api`, `/auth` to the server).
 
+### Using an existing iamkit
+
+Set `AHOY_EXTERNAL_IAM=1` and `IAMKIT_PUBLIC_URL=https://…` in `deploy/.env`; `make up` then starts no iamkit of its own. Provision that iamkit once, and again whenever Ahoy's permission catalog changes, by running `ahoy-server bootstrap` from the host with `AHOY_IAMKIT_MANAGEMENT_KEY` and `AHOY_DATABASE_URL` set. The management key never enters a container.
+
+### Replacing the management key
+
+The bundled iamkit's management key is in `deploy/secrets/owner.json` and does not expire. If it is lost, revoked, or one of the 24-hour keys issued by the first versions, `make up` keeps working until a new version changes Ahoy's permission catalog; then `ahoy-bootstrap` stops with an error that says so. To issue a new key (this revokes the operator's other keys and console password):
+
+```sh
+c="docker compose -f deploy/docker-compose.yml --env-file deploy/.env"
+ws=$($c exec -T postgres psql -U postgres -d iamkit -Atc "SELECT id FROM workspaces WHERE name = 'Ahoy'")
+rm -f deploy/secrets/owner.json
+$c run --rm --entrypoint iamkit iamkit-init recover-owner --email operator@ahoy.local --workspace "$ws" --output /keys/owner.json
+make up          # replaces it with a key that does not expire
+```
+
 ## Development
 
 Requires Go 1.26, Node 22, Docker (for Postgres + iamkit).
@@ -63,6 +79,7 @@ All server settings are `AHOY_*` environment variables; see [`deploy/.env.exampl
 | `GET /healthz`, `GET /readyz` | liveness; readiness (checks the database) |
 | `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout` | OAuth login flow |
 | `GET /api/v1/me` | user, tenant, permissions |
+| `GET /api/v1/people`, `GET/PATCH /api/v1/people/me` | team directory (`ahoy:room:read`); own handle |
 | `GET/POST /api/v1/workspaces`, `GET /api/v1/workspaces/:id` | Workspaces (tenant + owner scoped; `ahoy:workspace:read/write`) |
 
 Errors are `{"error": {"code", "type", "message", "details?", "request_id"}}`.

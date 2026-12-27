@@ -62,26 +62,18 @@ services:
     restart: unless-stopped
 
   # One-shot: issue the iamkit management key into ./secrets/owner.json on the
-  # first run. The key is valid 24h and only needed while provisioning; later
-  # runs of ahoy-bootstrap use --soft and keep the stored result if it expired.
+  # first run. It does not expire; only ahoy-bootstrap gets it.
   iamkit-init:
     image: *iamkit-image
     user: "0"
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        set -eu
-        if [ -s /keys/owner.json ]; then
-          echo "management key already issued; nothing to do"; exit 0
-        fi
-        rm -f /keys/owner.json
-        iamkit bootstrap --email "$$OPERATOR_EMAIL" --workspace Ahoy --output /keys/owner.json
-        chmod 0644 /keys/owner.json
+    entrypoint: ["/bin/sh", "/init.sh"]
     environment:
       DATABASE_URL: postgres://iamkit:${IAMKIT_DB_PASSWORD}@postgres:5432/iamkit?sslmode=disable
       OPERATOR_EMAIL: ${IAMKIT_OPERATOR_EMAIL:-operator@ahoy.local}
+      IAMKIT_URL: http://iamkit:8080
     volumes:
       - ./secrets:/keys
+      - ./iamkit/init.sh:/init.sh:ro
     depends_on:
       iamkit:
         condition: service_healthy
@@ -95,6 +87,7 @@ services:
       args:
         VERSION: ${AHOY_VERSION:-dev}
     image: ahoy-server:local
+    user: "0" # the management key is readable by root and its owner only
     command: ["bootstrap", "--soft"]
     environment: &ahoy-env
       AHOY_ENV: ${AHOY_ENV:-dev}

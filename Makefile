@@ -1,7 +1,9 @@
 # Ahoy developer entry points. Run `make help`.
 SHELL := /bin/sh
 GO ?= go
-COMPOSE := docker compose -f deploy/docker-compose.yml --env-file deploy/.env
+# AHOY_EXTERNAL_IAM=1 in deploy/.env: use an existing iamkit, not the bundled one.
+EXTERNAL_IAM := $(shell grep -s '^AHOY_EXTERNAL_IAM=1' deploy/.env)
+COMPOSE := docker compose -f deploy/docker-compose.yml $(if $(EXTERNAL_IAM),-f deploy/docker-compose.external-iam.yml) --env-file deploy/.env
 
 # Local Postgres for tests/dev. Override to point at your own.
 AHOY_TEST_DATABASE_URL ?=
@@ -21,7 +23,7 @@ dev: dev-deps ## Postgres+iamkit in docker, then Go server and Vite with hot rel
 	@$(MAKE) -j2 dev-server dev-web
 
 dev-deps: env keys ## Start only postgres + iamkit (+ management key) in docker
-	$(COMPOSE) up -d postgres iamkit iamkit-init
+	$(COMPOSE) up -d postgres $(if $(EXTERNAL_IAM),,iamkit iamkit-init)
 
 dev-server: ## Run the Go server; reads server/.env (copy server/.env.example)
 	@test -f server/.env || { echo "missing server/.env: cp server/.env.example server/.env"; exit 1; }
@@ -39,10 +41,13 @@ bootstrap: ## Provision iamkit idempotently (needs AHOY_IAMKIT_* env, see .env.e
 # ---- Docker compose --------------------------------------------------------
 
 env: ## Create deploy/.env with generated secrets (never overwrites)
-	@test -f deploy/.env && echo "deploy/.env already exists" || { \
-	  cp deploy/.env.example deploy/.env; \
+	@# No `sed -i`: GNU and BSD (macOS) disagree on its syntax. The temp file means
+	@# a failure never leaves a deploy/.env with placeholder secrets behind.
+	@if test -f deploy/.env; then echo "deploy/.env already exists"; else \
+	  set -eu; umask 077; \
+	  tmp=deploy/.env.tmp; trap 'rm -f "$$tmp"' EXIT; \
 	  rnd() { openssl rand -hex 24; }; \
-	  sed -i \
+	  sed \
 	    -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$$(rnd)|" \
 	    -e "s|^AHOY_DB_PASSWORD=.*|AHOY_DB_PASSWORD=$$(rnd)|" \
 	    -e "s|^IAMKIT_DB_PASSWORD=.*|IAMKIT_DB_PASSWORD=$$(rnd)|" \
@@ -50,14 +55,16 @@ env: ## Create deploy/.env with generated secrets (never overwrites)
 	    -e "s|^OIDC_HMAC_SECRET=.*|OIDC_HMAC_SECRET=$$(rnd)$$(rnd)|" \
 	    -e "s|^IAMKIT_ENCRYPTION_KEY=.*|IAMKIT_ENCRYPTION_KEY=$$(openssl rand -base64 32)|" \
 	    -e "s|^AHOY_BOOTSTRAP_OWNER_PASSWORD=.*|AHOY_BOOTSTRAP_OWNER_PASSWORD=Ahoy-$$(rnd)|" \
-	    deploy/.env; \
-	  echo "created deploy/.env (owner password is inside it)"; }
+	    deploy/.env.example > "$$tmp"; \
+	  mv "$$tmp" deploy/.env; \
+	  echo "created deploy/.env (owner password is inside it)"; fi
 
 keys: ## Create the iamkit JWT signing key (never overwrites)
 	@mkdir -p deploy/secrets
 	@test -f deploy/secrets/jwt.pem || { openssl genrsa -out deploy/secrets/jwt.pem 4096 && chmod 0644 deploy/secrets/jwt.pem; }
 
 up: env keys ## Build and start the whole stack (http://localhost:8080)
+	$(if $(EXTERNAL_IAM),$(COMPOSE) up -d --wait postgres)
 	$(COMPOSE) up -d --build
 
 down: ## Stop the stack (keeps data)

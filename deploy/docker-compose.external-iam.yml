@@ -1,0 +1,31 @@
+# Use an existing iamkit instead of the bundled one:
+#
+# Set in deploy/.env, then `make up` as usual:
+#
+#   AHOY_EXTERNAL_IAM=1
+#   IAMKIT_PUBLIC_URL=https://iam.example.com
+#
+# Provision it first from the host with `ahoy-server bootstrap`
+# (AHOY_IAMKIT_MANAGEMENT_KEY, AHOY_DATABASE_URL): the management key never
+# enters a container.
+
+services:
+  iamkit:
+    profiles: ["bundled-iam"]
+
+  iamkit-init:
+    profiles: ["bundled-iam"]
+
+  # Only migrates; the provisioning result is already stored in Ahoy's DB.
+  # Dropping depends_on also drops postgres, so `make up` waits for it first.
+  ahoy-bootstrap:
+    command: ["migrate"]
+    environment:
+      AHOY_IAMKIT_URL: ${IAMKIT_PUBLIC_URL:?}
+      AHOY_IAMKIT_MANAGEMENT_KEY_FILE: ""
+    volumes: !reset []
+    depends_on: !reset {}
+
+  ahoy-server:
+    environment:
+      AHOY_IAMKIT_URL: ${IAMKIT_PUBLIC_URL:?}
