@@ -72,6 +72,13 @@ const WAKERS: Record<WakePolicy, string> = {
   approval: 'Whoever I approve, message by message',
 }
 
+const VIEWERS: Record<Workspace['visibility'], string> = {
+  team: 'Everyone in the team',
+  private: 'Only me',
+  contacts: 'My contacts',
+  public: 'Anyone',
+}
+
 function Presence({ session }: { session?: AgentSession }) {
   if (!session?.online) return <Badge variant="outline">Offline</Badge>
   return <Badge variant="secondary">{session.tool ? `Online · ${session.tool}` : 'Online'}</Badge>
@@ -104,6 +111,7 @@ function Entry({ workspace: w, canWrite, presence, onEdit }: EntryProps) {
           {w.paused && <Badge variant="outline">Paused</Badge>}
         </p>
         {w.description && <p className="truncate text-sm text-muted-foreground">{w.description}</p>}
+        <p className="text-sm text-muted-foreground">Can find it: {VIEWERS[w.visibility]}</p>
         <p className="text-sm text-muted-foreground">Can wake it: {WAKERS[w.wake_policy]}</p>
         <FormError error={pause.error} />
       </div>
@@ -151,11 +159,12 @@ function WorkspaceForm({ workspace, onDone }: { workspace?: Workspace; onDone: (
   const [handle, setHandle] = useState<string>() // until written by hand, it follows the name
   const [description, setDescription] = useState(workspace?.description ?? '')
   const [wakePolicy, setWakePolicy] = useState(workspace?.wake_policy ?? 'anyone')
+  const [visibility, setVisibility] = useState(workspace?.visibility ?? 'team')
   const save = useMutation({
     mutationFn: () =>
       workspace
-        ? updateWorkspace(workspace.id, { name, description, wake_policy: wakePolicy })
-        : createWorkspace({ handle: handle ?? slugify(name), name, description }),
+        ? updateWorkspace(workspace.id, { name, description, visibility, wake_policy: wakePolicy })
+        : createWorkspace({ handle: handle ?? slugify(name), name, description, visibility }),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ['workspaces'] })
       onDone()
@@ -194,6 +203,27 @@ function WorkspaceForm({ workspace, onDone }: { workspace?: Workspace; onDone: (
       )}
       <Field label="Description">
         {(p) => <Input {...p} maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />}
+      </Field>
+      <Field
+        label="Who can find it"
+        hint="Whoever finds it sees its name, its description and whether it is online, and can write to it."
+      >
+        {(p) => (
+          <Select
+            {...p}
+            className="block w-full"
+            value={visibility}
+            onChange={(e) => setVisibility(e.target.value as Workspace['visibility'])}
+          >
+            {Object.entries(VIEWERS)
+              .filter(([v]) => v === 'team' || v === 'private' || v === workspace?.visibility)
+              .map(([v, label]) => (
+                <option key={v} value={v}>
+                  {label}
+                </option>
+              ))}
+          </Select>
+        )}
       </Field>
       {workspace && (
         <Field label="Who can wake it" hint="Everything else it is sent stays in its inbox.">

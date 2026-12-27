@@ -40,7 +40,29 @@ describe('workspaces page', () => {
     expect(within(list).getByText('Runs on my machine')).toBeInTheDocument()
     expect(screen.queryByRole('form', { name: 'Workspace' })).not.toBeInTheDocument()
     const post = fetch.mock.calls.find(([, init]) => init?.method === 'POST')
-    expect(post?.[1]?.body).toBe('{"handle":"laptop","name":"Laptop","description":""}')
+    expect(post?.[1]?.body).toBe('{"handle":"laptop","name":"Laptop","description":"","visibility":"team"}')
+  })
+
+  it('shows a private one to the team', async () => {
+    let stored = laptop
+    const { fetch } = mockFetch({
+      'GET /api/v1/me': json(writer),
+      'GET /api/v1/workspaces?offset=0': () => page(stored),
+      'PATCH /api/v1/workspaces/w-1': () => {
+        stored = { ...laptop, visibility: 'team' }
+        return json(stored)
+      },
+    })
+    renderApp('/workspaces')
+    expect(await screen.findByText('Can find it: Only me')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Laptop' }))
+    const choice = screen.getByRole('combobox', { name: 'Who can find it' })
+    expect(within(choice).getAllByRole('option')).toHaveLength(2)
+    await userEvent.selectOptions(choice, 'Everyone in the team')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Can find it: Everyone in the team')).toBeInTheDocument()
+    const patch = fetch.mock.calls.find(([, init]) => init?.method === 'PATCH')
+    expect(JSON.parse(patch?.[1]?.body as string)).toMatchObject({ visibility: 'team' })
   })
 
   it('edits one without offering to change its handle, and explains a refusal', async () => {
@@ -57,7 +79,9 @@ describe('workspaces page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('name is required')
     const patch = fetch.mock.calls.find(([, init]) => init?.method === 'PATCH')
-    expect(patch?.[1]?.body).toBe('{"name":"Laptop 2","description":"Runs on my machine","wake_policy":"approval"}')
+    expect(patch?.[1]?.body).toBe(
+      '{"name":"Laptop 2","description":"Runs on my machine","visibility":"private","wake_policy":"approval"}',
+    )
   })
 
   it('pauses and resumes one', async () => {

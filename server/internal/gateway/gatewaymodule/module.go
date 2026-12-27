@@ -24,6 +24,7 @@ import (
 type Deps struct {
 	Team          team.Queries
 	Sessions      agentsession.Commands
+	Presence      agentsession.Queries
 	Keys          workspacekey.Commands
 	Machines      machine.Commands
 	Workspaces    workspace.Queries
@@ -51,7 +52,7 @@ type Module struct {
 // New wires the module.
 func New(d Deps) Module {
 	svc := gatewaysvc.New(gatewaysvc.Deps{
-		Team: d.Team, Sessions: d.Sessions, Workspaces: d.Workspaces, Creating: d.Creating, People: d.People, Rooms: d.Rooms, DMs: d.DMs, Messages: d.Messages, Posting: d.Posting,
+		Team: d.Team, Sessions: d.Sessions, Presence: d.Presence, Workspaces: d.Workspaces, Creating: d.Creating, People: d.People, Rooms: d.Rooms, DMs: d.DMs, Messages: d.Messages, Posting: d.Posting,
 		Inbox: d.Inbox, InboxCommands: d.InboxCommands, Contexts: d.Contexts, Writing: d.Writing, Live: d.Live,
 	})
 	return Module{

@@ -6,6 +6,7 @@
 package gateway
 
 import (
+	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
@@ -57,9 +58,23 @@ type Place struct {
 	With []room.Profile
 }
 
-// Contacts are the people the agent can write to and where it is.
+// Peer is an agent this one can write to: another of its owner's, or one of
+// someone else that the team may see.
+type Peer struct {
+	Workspace workspace.Workspace
+	Owner     person.Person
+	// Session is the one that speaks as it; nil when none is attached.
+	Session *agentsession.Presence
+}
+
+// Handle is how the agent is written to: ann/laptop.
+func (p Peer) Handle() string { return p.Owner.Handle + "/" + p.Workspace.Handle }
+
+// Contacts are the people and agents the agent can write to and where it is.
 type Contacts struct {
 	People query.Paginated[person.Person]
+	// Agents include the one that asks.
+	Agents query.Paginated[Peer]
 	Places []Place
 }
 

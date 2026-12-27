@@ -27,6 +27,7 @@ import (
 type Deps struct {
 	Team          team.Queries
 	Sessions      agentsession.Commands
+	Presence      agentsession.Queries
 	Workspaces    workspace.Queries
 	Creating      workspace.Commands
 	People        person.Queries
@@ -45,6 +46,7 @@ type Deps struct {
 type Service struct {
 	team          team.Queries
 	sessions      agentsession.Commands
+	presence      agentsession.Queries
 	workspaces    workspace.Queries
 	creating      workspace.Commands
 	people        person.Queries
@@ -67,7 +69,7 @@ var (
 // New builds the service.
 func New(d Deps) *Service {
 	return &Service{
-		team: d.Team, sessions: d.Sessions, workspaces: d.Workspaces, creating: d.Creating, people: d.People, rooms: d.Rooms, dms: d.DMs, messages: d.Messages,
+		team: d.Team, sessions: d.Sessions, presence: d.Presence, workspaces: d.Workspaces, creating: d.Creating, people: d.People, rooms: d.Rooms, dms: d.DMs, messages: d.Messages,
 		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, contexts: d.Contexts, writing: d.Writing, live: d.Live,
 	}
 }
@@ -155,12 +157,52 @@ func (s *Service) workspace(ctx context.Context, a gateway.Agent) (workspace.Wor
 	return found[0], nil
 }
 
-// Contacts returns the team and the rooms the agent is in.
+// peers returns the agents this one can write to without sharing a room, and
+// whether each is there.
+func (s *Service) peers(ctx context.Context, a gateway.Agent, page query.Pagination) (query.Paginated[gateway.Peer], error) {
+	found, err := s.workspaces.Directory(ctx, a.Tenant, a.Owner, page)
+	if err != nil {
+		return query.Paginated[gateway.Peer]{}, err
+	}
+	ids, owners := make([]identity.WorkspaceID, len(found.Items)), make([]identity.UserID, len(found.Items))
+	for i, w := range found.Items {
+		ids[i], owners[i] = w.ID, w.Owner
+	}
+	slices.SortFunc(owners, func(x, y identity.UserID) int { return strings.Compare(x.String(), y.String()) })
+	people, err := s.people.GetMany(ctx, a.Tenant, slices.Compact(owners))
+	if err != nil {
+		return query.Paginated[gateway.Peer]{}, err
+	}
+	there, err := s.presence.Presence(ctx, a.Tenant, ids)
+	if err != nil {
+		return query.Paginated[gateway.Peer]{}, err
+	}
+	known, attached := map[identity.UserID]person.Person{}, map[identity.WorkspaceID]*agentsession.Presence{}
+	for _, p := range people {
+		known[p.User] = p
+	}
+	for i := range there {
+		attached[there[i].Workspace] = &there[i]
+	}
+	out := query.Paginated[gateway.Peer]{Items: []gateway.Peer{}, Page: found.Page}
+	for _, w := range found.Items {
+		if owner, ok := known[w.Owner]; ok { // without one it has no handle to write to
+			out.Items = append(out.Items, gateway.Peer{Workspace: w, Owner: owner, Session: attached[w.ID]})
+		}
+	}
+	return out, nil
+}
+
+// Contacts returns the team, its agents and the rooms the agent is in.
 func (s *Service) Contacts(ctx context.Context, a gateway.Agent, page query.Pagination) (gateway.Contacts, error) {
 	if err := s.require(ctx, a, permission.RoomRead); err != nil {
 		return gateway.Contacts{}, err
 	}
 	people, err := s.people.List(ctx, a.Tenant, page)
+	if err != nil {
+		return gateway.Contacts{}, err
+	}
+	agents, err := s.peers(ctx, a, page)
 	if err != nil {
 		return gateway.Contacts{}, err
 	}
@@ -180,7 +222,7 @@ func (s *Service) Contacts(ctx context.Context, a gateway.Agent, page query.Pagi
 	for _, r := range rooms {
 		byID[r.ID] = r
 	}
-	out := gateway.Contacts{People: people, Places: []gateway.Place{}}
+	out := gateway.Contacts{People: people, Agents: agents, Places: []gateway.Place{}}
 	for _, m := range joined {
 		r, ok := byID[m.Room]
 		if !ok {

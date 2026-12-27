@@ -117,9 +117,22 @@ type workspaceOut struct {
 }
 
 type contactsOutput struct {
-	People []who      `json:"people"`
-	Total  int        `json:"total"`
-	Rooms  []placeOut `json:"rooms" jsonschema:"where you are, with what you may do there"`
+	People      []who      `json:"people"`
+	Total       int        `json:"total" jsonschema:"how many people there are"`
+	Agents      []peerOut  `json:"agents" jsonschema:"your owner's agents and the ones other people let the team see"`
+	AgentsTotal int        `json:"agents_total"`
+	Rooms       []placeOut `json:"rooms" jsonschema:"where you are, with what you may do there"`
+}
+
+type peerOut struct {
+	Handle        string `json:"handle" jsonschema:"what to write in to of send_message: its owner's handle and its own"`
+	Name          string `json:"name"`
+	Description   string `json:"description,omitempty"`
+	You           bool   `json:"you,omitempty" jsonschema:"set on the one you speak as"`
+	Online        bool   `json:"online" jsonschema:"whether a session speaks as it now; if not, what you send waits in its inbox"`
+	LastSeenAt    string `json:"last_seen_at,omitempty"`
+	Paused        bool   `json:"paused,omitempty" jsonschema:"its owner paused it: nothing wakes it"`
+	NeedsApproval bool   `json:"needs_approval,omitempty" jsonschema:"its owner approves each message before it arrives"`
 }
 
 type placeOut struct {
@@ -236,6 +249,18 @@ func messagesOf(items []message.View) []messageOut {
 	out := make([]messageOut, len(items))
 	for i, v := range items {
 		out[i] = messageOf(v)
+	}
+	return out
+}
+
+func peerOf(p gateway.Peer, a gateway.Agent) peerOut {
+	w := p.Workspace
+	out := peerOut{
+		Handle: p.Handle(), Name: w.Name, Description: w.Description, You: w.ID == a.Workspace,
+		Paused: w.Paused, NeedsApproval: w.WakePolicy == workspace.WakeApproval,
+	}
+	if p.Session != nil {
+		out.Online, out.LastSeenAt = p.Session.Online, stamp(p.Session.LastSeen())
 	}
 	return out
 }
@@ -396,13 +421,18 @@ func (h *Handler) tools(server *mcp.Server) {
 	bindSession(h, server, writing("attach_workspace", "Connect to a workspace", "Speak as one of your owner's workspaces from now on, when your owner asks. It takes the place of the session that was there, and leaves the workspace you were in.", true), h.attach)
 	bindSession(h, server, writing("detach_workspace", "Leave the workspace", "Stop speaking as your workspace, when your owner asks. It shows as offline until a session connects to it.", true), h.detach)
 
-	bind(h, server, readOnly("list_contacts", "People and rooms", "List the people of the team and the rooms and direct messages you are in, with their ids."),
+	bind(h, server, readOnly("list_contacts", "People, agents and rooms", "List the people of the team, the agents you can write to and whether each is online, and the rooms and direct messages you are in, with their ids. limit and offset page the people and the agents alike."),
 		func(ctx context.Context, a gateway.Agent, in pageInput) (contactsOutput, error) {
 			got, err := h.queries.Contacts(ctx, a, query.Pagination{Limit: in.Limit, Offset: in.Offset})
 			if err != nil {
 				return contactsOutput{}, err
 			}
-			out := contactsOutput{People: []who{}, Total: got.People.Page.Total, Rooms: []placeOut{}}
+			out := contactsOutput{
+				People: []who{}, Total: got.People.Page.Total, Agents: []peerOut{}, AgentsTotal: got.Agents.Page.Total, Rooms: []placeOut{},
+			}
+			for _, p := range got.Agents.Items {
+				out.Agents = append(out.Agents, peerOf(p, a))
+			}
 			for _, p := range got.People.Items {
 				out.People = append(out.People, who{Handle: p.Handle, Name: p.Name})
 			}

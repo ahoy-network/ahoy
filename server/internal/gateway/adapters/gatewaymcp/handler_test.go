@@ -131,7 +131,7 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	r.messages, r.inbox, r.live, r.rooms = messages, items, livesvc.New(nil, rooms, log), rooms
 	svc := gatewaysvc.New(gatewaysvc.Deps{
-		Team: r.team, Sessions: r.sessions, Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
+		Team: r.team, Sessions: r.sessions, Presence: r.sessions, Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
 		Inbox: items, InboxCommands: items, Contexts: docs, Writing: docs, Live: r.live,
 	})
 	machines := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
@@ -369,6 +369,13 @@ func TestAnAgentTakesPartThroughTheSDKClient(t *testing.T) {
 	rooms := contacts["rooms"].([]any)
 	if len(rooms) != 1 || rooms[0].(map[string]any)["id"] != r.room.ID.String() || rooms[0].(map[string]any)["role"] != "member" {
 		t.Fatalf("contacts: %v", contacts)
+	}
+	agents := contacts["agents"].([]any)
+	if len(agents) != 1 || contacts["agents_total"] != float64(1) {
+		t.Fatalf("agents: %v", contacts)
+	}
+	if self := agents[0].(map[string]any); self["handle"] != "ann/laptop" || self["you"] != true || self["online"] != true {
+		t.Fatalf("agent: %v", self)
 	}
 
 	sent := must(t, s, "send_message", map[string]any{"room_id": r.room.ID.String(), "body": "hello", "client_key": "one"})

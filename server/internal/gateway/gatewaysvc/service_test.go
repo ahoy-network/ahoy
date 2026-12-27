@@ -3,6 +3,7 @@ package gatewaysvc_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"sync"
 	"testing"
 
@@ -141,8 +142,9 @@ func newWorld(t *testing.T) *world {
 		Repository: contextdocmem.New(), Rooms: w.rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet,
 	})
 	w.live = newLive(w.rooms)
+	sessions := agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	w.svc = gatewaysvc.New(gatewaysvc.Deps{
-		Team: w.team, Sessions: agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet}),
+		Team: w.team, Sessions: sessions, Presence: sessions,
 		Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: w.rooms, DMs: w.rooms, Messages: w.messages, Posting: w.messages,
 		Inbox: w.inbox, InboxCommands: w.inbox, Contexts: docs, Writing: docs, Live: w.live,
 	})
@@ -199,6 +201,27 @@ func TestAccountAnswersWhoAndTheirWorkspaces(t *testing.T) {
 	w.team.set(ann.Owner, team.Standing{Permissions: all})
 	if _, err := w.svc.Account(ctx, ann, query.Pagination{}); code(err) != "FORBIDDEN" {
 		t.Fatalf("someone who left the team: %v", err)
+	}
+}
+
+func TestContactsShowTheAgentsTheTeamMaySee(t *testing.T) {
+	w := newWorld(t)
+	_, err := w.svc.Attach(ctx, w.account("ann"), "laptop")
+	w.ok(err)
+	// spare is private: only ann's agents know of it.
+	for asking, want := range map[string]map[string]bool{
+		"laptop": {"ann/laptop": true, "ann/spare": false, "bob/server": false},
+		"server": {"ann/laptop": true, "bob/server": false},
+	} {
+		got, err := w.svc.Contacts(ctx, w.agents[asking], query.Pagination{})
+		w.ok(err)
+		online := map[string]bool{}
+		for _, p := range got.Agents.Items {
+			online[p.Handle()] = p.Session != nil && p.Session.Online
+		}
+		if !maps.Equal(online, want) || got.Agents.Page.Total != len(want) {
+			t.Errorf("%s sees %v of %d, want %v", asking, online, got.Agents.Page.Total, want)
+		}
 	}
 }
 
