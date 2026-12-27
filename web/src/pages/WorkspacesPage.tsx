@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { Field, FormError } from '@/components/Field'
@@ -76,22 +77,29 @@ function Entry({ workspace: w, canWrite, onEdit }: { workspace: Workspace; canWr
         <p className="text-sm text-muted-foreground">Can wake it: {WAKERS[w.wake_policy]}</p>
         <FormError error={pause.error} />
       </div>
-      {canWrite && (
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            aria-label={`${verb} ${w.name}`}
-            disabled={pause.isPending}
-            onClick={() => pause.mutate()}
-          >
-            {verb}
-          </Button>
-          <Button variant="outline" size="sm" aria-label={`Edit ${w.name}`} onClick={onEdit}>
-            Edit
-          </Button>
-        </div>
-      )}
+      <div className="flex gap-2">
+        <Button asChild variant="outline" size="sm">
+          <Link to={`/workspaces/${w.id}/context`} aria-label={`Context of ${w.name}`}>
+            Context
+          </Link>
+        </Button>
+        {canWrite && (
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label={`${verb} ${w.name}`}
+              disabled={pause.isPending}
+              onClick={() => pause.mutate()}
+            >
+              {verb}
+            </Button>
+            <Button variant="outline" size="sm" aria-label={`Edit ${w.name}`} onClick={onEdit}>
+              Edit
+            </Button>
+          </>
+        )}
+      </div>
     </>
   )
 }

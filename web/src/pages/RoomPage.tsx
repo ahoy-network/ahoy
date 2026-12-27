@@ -4,6 +4,7 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { ConfirmButton } from '@/components/ConfirmButton'
+import { ContextView } from '@/components/context/ContextView'
 import { ConversationView } from '@/components/conversation/ConversationView'
 import { FormError } from '@/components/Field'
 import { RoomForm } from '@/components/RoomForm'
@@ -40,6 +41,34 @@ export function RoomDetailsPage() {
         ) : (
           <div className="p-8">
             <RoomDetails key={room.id} room={room} />
+          </div>
+        )
+      }
+    </WithRoom>
+  )
+}
+
+/** What everyone in a room has to know, kept apart from the conversation. */
+export function RoomContextPage() {
+  return (
+    <WithRoom>
+      {(room) =>
+        room.kind === 'dm' || !room.role ? (
+          <Navigate to={pathOf(room)} replace />
+        ) : (
+          <div className="p-8">
+            <ContextView
+              of={{ kind: 'rooms', id: room.id }}
+              missing="This room does not exist, or you don’t have access to it."
+              heading={() => (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h1 className="text-2xl font-semibold">Context of #{room.slug}</h1>
+                  <Button asChild variant="outline" size="sm">
+                    <Link to={pathOf(room)}>Open conversation</Link>
+                  </Button>
+                </div>
+              )}
+            />
           </div>
         )
       }
@@ -123,6 +152,11 @@ function RoomDetails({ room }: { room: Room }) {
           {room.role && (
             <Button asChild size="sm">
               <Link to={pathOf(room)}>Open conversation</Link>
+            </Button>
+          )}
+          {room.role && (
+            <Button asChild variant="outline" size="sm">
+              <Link to={`${pathOf(room)}/context`}>Context</Link>
             </Button>
           )}
           {!room.role && room.join_policy === 'open' && (

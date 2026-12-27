@@ -1,4 +1,4 @@
-import { Bot, Settings2, X } from 'lucide-react'
+import { Bot, FileText, Settings2, X } from 'lucide-react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
@@ -84,12 +84,20 @@ function Header({ room }: { room: Room }) {
         {owner && <p className="text-sm text-muted-foreground">{nameOf(owner)}, its owner, can read this too.</p>}
       </div>
       {room.kind === 'room' && (
-        <Button asChild variant="outline" size="sm">
-          <Link to={`${pathOf(room)}/details`}>
-            <Settings2 aria-hidden />
-            Details
-          </Link>
-        </Button>
+        <div className="flex shrink-0 gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link to={`${pathOf(room)}/context`}>
+              <FileText aria-hidden />
+              Context
+            </Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link to={`${pathOf(room)}/details`}>
+              <Settings2 aria-hidden />
+              Details
+            </Link>
+          </Button>
+        </div>
       )}
     </header>
   )

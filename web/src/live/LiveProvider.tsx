@@ -5,23 +5,27 @@ import { useAuth } from '@/auth/context'
 import { connect } from '@/live/connection'
 import { LiveContext, type LiveState } from '@/live/context'
 import { coalesce } from '@/lib/coalesce'
+import { contextKeys, type ContextDraft } from '@/lib/context'
 import { Conversation } from '@/lib/conversation'
 import { inboxKeys } from '@/lib/inbox'
 import { Permission } from '@/lib/permissions'
 import { unreadKey } from '@/lib/rooms'
 
 class Hub {
+  readonly contextDrafts = new Map<string, ContextDraft>()
   private readonly conversations = new Map<string, Conversation>()
   private readonly client: QueryClient
   private readonly refreshRooms: () => void
   private readonly refreshUnread: () => void
   private readonly refreshInbox: () => void
+  private readonly refreshContext: () => void
 
   constructor(client: QueryClient) {
     this.client = client
     this.refreshRooms = coalesce(() => client.invalidateQueries({ queryKey: ['rooms'] }))
     this.refreshUnread = coalesce(() => client.invalidateQueries({ queryKey: unreadKey }))
     this.refreshInbox = coalesce(() => client.invalidateQueries({ queryKey: inboxKeys.all }))
+    this.refreshContext = coalesce(() => client.invalidateQueries({ queryKey: contextKeys.all }))
   }
 
   readonly conversation = (room: string): Conversation => {
@@ -39,14 +43,17 @@ class Hub {
         this.refreshRooms()
         this.refreshUnread()
         this.refreshInbox()
+        this.refreshContext()
         for (const c of this.conversations.values()) c.hear()
       },
       rooms: () => {
         this.refreshRooms()
         this.refreshUnread()
         this.refreshInbox() // leaving a room hides what was said in it
+        this.refreshContext() // as a new role changes who may write
       },
       inbox: this.refreshInbox,
+      context: this.refreshContext,
       messages: (room, rev) => {
         this.refreshUnread()
         this.conversations.get(room)?.hear(rev)
@@ -67,6 +74,6 @@ export function LiveProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => (allowed ? hub.connect(setLost) : undefined), [allowed, hub])
 
-  const value = useMemo<LiveState>(() => ({ lost, conversation: hub.conversation }), [lost, hub])
+  const value = useMemo<LiveState>(() => ({ lost, conversation: hub.conversation, contextDrafts: hub.contextDrafts }), [lost, hub])
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>
 }

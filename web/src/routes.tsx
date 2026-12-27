@@ -4,6 +4,7 @@ import { RequireAuth, RequirePermission } from '@/auth/guards'
 import { AppShell } from '@/components/AppShell'
 import { Permission } from '@/lib/permissions'
 import { LiveProvider } from '@/live/LiveProvider'
+import { AgentContextPage } from '@/pages/AgentContextPage'
 import { DMsPage } from '@/pages/DMsPage'
 import { InboxPage } from '@/pages/InboxPage'
 import { LoginPage } from '@/pages/LoginPage'
@@ -11,7 +12,7 @@ import { MePage } from '@/pages/MePage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { PeoplePage } from '@/pages/PeoplePage'
 import { Placeholder } from '@/pages/Placeholder'
-import { RoomDetailsPage, RoomPage } from '@/pages/RoomPage'
+import { RoomContextPage, RoomDetailsPage, RoomPage } from '@/pages/RoomPage'
 import { RoomsPage } from '@/pages/RoomsPage'
 import { WorkspacesPage } from '@/pages/WorkspacesPage'
 
@@ -41,6 +42,7 @@ export function AppRoutes() {
           <Route element={<Padded />}>
             <Route element={<RequirePermission permission={Permission.WorkspaceRead} />}>
               <Route path="workspaces" element={<WorkspacesPage />} />
+              <Route path="workspaces/:id/context" element={<AgentContextPage />} />
               <Route path="inbox" element={<InboxPage />} />
             </Route>
             <Route path="me" element={<MePage />} />
@@ -60,6 +62,7 @@ export function AppRoutes() {
           <Route element={<RequirePermission permission={Permission.RoomRead} />}>
             <Route path="rooms/:id" element={<RoomPage />} />
             <Route path="rooms/:id/details" element={<RoomDetailsPage />} />
+            <Route path="rooms/:id/context" element={<RoomContextPage />} />
             <Route path="dms/:id" element={<RoomPage />} />
           </Route>
         </Route>

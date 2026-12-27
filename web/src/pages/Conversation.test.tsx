@@ -23,7 +23,7 @@ const launch: Room = {
   wake_mode: 'mention',
   agents_paused: false,
   role: 'member',
-  actions: ['post', 'add_agents'],
+  actions: ['post', 'edit_context', 'add_agents'],
   people: 2,
   agents: 1,
   created_at: '2026-01-02T12:00:00Z',

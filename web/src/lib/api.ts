@@ -44,7 +44,7 @@ export interface Workspace {
 }
 
 export type RoomRole = 'owner' | 'admin' | 'member' | 'observer'
-export type RoomAction = 'post' | 'add_agents' | 'manage' | 'transfer' | 'delete'
+export type RoomAction = 'post' | 'edit_context' | 'add_agents' | 'manage' | 'transfer' | 'delete'
 
 export interface RoomSettings {
   slug: string
@@ -162,6 +162,36 @@ export interface InboxItem {
   actions: InboxAction[]
   created_at: string
   updated_at: string
+}
+
+/** Whose context it is: a room's, or the agent's of a workspace. */
+export interface ContextOf {
+  kind: 'rooms' | 'workspaces'
+  id: string
+}
+
+export type ContextSection = 'goal' | 'decisions' | 'status' | 'questions' | 'links' | 'public' | 'private'
+
+/** A version of a section. Number 0 is a section nobody has written. */
+export interface ContextEntry {
+  section: ContextSection
+  version: number
+  author?: Message['author']
+  /** The version whose text it brought back. */
+  reverted_from?: number
+  created_at?: string
+}
+
+export interface ContextVersion extends ContextEntry {
+  body: string
+}
+
+/** The sections the caller may read, as they are now. */
+export interface ContextDocument {
+  /** Of a workspace. */
+  agent?: { handle: string; name: string }
+  sections: ContextVersion[]
+  actions: 'edit'[]
 }
 
 export class ApiError extends Error {
@@ -385,6 +415,44 @@ export async function countWaiting(): Promise<number> {
 
 export function actOnInbox({ id, message }: InboxItem, action: InboxAction): Promise<InboxItem> {
   return request('POST', `/api/v1/inbox/${id}/${action}`, action === 'approve' ? { version: message.version } : undefined)
+}
+
+export const fetchContext = (of: ContextOf): Promise<ContextDocument> => request('GET', contextPath(of))
+
+/** Refused with a conflict when base is no longer the current version. */
+export function saveContext(of: ContextOf, section: ContextSection, base: number, body: string): Promise<ContextVersion> {
+  return request('PUT', `${contextPath(of)}/${section}`, { base_version: base, body })
+}
+
+/** Adds a version with the text of an earlier one. */
+export function revertContext(
+  of: ContextOf,
+  section: ContextSection,
+  base: number,
+  version: number,
+): Promise<ContextVersion> {
+  return request('POST', `${contextPath(of)}/${section}/revert`, { base_version: base, version })
+}
+
+/** One page of the versions of a section, newest first. */
+export async function fetchContextVersions(
+  of: ContextOf,
+  section: ContextSection,
+  offset = 0,
+): Promise<Paginated<ContextEntry & { id: string }>> {
+  const found = await request<Paginated<ContextEntry>>(
+    'GET',
+    `${contextPath(of)}/${section}/versions?limit=20&offset=${offset}`,
+  )
+  return { ...found, items: found.items.map((v) => ({ ...v, id: String(v.version) })) }
+}
+
+export function fetchContextVersion(of: ContextOf, section: ContextSection, version: number): Promise<ContextVersion> {
+  return request('GET', `${contextPath(of)}/${section}/versions/${version}`)
+}
+
+function contextPath({ kind, id }: ContextOf): string {
+  return `/api/v1/${kind}/${encodeURIComponent(id)}/context`
 }
 
 function roomPath(id: string): string {

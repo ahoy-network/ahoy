@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { ConfirmButton } from '@/components/ConfirmButton'
@@ -66,6 +67,7 @@ function MemberRow({
   mine: boolean
   write: boolean
 }) {
+  const { can } = useAuth()
   const refresh = useRefresh()
   const agent = member.kind === 'agent'
   const name = member.name || member.handle || 'Unknown'
@@ -108,6 +110,13 @@ function MemberRow({
           </Select>
         ) : (
           <Badge variant="outline">{member.role}</Badge>
+        )}
+        {room.role && member.workspace_id && can(Permission.WorkspaceRead) && (
+          <Button asChild variant="outline" size="sm">
+            <Link to={`/workspaces/${member.workspace_id}/context`} aria-label={`Context of ${name}`}>
+              Context
+            </Link>
+          </Button>
         )}
         {room.role && (agent || !mine) && (
           <MessageButton

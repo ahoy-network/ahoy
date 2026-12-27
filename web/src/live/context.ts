@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
 
+import type { ContextDraft } from '@/lib/context'
 import type { Conversation } from '@/lib/conversation'
 
 export interface LiveState {
@@ -7,6 +8,8 @@ export interface LiveState {
   lost: boolean
   /** The conversation of a room. It outlives the page that shows it, with its drafts and what is being sent. */
   conversation: (room: string) => Conversation
+  /** What the caller is writing in contexts; it outlives the page too. */
+  contextDrafts: Map<string, ContextDraft>
 }
 
 export const LiveContext = createContext<LiveState | null>(null)
