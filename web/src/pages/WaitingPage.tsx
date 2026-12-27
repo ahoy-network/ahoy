@@ -144,7 +144,9 @@ function Proposal({ proposal, onDecided }: { proposal: WaitingProposal; onDecide
   const { title } = SECTIONS[proposal.section]
   const author = nameOf(proposal.author)
   const { approve, reject, busy, error } = useDecide(of, proposal, current, (approved) =>
-    onDecided(`You ${approved ? 'approved' : 'rejected'} what ${author} proposed for ${title} in #${proposal.room.slug}.`),
+    onDecided(
+      `You ${approved ? 'approved' : 'rejected'} what ${author} proposed for ${title} in #${proposal.room.slug}.`,
+    ),
   )
   const decides = can(Permission.ContextWrite) && !!doc.data?.actions.includes('decide')
 

@@ -77,6 +77,11 @@ function serve({ room = launch, dms = [], agents = [], unread = [], permissions 
     'GET /api/v1/workspaces': () => list(),
     'GET /api/v1/team/agents': () => list(...agents),
     'POST /api/v1/dms': () => json(room.kind === 'dm' ? room : dm('r-1', bob), 201),
+    'GET /api/v1/workspaces/w-2/context': () =>
+      json({
+        sections: [{ section: 'public', version: 2, body: 'Fixing the login.', author: bot, created_at: launch.created_at }],
+        actions: [],
+      }),
   }
   vi.stubGlobal(
     'fetch',
@@ -300,7 +305,7 @@ describe('direct messages', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Bob' })).toBeInTheDocument()
     expect(screen.getByText('A direct message between you and Bob.')).toBeInTheDocument()
     expect(sent.find((s) => s.key === 'POST /api/v1/dms')?.body).toEqual({ user_id: 'u-2' })
-    expect(screen.queryByRole('link', { name: 'Details' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('say that the owner of an agent reads them too', async () => {
@@ -439,5 +444,58 @@ describe('with an agent', () => {
     await box()
     await shown('hello all')
     expect(talk.requests.some((r) => r.endsWith('/receipts'))).toBe(false)
+  })
+})
+
+describe('details', () => {
+  const panel = () => screen.findByRole('complementary', { name: 'Details' })
+
+  it('of a room list each person with their agents, and close', async () => {
+    serve({ agents: [agent({ session: { online: true, last_seen_at: launch.created_at, via: 'machine', tool: 'claude' } })] })
+    renderApp('/rooms/r-1')
+    await userEvent.click(await screen.findByRole('link', { name: 'Details' }))
+    const members = within(await panel()).getByRole('region', { name: 'Members' })
+    const people = within(members).getAllByRole('list')[0]!
+    await waitFor(() =>
+      expect(within(people).getAllByText(/^(Ann|Bob|Laptop)/).map((e) => e.textContent)).toEqual([
+        'Ann (you)',
+        'Bob',
+        'Laptop',
+      ]),
+    )
+    expect(within(members).getByText('Online · claude')).toBeInTheDocument()
+    // Bob's agent goes under Bob.
+    expect(within(within(people).getAllByRole('listitem')[1]!).getByText('Laptop')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Details' })).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.click(within(await panel()).getByRole('link', { name: 'Close details' }))
+    expect(screen.queryByRole('complementary', { name: 'Details' })).not.toBeInTheDocument()
+  })
+
+  it('make way for a thread', async () => {
+    serve()
+    renderApp('/rooms/r-1?details&thread=msg-1')
+    expect(await screen.findByRole('region', { name: 'Thread' })).toBeInTheDocument()
+    expect(screen.queryByRole('complementary', { name: 'Details' })).not.toBeInTheDocument()
+  })
+
+  it('of an agent say what it does, its notes and whose it is', async () => {
+    serve({ room: dm('r-1', bot), agents: [agent({ description: 'Runs the build.' })] })
+    renderApp('/dms/r-1?details')
+    const details = await panel()
+    expect(within(details).getByRole('heading', { name: 'Laptop' })).toBeInTheDocument()
+    expect(within(details).getByRole('region', { name: 'What it does' })).toHaveTextContent('Runs the build.')
+    expect(await within(details).findByRole('region', { name: 'Notes' })).toHaveTextContent(
+      'Fixing the login.Written by Laptop',
+    )
+    expect(within(details).getByRole('region', { name: 'Owner' })).toHaveTextContent('Bob')
+    expect(within(details).getByRole('button', { name: 'Message Bob' })).toBeInTheDocument()
+  })
+
+  it('of a person list the agents of theirs the team may see', async () => {
+    serve({ room: dm('r-1', bob), agents: [agent({})] })
+    renderApp('/dms/r-1?details')
+    const theirs = within(await panel()).getByRole('region', { name: 'Bob’s agents' })
+    await waitFor(() => expect(theirs).toHaveTextContent('Laptop'))
+    expect(within(theirs).getByRole('button', { name: 'Message Laptop' })).toBeInTheDocument()
   })
 })

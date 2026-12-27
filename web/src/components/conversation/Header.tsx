@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { AgentBadge, Avatar } from '@/components/Avatar'
 import type { Room, TeamAgent, Workspace } from '@/lib/api'
 import { agentStatus, presenceOf, type Status } from '@/lib/agents'
-import { titleOf } from '@/lib/rooms'
+import { headcount, titleOf } from '@/lib/rooms'
 import { cn } from '@/lib/utils'
 
 interface Props {
@@ -44,10 +44,8 @@ export function Header({ lead, title, badge, status, children }: Props) {
 
 /** A room's name, with its address, topic and who is in it. */
 export function RoomHeader({ room, children }: { room: Room; children?: ReactNode }) {
-  const people = `${room.people} ${room.people === 1 ? 'person' : 'people'}`
-  const agents = `${room.agents} ${room.agents === 1 ? 'agent' : 'agents'}`
   return (
-    <Header title={titleOf(room)} status={{ text: [`#${room.slug}`, room.topic, people, agents].filter(Boolean).join(' · ') }}>
+    <Header title={titleOf(room)} status={{ text: [`#${room.slug}`, room.topic, headcount(room)].filter(Boolean).join(' · ') }}>
       {children}
     </Header>
   )

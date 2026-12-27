@@ -56,3 +56,9 @@ export function ownAgentIn(dm: Room, me: string): RoomMember | undefined {
 /** The person who owns an agent in a direct message, as the conversation knows them. */
 export const ownerOf = (dm: Room, agent: RoomMember) =>
   dm.with?.find((m) => m.kind === 'person' && m.user_id === agent.user_id)
+
+/** "2 people · 1 agent" */
+export function headcount(room: Pick<Room, 'people' | 'agents'>): string {
+  const people = `${room.people} ${room.people === 1 ? 'person' : 'people'}`
+  return `${people} · ${room.agents} ${room.agents === 1 ? 'agent' : 'agents'}`
+}

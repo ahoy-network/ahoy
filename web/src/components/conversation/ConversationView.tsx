@@ -1,10 +1,11 @@
-import { X } from 'lucide-react'
+import { PanelRight, X } from 'lucide-react'
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { AgentBadge, Avatar } from '@/components/Avatar'
 import { Composer } from '@/components/conversation/Composer'
+import { Details } from '@/components/conversation/Details'
 import { Header, RoomHeader } from '@/components/conversation/Header'
 import { MessageItem } from '@/components/conversation/MessageItem'
 import { Timeline } from '@/components/conversation/Timeline'
@@ -33,6 +34,8 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
   const visible = useSyncExternalStore(onVisibility, isVisible)
   const [atEnd, setAtEnd] = useState(true)
   const thread = params.get('thread')
+  // The thread takes the place of the details.
+  const details = !thread && params.has('details')
   const canPost = can(Permission.MessageSend) && room.actions.includes('post')
   const title = room.kind === 'dm' ? titleOf(room) : `#${room.slug}`
   const subject = useSubject(room)
@@ -51,6 +54,11 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
       <section aria-label="Conversation" className={cn('flex min-w-0 flex-1 flex-col', thread && 'hidden lg:flex')}>
         <ConversationHeader room={room} subject={subject}>
           {tabs}
+          <Button asChild variant="ghost" size="icon" className={cn(details && 'bg-selected')}>
+            <Link to={details ? '?' : '?details'} aria-label="Details" aria-expanded={details}>
+              <PanelRight aria-hidden />
+            </Link>
+          </Button>
         </ConversationHeader>
         <Timeline
           conversation={conversation}
@@ -68,6 +76,7 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
           <p className="border-t p-4 text-sm text-muted-foreground">You can read this conversation, but not write in it.</p>
         )}
       </section>
+      {details && <Details room={room} subject={subject} />}
       {thread && <Thread key={thread} id={thread} conversation={conversation} state={state} canPost={canPost} />}
     </div>
   )
