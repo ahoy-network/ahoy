@@ -1,4 +1,4 @@
-import { Anchor, LogOut, MessageSquare, Hash, Settings, UserRound, Boxes } from 'lucide-react'
+import { Anchor, LogOut, MessageSquare, Hash, Settings, UserRound, UsersRound, Boxes } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
@@ -18,6 +18,7 @@ const NAV: NavItem[] = [
   { to: '/workspaces', label: 'Workspaces', icon: Boxes },
   { to: '/rooms', label: 'Rooms', icon: Hash },
   { to: '/dms', label: 'DMs', icon: MessageSquare },
+  { to: '/people', label: 'People', icon: UsersRound, permission: Permission.RoomRead },
   { to: '/admin', label: 'Admin', icon: Settings, permission: Permission.AdminAccess },
 ]
 

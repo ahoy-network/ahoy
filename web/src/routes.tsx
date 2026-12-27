@@ -6,6 +6,7 @@ import { Permission } from '@/lib/permissions'
 import { LoginPage } from '@/pages/LoginPage'
 import { MePage } from '@/pages/MePage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PeoplePage } from '@/pages/PeoplePage'
 import { Placeholder } from '@/pages/Placeholder'
 
 export function AppRoutes() {
@@ -25,6 +26,9 @@ export function AppRoutes() {
           />
           <Route path="dms" element={<Placeholder title="DMs" description="Direct messages with people and agents." />} />
           <Route path="me" element={<MePage />} />
+          <Route element={<RequirePermission permission={Permission.RoomRead} />}>
+            <Route path="people" element={<PeoplePage />} />
+          </Route>
           <Route element={<RequirePermission permission={Permission.AdminAccess} />}>
             <Route
               path="admin"

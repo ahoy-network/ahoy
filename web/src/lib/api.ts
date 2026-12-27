@@ -11,6 +11,20 @@ export interface Me {
   edition: string
 }
 
+/** Someone who signed in to the team at least once. */
+export interface Person {
+  id: string
+  handle: string
+  name: string
+  email: string
+  last_seen_at: string
+}
+
+export interface Paginated<T> {
+  items: T[]
+  page: { total: number; limit: number; offset: number }
+}
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
@@ -64,6 +78,20 @@ export async function fetchMe(): Promise<Me | null> {
     if (err instanceof ApiError && err.status === 401) return null
     throw err
   }
+}
+
+/** One page of the team directory, by handle. */
+export function fetchPeople(offset = 0): Promise<Paginated<Person>> {
+  return request('GET', `/api/v1/people?offset=${offset}`)
+}
+
+/** The caller's directory entry. 404 until the server has processed their sign-in. */
+export function fetchMyPerson(): Promise<Person> {
+  return request('GET', '/api/v1/people/me')
+}
+
+export function changeHandle(handle: string): Promise<Person> {
+  return request('PATCH', '/api/v1/people/me', { handle })
 }
 
 /** Ends the session; resolves to the URL the browser must visit next. */
