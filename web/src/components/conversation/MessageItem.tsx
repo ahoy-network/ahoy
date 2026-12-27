@@ -1,9 +1,10 @@
 import { useMutation } from '@tanstack/react-query'
-import { Bot } from 'lucide-react'
 import { memo, useState } from 'react'
 import { Link } from 'react-router-dom'
 
+import { AgentBadge, Avatar } from '@/components/Avatar'
 import { ConfirmButton } from '@/components/ConfirmButton'
+import { Receipts } from '@/components/conversation/Receipts'
 import { FormError } from '@/components/Field'
 import { Button } from '@/components/ui/button'
 import { deleteMessage, editMessage, type Message } from '@/lib/api'
@@ -24,9 +25,22 @@ interface Props {
   follows?: boolean
   inThread?: boolean
   canPost: boolean
+  /** Of an agent's message: its owner's first name. */
+  owner?: string
+  /** Says what became of it in the inboxes of the agents it reached. */
+  receipts?: boolean
 }
 
-export const MessageItem = memo(function MessageItem({ conversation, message, me, follows, inThread, canPost }: Props) {
+export const MessageItem = memo(function MessageItem({
+  conversation,
+  message,
+  me,
+  follows,
+  inThread,
+  canPost,
+  owner,
+  receipts,
+}: Props) {
   const [editing, setEditing] = useState(false)
   const remove = useMutation({
     mutationFn: () => deleteMessage(message.room_id, message.id),
@@ -35,37 +49,53 @@ export const MessageItem = memo(function MessageItem({ conversation, message, me
   const { author, actions, replies } = message
   const at = new Date(message.created_at)
   const callsMe = message.mentions.some((m) => m.user_id === me && !m.workspace_id)
+  const agent = author.kind === 'agent'
 
   return (
     <li
       className={cn(
-        'group relative px-6 py-1 hover:bg-muted/50',
-        !follows && 'mt-2',
-        callsMe && 'border-l-2 border-amber-500 bg-amber-500/10 hover:bg-amber-500/15',
+        'group relative flex gap-3 px-6 py-0.5 hover:bg-sidebar',
+        !follows && 'mt-3 pt-1',
+        callsMe && 'border-l-2 border-attention-dot bg-attention-soft hover:bg-attention-soft',
       )}
     >
-      {!follows && (
-        <p className="flex items-center gap-2 text-sm">
-          {author.kind === 'agent' && (
-            <Bot className="size-4 shrink-0 text-muted-foreground" aria-label="Agent" role="img" />
-          )}
-          <span className="truncate font-semibold">{nameOf(author)}</span>
-          {author.handle && <span className="truncate text-muted-foreground">@{author.handle}</span>}
-          <time dateTime={message.created_at} title={full.format(at)} className="shrink-0 text-xs text-muted-foreground">
-            {clock.format(at)}
-          </time>
-        </p>
-      )}
-      {editing && !message.deleted_at ? (
-        <EditForm conversation={conversation} message={message} onDone={() => setEditing(false)} />
+      {follows ? (
+        <time
+          dateTime={message.created_at}
+          title={full.format(at)}
+          className="w-9 shrink-0 pt-0.5 text-right text-[11px] text-transparent tabular-nums group-hover:text-faint"
+        >
+          {clock.format(at)}
+        </time>
       ) : (
-        <Body message={message} me={me} />
+        <Avatar user={author.user_id} name={nameOf(author)} kind={author.kind} size={36} />
       )}
-      {!inThread && replies > 0 && (
-        <Link to={`?thread=${message.id}`} className="text-sm font-medium underline-offset-4 hover:underline">
-          {replies} {replies === 1 ? 'reply' : 'replies'}
-        </Link>
-      )}
+      <div className="min-w-0 flex-1">
+        {!follows && (
+          <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+            <span className="truncate font-semibold">{author.user_id === me && !agent ? 'You' : nameOf(author)}</span>{' '}
+            {agent ? (
+              <AgentBadge user={author.user_id} owner={owner ?? 'its owner'} mine={author.user_id === me} />
+            ) : (
+              author.handle && <span className="truncate text-muted-foreground">@{author.handle}</span>
+            )}{' '}
+            <time dateTime={message.created_at} title={full.format(at)} className="shrink-0 text-xs text-faint tabular-nums">
+              {clock.format(at)}
+            </time>
+          </p>
+        )}
+        {editing && !message.deleted_at ? (
+          <EditForm conversation={conversation} message={message} onDone={() => setEditing(false)} />
+        ) : (
+          <Body message={message} me={me} />
+        )}
+        {receipts && !message.deleted_at && <Receipts message={message} />}
+        {!inThread && replies > 0 && (
+          <Link to={`?thread=${message.id}`} className="text-sm font-medium text-link underline-offset-4 hover:underline">
+            {replies} {replies === 1 ? 'reply' : 'replies'}
+          </Link>
+        )}
+      </div>
       {!editing && !message.deleted_at && (
         <div className="absolute -top-4 right-6 flex items-center gap-1 rounded-md border bg-card p-0.5 opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:static pointer-coarse:mt-1 pointer-coarse:w-fit pointer-coarse:opacity-100">
           {!inThread && canPost && (
@@ -108,7 +138,7 @@ function Body({ message, me }: { message: Message; me: string }) {
         if (piece.mention) {
           const mine = piece.mention.user_id === me && !piece.mention.workspace_id
           return (
-            <span key={i} className={cn('rounded bg-secondary px-0.5 font-medium', mine && 'bg-amber-500/25')}>
+            <span key={i} className={cn('rounded bg-accent-soft px-0.5 font-medium text-link', mine && 'bg-attention-soft text-attention')}>
               {piece.text}
             </span>
           )
@@ -186,7 +216,7 @@ function EditForm({
 /** A message that is not in the room yet. */
 export function OutgoingItem({ conversation, item }: { conversation: Conversation; item: Outgoing }) {
   return (
-    <li className="mt-2 px-6 py-1">
+    <li className="mt-2 py-1 pr-6 pl-[72px]">
       <p className={cn('text-sm break-words whitespace-pre-wrap', !item.error && 'text-muted-foreground')}>{item.body}</p>
       {item.error ? (
         <div className="flex flex-wrap items-center gap-2">

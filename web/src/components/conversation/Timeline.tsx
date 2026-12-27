@@ -1,10 +1,13 @@
+import { useQuery } from '@tanstack/react-query'
 import { Fragment, useEffect, useRef, type ReactNode } from 'react'
 
 import { useAuth } from '@/auth/context'
 import { MessageItem, OutgoingItem } from '@/components/conversation/MessageItem'
 import { Button } from '@/components/ui/button'
-import type { Message } from '@/lib/api'
+import { fetchEveryMember, type Message } from '@/lib/api'
+import { firstName } from '@/lib/agents'
 import type { Conversation, ConversationState } from '@/lib/conversation'
+import { nameOf, roomKeys } from '@/lib/rooms'
 
 const NEAR = 40 // pixels from the end that still count as being there
 const PAUSE = 5 * 60_000 // after it, a message says again who wrote it
@@ -30,7 +33,9 @@ export function Timeline({
   label,
   empty,
   onEnd,
+  toAgent,
   children,
+  start,
 }: {
   conversation: Conversation
   state: ConversationState
@@ -40,8 +45,12 @@ export function Timeline({
   empty: string
   /** Hears whether the last message is in view. */
   onEnd?: (end: boolean) => void
+  /** Everything the caller says here reaches an agent, so their last message says what became of it. */
+  toAgent?: boolean
   /** Goes before the messages. */
   children?: ReactNode
+  /** Goes before the messages once the first one is loaded. */
+  start?: ReactNode
 }) {
   const me = useAuth().me?.user.id ?? ''
   const box = useRef<HTMLDivElement>(null)
@@ -55,6 +64,18 @@ export function Timeline({
 
   const ready = stretch?.status === 'ready'
   const messages = ready ? state.messages.filter((m) => m.thread_id === thread && m.seq >= stretch.from) : []
+  const members = useQuery({
+    queryKey: roomKeys.everyMember(conversation.room),
+    queryFn: () => fetchEveryMember(conversation.room),
+  })
+  const ownerOf = (m: Message) => {
+    const owner = members.data?.find((p) => p.kind === 'person' && p.user_id === m.author.user_id)
+    return owner && firstName(nameOf(owner))
+  }
+  const lastMine = [...messages]
+    .reverse()
+    .find((m) => m.author.kind === 'person' && m.author.user_id === me && !m.deleted_at)
+  const tracked = lastMine && (toAgent || lastMine.mentions.some((x) => x.workspace_id)) ? lastMine.id : undefined
 
   return (
     // Reversed, so that the browser keeps the end in view as messages arrive
@@ -64,7 +85,7 @@ export function Timeline({
       className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto"
       onScroll={(e) => onEnd?.(Math.abs(e.currentTarget.scrollTop) < NEAR)}
     >
-      <div className="mb-auto pb-4">
+      <div className="mx-auto mb-auto w-full max-w-[868px] pb-4">
         {children}
         {(!stretch || stretch.status === 'loading') && (
           <p role="status" className="px-6 py-4 text-muted-foreground">
@@ -96,6 +117,7 @@ export function Timeline({
             </Button>
           </div>
         )}
+        {ready && !stretch.more && start}
         {ready && messages.length === 0 && outbox.length === 0 && (
           <p className="px-6 py-4 text-muted-foreground">{empty}</p>
         )}
@@ -119,6 +141,8 @@ export function Timeline({
                   follows={!newDay && follows(m, previous)}
                   inThread={!!thread}
                   canPost={canPost}
+                  owner={m.author.kind === 'agent' ? ownerOf(m) : undefined}
+                  receipts={m.id === tracked}
                 />
               </Fragment>
             )

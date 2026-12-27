@@ -1,17 +1,20 @@
-import { Bot, Settings2, X } from 'lucide-react'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { Settings2, X } from 'lucide-react'
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
+import { AgentBadge, Avatar } from '@/components/Avatar'
 import { ContextLink } from '@/components/context/ContextLink'
 import { Composer } from '@/components/conversation/Composer'
 import { MessageItem } from '@/components/conversation/MessageItem'
 import { Timeline } from '@/components/conversation/Timeline'
 import { Button } from '@/components/ui/button'
-import type { Room } from '@/lib/api'
+import type { Room, RoomMember } from '@/lib/api'
+import { agentStatus, ago, firstName, hintFor, presenceOf, type Hint, type Status } from '@/lib/agents'
 import type { Conversation, ConversationState } from '@/lib/conversation'
 import { Permission } from '@/lib/permissions'
-import { handlesOf, hasAgent, nameOf, othersIn, ownerIn, pathOf, titleOf } from '@/lib/rooms'
+import { handlesOf, nameOf, othersIn, ownerIn, pathOf, titleOf } from '@/lib/rooms'
+import { useSubject, type Subject } from '@/lib/subject'
 import { cn } from '@/lib/utils'
 import { useLive } from '@/live/context'
 
@@ -32,6 +35,7 @@ export function ConversationView({ room }: { room: Room }) {
   const thread = params.get('thread')
   const canPost = can(Permission.MessageSend) && room.actions.includes('post')
   const title = room.kind === 'dm' ? titleOf(room) : `#${room.slug}`
+  const subject = useSubject(room)
 
   useEffect(() => {
     conversation.start(room.role)
@@ -45,7 +49,7 @@ export function ConversationView({ room }: { room: Room }) {
   return (
     <div className="flex h-full">
       <section aria-label="Conversation" className={cn('flex min-w-0 flex-1 flex-col', thread && 'hidden lg:flex')}>
-        <Header room={room} />
+        <Header room={room} subject={subject} />
         <Timeline
           conversation={conversation}
           state={state}
@@ -53,9 +57,11 @@ export function ConversationView({ room }: { room: Room }) {
           label="Messages"
           empty="Nobody has said anything yet."
           onEnd={setAtEnd}
+          toAgent={subject.kind === 'agent'}
+          start={<Intro room={room} subject={subject} />}
         />
         {canPost ? (
-          <Composer conversation={conversation} label={`Message ${title}`} />
+          <Composer conversation={conversation} label={`Message ${title}`} hint={<ComposerHint subject={subject} />} />
         ) : (
           <p className="border-t p-4 text-sm text-muted-foreground">You can read this conversation, but not write in it.</p>
         )}
@@ -65,26 +71,29 @@ export function ConversationView({ room }: { room: Room }) {
   )
 }
 
-function Header({ room }: { room: Room }) {
-  const dm = room.kind === 'dm'
-  const reader = dm ? ownerIn(room) : undefined
+function Header({ room, subject }: { room: Room; subject: Subject }) {
+  const status = statusOf(room, subject)
   return (
-    <header className="flex items-center justify-between gap-4 border-b px-6 py-3">
-      <div className="min-w-0">
-        <div className="flex items-center gap-2">
-          {dm && hasAgent(room) && (
-            <Bot className="size-5 shrink-0 text-muted-foreground" aria-label="Agent" role="img" />
+    <header className="flex min-h-[60px] shrink-0 items-center gap-3 border-b px-4 py-2 sm:px-6">
+      <Lead subject={subject} size={32} />
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <h1 className="truncate text-base font-semibold">
+{titleOf(room)}
+          </h1>
+          {subject.kind === 'agent' && (
+            <AgentBadge user={subject.member.user_id} owner={subject.owner} mine={subject.mine} />
           )}
-          <h1 className="truncate text-lg font-semibold">{titleOf(room)}</h1>
-          <span className="truncate text-muted-foreground">
-            {dm ? handlesOf(room) : `#${room.slug}`}
-          </span>
         </div>
-        {room.topic && <p className="truncate text-sm text-muted-foreground">{room.topic}</p>}
-        {reader && (
-          <p className="text-sm text-muted-foreground">
-            {nameOf(reader.owner)}, {othersIn(room).length > 1 ? `the owner of ${nameOf(reader.agent)}` : 'its owner'}, can
-            read this too.
+        {status && (
+          <p
+            className={cn(
+              'truncate text-[13px] text-muted-foreground',
+              status.tone === 'online' && 'text-online',
+              status.tone === 'attention' && 'text-attention',
+            )}
+          >
+            {status.text}
           </p>
         )}
       </div>
@@ -100,6 +109,116 @@ function Header({ room }: { room: Room }) {
         </div>
       )}
     </header>
+  )
+}
+
+function Lead({ subject, size }: { subject: Subject; size: number }) {
+  if (subject.kind === 'person') {
+    return <Avatar user={subject.member.user_id} name={nameOf(subject.member)} size={size} />
+  }
+  if (subject.kind === 'agent') {
+    return (
+      <Avatar
+        user={subject.member.user_id}
+        name={nameOf(subject.member)}
+        kind="agent"
+        size={size}
+        presence={subject.agent && presenceOf(subject.agent)}
+      />
+    )
+  }
+  return null
+}
+
+/** The line under the conversation's name. */
+function statusOf(room: Room, subject: Subject): Status | undefined {
+  if (room.kind === 'room') {
+    const people = `${room.people} ${room.people === 1 ? 'person' : 'people'}`
+    const agents = `${room.agents} ${room.agents === 1 ? 'agent' : 'agents'}`
+    return { text: [`#${room.slug}`, room.topic, people, agents].filter(Boolean).join(' · ') }
+  }
+  if (subject.kind === 'person') {
+    return subject.person && { text: `Seen ${ago(subject.person.last_seen_at)}` }
+  }
+  if (subject.kind === 'agent') {
+    return subject.agent ? agentStatus(subject.agent, subject.owner) : { text: `@${subject.member.handle}` }
+  }
+  return { text: handlesOf(room) }
+}
+
+/** What the conversation is and who reads it, before its first message. */
+function Intro({ room, subject }: { room: Room; subject: Subject }) {
+  const me = useAuth().me?.user.id ?? ''
+  let title: ReactNode = titleOf(room)
+  let about: ReactNode
+  let readers: RoomMember[] = []
+  const reader = room.kind === 'dm' ? ownerIn(room) : undefined
+  if (room.kind === 'room') {
+    title = `#${room.slug}`
+    about = room.topic || `The start of #${room.slug}.`
+  } else if (subject.kind === 'person') {
+    about = `A direct message between you and ${firstName(nameOf(subject.member))}.`
+  } else if (subject.kind === 'agent') {
+    const what = subject.agent?.description.trim()
+    const lead = what ? `${what.replace(/\.$/, '')}. ` : ''
+    about = subject.mine ? (
+      `${lead}What you write here reaches its inbox; if it is connected, it wakes up.`
+    ) : (
+      <>
+        {lead}This conversation is between you and {subject.owner}’s agent; <b className="font-semibold text-foreground">{subject.owner} reads it too</b>.
+      </>
+    )
+  } else if (subject.kind === 'group') {
+    readers = subject.members
+    const mine = subject.members.filter((m) => m.kind === 'agent' && m.user_id === me)
+    const people = subject.members.filter((m) => m.kind === 'person')
+    if (reader) {
+      about = `${nameOf(reader.owner)}, ${othersIn(room).length > 1 ? `the owner of ${nameOf(reader.agent)}` : 'its owner'}, can read this too.`
+    } else if (mine.length === 1 && people.length === 1 && subject.members.length === 2) {
+      about = `${nameOf(people[0])} writes here to ${nameOf(mine[0])}, your agent. You read it because the agent is yours.`
+    } else {
+      about = 'A direct message.'
+    }
+  }
+  return (
+    <div className="mx-6 mb-3 border-b pt-8 pb-5">
+      {room.kind === 'room' ? <Avatar user="" name="" kind="room" size={56} /> : <Lead subject={subject} size={56} />}
+      <h2 className="mt-3.5 mb-1.5 flex flex-wrap items-center gap-2.5 text-2xl font-semibold">
+        {title}
+        {subject.kind === 'agent' && (
+          <AgentBadge user={subject.member.user_id} owner={subject.owner} mine={subject.mine} />
+        )}
+      </h2>
+      <p className="max-w-[560px] text-muted-foreground">{about}</p>
+      {readers.length > 0 && (
+        <ul aria-label="Who is here" className="mt-3.5 flex flex-wrap gap-2">
+          {readers.map((m) => (
+            <li key={m.id} className="inline-flex h-7 items-center gap-1.5 rounded-full bg-hover pr-2.5 pl-1 text-[13px]">
+              <Avatar user={m.user_id} name={nameOf(m)} kind={m.kind} size={22} />
+              {nameOf(m)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+const HINT_DOT: Record<Hint['tone'], string> = {
+  paused: 'bg-paused',
+  faint: 'bg-faint',
+  attention: 'bg-attention-dot',
+  online: 'bg-online',
+}
+
+function ComposerHint({ subject }: { subject: Subject }) {
+  const hint = subject.kind === 'agent' && subject.agent && hintFor(subject.agent, subject.owner)
+  if (!hint) return null
+  return (
+    <p className="mx-1 mb-2 flex items-center gap-2 text-[13px] text-muted-foreground">
+      <i aria-hidden className={cn('size-2 shrink-0 rounded-full', HINT_DOT[hint.tone])} />
+      {hint.text}
+    </p>
   )
 }
 

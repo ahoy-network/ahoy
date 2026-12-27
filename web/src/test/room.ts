@@ -1,4 +1,4 @@
-import type { Message, MessagePage } from '@/lib/api'
+import type { Message, MessagePage, Receipt } from '@/lib/api'
 import { json } from '@/test/utils'
 
 export function makeMessage(seq: number, overrides: Partial<Message> = {}): Message {
@@ -29,6 +29,8 @@ export class FakeRoom {
   /** Set to lose the answer of the next message sent, which does arrive. */
   loseAnswer = false
   pageSize = 50
+  /** What became of each message in the agents' inboxes, by message id. */
+  receipts: Record<string, Receipt[]> = {}
   readonly requests: string[] = []
 
   /** Someone else, by default, says something. */
@@ -57,7 +59,8 @@ export class FakeRoom {
       return new Response(null, { status: 204 })
     }
     if (method === 'POST') return this.post(body as { body: string; thread_id?: string; client_key: string })
-    const id = rest.split('/')[1]
+    const [, id, more] = rest.split('/')
+    if (more === 'receipts') return json({ items: this.receipts[id!] ?? [] })
     if (method === 'PATCH') {
       const edited = { ...(body as { body: string }), edited_at: '2026-01-02T12:30:00Z' }
       return json(this.change(id!, edited))

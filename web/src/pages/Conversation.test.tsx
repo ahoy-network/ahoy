@@ -118,7 +118,7 @@ describe('conversation', () => {
     talk.say('hello there')
     renderApp('/rooms/r-1')
     const input = await box()
-    expect(await shown('hello there')).toHaveTextContent('Bob@bob')
+    expect(await shown('hello there')).toHaveTextContent('Bob @bob')
     await waitFor(() => expect(talk.read).toBe(1))
 
     await userEvent.type(input, 'line one{Shift>}{Enter}{/Shift}line two{Enter}')
@@ -297,7 +297,8 @@ describe('direct messages', () => {
     const { sent } = serve({ room: dm('r-1', bob) })
     renderApp('/team')
     await userEvent.click(await screen.findByRole('button', { name: 'Message Bob' }))
-    expect(await screen.findByRole('heading', { name: 'Bob' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Bob' })).toBeInTheDocument()
+    expect(screen.getByText('A direct message between you and Bob.')).toBeInTheDocument()
     expect(sent.find((s) => s.key === 'POST /api/v1/dms')?.body).toEqual({ user_id: 'u-2' })
     expect(screen.queryByRole('link', { name: 'Details' })).not.toBeInTheDocument()
   })
@@ -305,16 +306,17 @@ describe('direct messages', () => {
   it('say that the owner of an agent reads them too', async () => {
     serve({ room: dm('r-1', bob, bot) })
     renderApp('/dms/r-1')
-    expect(await screen.findByRole('heading', { name: 'Laptop' })).toBeInTheDocument()
-    expect(screen.getByText('Bob, its owner, can read this too.')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Laptop' })).toBeInTheDocument()
+    expect(await screen.findByText(/This conversation is between you and Bob’s agent/)).toHaveTextContent('Bob reads it too.')
   })
 
   it('of an agent of mine say who it talks to', async () => {
     const mine: RoomMember = { ...ann, id: 'm-4', kind: 'agent', workspace_id: 'w-1', handle: 'ann/desk', name: 'Desk' }
     serve({ room: dm('r-1', bob, mine), dms: [dm('r-1', bob, mine), dm('r-2', mine), dm('r-3', bob, mine, bot)] })
     renderApp('/dms/r-1')
-    expect(await screen.findByRole('heading', { name: 'Bob, Desk' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Bob, Desk' })).toBeInTheDocument()
     expect(screen.queryByText(/can read this too/)).not.toBeInTheDocument()
+    expect(screen.getByText('Bob writes here to Desk, your agent. You read it because the agent is yours.')).toBeInTheDocument()
     const dms = await screen.findByRole('region', { name: 'Direct messages' })
     expect(await within(dms).findByRole('link', { name: 'Bob, Desk' })).toHaveAttribute('href', '/dms/r-1')
     expect(within(dms).getByRole('link', { name: 'Desk, Laptop' })).toHaveAttribute('href', '/dms/r-3')
@@ -342,7 +344,7 @@ describe('direct messages', () => {
     const mine: RoomMember = { ...ann, id: 'm-4', kind: 'agent', workspace_id: 'w-1', handle: 'ann/desk', name: 'Desk' }
     serve({ room: dm('r-1', bob, mine, bot) })
     renderApp('/dms/r-1')
-    expect(await screen.findByRole('heading', { name: 'Desk, Laptop' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Desk, Laptop' })).toBeInTheDocument()
     expect(screen.getByText('Bob, the owner of Laptop, can read this too.')).toBeInTheDocument()
   })
 
@@ -360,5 +362,49 @@ describe('direct messages', () => {
     renderApp('/team')
     expect(await screen.findByRole('list', { name: 'People' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Message Bob' })).not.toBeInTheDocument()
+  })
+})
+
+describe('with an agent', () => {
+  const online = { online: true, last_seen_at: new Date().toISOString(), via: 'machine' as const, tool: 'claude-code' }
+  const fromMe = { author: { kind: 'person' as const, user_id: 'u-1', handle: 'ann', name: 'Ann' } }
+  const laptop = { workspace_id: 'w-2', handle: 'bob/laptop', name: 'Laptop' }
+
+  it('say whether it is there, and what will become of what is written', async () => {
+    serve({ room: dm('r-1', bob, bot), agents: [agent({ session: online, needs_approval: true })] })
+    renderApp('/dms/r-1')
+    const header = await screen.findByRole('banner')
+    expect(await within(header).findByText('Online · claude-code · Bob decides what reaches it')).toBeInTheDocument()
+    expect(within(header).getByText('Bob’s agent')).toBeInTheDocument()
+    expect(screen.getByText('Bob decides whether this reaches it.')).toBeInTheDocument()
+  })
+
+  it('say when it will not wake', async () => {
+    serve({ room: dm('r-1', bob, bot), agents: [agent({ paused: true })] })
+    renderApp('/dms/r-1')
+    expect(await screen.findByText('Paused: it gets this, but won’t wake until Bob resumes it.')).toBeInTheDocument()
+  })
+
+  it('tell the author what became of their last message', async () => {
+    const { talk } = serve({ room: dm('r-1', bob, bot), agents: [agent({})] })
+    const first = talk.say('first', fromMe)
+    const last = talk.say('can you deploy?', fromMe)
+    talk.receipts[first.id] = [{ agent: laptop, state: 'acked' }]
+    talk.receipts[last.id] = [{ agent: laptop, state: 'waiting' }]
+    renderApp('/dms/r-1')
+    await screen.findByRole('textbox', { name: 'Message Laptop' })
+    const row = await shown('can you deploy?')
+    expect(await within(row).findByText('Waiting for Bob’s permission')).toBeInTheDocument()
+    expect(within(await shown('first')).queryByRole('list', { name: 'What became of it' })).not.toBeInTheDocument()
+  })
+
+  it('in a room, tell only about messages that mention one', async () => {
+    const { talk } = serve()
+    const plain = talk.say('hello all', fromMe)
+    talk.receipts[plain.id] = [{ agent: laptop, state: 'queued' }]
+    renderApp('/rooms/r-1')
+    await box()
+    await shown('hello all')
+    expect(talk.requests.some((r) => r.endsWith('/receipts'))).toBe(false)
   })
 })

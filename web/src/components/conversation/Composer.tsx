@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Bot, SendHorizontal } from 'lucide-react'
-import { useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 
 import { useAuth } from '@/auth/context'
@@ -18,10 +18,13 @@ export function Composer({
   conversation,
   thread,
   label,
+  hint,
 }: {
   conversation: Conversation
   thread?: string
   label: string
+  /** What will become of what is written, said before it is sent. */
+  hint?: ReactNode
 }) {
   const { me } = useAuth()
   const { room, drafts } = conversation
@@ -89,7 +92,7 @@ export function Composer({
 
   return (
     <form
-      className="relative border-t p-4"
+      className="relative mx-auto w-full max-w-[868px] px-6 pt-1 pb-4"
       onSubmit={(e) => {
         e.preventDefault()
         send()
@@ -100,7 +103,7 @@ export function Composer({
           id={listId}
           role="listbox"
           aria-label="People and agents to mention"
-          className="absolute inset-x-4 bottom-full z-10 mb-1 rounded-md border bg-card py-1 text-sm shadow-md"
+          className="absolute inset-x-6 bottom-full z-10 mb-1 rounded-md border bg-card py-1 text-sm shadow-md"
         >
           {options.map((m, i) => (
             <li
@@ -122,7 +125,8 @@ export function Composer({
           ))}
         </ul>
       )}
-      <div className="flex items-end gap-2">
+      {hint}
+      <div className="flex items-end gap-2 rounded-xl border bg-raised p-2 pl-3 shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30">
         <textarea
           ref={input}
           rows={1}
@@ -131,7 +135,7 @@ export function Composer({
           aria-autocomplete="list"
           aria-controls={active && listId}
           aria-activedescendant={active && `${listId}-${options.indexOf(active)}`}
-          className="field-sizing-content max-h-60 min-h-9 min-w-0 flex-1 resize-none rounded-md border border-input bg-transparent px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="field-sizing-content max-h-60 min-h-9 min-w-0 flex-1 resize-none bg-transparent py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline-none"
           value={text}
           onChange={(e) => write(e.target.value, e.target.selectionStart)}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
