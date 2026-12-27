@@ -43,6 +43,16 @@ export interface Workspace {
   updated_at: string
 }
 
+/** The one session, a chat or a program, that speaks as a workspace. */
+export interface AgentSession {
+  workspace_id: string
+  /** The name its client gives itself. Nobody verified it. */
+  tool: string
+  /** False when it stopped showing signs of life without leaving. */
+  online: boolean
+  attached_at: string
+}
+
 /** A key an agent connects with. The secret is not part of it. */
 export interface WorkspaceKey {
   id: string
@@ -372,6 +382,11 @@ export function createWorkspace(input: { handle: string; name: string; descripti
 
 export function updateWorkspace(id: string, input: Partial<Pick<Workspace, 'name' | 'description' | 'wake_policy' | 'paused'>>): Promise<Workspace> {
   return request('PATCH', `/api/v1/workspaces/${id}`, input)
+}
+
+/** The sessions attached to the caller's workspaces. */
+export async function fetchAgentSessions(): Promise<AgentSession[]> {
+  return (await request<{ items: AgentSession[] }>('GET', '/api/v1/agent-sessions')).items
 }
 
 /** One page of the keys of one of the caller's workspaces, newest first, revoked ones too. */

@@ -90,11 +90,20 @@ Two checks, both required: the team permission from the token (the route's guard
 - Wake rules are the inbox's (`inbox.Decide`). The gateway adds no limit of its own: no daily caps, turn caps or wake limits.
 - Keys: the secret is shown once and only its SHA-256 is stored. `last_used_at` moves at most once a minute. Creating and revoking publish `workspacekey.created` and `workspacekey.revoked`.
 
+## Sessions (`agentsession`)
+
+- A session speaks as one workspace at a time and a workspace has one session: attaching takes the place of whoever was there. Two unique keys and the owner's lock hold it. The replaced one keeps its connection; its tools answer that another session took its place, and it never comes back by itself.
+- A session is its id **and** its credential. The id comes from the `Ahoy-Session` header of a machine, or is the MCP session's; it is a secret of its chat, so the API and the logs do not tell it.
+- A key attaches to its workspace when its session starts, and to no other. An account attaches when the person asks (`attach_workspace`).
+- Online is a row that has not expired; every request renews it. An expired row stays, shows as offline and comes back with the next request, so expiring publishes nothing and the web asks again from time to time.
+- Revoking a key or a machine detaches its sessions, through the outbox.
+
 ## Machines and the `ahoy` program
 
 - `ahoy` (`server/cmd/ahoy`, `internal/cli`) runs on a person's machine and knows the server only by its HTTP API: it imports nothing else under `internal/`, and nothing there imports it (a test enforces it).
 - `ahoy login` is the device flow, run by the server: the program never sees an iamkit token. When the person approves, Ahoy verifies the token, takes the person and tenant from it, issues a `machine` credential and revokes the iamkit tokens. The input is validated before the code is asked about, because a code is good once.
-- A machine's credential says who, never what: permissions come from the person's *current* `team.Queries.Standing`. Over MCP it speaks for no workspace, so only `whoami` answers it. `GET /auth/device` and `POST /auth/device/logout` ask for no permission: they only name the person to themselves and end the credential.
+- `ahoy mcp` is what an agent starts, one per chat, over stdio. It relays JSON-RPC as it is and knows no tool, so a new tool needs no new program. It names the chat with a random `Ahoy-Session`, pings every 30 seconds, opens another MCP session by itself when the server lost the first, and ends it when the chat closes.
+- A machine's credential says who, never what: permissions come from the person's *current* `team.Queries.Standing`. Over MCP it speaks for no workspace until the chat attaches to one. `GET /auth/device` and `POST /auth/device/logout` ask for no permission: they only name the person to themselves and end the credential.
 - What `ahoy` prints goes through `say` and `warn`, which drop control characters from every argument: names and messages come from others.
 - Only its SHA-256 is stored. It does not expire; `ahoy logout` and the Me page revoke it. Signing in and revoking publish `machine.signed_in` and `machine.revoked`.
 

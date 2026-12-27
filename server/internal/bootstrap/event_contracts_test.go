@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/auth"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/event"
@@ -64,6 +65,13 @@ func eventSamples() []event.Event {
 		ID:     must(identity.ParseMachineID("dddddddd-dddd-4ddd-8ddd-dddddddddddd")),
 		Tenant: tenant, User: user, Name: "macbook", CreatedAt: at,
 	}
+	chat := agentsession.Session{
+		Ref: agentsession.Ref{
+			ID:         must(identity.ParseAgentSessionID("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")),
+			Credential: agentsession.Credential{Machine: macbook.ID},
+		},
+		Tenant: tenant, Workspace: ws, Owner: user, Tool: "claude-code", AttachedAt: at, ExpiresAt: at,
+	}
 	said := message.Message{
 		ID:     must(identity.ParseMessageID("88888888-8888-4888-8888-888888888888")),
 		Tenant: tenant, Room: launch.ID, Seq: 4, Rev: 9,
@@ -104,6 +112,9 @@ func eventSamples() []event.Event {
 		workspacekey.NewRevoked(laptopKey, at),
 		machine.NewSignedIn(macbook),
 		machine.NewRevoked(macbook, at),
+		agentsession.NewAttached(chat),
+		agentsession.NewDetached(chat, agentsession.ReasonReplaced, at),
+		agentsession.NewReturned(chat, at),
 		room.NewCreated(launch, user),
 		room.NewUpdated(launch, user, []string{"topic"}),
 		room.NewDeleted(launch, user, []string{invitation.TeamInvitation}, at),

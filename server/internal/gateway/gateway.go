@@ -1,28 +1,26 @@
 // Package gateway is the Gateway domain: what an agent does in Ahoy once it
-// connects. With a workspace key it speaks as that workspace, for its owner,
-// and never beyond what the owner may do now. With its owner's account it only
-// learns who that is and which workspaces they have.
+// connects. It speaks as the workspace its session is attached to, for its
+// owner, and never beyond what the owner may do now. A session opened with a
+// workspace key takes that workspace by itself; one opened with its owner's
+// account takes the one it is told to, among the owner's.
 package gateway
 
 import (
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
-	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
-	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
 )
 
-// Agent is who is calling. Everything but Tool comes from the key; no call
-// takes an author or a tenant from anywhere else.
+// Agent is who is calling. Everything but Tool comes from the credential and
+// from the workspace its session is attached to; no call takes an author or a
+// tenant from anywhere else.
 type Agent struct {
-	Key       identity.WorkspaceKeyID
-	KeyName   string
 	Tenant    identity.TenantID
 	Workspace identity.WorkspaceID
 	Owner     identity.UserID
@@ -30,34 +28,14 @@ type Agent struct {
 	Tool string
 }
 
-// AgentOf returns the agent a key speaks for.
-func AgentOf(a workspacekey.Access, tool string) Agent {
-	return Agent{Key: a.Key, KeyName: a.Name, Tenant: a.Tenant, Workspace: a.Workspace, Owner: a.Owner, Tool: tool}
-}
-
 // Participant is the agent in a room.
 func (a Agent) Participant() room.Participant {
 	return room.Participant{User: a.Owner, Workspace: a.Workspace}
 }
 
-// Account is a person signed in on a machine. It speaks for no workspace, so
-// it is not an agent.
-type Account struct {
-	Machine     identity.MachineID
-	MachineName string
-	Tenant      identity.TenantID
-	User        identity.UserID
-}
-
-// AccountOf returns the account the credential of a machine speaks for.
-func AccountOf(a machine.Access) Account {
-	return Account{Machine: a.Machine, MachineName: a.Name, Tenant: a.Tenant, User: a.User}
-}
-
-// AccountIdentity answers whose account it is and which workspaces they have.
+// AccountIdentity answers whose session it is and which workspaces it may take.
 type AccountIdentity struct {
 	Person      person.Person
-	Machine     string
 	Workspaces  query.Paginated[workspace.Workspace]
 	Permissions []permission.Permission
 }
@@ -66,7 +44,6 @@ type AccountIdentity struct {
 type Identity struct {
 	Workspace workspace.Workspace
 	Owner     person.Person
-	Key       string
 	// Permissions are the owner's at this moment, which bound the agent's.
 	Permissions []permission.Permission
 }

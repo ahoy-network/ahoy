@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useAuth } from '@/auth/context'
 import { connect } from '@/live/connection'
 import { LiveContext, type LiveState } from '@/live/context'
+import { agentSessionsKey } from '@/lib/agentSessions'
 import { coalesce } from '@/lib/coalesce'
 import { contextKeys, type ContextDraft } from '@/lib/context'
 import { Conversation } from '@/lib/conversation'
@@ -19,6 +20,7 @@ class Hub {
   private readonly refreshUnread: () => void
   private readonly refreshInbox: () => void
   private readonly refreshContext: () => void
+  private readonly refreshAgents: () => void
 
   constructor(client: QueryClient) {
     this.client = client
@@ -26,6 +28,7 @@ class Hub {
     this.refreshUnread = coalesce(() => client.invalidateQueries({ queryKey: unreadKey }))
     this.refreshInbox = coalesce(() => client.invalidateQueries({ queryKey: inboxKeys.all }))
     this.refreshContext = coalesce(() => client.invalidateQueries({ queryKey: contextKeys.all }))
+    this.refreshAgents = coalesce(() => client.invalidateQueries({ queryKey: agentSessionsKey }))
   }
 
   readonly conversation = (room: string): Conversation => {
@@ -44,6 +47,7 @@ class Hub {
         this.refreshUnread()
         this.refreshInbox()
         this.refreshContext()
+        this.refreshAgents()
         for (const c of this.conversations.values()) c.hear()
       },
       rooms: () => {
@@ -54,6 +58,7 @@ class Hub {
       },
       inbox: this.refreshInbox,
       context: this.refreshContext,
+      agents: this.refreshAgents,
       messages: (room, rev) => {
         this.refreshUnread()
         this.conversations.get(room)?.hear(rev)

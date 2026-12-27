@@ -16,6 +16,8 @@ export interface LiveEvents {
   inbox: () => void
   /** The context of a room, or of an agent of the caller, changed. */
   context: () => void
+  /** Which agents of the caller are connected changed. */
+  agents: () => void
   /** Whether updates have stopped arriving for a while. */
   lost: (lost: boolean) => void
   /** The server answered, but did not open the stream. */
@@ -66,6 +68,7 @@ export function connect(on: LiveEvents): () => void {
     listen('rooms', () => on.rooms())
     listen('inbox', () => on.inbox())
     listen('context', () => on.context())
+    listen('agents', () => on.agents())
     listen('messages', (data) => {
       const { room_id, rev } = JSON.parse(data) as { room_id: string; rev: number }
       on.messages(room_id, rev)

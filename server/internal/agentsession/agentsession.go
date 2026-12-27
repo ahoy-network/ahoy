@@ -1,0 +1,107 @@
+// Package agentsession is the AgentSessions domain: which open session of an
+// agent speaks as each workspace. A workspace has one at most and a session is
+// in one at most, so attaching another takes the place of the first.
+package agentsession
+
+import (
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+)
+
+const (
+	// machineLease is how long a session of a machine counts as alive after its
+	// last sign of life. The ahoy program gives one every 30 seconds.
+	machineLease = 90 * time.Second
+	// keyLease is the same for a session opened with a workspace key, whose
+	// client says nothing while it is idle.
+	keyLease = 30 * time.Minute
+)
+
+// Credential is what a session was opened with: a machine or a workspace key.
+type Credential struct {
+	Machine identity.MachineID
+	Key     identity.WorkspaceKeyID
+}
+
+// Ref names a session. The id alone names nothing: it goes with the credential
+// that opened it.
+type Ref struct {
+	ID         identity.AgentSessionID
+	Credential Credential
+}
+
+// Validate checks that the session has an id and exactly one credential.
+func (r Ref) Validate() error {
+	if r.ID.IsZero() {
+		return errx.Validation("the session has no id")
+	}
+	if r.Credential.Machine.IsZero() == r.Credential.Key.IsZero() {
+		return errx.Validation("a session is opened with either a machine or a key")
+	}
+	return nil
+}
+
+// Lease is how long the session counts as alive after a sign of life.
+func (r Ref) Lease() time.Duration {
+	if r.Credential.Key.IsZero() {
+		return machineLease
+	}
+	return keyLease
+}
+
+// Session is an open session attached to a workspace.
+type Session struct {
+	Ref
+	Tenant     identity.TenantID
+	Workspace  identity.WorkspaceID
+	Owner      identity.UserID
+	Tool       string // what the client calls itself; nobody verifies it
+	AttachedAt time.Time
+	ExpiresAt  time.Time
+}
+
+// Online reports whether the session is known to be alive. One that is not
+// stays attached: it is back as soon as it says something.
+func (s Session) Online(now time.Time) bool { return now.Before(s.ExpiresAt) }
+
+// Presence is a session as its owner sees it.
+type Presence struct {
+	Session
+	Online bool
+}
+
+// Attach is the input to put a session in a workspace.
+type Attach struct {
+	Ref       Ref
+	Workspace identity.WorkspaceID
+	Tool      string
+}
+
+// Validate checks the input.
+func (a Attach) Validate() error {
+	if a.Workspace.IsZero() {
+		return errx.Validation("say which workspace")
+	}
+	return a.Ref.Validate()
+}
+
+// Attachment is the result of attaching.
+type Attachment struct {
+	Session Session
+	// Replaced says another session was in the workspace and no longer is.
+	Replaced bool
+}
+
+// Reason is why a session left its workspace.
+type Reason string
+
+// Reasons.
+const (
+	ReasonAsked    Reason = "asked"    // it was told to leave
+	ReasonClosed   Reason = "closed"   // it ended
+	ReasonReplaced Reason = "replaced" // another one took the workspace
+	ReasonMoved    Reason = "moved"    // it went to another workspace
+	ReasonRevoked  Reason = "revoked"  // its credential no longer works
+)

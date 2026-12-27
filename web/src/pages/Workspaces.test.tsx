@@ -78,6 +78,35 @@ describe('workspaces page', () => {
     expect(patch?.[1]?.body).toBe('{"paused":true}')
   })
 
+  it('says which agents are connected, and with what', async () => {
+    const named = (id: string, name: string) => ({ ...laptop, id, name, handle: id })
+    const session = (workspace_id: string, tool: string, online: boolean) => ({ workspace_id, tool, online, attached_at: laptop.created_at })
+    mockFetch({
+      'GET /api/v1/me': json(writer),
+      'GET /api/v1/workspaces?offset=0': page(named('w-1', 'Backend'), named('w-2', 'Silent'), named('w-3', 'Never')),
+      'GET /api/v1/agent-sessions': json({ items: [session('w-1', 'claude-code', true), session('w-2', 'codex', false)] }),
+    })
+    renderApp('/workspaces')
+    const list = await screen.findByRole('list', { name: 'Workspaces' })
+    expect(await within(list).findByText('Online · claude-code')).toBeInTheDocument()
+    const [backend, silent, never] = within(list).getAllByRole('listitem')
+    expect(backend).toHaveTextContent('Online · claude-code')
+    expect(silent).toHaveTextContent('Offline')
+    expect(never).toHaveTextContent('Offline')
+  })
+
+  it('does not call an agent offline when it could not ask', async () => {
+    const { calls } = mockFetch({
+      'GET /api/v1/me': json(writer),
+      'GET /api/v1/workspaces?offset=0': page(laptop),
+      'GET /api/v1/agent-sessions': json({ error: { code: 'INTERNAL', message: 'no' } }, 500),
+    })
+    renderApp('/workspaces')
+    expect(await screen.findByText('Laptop')).toBeInTheDocument()
+    expect(calls).toContain('GET /api/v1/agent-sessions')
+    expect(screen.queryByText('Offline')).not.toBeInTheDocument()
+  })
+
   it('is read-only without the write permission', async () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()), 'GET /api/v1/workspaces?offset=0': page(laptop) })
     renderApp('/workspaces')

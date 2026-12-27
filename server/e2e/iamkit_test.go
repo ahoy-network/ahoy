@@ -661,6 +661,52 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 	if raw, _ := json.Marshal(who.StructuredContent); !strings.Contains(string(raw), `"handle":"e2e"`) || !strings.Contains(string(raw), `"machine":"e2e machine"`) {
 		t.Fatalf("whoami with the account: %s", raw)
 	}
+
+	// ── A chat attaches to the workspace and shows as online ───────────
+	fromAgent, toProgram := io.Pipe()
+	fromProgram, toAgent := io.Pipe()
+	relay := cli.New(toAgent, io.Discard)
+	relay.Dir, relay.In = program.Dir, fromAgent
+	ended := make(chan int, 1)
+	go func() { ended <- relay.Run(ctx, []string{"mcp"}) }()
+	chat, err := mcp.NewClient(&mcp.Implementation{Name: "e2e-chat", Version: "1"}, nil).Connect(ctx, &mcp.IOTransport{Reader: fromProgram, Writer: toProgram}, nil)
+	if err != nil {
+		t.Fatalf("connect through ahoy mcp: %v", err)
+	}
+	inChat := func(name string, args any) string {
+		t.Helper()
+		res, err := chat.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		raw, _ := json.Marshal(res)
+		if res.IsError {
+			t.Fatalf("%s: %s", name, raw)
+		}
+		return string(raw)
+	}
+	present := func() string {
+		t.Helper()
+		raw, _ := io.ReadAll(ahoy("GET", "/api/v1/agent-sessions", nil, "", session).Body)
+		return string(raw)
+	}
+	inChat("attach_workspace", map[string]any{"handle": "e2e"})
+	if got := present(); !strings.Contains(got, `"tool":"e2e-chat","online":true`) {
+		t.Fatalf("attached: %s", got)
+	}
+	if got := inChat("send_message", map[string]any{"room_id": room.ID, "body": "from the chat"}); !strings.Contains(got, `owner/e2e`) {
+		t.Fatalf("sent from the chat: %s", got)
+	}
+	if err := chat.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if code := <-ended; code != 0 {
+		t.Fatalf("ahoy mcp: %d", code)
+	}
+	if got := present(); !strings.Contains(got, `"items":[]`) {
+		t.Fatalf("after closing the chat: %s", got)
+	}
+
 	runs("logout")
 	if _, err := account.CallTool(ctx, &mcp.CallToolParams{Name: "whoami"}); err == nil {
 		t.Fatal("a machine that signed out still served a call")

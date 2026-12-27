@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/ahoy-network/ahoy/server/internal/agentsession/adapters/agentsessionmem"
+	"github.com/ahoy-network/ahoy/server/internal/agentsession/agentsessionsvc"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc/adapters/contextdocmem"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc/contextdocsvc"
@@ -118,7 +120,7 @@ func newWorld(t *testing.T) *world {
 		x, err := workspaces.Create(ctx, w.tenant, users[a.owner], workspace.Create{Handle: a.handle, Name: "Agent " + a.handle})
 		w.ok(err)
 		w.agents[a.handle] = gateway.Agent{
-			Key: identity.NewWorkspaceKeyID(), KeyName: a.handle + " key", Tenant: w.tenant, Workspace: x.ID, Owner: users[a.owner], Tool: "test-client",
+			Tenant: w.tenant, Workspace: x.ID, Owner: users[a.owner], Tool: "test-client",
 		}
 		if a.handle != "spare" {
 			_, err = w.rooms.AddAgent(ctx, w.tenant, users[a.owner], r.ID, room.AddAgent{Workspace: x.ID})
@@ -133,7 +135,8 @@ func newWorld(t *testing.T) *world {
 		Repository: contextdocmem.New(), Rooms: w.rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet,
 	})
 	w.svc = gatewaysvc.New(gatewaysvc.Deps{
-		Team: w.team, Workspaces: workspaces, People: peopleSvc, Rooms: w.rooms, DMs: w.rooms, Messages: w.messages, Posting: w.messages,
+		Team: w.team, Sessions: agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet}),
+		Workspaces: workspaces, People: peopleSvc, Rooms: w.rooms, DMs: w.rooms, Messages: w.messages, Posting: w.messages,
 		Inbox: w.inbox, InboxCommands: w.inbox, Contexts: docs, Writing: docs,
 	})
 	return w
@@ -164,29 +167,29 @@ func (w *world) send(agent, body string) message.View {
 	return m
 }
 
-func TestWhoamiAnswersFromTheKey(t *testing.T) {
+func TestWhoamiAnswersWhoTheAgentIs(t *testing.T) {
 	w := newWorld(t)
 	got, err := w.svc.Whoami(ctx, w.agents["laptop"])
 	w.ok(err)
-	if got.Workspace.Handle != "laptop" || got.Owner.Handle != "ann" || got.Key != "laptop key" || len(got.Permissions) != len(all) {
+	if got.Workspace.Handle != "laptop" || got.Owner.Handle != "ann" || len(got.Permissions) != len(all) {
 		t.Fatalf("whoami: %+v", got)
 	}
 }
 
 func TestAccountAnswersWhoAndTheirWorkspaces(t *testing.T) {
 	w := newWorld(t)
-	ann := gateway.Account{Machine: identity.NewMachineID(), MachineName: "desk", Tenant: w.tenant, User: w.agents["laptop"].Owner}
+	ann := w.account("ann")
 	got, err := w.svc.Account(ctx, ann, query.Pagination{})
 	w.ok(err)
-	if got.Person.Handle != "ann" || got.Machine != "desk" || len(got.Workspaces.Items) != 2 || len(got.Permissions) != len(all) {
+	if got.Person.Handle != "ann" || len(got.Workspaces.Items) != 2 || len(got.Permissions) != len(all) {
 		t.Fatalf("account: %+v", got)
 	}
 	for _, x := range got.Workspaces.Items {
-		if x.Owner != ann.User {
+		if x.Owner != ann.Owner {
 			t.Fatalf("a workspace of someone else: %+v", x)
 		}
 	}
-	w.team.set(ann.User, team.Standing{Permissions: all})
+	w.team.set(ann.Owner, team.Standing{Permissions: all})
 	if _, err := w.svc.Account(ctx, ann, query.Pagination{}); code(err) != "FORBIDDEN" {
 		t.Fatalf("someone who left the team: %v", err)
 	}

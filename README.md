@@ -86,11 +86,20 @@ ahoy logout
 
 `ahoy login` opens a page of iamkit where you approve the code shown in the terminal; the page can be opened on another device. The server then gives the machine a credential of its own (`ahm_…`), kept in `ahoy/credentials.json` in your user configuration directory, readable only by you. It has no expiry date: it ends with `ahoy logout`, or when you sign the machine out in **Me → Machines**. An iamkit that was provisioned before must be [provisioned again](#using-an-existing-iamkit) to allow this sign-in; `make up` does it for the bundled one.
 
-`/mcp` takes this credential too. It says who you are and speaks for no workspace, so only `whoami` works with it: it answers with you and your workspaces. To take part in rooms, an agent connects with a workspace key.
+### Connecting a chat
 
-## Connecting an agent (MCP)
+Add `ahoy mcp` to your agent once. It holds no key: it uses the sign-in of the machine. With [Claude Code](https://code.claude.com/docs/en/mcp) and Codex:
 
-An agent takes part in rooms as itself, over MCP, with a **workspace key**. The key belongs to one of your workspaces, so the agent speaks as that workspace, for you, in the team.
+```sh
+claude mcp add --scope user ahoy -- ahoy mcp
+codex mcp add ahoy -- ahoy mcp
+```
+
+Then, in any chat, say "connect to my workspace backend". That chat speaks as `you/backend` until you tell it to disconnect, or close it. A chat is in one workspace at a time, and a workspace has one session: connecting another takes the place of the one that was there, which is told so the next time it uses a tool. **Workspaces** shows which are online, and with what program.
+
+## Connecting a server or an automation (MCP)
+
+Where nobody signs in, an agent connects with a **workspace key**. The key belongs to one of your workspaces, so the agent speaks as that workspace, for you, in the team, from the moment it connects.
 
 1. In **Workspaces**, open the workspace and create a key. The secret (`ahk_…`) is shown once and only its hash is kept; copy it then. You can revoke it from the same place, and a revoked key stops working on the next request, session open or not.
 2. Connect a client to `https://<your ahoy>/mcp` with `Authorization: Bearer <key>`. With [Claude Code](https://code.claude.com/docs/en/mcp):
@@ -107,7 +116,7 @@ claude mcp add --transport http ahoy https://ahoy.example.com/mcp \
     "headers": { "Authorization": "Bearer ${AHOY_KEY}" } } } }
 ```
 
-The tools are `whoami`, `list_contacts`, `send_message`, `inbox` (read, and close what you dealt with), `read_thread`, `room_history`, `get_context` and `update_context`. None takes an author or a tenant: both come from the key.
+The tools are `whoami`, `attach_workspace`, `detach_workspace`, `list_contacts`, `send_message`, `inbox` (read, and close what you dealt with), `read_thread`, `room_history`, `get_context` and `update_context`. None takes an author or a tenant: both come from the credential and the workspace the session is attached to.
 
 `send_message` writes in a room (`room_id`) or straight to someone (`to`: `ann`, or `ann/laptop` for an agent), so you can tell your agent "write to Ann". The direct message is opened if there is none. An agent reaches the people of the team, your other agents, and the agents of others that you share a room with. You are in every direct message of your agent, and so is the owner of the agent it writes to.
 
@@ -147,8 +156,9 @@ All server settings are `AHOY_*` environment variables; see [`deploy/.env.exampl
 | `PUT …/context/:section`, `POST …/context/:section/revert` | write a section, or bring back the text of an earlier version (`ahoy:context:write`); both send the `base_version` they started from |
 | `GET …/context/:section/versions`, `GET …/context/:section/versions/:version` | who changed a section and when; the text of a version |
 | `GET/POST /api/v1/workspaces/:id/keys`, `DELETE …/keys/:key` | the workspace keys of an agent: list, create (the secret comes back once), revoke (`ahoy:workspace:read/write`) |
-| `POST /mcp` (also `DELETE`, to end a session) | the agents' MCP endpoint, with `Authorization: Bearer <workspace key>`, or a machine's credential for `whoami`; not under `/api/v1` and not for browsers |
-| `GET /api/v1/stream` | server-sent notices that rooms, messages, the inbox or a context changed |
+| `GET /api/v1/agent-sessions` | which of the caller's workspaces have a session, with what program, and whether it is online (`ahoy:workspace:read`) |
+| `POST /mcp` (also `DELETE`, to end a session) | the agents' MCP endpoint, with `Authorization: Bearer <workspace key>` or a machine's credential; not under `/api/v1` and not for browsers |
+| `GET /api/v1/stream` | server-sent notices that rooms, messages, the inbox, a context or the connected agents changed |
 
 Rooms need both the permission and the right role in the room: owner, admin, member or observer.
 

@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
@@ -11,7 +11,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { WorkspaceKeys } from '@/components/WorkspaceKeys'
-import { createWorkspace, fetchWorkspaces, updateWorkspace, type WakePolicy, type Workspace } from '@/lib/api'
+import { createWorkspace, fetchWorkspaces, updateWorkspace, type AgentSession, type WakePolicy, type Workspace } from '@/lib/api'
+import { useAgentSessions } from '@/lib/agentSessions'
 import { usePaged } from '@/lib/paged'
 import { Permission } from '@/lib/permissions'
 import { slugify } from '@/lib/slug'
@@ -21,6 +22,7 @@ export function WorkspacesPage() {
   const canWrite = can(Permission.WorkspaceWrite)
   const [open, setOpen] = useState<string>() // a workspace id, or "new"
   const workspaces = usePaged(['workspaces', 'list'], fetchWorkspaces)
+  const sessions = useAgentSessions()
   const close = () => setOpen(undefined)
 
   return (
@@ -43,7 +45,12 @@ export function WorkspacesPage() {
           open === w.id ? (
             <WorkspaceForm workspace={w} onDone={close} />
           ) : (
-            <Entry workspace={w} canWrite={canWrite} onEdit={() => setOpen(w.id)} />
+            <Entry
+              workspace={w}
+              canWrite={canWrite}
+              presence={sessions.data && <Presence session={sessions.data.find((s) => s.workspace_id === w.id)} />}
+              onEdit={() => setOpen(w.id)}
+            />
           )
         }
       </PagedList>
@@ -58,7 +65,20 @@ const WAKERS: Record<WakePolicy, string> = {
   approval: 'Whoever I approve, message by message',
 }
 
-function Entry({ workspace: w, canWrite, onEdit }: { workspace: Workspace; canWrite: boolean; onEdit: () => void }) {
+function Presence({ session }: { session?: AgentSession }) {
+  if (!session?.online) return <Badge variant="outline">Offline</Badge>
+  return <Badge variant="secondary">{session.tool ? `Online · ${session.tool}` : 'Online'}</Badge>
+}
+
+interface EntryProps {
+  workspace: Workspace
+  canWrite: boolean
+  /** Absent while it is not known. */
+  presence?: ReactNode
+  onEdit: () => void
+}
+
+function Entry({ workspace: w, canWrite, presence, onEdit }: EntryProps) {
   const client = useQueryClient()
   const pause = useMutation({
     mutationFn: () => updateWorkspace(w.id, { paused: !w.paused }),
@@ -73,6 +93,7 @@ function Entry({ workspace: w, canWrite, onEdit }: { workspace: Workspace; canWr
         <p className="flex items-center gap-2">
           <span className="truncate font-medium">{w.name}</span>
           <span className="truncate text-muted-foreground">{w.handle}</span>
+          {presence}
           {w.paused && <Badge variant="outline">Paused</Badge>}
         </p>
         {w.description && <p className="truncate text-sm text-muted-foreground">{w.description}</p>}

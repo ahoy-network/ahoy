@@ -1,0 +1,220 @@
+// Package agentsessionsvc implements agentsession.Commands and
+// agentsession.Queries.
+package agentsessionsvc
+
+import (
+	"context"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/agentsession"
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/event"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/txn"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
+)
+
+// renewEvery is how often a sign of life is written down at most.
+const renewEvery = 15 * time.Second
+
+// Deps are what the service needs.
+type Deps struct {
+	Repository agentsession.Repository
+	Workspaces workspace.Queries
+	Tx         txn.Runner
+	Events     event.Publisher
+}
+
+// Service orchestrates the use cases of attached sessions.
+type Service struct {
+	repo       agentsession.Repository
+	workspaces workspace.Queries
+	tx         txn.Runner
+	events     event.Publisher
+	now        func() time.Time
+}
+
+var (
+	_ agentsession.Commands = (*Service)(nil)
+	_ agentsession.Queries  = (*Service)(nil)
+)
+
+// New builds the service.
+func New(d Deps) *Service {
+	return &Service{
+		repo: d.Repository, workspaces: d.Workspaces, tx: d.Tx, events: d.Events,
+		now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
+	}
+}
+
+// WithClock replaces the clock (tests).
+func (s *Service) WithClock(now func() time.Time) *Service { s.now = now; return s }
+
+// Attach puts a session in a workspace of the owner.
+func (s *Service) Attach(ctx context.Context, tenant identity.TenantID, owner identity.UserID, input agentsession.Attach) (agentsession.Attachment, error) {
+	if err := input.Validate(); err != nil {
+		return agentsession.Attachment{}, err
+	}
+	if _, err := s.workspaces.Get(ctx, tenant, owner, input.Workspace); err != nil {
+		return agentsession.Attachment{}, err
+	}
+	var out agentsession.Attachment
+	err := s.tx.Do(ctx, func(ctx context.Context) error {
+		if err := s.repo.Lock(ctx, tenant, owner); err != nil {
+			return err
+		}
+		there, err := s.repo.List(ctx, tenant, owner)
+		if err != nil {
+			return err
+		}
+		now := s.now()
+		out = agentsession.Attachment{Session: agentsession.Session{
+			Ref: input.Ref, Tenant: tenant, Workspace: input.Workspace, Owner: owner, Tool: input.Tool,
+			AttachedAt: now, ExpiresAt: now.Add(input.Ref.Lease()),
+		}}
+		for _, x := range there {
+			mine, here := x.Ref == input.Ref, x.Workspace == input.Workspace
+			switch {
+			case mine && here:
+				out.Session = x
+				return s.renew(ctx, &out.Session, now)
+			case mine:
+				err = s.remove(ctx, x, agentsession.ReasonMoved, now)
+			case here:
+				out.Replaced = true
+				err = s.remove(ctx, x, agentsession.ReasonReplaced, now)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		if err := s.repo.Add(ctx, out.Session); err != nil {
+			return err
+		}
+		return s.events.Publish(ctx, agentsession.NewAttached(out.Session))
+	})
+	if err != nil {
+		return agentsession.Attachment{}, err
+	}
+	return out, nil
+}
+
+func (s *Service) remove(ctx context.Context, x agentsession.Session, reason agentsession.Reason, at time.Time) error {
+	if err := s.repo.Remove(ctx, x); err != nil {
+		return err
+	}
+	return s.events.Publish(ctx, agentsession.NewDetached(x, reason, at))
+}
+
+// renew notes a sign of life, and says so when the session was given up for
+// dead. The caller holds the lock.
+func (s *Service) renew(ctx context.Context, x *agentsession.Session, now time.Time) error {
+	returned := !x.Online(now)
+	x.ExpiresAt = now.Add(x.Lease())
+	if err := s.repo.Renew(ctx, x.Tenant, x.Ref, x.ExpiresAt); err != nil {
+		return err
+	}
+	if !returned {
+		return nil
+	}
+	return s.events.Publish(ctx, agentsession.NewReturned(*x, now))
+}
+
+// Active returns the workspace a session speaks as, and keeps it alive.
+func (s *Service) Active(ctx context.Context, tenant identity.TenantID, ref agentsession.Ref) (agentsession.Session, error) {
+	if err := ref.Validate(); err != nil {
+		return agentsession.Session{}, err
+	}
+	x, err := s.repo.Find(ctx, tenant, ref)
+	if err != nil {
+		return agentsession.Session{}, err
+	}
+	now := s.now()
+	if x.ExpiresAt.Sub(now) > ref.Lease()-renewEvery {
+		return x, nil
+	}
+	if x.Online(now) {
+		x.ExpiresAt = now.Add(ref.Lease())
+		return x, s.repo.Renew(ctx, tenant, ref, x.ExpiresAt)
+	}
+	err = s.held(ctx, tenant, ref, func(ctx context.Context, held agentsession.Session) error {
+		x = held
+		return s.renew(ctx, &x, now)
+	})
+	if err != nil {
+		return agentsession.Session{}, err
+	}
+	return x, nil
+}
+
+// held runs fn with the session as it is under the lock of its owner.
+func (s *Service) held(ctx context.Context, tenant identity.TenantID, ref agentsession.Ref, fn func(context.Context, agentsession.Session) error) error {
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		x, err := s.repo.Find(ctx, tenant, ref)
+		if err != nil {
+			return err
+		}
+		if err := s.repo.Lock(ctx, tenant, x.Owner); err != nil {
+			return err
+		}
+		if x, err = s.repo.Find(ctx, tenant, ref); err != nil {
+			return err
+		}
+		return fn(ctx, x)
+	})
+}
+
+// Detach takes a session out of its workspace.
+func (s *Service) Detach(ctx context.Context, tenant identity.TenantID, ref agentsession.Ref, reason agentsession.Reason) (agentsession.Session, error) {
+	if err := ref.Validate(); err != nil {
+		return agentsession.Session{}, err
+	}
+	var out agentsession.Session
+	err := s.held(ctx, tenant, ref, func(ctx context.Context, x agentsession.Session) error {
+		out = x
+		return s.remove(ctx, x, reason, s.now())
+	})
+	if err != nil {
+		return agentsession.Session{}, err
+	}
+	return out, nil
+}
+
+// EndCredential takes out the sessions of a revoked credential.
+func (s *Service) EndCredential(ctx context.Context, tenant identity.TenantID, owner identity.UserID, credential agentsession.Credential) error {
+	if credential == (agentsession.Credential{}) {
+		return errx.Validation("say which credential")
+	}
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		if err := s.repo.Lock(ctx, tenant, owner); err != nil {
+			return err
+		}
+		there, err := s.repo.List(ctx, tenant, owner)
+		if err != nil {
+			return err
+		}
+		for _, x := range there {
+			if x.Credential != credential {
+				continue
+			}
+			if err := s.remove(ctx, x, agentsession.ReasonRevoked, s.now()); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// List returns the owner's attached sessions and whether each is alive.
+func (s *Service) List(ctx context.Context, tenant identity.TenantID, owner identity.UserID) ([]agentsession.Presence, error) {
+	there, err := s.repo.List(ctx, tenant, owner)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	out := make([]agentsession.Presence, len(there))
+	for i, x := range there {
+		out[i] = agentsession.Presence{Session: x, Online: x.Online(now)}
+	}
+	return out, nil
+}

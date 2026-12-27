@@ -4,6 +4,7 @@ package gatewaymodule
 import (
 	"log/slog"
 
+	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/gateway"
 	"github.com/ahoy-network/ahoy/server/internal/gateway/adapters/gatewaymcp"
@@ -21,6 +22,7 @@ import (
 // Deps are the ports of the domains the gateway speaks through.
 type Deps struct {
 	Team          team.Queries
+	Sessions      agentsession.Commands
 	Keys          workspacekey.Commands
 	Machines      machine.Commands
 	Workspaces    workspace.Queries
@@ -46,7 +48,7 @@ type Module struct {
 // New wires the module.
 func New(d Deps) Module {
 	svc := gatewaysvc.New(gatewaysvc.Deps{
-		Team: d.Team, Workspaces: d.Workspaces, People: d.People, Rooms: d.Rooms, DMs: d.DMs, Messages: d.Messages, Posting: d.Posting,
+		Team: d.Team, Sessions: d.Sessions, Workspaces: d.Workspaces, People: d.People, Rooms: d.Rooms, DMs: d.DMs, Messages: d.Messages, Posting: d.Posting,
 		Inbox: d.Inbox, InboxCommands: d.InboxCommands, Contexts: d.Contexts, Writing: d.Writing,
 	})
 	return Module{

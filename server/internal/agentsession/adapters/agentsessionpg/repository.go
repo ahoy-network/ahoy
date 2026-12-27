@@ -1,0 +1,97 @@
+// Package agentsessionpg is the Postgres adapter of agentsession.Repository.
+package agentsessionpg
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/agentsession"
+	"github.com/ahoy-network/ahoy/server/internal/database"
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Repository stores sessions in the agent_sessions table.
+type Repository struct{ pool *pgxpool.Pool }
+
+var _ agentsession.Repository = (*Repository)(nil)
+
+// New returns a Repository over pool.
+func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
+
+const (
+	columns = `tenant_id, workspace_id, owner_id, session_id, machine_id, key_id, tool, attached_at, expires_at`
+	// isRef takes the tenant, the session, the machine and the key.
+	isRef = `tenant_id = $1 AND session_id = $2 AND machine_id IS NOT DISTINCT FROM $3 AND key_id IS NOT DISTINCT FROM $4`
+)
+
+func scan(row pgx.CollectableRow) (agentsession.Session, error) {
+	var s agentsession.Session
+	err := row.Scan(&s.Tenant, &s.Workspace, &s.Owner, &s.ID, &s.Credential.Machine, &s.Credential.Key, &s.Tool, &s.AttachedAt, &s.ExpiresAt)
+	return s, err
+}
+
+// Lock implements agentsession.Repository. The lock belongs to no row, because
+// the owner may have no session yet.
+func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, owner identity.UserID) error {
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+		"agentsession:"+tenant.String()+":"+owner.String())
+	return errx.Wrap(err, "lock agent sessions", errx.TypeInternal)
+}
+
+// Find implements agentsession.Repository.
+func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, ref agentsession.Ref) (agentsession.Session, error) {
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM agent_sessions WHERE `+isRef,
+		tenant, ref.ID, ref.Credential.Machine, ref.Credential.Key)
+	if err != nil {
+		return agentsession.Session{}, errx.Wrap(err, "find agent session", errx.TypeInternal)
+	}
+	s, err := pgx.CollectExactlyOneRow(rows, scan)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return agentsession.Session{}, errx.NotFound("this session is in no workspace")
+	}
+	return s, errx.Wrap(err, "find agent session", errx.TypeInternal)
+}
+
+// List implements agentsession.Repository.
+func (r *Repository) List(ctx context.Context, tenant identity.TenantID, owner identity.UserID) ([]agentsession.Session, error) {
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM agent_sessions
+		WHERE tenant_id = $1 AND owner_id = $2 ORDER BY attached_at DESC, workspace_id`, tenant, owner)
+	if err != nil {
+		return nil, errx.Wrap(err, "list agent sessions", errx.TypeInternal)
+	}
+	out, err := pgx.CollectRows(rows, scan)
+	return out, errx.Wrap(err, "list agent sessions", errx.TypeInternal)
+}
+
+// Add implements agentsession.Repository.
+func (r *Repository) Add(ctx context.Context, s agentsession.Session) error {
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO agent_sessions (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		s.Tenant, s.Workspace, s.Owner, s.ID, s.Credential.Machine, s.Credential.Key, s.Tool, s.AttachedAt, s.ExpiresAt)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return errx.Conflict("the workspace or the session is taken")
+	}
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" { // deleted meanwhile
+		return errx.NotFound("workspace not found")
+	}
+	return errx.Wrap(err, "insert agent session", errx.TypeInternal)
+}
+
+// Remove implements agentsession.Repository.
+func (r *Repository) Remove(ctx context.Context, s agentsession.Session) error {
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `DELETE FROM agent_sessions WHERE `+isRef,
+		s.Tenant, s.ID, s.Credential.Machine, s.Credential.Key)
+	return errx.Wrap(err, "delete agent session", errx.TypeInternal)
+}
+
+// Renew implements agentsession.Repository.
+func (r *Repository) Renew(ctx context.Context, tenant identity.TenantID, ref agentsession.Ref, until time.Time) error {
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE agent_sessions SET expires_at = $5 WHERE `+isRef+` AND expires_at < $5`,
+		tenant, ref.ID, ref.Credential.Machine, ref.Credential.Key, until)
+	return errx.Wrap(err, "renew agent session", errx.TypeInternal)
+}

@@ -114,6 +114,9 @@ func write(w *bufio.Writer, s live.Signals) {
 	if s.Context {
 		event(w, "context", struct{}{})
 	}
+	if s.Agents {
+		event(w, "agents", struct{}{})
+	}
 	for room, rev := range s.Messages {
 		event(w, "messages", Messages{RoomID: room.String(), Rev: rev})
 	}

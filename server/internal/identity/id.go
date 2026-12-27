@@ -116,6 +116,7 @@ type (
 	invitationTag   struct{}
 	workspaceKeyTag struct{}
 	machineTag      struct{}
+	agentSessionTag struct{}
 )
 
 func tagName[T any]() string {
@@ -147,6 +148,8 @@ func tagName[T any]() string {
 		return "workspace_key_id"
 	case machineTag:
 		return "machine_id"
+	case agentSessionTag:
+		return "agent_session_id"
 	default:
 		return "id"
 	}
@@ -157,6 +160,9 @@ type WorkspaceKeyID = ID[workspaceKeyTag]
 
 // MachineID identifies a computer a person signed in from.
 type MachineID = ID[machineTag]
+
+// AgentSessionID identifies an open session of an agent, such as a chat.
+type AgentSessionID = ID[agentSessionTag]
 
 // TenantID identifies a tenant. Core runs single-tenant; cloud supplies many.
 type TenantID = ID[tenantTag]
@@ -216,6 +222,8 @@ func NewWorkspaceKeyID() WorkspaceKeyID                      { return NewID[work
 func ParseWorkspaceKeyID(raw string) (WorkspaceKeyID, error) { return ParseID[workspaceKeyTag](raw) }
 func NewMachineID() MachineID                                { return NewID[machineTag]() }
 func ParseMachineID(raw string) (MachineID, error)           { return ParseID[machineTag](raw) }
+func NewAgentSessionID() AgentSessionID                      { return NewID[agentSessionTag]() }
+func ParseAgentSessionID(raw string) (AgentSessionID, error) { return ParseID[agentSessionTag](raw) }
 func NewInboxItemID() InboxItemID                            { return NewID[inboxItemTag]() }
 func ParseInboxItemID(raw string) (InboxItemID, error)       { return ParseID[inboxItemTag](raw) }
 func NewInvitationID() InvitationID                          { return NewID[invitationTag]() }

@@ -1,0 +1,161 @@
+// Package agentsessiontest holds the Repository contract suite run against
+// every adapter (in-memory and Postgres), so they cannot drift apart.
+package agentsessiontest
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/agentsession"
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+)
+
+// Workspace is one the adapter must know before the suite uses it.
+type Workspace struct {
+	Tenant identity.TenantID
+	Owner  identity.UserID
+	ID     identity.WorkspaceID
+}
+
+func code(err error) errx.Type {
+	var e *errx.Error
+	if errx.As(err, &e) {
+		return e.Type
+	}
+	return ""
+}
+
+// RunRepositoryContract exercises an agentsession.Repository. newRepo must
+// return an empty repository each call.
+func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces []Workspace) agentsession.Repository) {
+	ctx := context.Background()
+	tenantA, tenantB := identity.NewTenantID(), identity.NewTenantID()
+	ann, bob := identity.NewUserID(), identity.NewUserID()
+	backend := Workspace{Tenant: tenantA, Owner: ann, ID: identity.NewWorkspaceID()}
+	laptop := Workspace{Tenant: tenantA, Owner: ann, ID: identity.NewWorkspaceID()}
+	server := Workspace{Tenant: tenantA, Owner: bob, ID: identity.NewWorkspaceID()}
+	abroad := Workspace{Tenant: tenantB, Owner: ann, ID: identity.NewWorkspaceID()}
+	t0 := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	setup := func(t *testing.T) agentsession.Repository {
+		return newRepo(t, []Workspace{backend, laptop, server, abroad})
+	}
+	onMachine := func() agentsession.Ref {
+		return agentsession.Ref{ID: identity.NewAgentSessionID(), Credential: agentsession.Credential{Machine: identity.NewMachineID()}}
+	}
+	onKey := func() agentsession.Ref {
+		return agentsession.Ref{ID: identity.NewAgentSessionID(), Credential: agentsession.Credential{Key: identity.NewWorkspaceKeyID()}}
+	}
+	in := func(w Workspace, ref agentsession.Ref, at time.Time) agentsession.Session {
+		return agentsession.Session{
+			Ref: ref, Tenant: w.Tenant, Workspace: w.ID, Owner: w.Owner, Tool: "claude-code", AttachedAt: at, ExpiresAt: at.Add(time.Minute),
+		}
+	}
+	add := func(t *testing.T, r agentsession.Repository, s agentsession.Session) agentsession.Session {
+		t.Helper()
+		if err := r.Add(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	same := func(t *testing.T, got, want agentsession.Session) {
+		t.Helper()
+		if !got.AttachedAt.Equal(want.AttachedAt) || !got.ExpiresAt.Equal(want.ExpiresAt) {
+			t.Fatalf("times: got %+v, want %+v", got, want)
+		}
+		got.AttachedAt, got.ExpiresAt = want.AttachedAt, want.ExpiresAt
+		if got != want {
+			t.Fatalf("got %+v, want %+v", got, want)
+		}
+	}
+
+	t.Run("finds what was added, by machine and by key", func(t *testing.T) {
+		r := setup(t)
+		for _, want := range []agentsession.Session{add(t, r, in(backend, onMachine(), t0)), add(t, r, in(laptop, onKey(), t0))} {
+			got, err := r.Find(ctx, tenantA, want.Ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			same(t, got, want)
+		}
+	})
+
+	t.Run("the id is nothing without its credential and tenant", func(t *testing.T) {
+		r := setup(t)
+		s := add(t, r, in(backend, onMachine(), t0))
+		other := onMachine()
+		other.ID = s.ID
+		key := onKey()
+		key.ID = s.ID
+		for name, ref := range map[string]agentsession.Ref{"another machine": other, "a key": key} {
+			if _, err := r.Find(ctx, tenantA, ref); code(err) != errx.TypeNotFound {
+				t.Fatalf("%s found it: %v", name, err)
+			}
+			if err := r.Renew(ctx, tenantA, ref, t0.Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			stranger := s
+			stranger.Ref = ref
+			if err := r.Remove(ctx, stranger); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := r.Find(ctx, tenantB, s.Ref); code(err) != errx.TypeNotFound {
+			t.Fatalf("another tenant found it: %v", err)
+		}
+		got, err := r.Find(ctx, tenantA, s.Ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		same(t, got, s)
+	})
+
+	t.Run("one per workspace and one workspace per session", func(t *testing.T) {
+		r := setup(t)
+		s := add(t, r, in(backend, onMachine(), t0))
+		if err := r.Add(ctx, in(backend, onMachine(), t0)); code(err) != errx.TypeConflict {
+			t.Fatalf("two sessions in a workspace: %v", err)
+		}
+		if err := r.Add(ctx, in(laptop, s.Ref, t0)); code(err) != errx.TypeConflict {
+			t.Fatalf("a session in two workspaces: %v", err)
+		}
+		if err := r.Remove(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Remove(ctx, s); err != nil {
+			t.Fatalf("removing it again: %v", err)
+		}
+		add(t, r, in(laptop, s.Ref, t0))
+	})
+
+	t.Run("lists the owner's, the latest first", func(t *testing.T) {
+		r := setup(t)
+		first := add(t, r, in(backend, onMachine(), t0))
+		second := add(t, r, in(laptop, onMachine(), t0.Add(time.Second)))
+		add(t, r, in(server, onMachine(), t0))
+		add(t, r, in(abroad, onMachine(), t0))
+		got, err := r.List(ctx, tenantA, ann)
+		if err != nil || len(got) != 2 {
+			t.Fatalf("list: %+v %v", got, err)
+		}
+		same(t, got[0], second)
+		same(t, got[1], first)
+	})
+
+	t.Run("the expiry only moves forward", func(t *testing.T) {
+		r := setup(t)
+		s := add(t, r, in(backend, onMachine(), t0))
+		later := t0.Add(time.Hour)
+		for _, until := range []time.Time{later, t0} {
+			if err := r.Renew(ctx, tenantA, s.Ref, until); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := r.Find(ctx, tenantA, s.Ref)
+		if err != nil || !got.ExpiresAt.Equal(later) {
+			t.Fatalf("expiry: %+v %v", got, err)
+		}
+	})
+}

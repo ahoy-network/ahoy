@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/gateway"
@@ -24,6 +25,7 @@ import (
 // Deps are the ports of the other domains the gateway speaks through.
 type Deps struct {
 	Team          team.Queries
+	Sessions      agentsession.Commands
 	Workspaces    workspace.Queries
 	People        person.Queries
 	Rooms         room.Queries
@@ -39,6 +41,7 @@ type Deps struct {
 // Service orchestrates what an agent does.
 type Service struct {
 	team          team.Queries
+	sessions      agentsession.Commands
 	workspaces    workspace.Queries
 	people        person.Queries
 	rooms         room.Queries
@@ -59,7 +62,7 @@ var (
 // New builds the service.
 func New(d Deps) *Service {
 	return &Service{
-		team: d.Team, workspaces: d.Workspaces, people: d.People, rooms: d.Rooms, dms: d.DMs, messages: d.Messages,
+		team: d.Team, sessions: d.Sessions, workspaces: d.Workspaces, people: d.People, rooms: d.Rooms, dms: d.DMs, messages: d.Messages,
 		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, contexts: d.Contexts, writing: d.Writing,
 	}
 }
@@ -86,21 +89,37 @@ func (s *Service) require(ctx context.Context, a gateway.Agent, p permission.Per
 	return err
 }
 
-// Account returns the person behind an account and their workspaces.
-func (s *Service) Account(ctx context.Context, a gateway.Account, page query.Pagination) (gateway.AccountIdentity, error) {
-	st, err := s.standing(ctx, a.Tenant, a.User, permission.WorkspaceRead)
+// Account returns the person behind a session and the workspaces it may take.
+func (s *Service) Account(ctx context.Context, c gateway.Connection, page query.Pagination) (gateway.AccountIdentity, error) {
+	st, err := s.standing(ctx, c.Tenant, c.Owner, permission.WorkspaceRead)
 	if err != nil {
 		return gateway.AccountIdentity{}, err
 	}
-	who, err := s.people.Get(ctx, a.Tenant, a.User)
+	who, err := s.people.Get(ctx, c.Tenant, c.Owner)
 	if err != nil {
 		return gateway.AccountIdentity{}, err
 	}
-	workspaces, err := s.workspaces.List(ctx, a.Tenant, a.User, page)
+	workspaces, err := s.reachable(ctx, c, page)
 	if err != nil {
 		return gateway.AccountIdentity{}, err
 	}
-	return gateway.AccountIdentity{Person: who, Machine: a.MachineName, Workspaces: workspaces, Permissions: st.Permissions}, nil
+	return gateway.AccountIdentity{Person: who, Workspaces: workspaces, Permissions: st.Permissions}, nil
+}
+
+// reachable returns the owner's workspaces the session may take: with a key,
+// the key's and no other.
+func (s *Service) reachable(ctx context.Context, c gateway.Connection, page query.Pagination) (query.Paginated[workspace.Workspace], error) {
+	if c.IsAccount() {
+		return s.workspaces.List(ctx, c.Tenant, c.Owner, page)
+	}
+	w, err := s.workspaces.Get(ctx, c.Tenant, c.Owner, c.Only)
+	if err != nil {
+		return query.Paginated[workspace.Workspace]{}, err
+	}
+	page = page.Normalize()
+	return query.Paginated[workspace.Workspace]{
+		Items: []workspace.Workspace{w}, Page: query.Page{Total: 1, Limit: page.Limit, Offset: page.Offset},
+	}, nil
 }
 
 // Whoami returns the agent's workspace, its owner and what the owner may do now.
@@ -117,7 +136,7 @@ func (s *Service) Whoami(ctx context.Context, a gateway.Agent) (gateway.Identity
 	if err != nil {
 		return gateway.Identity{}, err
 	}
-	return gateway.Identity{Workspace: w, Owner: owner, Key: a.KeyName, Permissions: st.Permissions}, nil
+	return gateway.Identity{Workspace: w, Owner: owner, Permissions: st.Permissions}, nil
 }
 
 func (s *Service) workspace(ctx context.Context, a gateway.Agent) (workspace.Workspace, error) {

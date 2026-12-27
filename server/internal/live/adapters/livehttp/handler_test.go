@@ -112,6 +112,8 @@ func TestStream(t *testing.T) {
 	r.until(lines, "event: rooms")
 	r.svc.Deliver(t.Context(), live.Notice{Tenant: r.tenant, Topic: live.TopicInbox})
 	r.until(lines, "event: inbox")
+	r.svc.Deliver(t.Context(), live.Notice{Tenant: r.tenant, Topic: live.TopicAgents})
+	r.until(lines, "event: agents")
 	r.svc.Deliver(t.Context(), live.Notice{Tenant: r.tenant, Topic: live.TopicContext, Room: in})
 	r.until(lines, "event: context")
 	r.until(lines, "event: alive")

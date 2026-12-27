@@ -17,10 +17,16 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// Inputs. None names an author, an owner, a workspace, a tenant or a tool:
-// who calls is what the key says, and an architecture test keeps it so.
+// Inputs. None names an author, an owner, a workspace, a tenant or a tool: who
+// calls is what the credential and its session say, and an architecture test
+// keeps it so. attach_workspace is what changes the session, and only to a
+// workspace of the same owner.
 
 type noInput struct{}
+
+type attachInput struct {
+	Handle string `json:"handle" jsonschema:"the handle of one of your owner's workspaces, from whoami"`
+}
 
 type pageInput struct {
 	Limit  int `json:"limit,omitempty" jsonschema:"how many to return; the server caps it"`
@@ -74,12 +80,21 @@ type who struct {
 }
 
 type whoamiOutput struct {
-	Workspace   *workspaceOut  `json:"workspace,omitempty" jsonschema:"the workspace you speak as; missing when you connected with your owner's account"`
+	Workspace   *workspaceOut  `json:"workspace,omitempty" jsonschema:"the workspace you speak as; missing when this session is in none"`
 	Owner       who            `json:"owner"`
 	Key         string         `json:"key,omitempty" jsonschema:"the workspace key you connected with"`
 	Machine     string         `json:"machine,omitempty" jsonschema:"the machine your owner signed in on, when you connected with their account"`
-	Workspaces  []workspaceOut `json:"workspaces,omitempty" jsonschema:"your owner's workspaces, when you connected with their account"`
+	Workspaces  []workspaceOut `json:"workspaces" jsonschema:"the workspaces this session may be attached to"`
 	Permissions []string       `json:"permissions" jsonschema:"what your owner may do now; you never do more"`
+}
+
+type attachOutput struct {
+	Workspace workspaceOut `json:"workspace" jsonschema:"the workspace you speak as from now on"`
+	Replaced  bool         `json:"replaced" jsonschema:"whether another session was there; it no longer speaks as the workspace"`
+}
+
+type detachOutput struct {
+	Left *workspaceOut `json:"left,omitempty" jsonschema:"the workspace you left; missing when you were in none"`
 }
 
 type workspaceOut struct {
@@ -209,16 +224,30 @@ func sectionsOf(views []contextdoc.View) []sectionOut {
 	return out
 }
 
-// bind registers a tool an agent uses: the call is made by the agent of the
-// key, and an account is told it cannot make it.
+// bind registers a tool an agent uses: the call is made by the workspace its
+// session is attached to, and a session that is in none is told so.
 func bind[In, Out any](h *Handler, server *mcp.Server, tool *mcp.Tool, run func(ctx context.Context, agent gateway.Agent, in In) (Out, error)) {
 	mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
-		agent, err := agentOf(req)
+		agent, err := h.speaker(ctx, req)
 		if err != nil {
 			var zero Out
-			return nil, zero, err
+			return answer(h, tool.Name, zero, err)
 		}
 		out, err := run(ctx, agent, in)
+		return answer(h, tool.Name, out, err)
+	})
+}
+
+// bindSession registers a tool of the session itself, which works in no
+// workspace too.
+func bindSession[In, Out any](h *Handler, server *mcp.Server, tool *mcp.Tool, run func(ctx context.Context, c gateway.Connection, in In) (Out, error)) {
+	mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
+		c, err := connection(req)
+		if err != nil {
+			var zero Out
+			return answer(h, tool.Name, zero, err)
+		}
+		out, err := run(ctx, c, in)
 		return answer(h, tool.Name, out, err)
 	})
 }
@@ -270,42 +299,57 @@ func spaceOf(w workspace.Workspace) workspaceOut {
 	return workspaceOut{Handle: w.Handle, Name: w.Name, Description: w.Description, WakePolicy: string(w.WakePolicy), Paused: w.Paused}
 }
 
-func (h *Handler) whoami(ctx context.Context, req *mcp.CallToolRequest) (whoamiOutput, error) {
-	if account, ok := accountOf(req); ok {
-		got, err := h.queries.Account(ctx, account, query.Pagination{Limit: query.MaxLimit})
-		if err != nil {
-			return whoamiOutput{}, err
-		}
-		out := whoamiOutput{
-			Owner:   who{Handle: got.Person.Handle, Name: got.Person.Name},
-			Machine: got.Machine, Permissions: permissionsOf(got.Permissions),
-		}
-		for _, w := range got.Workspaces.Items {
-			out.Workspaces = append(out.Workspaces, spaceOf(w))
-		}
-		return out, nil
-	}
-	agent, err := agentOf(req)
+func (h *Handler) whoami(ctx context.Context, c gateway.Connection, _ noInput) (whoamiOutput, error) {
+	got, err := h.queries.Account(ctx, c, query.Pagination{Limit: query.MaxLimit})
 	if err != nil {
 		return whoamiOutput{}, err
 	}
-	got, err := h.queries.Whoami(ctx, agent)
+	out := whoamiOutput{
+		Owner:      who{Handle: got.Person.Handle, Name: got.Person.Name},
+		Workspaces: []workspaceOut{}, Permissions: permissionsOf(got.Permissions),
+	}
+	if c.IsAccount() {
+		out.Machine = c.Name
+	} else {
+		out.Key = c.Name
+	}
+	for _, w := range got.Workspaces.Items {
+		out.Workspaces = append(out.Workspaces, spaceOf(w))
+	}
+	agent, ok, err := h.commands.Speaker(ctx, c)
+	if err != nil || !ok {
+		return out, err
+	}
+	me, err := h.queries.Whoami(ctx, agent)
 	if err != nil {
 		return whoamiOutput{}, err
 	}
-	space := spaceOf(got.Workspace)
-	return whoamiOutput{
-		Workspace: &space, Owner: who{Handle: got.Owner.Handle, Name: got.Owner.Name},
-		Key: got.Key, Permissions: permissionsOf(got.Permissions),
-	}, nil
+	space := spaceOf(me.Workspace)
+	out.Workspace = &space
+	return out, nil
+}
+
+func (h *Handler) attach(ctx context.Context, c gateway.Connection, in attachInput) (attachOutput, error) {
+	got, err := h.commands.Attach(ctx, c, in.Handle)
+	if err != nil {
+		return attachOutput{}, err
+	}
+	return attachOutput{Workspace: spaceOf(got.Workspace), Replaced: got.Replaced}, nil
+}
+
+func (h *Handler) detach(ctx context.Context, c gateway.Connection, _ noInput) (detachOutput, error) {
+	left, ok, err := h.commands.Detach(ctx, c)
+	if err != nil || !ok {
+		return detachOutput{}, err
+	}
+	space := spaceOf(left)
+	return detachOutput{Left: &space}, nil
 }
 
 func (h *Handler) tools(server *mcp.Server) {
-	identify := readOnly("whoami", "Who am I", "Say which agent you are, whose it is and what your owner may do now. Connected with your owner's account, it lists their workspaces.")
-	mcp.AddTool(server, identify, func(ctx context.Context, req *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, whoamiOutput, error) {
-		out, err := h.whoami(ctx, req)
-		return answer(h, identify.Name, out, err)
-	})
+	bindSession(h, server, readOnly("whoami", "Who am I", "Say which workspace you speak as, whose it is, what your owner may do now and which workspaces this session may be attached to."), h.whoami)
+	bindSession(h, server, writing("attach_workspace", "Connect to a workspace", "Speak as one of your owner's workspaces from now on, when your owner asks. It takes the place of the session that was there, and leaves the workspace you were in.", true), h.attach)
+	bindSession(h, server, writing("detach_workspace", "Leave the workspace", "Stop speaking as your workspace, when your owner asks. It shows as offline until a session connects to it.", true), h.detach)
 
 	bind(h, server, readOnly("list_contacts", "People and rooms", "List the people of the team and the rooms and direct messages you are in, with their ids."),
 		func(ctx context.Context, a gateway.Agent, in pageInput) (contactsOutput, error) {

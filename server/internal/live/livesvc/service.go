@@ -131,6 +131,8 @@ func (s *Service) Deliver(ctx context.Context, n live.Notice) {
 			p.Inbox = true
 		case live.TopicContext:
 			p.Context = true
+		case live.TopicAgents:
+			p.Agents = true
 		default: // from a newer replica during a deploy
 			p.Sync = true
 		}

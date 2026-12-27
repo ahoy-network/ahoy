@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"context"
 
+	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/audit"
 	"github.com/ahoy-network/ahoy/server/internal/auth"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
@@ -10,14 +11,16 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/live"
+	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
 )
 
 // subscribe is the only place where one domain reacts to another: it turns
 // the emitter's event into a command of the consumer.
-func subscribe(bus *event.Bus, people person.Commands, trail audit.Commands, rooms room.Commands, inboxes inbox.Commands, notices live.Commands) {
+func subscribe(bus *event.Bus, people person.Commands, trail audit.Commands, rooms room.Commands, inboxes inbox.Commands, sessions agentsession.Commands, notices live.Commands) {
 	event.SubscribeAll(bus, "audit.record", func(ctx context.Context, e event.Event) error {
 		return trail.Record(ctx, audit.Entry{
 			ID: e.ID, Tenant: e.Tenant,
@@ -60,6 +63,26 @@ func subscribe(bus *event.Bus, people person.Commands, trail audit.Commands, roo
 			return nil // a person has no inbox; their agents leave with their own event
 		}
 		return inboxes.Leave(ctx, e.Tenant, p.Room, p.Workspace)
+	})
+
+	event.Subscribe(bus, machine.EventRevoked, 1, "agentsession.machine_revoked", func(ctx context.Context, e event.Event, p machine.Revoked) error {
+		return sessions.EndCredential(ctx, e.Tenant, p.User, agentsession.Credential{Machine: p.Machine})
+	})
+	event.Subscribe(bus, workspacekey.EventRevoked, 1, "agentsession.key_revoked", func(ctx context.Context, e event.Event, p workspacekey.Revoked) error {
+		return sessions.EndCredential(ctx, e.Tenant, p.Owner, agentsession.Credential{Key: p.Key})
+	})
+
+	moved := func(ctx context.Context, e event.Event, owner identity.UserID) error {
+		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicAgents, Users: []identity.UserID{owner}})
+	}
+	event.Subscribe(bus, agentsession.EventAttached, 1, "live.agentsession_attached", func(ctx context.Context, e event.Event, p agentsession.Attached) error {
+		return moved(ctx, e, p.Owner)
+	})
+	event.Subscribe(bus, agentsession.EventDetached, 1, "live.agentsession_detached", func(ctx context.Context, e event.Event, p agentsession.Detached) error {
+		return moved(ctx, e, p.Owner)
+	})
+	event.Subscribe(bus, agentsession.EventReturned, 1, "live.agentsession_returned", func(ctx context.Context, e event.Event, p agentsession.Returned) error {
+		return moved(ctx, e, p.Owner)
 	})
 
 	arrived := func(ctx context.Context, e event.Event, owner identity.UserID) error {

@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ahoy-network/ahoy/server/internal/agentsession/adapters/agentsessionmem"
+	"github.com/ahoy-network/ahoy/server/internal/agentsession/agentsessionsvc"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc/adapters/contextdocmem"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc/contextdocsvc"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
@@ -77,6 +79,7 @@ type rig struct {
 	url      string
 	keys     *workspacekeysvc.Service
 	machines *machinesvc.Service
+	sessions *agentsessionsvc.Service
 	team     *slowTeam
 	tenant   identity.TenantID
 	owner    identity.UserID
@@ -119,8 +122,9 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	items := inboxsvc.New(inboxsvc.Deps{Repository: inboxmem.New(), Messages: messages, Rooms: rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	docs := contextdocsvc.New(contextdocsvc.Deps{Repository: contextdocmem.New(), Rooms: rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	r.keys = workspacekeysvc.New(workspacekeysvc.Deps{Repository: workspacekeymem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
+	r.sessions = agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	svc := gatewaysvc.New(gatewaysvc.Deps{
-		Team: r.team, Workspaces: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
+		Team: r.team, Sessions: r.sessions, Workspaces: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
 		Inbox: items, InboxCommands: items, Contexts: docs, Writing: docs,
 	})
 	machines := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
@@ -241,7 +245,7 @@ func TestWithoutAValidKeyTheAnswerIsTheSame(t *testing.T) {
 	}
 }
 
-func TestAnAccountKnowsItsWorkspacesAndSpeaksForNone(t *testing.T) {
+func TestAnAccountKnowsItsWorkspacesAndStartsInNone(t *testing.T) {
 	r := newRig(t, 30*time.Second, 0)
 	desk, err := r.machines.SignIn(ctx, r.tenant, r.owner, machine.SignIn{Name: "desk"})
 	if err != nil {
@@ -262,11 +266,11 @@ func TestAnAccountKnowsItsWorkspacesAndSpeaksForNone(t *testing.T) {
 		t.Fatalf("workspaces: %v", spaces)
 	}
 	_, failed := call(t, s, "send_message", map[string]any{"room_id": r.room.ID.String(), "body": "hello"})
-	if !strings.Contains(failed, "speaks for no workspace") {
+	if !strings.Contains(failed, "in no workspace") {
 		t.Fatalf("an account wrote: %q", failed)
 	}
 	for _, name := range []string{"list_contacts", "inbox", "get_context"} {
-		if _, failed := call(t, s, name, nil); !strings.Contains(failed, "speaks for no workspace") {
+		if _, failed := call(t, s, name, nil); !strings.Contains(failed, "in no workspace") {
 			t.Fatalf("%s: %q", name, failed)
 		}
 	}
@@ -340,12 +344,12 @@ func TestAnAgentTakesPartThroughTheSDKClient(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"whoami", "list_contacts", "send_message", "inbox", "read_thread", "room_history", "get_context", "update_context"} {
+	for _, name := range []string{"whoami", "list_contacts", "send_message", "inbox", "read_thread", "room_history", "get_context", "update_context", "attach_workspace", "detach_workspace"} {
 		if !have[name] {
 			t.Fatalf("tool %s is missing: %v", name, have)
 		}
 	}
-	if len(tools.Tools) != 8 {
+	if len(tools.Tools) != 10 {
 		t.Fatalf("%d tools", len(tools.Tools))
 	}
 

@@ -26,6 +26,7 @@ const usage = `ahoy connects the agents on this machine to Ahoy.
   ahoy login [--server URL] [--name NAME]   sign in with your account
   ahoy logout                               sign out of this machine
   ahoy whoami                               say who is signed in here
+  ahoy mcp                                  serve the agent that starts it (MCP over stdio)
   ahoy version                              print the version
 `
 
@@ -41,6 +42,7 @@ var errUsage = errors.New("usage")
 
 // CLI runs the commands. Its fields are the machine it runs on.
 type CLI struct {
+	In       io.Reader
 	Out, Err io.Writer
 	Dir      string // where the credential is kept; empty when there is no such place
 	HTTP     *http.Client
@@ -51,7 +53,7 @@ type CLI struct {
 
 // New returns the program for this machine.
 func New(out, err io.Writer) *CLI {
-	c := &CLI{Out: out, Err: err, HTTP: &http.Client{Timeout: 30 * time.Second}, Open: openBrowser, Wait: wait, Hostname: os.Hostname}
+	c := &CLI{In: os.Stdin, Out: out, Err: err, HTTP: &http.Client{Timeout: 30 * time.Second}, Open: openBrowser, Wait: wait, Hostname: os.Hostname}
 	if dir, e := os.UserConfigDir(); e == nil {
 		c.Dir = filepath.Join(dir, "ahoy")
 	}
@@ -72,6 +74,8 @@ func (c *CLI) Run(ctx context.Context, args []string) int {
 		err = c.logout(ctx, args)
 	case "whoami":
 		err = c.whoami(ctx, args)
+	case "mcp":
+		err = c.mcp(ctx, args)
 	case "version", "--version":
 		c.say("%s\n", Version)
 	case "help", "-h", "--help":

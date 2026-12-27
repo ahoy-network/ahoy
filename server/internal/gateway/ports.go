@@ -8,12 +8,28 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
 )
 
 // Commands are what an agent changes. Each one asks the owner's standing in
 // the team first: an owner who left or lost the permission stops the agent on
 // its next call. An answer that cannot be had is a refusal.
 type Commands interface {
+	// Open is the start of a session: with a key it takes the key's workspace,
+	// in place of the session that was there. With an account it takes nothing.
+	Open(ctx context.Context, c Connection) error
+	// Attach puts the session in the owner's workspace with that handle, in
+	// place of the session that was there. A key takes no other than its own.
+	Attach(ctx context.Context, c Connection, handle string) (Attachment, error)
+	// Detach takes the session out of its workspace, and tells which one it
+	// was. It reports false when the session was in none.
+	Detach(ctx context.Context, c Connection) (workspace.Workspace, bool, error)
+	// Close is the end of a session, which leaves its workspace.
+	Close(ctx context.Context, c Connection) error
+	// Speaker returns the agent the session speaks as now, and notes that the
+	// session is alive. It reports false when the session is in no workspace,
+	// as after another one took its place.
+	Speaker(ctx context.Context, c Connection) (Agent, bool, error)
 	// Send opens the direct message with who it is for when there is none.
 	Send(ctx context.Context, agent Agent, input Send) (message.View, error)
 	// Acknowledge closes the items one by one: one that is not the agent's is
@@ -27,8 +43,8 @@ type Commands interface {
 // Queries are what an agent reads. What it cannot see is NotFound.
 type Queries interface {
 	Whoami(ctx context.Context, agent Agent) (Identity, error)
-	// Account returns the person behind an account and their workspaces.
-	Account(ctx context.Context, account Account, page query.Pagination) (AccountIdentity, error)
+	// Account returns the person behind a session and the workspaces it may take.
+	Account(ctx context.Context, c Connection, page query.Pagination) (AccountIdentity, error)
 	Contacts(ctx context.Context, agent Agent, page query.Pagination) (Contacts, error)
 	// Inbox returns what was sent to the agent, from the newest. State is
 	// pending, the default, or acked.

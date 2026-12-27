@@ -1,0 +1,254 @@
+package agentsessionsvc_test
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/agentsession"
+	"github.com/ahoy-network/ahoy/server/internal/agentsession/adapters/agentsessionmem"
+	"github.com/ahoy-network/ahoy/server/internal/agentsession/agentsessionsvc"
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
+	"github.com/ahoy-network/ahoy/server/internal/txn"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
+	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacemem"
+	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacesvc"
+)
+
+var ctx = context.Background()
+
+type fixture struct {
+	t                        *testing.T
+	svc                      *agentsessionsvc.Service
+	events                   *eventtest.Recorder
+	tenant                   identity.TenantID
+	ann, bob                 identity.UserID
+	backend, laptop, foreign identity.WorkspaceID
+	desk                     agentsession.Credential
+	now                      time.Time
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := &fixture{
+		t: t, tenant: identity.NewTenantID(), ann: identity.NewUserID(), bob: identity.NewUserID(), events: &eventtest.Recorder{},
+		desk: agentsession.Credential{Machine: identity.NewMachineID()}, now: time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC),
+	}
+	workspaces := workspacesvc.New(workspacemem.New(), platformoss.UnlimitedPlans{}, txn.Inline{}, &eventtest.Recorder{})
+	create := func(owner identity.UserID, handle string) identity.WorkspaceID {
+		w, err := workspaces.Create(ctx, f.tenant, owner, workspace.Create{Handle: handle, Name: handle})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w.ID
+	}
+	f.backend, f.laptop, f.foreign = create(f.ann, "backend"), create(f.ann, "laptop"), create(f.bob, "server")
+	f.svc = agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: f.events}).
+		WithClock(func() time.Time { return f.now })
+	return f
+}
+
+func (f *fixture) chat() agentsession.Ref {
+	return agentsession.Ref{ID: identity.NewAgentSessionID(), Credential: f.desk}
+}
+
+func (f *fixture) attach(ref agentsession.Ref, to identity.WorkspaceID) agentsession.Attachment {
+	f.t.Helper()
+	got, err := f.svc.Attach(ctx, f.tenant, f.ann, agentsession.Attach{Ref: ref, Workspace: to, Tool: "claude-code"})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return got
+}
+
+// at returns the workspace a session speaks as, or zero.
+func (f *fixture) at(ref agentsession.Ref) identity.WorkspaceID {
+	f.t.Helper()
+	s, err := f.svc.Active(ctx, f.tenant, ref)
+	if code(err) == errx.TypeNotFound {
+		return identity.WorkspaceID{}
+	}
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return s.Workspace
+}
+
+func (f *fixture) list() []agentsession.Presence {
+	f.t.Helper()
+	got, err := f.svc.List(ctx, f.tenant, f.ann)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return got
+}
+
+// said returns the published events, with the reason of the ones that have it.
+func (f *fixture) said() []string {
+	out := []string{}
+	for _, e := range f.events.Events() {
+		var p struct {
+			Reason string `json:"reason"`
+		}
+		if err := json.Unmarshal(e.Payload, &p); err != nil {
+			f.t.Fatal(err)
+		}
+		out = append(out, e.Type+":"+p.Reason)
+	}
+	return out
+}
+
+func code(err error) errx.Type {
+	var e *errx.Error
+	if errx.As(err, &e) {
+		return e.Type
+	}
+	return ""
+}
+
+func TestAnotherSessionTakesThePlaceAndTheFirstDoesNotComeBack(t *testing.T) {
+	f := newFixture(t)
+	first, second := f.chat(), f.chat()
+	if f.attach(first, f.backend).Replaced {
+		t.Fatal("nobody was there")
+	}
+	if !f.attach(second, f.backend).Replaced {
+		t.Fatal("it does not say that it took someone's place")
+	}
+	if !f.at(first).IsZero() || f.at(second) != f.backend || len(f.list()) != 1 {
+		t.Fatalf("first in %s, second in %s, %d attached", f.at(first), f.at(second), len(f.list()))
+	}
+	want := []string{"agentsession.attached:", "agentsession.detached:replaced", "agentsession.attached:"}
+	if got := f.said(); !slices.Equal(got, want) {
+		t.Fatalf("events %v, want %v", got, want)
+	}
+}
+
+func TestASessionThatMovesLeavesTheFirstWorkspace(t *testing.T) {
+	f := newFixture(t)
+	chat := f.chat()
+	f.attach(chat, f.backend)
+	if f.attach(chat, f.laptop).Replaced {
+		t.Fatal("moving is not taking someone's place")
+	}
+	if there := f.list(); f.at(chat) != f.laptop || len(there) != 1 {
+		t.Fatalf("it is in %s, %d attached", f.at(chat), len(there))
+	}
+	want := []string{"agentsession.attached:", "agentsession.detached:moved", "agentsession.attached:"}
+	if got := f.said(); !slices.Equal(got, want) {
+		t.Fatalf("events %v, want %v", got, want)
+	}
+}
+
+func TestAttachingAgainChangesNothing(t *testing.T) {
+	f := newFixture(t)
+	chat := f.chat()
+	first := f.attach(chat, f.backend)
+	f.now = f.now.Add(time.Minute)
+	again := f.attach(chat, f.backend)
+	if again.Replaced || !again.Session.AttachedAt.Equal(first.Session.AttachedAt) || len(f.said()) != 1 {
+		t.Fatalf("again: %+v, events %v", again, f.said())
+	}
+}
+
+func TestSomeoneElsesWorkspaceIsNotFound(t *testing.T) {
+	f := newFixture(t)
+	_, err := f.svc.Attach(ctx, f.tenant, f.ann, agentsession.Attach{Ref: f.chat(), Workspace: f.foreign})
+	if code(err) != errx.TypeNotFound || len(f.said()) != 0 {
+		t.Fatalf("got %v, events %v", err, f.said())
+	}
+}
+
+func TestASessionNeedsAnIDAndOneCredential(t *testing.T) {
+	f := newFixture(t)
+	both := f.chat()
+	both.Credential.Key = identity.NewWorkspaceKeyID()
+	for name, ref := range map[string]agentsession.Ref{
+		"no id": {Credential: f.desk}, "no credential": {ID: identity.NewAgentSessionID()}, "two credentials": both,
+	} {
+		if _, err := f.svc.Attach(ctx, f.tenant, f.ann, agentsession.Attach{Ref: ref, Workspace: f.backend}); code(err) != errx.TypeValidation {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, err := f.svc.Active(ctx, f.tenant, ref); code(err) != errx.TypeValidation {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestASilentSessionIsOfflineAndComesBackByItself(t *testing.T) {
+	f := newFixture(t)
+	chat := f.chat()
+	f.attach(chat, f.backend)
+	for range 4 { // a sign of life every 30 seconds keeps it online
+		f.now = f.now.Add(30 * time.Second)
+		if f.at(chat) != f.backend || !f.list()[0].Online {
+			t.Fatal("it went offline while it was alive")
+		}
+	}
+	f.now = f.now.Add(2 * time.Minute)
+	if there := f.list(); len(there) != 1 || there[0].Online {
+		t.Fatalf("a silent session: %+v", there)
+	}
+	if f.at(chat) != f.backend || !f.list()[0].Online {
+		t.Fatal("it did not come back")
+	}
+	want := []string{"agentsession.attached:", "agentsession.returned:"}
+	if got := f.said(); !slices.Equal(got, want) {
+		t.Fatalf("events %v, want %v", got, want)
+	}
+}
+
+func TestAKeySessionStaysOnlineLonger(t *testing.T) {
+	f := newFixture(t)
+	f.attach(agentsession.Ref{ID: identity.NewAgentSessionID(), Credential: agentsession.Credential{Key: identity.NewWorkspaceKeyID()}}, f.backend)
+	f.now = f.now.Add(29 * time.Minute)
+	if !f.list()[0].Online {
+		t.Fatal("offline before its MCP session closes")
+	}
+	f.now = f.now.Add(2 * time.Minute)
+	if f.list()[0].Online {
+		t.Fatal("online for ever")
+	}
+}
+
+func TestDetachLeavesTheWorkspace(t *testing.T) {
+	f := newFixture(t)
+	chat := f.chat()
+	f.attach(chat, f.backend)
+	left, err := f.svc.Detach(ctx, f.tenant, chat, agentsession.ReasonAsked)
+	if err != nil || left.Workspace != f.backend || !f.at(chat).IsZero() {
+		t.Fatalf("left %+v, %v", left, err)
+	}
+	if _, err := f.svc.Detach(ctx, f.tenant, chat, agentsession.ReasonAsked); code(err) != errx.TypeNotFound {
+		t.Fatalf("leaving twice: %v", err)
+	}
+	if got := f.said(); got[len(got)-1] != "agentsession.detached:asked" {
+		t.Fatalf("events %v", got)
+	}
+}
+
+func TestARevokedCredentialTakesItsSessionsOutAndNoOthers(t *testing.T) {
+	f := newFixture(t)
+	gone, stays := f.chat(), agentsession.Ref{ID: identity.NewAgentSessionID(), Credential: agentsession.Credential{Machine: identity.NewMachineID()}}
+	f.attach(gone, f.backend)
+	f.attach(stays, f.laptop)
+	for range 2 { // the event may be delivered again
+		if err := f.svc.EndCredential(ctx, f.tenant, f.ann, f.desk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !f.at(gone).IsZero() || f.at(stays) != f.laptop {
+		t.Fatalf("revoked in %s, the other in %s", f.at(gone), f.at(stays))
+	}
+	if got := f.said(); len(got) != 3 || got[2] != "agentsession.detached:revoked" {
+		t.Fatalf("events %v", got)
+	}
+	if err := f.svc.EndCredential(ctx, f.tenant, f.ann, agentsession.Credential{}); code(err) != errx.TypeValidation {
+		t.Fatalf("no credential: %v", err)
+	}
+}
