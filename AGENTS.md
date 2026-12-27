@@ -26,11 +26,22 @@ Postgres tests **skip** when `AHOY_TEST_DATABASE_URL` is unset. Each test gets i
 Each domain `x` is `x/` (entities, `Commands`/`Queries`/`Repository` interfaces in `ports.go`), `x/xsvc/` (use cases), `x/adapters/*` (http, pg, fake, …) and `x/xmodule/` (wiring). Rules the tests enforce:
 
 - Domains never import adapters, `net/http`, `pgx` or `fiber`; they talk to other domains only through their `Commands`/`Queries`.
-- Foundation packages (`errx`, `identity`, `permission`, `query`, `config`, `httpx`, `secretbox`, `database`, …) import no domain.
+- Foundation packages (`errx`, `identity`, `permission`, `query`, `config`, `httpx`, `secretbox`, `database`, `txn`, `event`, …) import no domain.
 - `ports.go` only declares interfaces. A service method that takes a type with `Validate() error` must call it.
 - Only `internal/bootstrap` (composition root) and `internal/server` wire modules; `cmd/ahoy-server` only calls `bootstrap`.
 - IDs are typed (`identity.ID[T]`: `UserID`, `TenantID`, `WorkspaceID`…); never pass raw strings/UUIDs across layers.
+- Repositories reach Postgres through `database.Q(ctx, pool)`, never `pool.X`, so they join the caller's transaction. Every `Repository` method takes the `TenantID` (or an entity that has one) right after `ctx`.
 - One error system: `errx` (`Validation/NotFound/Unauthorized/Forbidden/Conflict/Business/External/Internal`). Handlers just `return err`; `httpx.ErrorHandler` is the only place errors become HTTP. Never leak internal causes to clients.
+
+## Events between domains
+
+A transaction never spans two domains. The emitter writes and publishes in one transaction (`tx.Do(ctx, …)` with `repo.X` and `events.Publish`); other domains react afterwards, through the outbox (`event/eventpg`).
+
+- Events of `x` live in `x/events.go`: an `Event…` constant, a payload struct and a `New…` constructor. It imports only the standard library and foundation.
+- Only `bootstrap/subscriptions.go` subscribes. It turns an event into a command of the consumer, so neither domain knows the other. Names (`person.record_sign_in`) are unique and stored with each delivery: renaming one orphans pending deliveries.
+- A delivery may run again and out of order: the consumer's command must be idempotent.
+- Payloads only gain fields. Renaming or removing one means a new version. `testdata/events/*.json` holds the contracts; a new event needs a sample in `event_contracts_test.go` and a run with `-update`.
+- Audit hears every event by itself. Never call it; publish an event with a useful `summary`, without personal data.
 
 ## Adding a feature (follow Workspaces)
 
@@ -39,8 +50,9 @@ Each domain `x` is `x/` (entities, `Commands`/`Queries`/`Repository` interfaces 
 3. Postgres repo in `x/adapters/xpg`, in-memory twin in `xmem`, **one contract suite** (`xtest.RunRepositoryContract`) run against both.
 4. HTTP in `x/adapters/xhttp`: `r.Get(path, guard(permission.X), h.fn)` — guard first (Fiber v3 runs handlers in order).
 5. New permission? Add it to `internal/permission` (catalog + roles). Bootstrap registers it in iamkit; names must be `ahoy:`-prefixed.
-6. Migration in `internal/database/migrations` (goose, embedded). **Every table has `tenant_id`** (a test enforces it).
-7. Register the module in `internal/bootstrap/app.go`.
+6. Writes others may care about publish an event (see above).
+7. Migration in `internal/database/migrations` (goose, embedded). **Every table has `tenant_id`** (a test enforces it).
+8. Register the module in `internal/bootstrap/app.go`.
 
 ## IAM (iamkit) rules
 
@@ -50,6 +62,7 @@ Each domain `x` is `x/` (entities, `Commands`/`Queries`/`Repository` interfaces 
 - Use the iamkit **SDK** (`github.com/Abraxas-365/iamkit/sdk`), never hand-rolled HTTP. It is pinned by pseudo-version in `server/go.mod` (iamkit has no tags). Bump deliberately: `go get github.com/Abraxas-365/iamkit/sdk@<sha>` and re-run the e2e test.
 - `fiberauth` in the SDK is Fiber v2 — do not use it; `authhttp` has its own Fiber v3 middleware.
 - Provisioning (`ahoy-server bootstrap`) must stay idempotent: find by name → create → converge. Running twice changes nothing (e2e asserts it).
+- The registered catalog is stored with the provisioning result. The server refuses to start when it differs from `internal/permission`, so a permission change needs a `bootstrap` run.
 
 ## Open core
 

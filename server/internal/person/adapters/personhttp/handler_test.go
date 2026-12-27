@@ -1,0 +1,102 @@
+package personhttp_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authfake"
+	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
+	"github.com/ahoy-network/ahoy/server/internal/httpx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/permission"
+	"github.com/ahoy-network/ahoy/server/internal/person"
+	"github.com/ahoy-network/ahoy/server/internal/person/adapters/personhttp"
+	"github.com/ahoy-network/ahoy/server/internal/person/adapters/personmem"
+	"github.com/ahoy-network/ahoy/server/internal/person/personsvc"
+	"github.com/ahoy-network/ahoy/server/internal/txn"
+	"github.com/gofiber/fiber/v3"
+)
+
+var (
+	tenant = identity.NewTenantID()
+	ann    = identity.NewUserID()
+	bob    = identity.NewUserID()
+)
+
+// newApp serves the directory of ann and bob as the given user.
+func newApp(t *testing.T, as identity.UserID, authz authfake.Authorizer) *fiber.App {
+	t.Helper()
+	svc := personsvc.New(personmem.New(), txn.Inline{}, &eventtest.Recorder{})
+	for user, email := range map[identity.UserID]string{ann: "ann@acme.test", bob: "bob@acme.test"} {
+		if err := svc.RecordSignIn(context.Background(), person.SignIn{Tenant: tenant, User: user, Email: email, At: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app := fiber.New(fiber.Config{ErrorHandler: httpx.ErrorHandler(slog.New(slog.NewTextHandler(io.Discard, nil)))})
+	api := app.Group("/api/v1", func(c fiber.Ctx) error {
+		httpx.SetPrincipal(c, identity.Principal{User: as, Tenant: tenant})
+		return c.Next()
+	})
+	personhttp.New(svc, svc).Register(api, func(p permission.Permission) fiber.Handler {
+		return func(c fiber.Ctx) error {
+			pr, err := httpx.PrincipalOf(c)
+			if err != nil {
+				return err
+			}
+			if err := authz.Authorize(c.Context(), pr, p); err != nil {
+				return err
+			}
+			return c.Next()
+		}
+	})
+	return app
+}
+
+func do(t *testing.T, app *fiber.App, method, path, body string) (int, map[string]any) {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	res, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	out := map[string]any{}
+	_ = json.NewDecoder(res.Body).Decode(&out)
+	return res.StatusCode, out
+}
+
+func TestListNeedsRoomRead(t *testing.T) {
+	status, body := do(t, newApp(t, ann, authfake.Allow(permission.RoomRead)), "GET", "/api/v1/people", "")
+	items, _ := body["items"].([]any)
+	if status != 200 || len(items) != 2 || items[0].(map[string]any)["handle"] != "ann" {
+		t.Fatalf("list: %d %v", status, body)
+	}
+	if status, _ := do(t, newApp(t, ann, authfake.Allow()), "GET", "/api/v1/people", ""); status != 403 {
+		t.Fatalf("without permission: %d", status)
+	}
+}
+
+func TestMe(t *testing.T) {
+	app := newApp(t, ann, authfake.Allow())
+	if status, body := do(t, app, "GET", "/api/v1/people/me", ""); status != 200 || body["id"] != ann.String() || body["handle"] != "ann" {
+		t.Fatalf("me: %d %v", status, body)
+	}
+	if status, body := do(t, app, "PATCH", "/api/v1/people/me", `{"handle":"anna"}`); status != 200 || body["handle"] != "anna" {
+		t.Fatalf("rename: %d %v", status, body)
+	}
+	for body, want := range map[string]int{`{`: 400, `{"handle":"No!"}`: 400, `{"handle":"bob"}`: 409} {
+		if status, out := do(t, app, "PATCH", "/api/v1/people/me", body); status != want {
+			t.Errorf("%s: got %d %v, want %d", body, status, out, want)
+		}
+	}
+	if status, _ := do(t, newApp(t, identity.NewUserID(), authfake.Allow()), "GET", "/api/v1/people/me", ""); status != 404 {
+		t.Fatalf("not in the directory: %d", status)
+	}
+}

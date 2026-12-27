@@ -14,12 +14,14 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authfake"
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authhttp"
 	"github.com/ahoy-network/ahoy/server/internal/auth/authmodule"
+	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
 	"github.com/ahoy-network/ahoy/server/internal/httpx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
 	"github.com/ahoy-network/ahoy/server/internal/platform/platformmodule"
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
+	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/gofiber/fiber/v3"
 )
 
@@ -45,7 +47,7 @@ func newRig(t *testing.T, perms ...permission.Permission) *rig {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	plat := platformmodule.New(platform.Tenant{ID: identity.NewTenantID(), Name: "Acme"})
 	mod := authmodule.New(authmodule.Deps{
-		Repository: authfake.NewRepository(), Provider: idp, Verifier: authfake.Verifier{P: idp},
+		Repository: authfake.NewRepository(), Tx: txn.Inline{}, Events: &eventtest.Recorder{}, Provider: idp, Verifier: authfake.Verifier{P: idp},
 		Authorizer: authfake.Authorizer{FromPrincipal: true}, Tenants: plat.Tenants, Box: box, Log: log,
 		SessionTTL: time.Hour, PostLogoutURL: publicURL + "/login",
 		HTTP: authhttp.Options{PublicURL: publicURL, AllowedOrigins: []string{publicURL}, CookieSecure: true, Edition: "community"},

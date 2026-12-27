@@ -36,6 +36,7 @@ func (s *Service) Provision(ctx context.Context, tenant identity.TenantID, spec 
 	if err != nil {
 		return iam.Result{}, err
 	}
+	result.Grants = spec.Grants()
 	if err := s.repo.Save(ctx, tenant, result); err != nil {
 		return iam.Result{}, err
 	}

@@ -7,10 +7,12 @@ import (
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
 	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
 	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacemem"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacesvc"
@@ -32,7 +34,23 @@ var (
 
 func newService() (*workspacesvc.Service, *workspacemem.Repository) {
 	repo := workspacemem.New()
-	return workspacesvc.New(repo, platformoss.UnlimitedPlans{}).WithClock(clock), repo
+	return workspacesvc.New(repo, platformoss.UnlimitedPlans{}, txn.Inline{}, &eventtest.Recorder{}).WithClock(clock), repo
+}
+
+func TestCreatePublishesOnlyWhenStored(t *testing.T) {
+	rec := &eventtest.Recorder{}
+	svc := workspacesvc.New(workspacemem.New(), platformoss.UnlimitedPlans{}, txn.Inline{}, rec).WithClock(clock)
+	w, err := svc.Create(ctx, tenant, alice, workspace.Create{Handle: "main", Name: "Main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, tenant, alice, workspace.Create{Handle: "main", Name: "Main"}); err == nil {
+		t.Fatal("duplicate handle must fail")
+	}
+	got := rec.Events()
+	if len(got) != 1 || got[0].Type != workspace.EventCreated || got[0].Subject.ID != w.ID.String() || got[0].Actor.User != alice || got[0].Tenant != tenant {
+		t.Fatalf("events: %+v", got)
+	}
 }
 
 func TestCreateDefaultsAndTrims(t *testing.T) {
@@ -61,7 +79,7 @@ func TestCreateValidatesBeforeTouchingTheRepository(t *testing.T) {
 
 func TestCreateEnforcesQuota(t *testing.T) {
 	repo := workspacemem.New()
-	svc := workspacesvc.New(repo, denyPlans{})
+	svc := workspacesvc.New(repo, denyPlans{}, txn.Inline{}, &eventtest.Recorder{})
 	_, err := svc.Create(ctx, tenant, alice, workspace.Create{Handle: "main", Name: "Main"})
 	var ex *errx.Error
 	if !errors.As(err, &ex) || ex.Type != errx.TypeBusiness {

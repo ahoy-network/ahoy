@@ -4,7 +4,13 @@
 // permission. Running it twice changes nothing.
 package iam
 
-import "github.com/ahoy-network/ahoy/server/internal/permission"
+import (
+	"maps"
+	"slices"
+
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/permission"
+)
 
 // Spec is what must exist in the identity provider.
 type Spec struct {
@@ -39,4 +45,29 @@ type Result struct {
 	Audience       string            `json:"audience"`
 	Roles          map[string]string `json:"roles"`
 	OwnerUserID    string            `json:"owner_user_id,omitempty"`
+
+	// Grants is the catalog that was registered (see Spec.Grants).
+	Grants map[string][]string `json:"grants"`
+}
+
+// Grants returns the permissions of each role, sorted. The owner role holds
+// the whole catalog, so any change to permissions or roles shows here.
+func (s Spec) Grants() map[string][]string {
+	out := make(map[string][]string, len(s.Roles))
+	for _, r := range s.Roles {
+		names := permission.Strings(r.Permissions)
+		slices.Sort(names)
+		out[r.Name] = names
+	}
+	return out
+}
+
+// CheckCatalog fails when the identity provider was provisioned with another
+// permission catalog than spec's: tokens would lack new permissions, or keep
+// removed ones.
+func (r Result) CheckCatalog(spec Spec) error {
+	if maps.EqualFunc(r.Grants, spec.Grants(), slices.Equal) {
+		return nil
+	}
+	return errx.Business("iamkit still has the permission catalog of another Ahoy version; run `ahoy-server bootstrap` with a valid management key")
 }

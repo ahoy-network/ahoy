@@ -5,7 +5,8 @@
 //	ahoy-server bootstrap [--soft]
 //	                      provision iamkit (idempotent) and exit; --soft keeps
 //	                      an earlier result when iamkit cannot be provisioned now
-//	                      (e.g. the 24h management key has expired)
+//	                      (e.g. the management key was revoked), unless the
+//	                      permission catalog changed since
 //	ahoy-server version
 package main
 
@@ -97,7 +98,7 @@ func run(ctx context.Context, cmd string, cfg config.Config, log *slog.Logger) e
 			}
 			prev, perr := bootstrap.Provisioned(ctx, cfg, pool, log)
 			if perr != nil {
-				return fmt.Errorf("%w (and nothing was provisioned before)", err)
+				return fmt.Errorf("%w; the previous result cannot be used either: %w", err, perr)
 			}
 			log.Warn("provisioning skipped, keeping the previous result", "err", err)
 			res = prev

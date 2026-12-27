@@ -42,6 +42,9 @@ type Deps struct {
 func New(d Deps) *fiber.App {
 	app := fiber.New(fiber.Config{
 		ErrorHandler: httpx.ErrorHandler(d.Log),
+		// Without it c.Params/Query/Get return strings over buffers fasthttp
+		// reuses for the next request: anything stored would change later.
+		Immutable:    true,
 		BodyLimit:    1 << 20,
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 30 * time.Second,

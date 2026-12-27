@@ -255,6 +255,191 @@ func typedNilViolations(files []goFile) []string {
 	return out
 }
 
+// isSelector reports whether e is pkg.name.
+func isSelector(e ast.Expr, pkg, name string) bool {
+	sel, ok := e.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	id, ok := sel.X.(*ast.Ident)
+	return ok && id.Name == pkg && sel.Sel.Name == name
+}
+
+// eventViolations: domains react to each other in one place. Only the
+// composition root subscribes, under unique literal names (they are stored
+// with each delivery); an events.go, the contract other domains read, depends
+// on foundation only; and nobody but the composition root knows the audit
+// domain, which hears of everything through events.
+func eventViolations(files []goFile) []string {
+	var out []string
+	names := map[string]bool{}
+	for _, f := range files {
+		from := roleOf(path.Dir(f.rel))
+		for _, imp := range f.file.Imports {
+			p, _ := strconv.Unquote(imp.Path.Value)
+			if !strings.HasPrefix(p, modulePath) {
+				if path.Base(f.rel) == "events.go" && strings.Contains(strings.Split(p, "/")[0], ".") {
+					out = append(out, f.fset.Position(imp.Pos()).String()+": events.go imports only the standard library and foundation, not "+p)
+				}
+				continue
+			}
+			to := roleOf(strings.TrimPrefix(p, modulePath))
+			if path.Base(f.rel) == "events.go" && to.kind != "foundation" {
+				out = append(out, f.fset.Position(imp.Pos()).String()+": events.go imports only the standard library and foundation, not "+to.dir)
+			}
+			if to.domain == "audit" && from.domain != "audit" && from.kind != "wiring" {
+				out = append(out, f.fset.Position(imp.Pos()).String()+": publish an event instead of importing "+to.dir)
+			}
+		}
+		if from.dir == "event" {
+			continue // where Subscribe is defined
+		}
+		ast.Inspect(f.file, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			fun := call.Fun
+			if ix, ok := fun.(*ast.IndexExpr); ok { // Subscribe[P](...)
+				fun = ix.X
+			}
+			arg := 0
+			switch {
+			case isSelector(fun, "event", "Subscribe"):
+				arg = 3
+			case isSelector(fun, "event", "SubscribeAll"):
+				arg = 1
+			default:
+				return true
+			}
+			pos := f.fset.Position(call.Pos()).String()
+			if from.kind != "wiring" {
+				out = append(out, pos+": only the composition root subscribes to events")
+			}
+			if len(call.Args) <= arg {
+				return true
+			}
+			lit, ok := call.Args[arg].(*ast.BasicLit)
+			switch {
+			case !ok:
+				out = append(out, pos+": a subscription name must be a string literal")
+			case names[lit.Value]:
+				out = append(out, pos+": duplicate subscription name "+lit.Value)
+			default:
+				names[lit.Value] = true
+			}
+			return true
+		})
+	}
+	sort.Strings(out)
+	return out
+}
+
+// poolViolations: a repository reaches Postgres through database.Q(ctx, pool).
+// Calling the pool directly would leave the transaction of txn.Runner.Do.
+func poolViolations(files []goFile) []string {
+	var out []string
+	for _, f := range files {
+		if roleOf(path.Dir(f.rel)).kind != "adapter" {
+			continue
+		}
+		ast.Inspect(f.file, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			method, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			name := ""
+			switch x := method.X.(type) {
+			case *ast.Ident:
+				name = x.Name
+			case *ast.SelectorExpr:
+				name = x.Sel.Name
+			}
+			if name == "pool" {
+				out = append(out, f.fset.Position(call.Pos()).String()+": use database.Q(ctx, pool) instead of pool."+method.Sel.Name)
+			}
+			return true
+		})
+	}
+	sort.Strings(out)
+	return out
+}
+
+// tenantlessRepositories find the tenant instead of receiving it.
+var tenantlessRepositories = map[string]string{
+	"auth": "a session is looked up by its cookie, before the tenant is known",
+}
+
+// tenantViolations: after ctx, every Repository method takes the TenantID, or
+// an entity of the domain that has a Tenant field.
+func tenantViolations(files []goFile) []string {
+	withTenant := map[string]bool{} // "<domain dir>.<Type>"
+	for _, f := range files {
+		dir := path.Dir(f.rel)
+		ast.Inspect(f.file, func(n ast.Node) bool {
+			ts, ok := n.(*ast.TypeSpec)
+			if !ok {
+				return true
+			}
+			if st, ok := ts.Type.(*ast.StructType); ok {
+				for _, field := range st.Fields.List {
+					for _, name := range field.Names {
+						if name.Name == "Tenant" && isSelector(field.Type, "identity", "TenantID") {
+							withTenant[dir+"."+ts.Name.Name] = true
+						}
+					}
+				}
+			}
+			return true
+		})
+	}
+	var out []string
+	for _, f := range files {
+		dir := path.Dir(f.rel)
+		if path.Base(f.rel) != "ports.go" || tenantlessRepositories[dir] != "" {
+			continue
+		}
+		ast.Inspect(f.file, func(n ast.Node) bool {
+			ts, ok := n.(*ast.TypeSpec)
+			if !ok || ts.Name.Name != "Repository" {
+				return true
+			}
+			iface, ok := ts.Type.(*ast.InterfaceType)
+			if !ok {
+				return true
+			}
+			for _, m := range iface.Methods.List {
+				fn, ok := m.Type.(*ast.FuncType)
+				if !ok {
+					continue // embedded interface
+				}
+				var params []ast.Expr // one per parameter: (a, b T) counts twice
+				for _, p := range fn.Params.List {
+					for range max(1, len(p.Names)) {
+						params = append(params, p.Type)
+					}
+				}
+				if len(params) > 1 && isSelector(params[0], "context", "Context") {
+					if isSelector(params[1], "identity", "TenantID") {
+						continue
+					}
+					if id, ok := params[1].(*ast.Ident); ok && withTenant[dir+"."+id.Name] {
+						continue
+					}
+				}
+				out = append(out, f.fset.Position(m.Pos()).String()+": Repository."+m.Names[0].Name+" must take the TenantID (or an entity with one) right after ctx")
+			}
+			return true
+		})
+	}
+	sort.Strings(out)
+	return out
+}
+
 func report(t *testing.T, violations []string) {
 	t.Helper()
 	for _, v := range violations {
@@ -262,9 +447,14 @@ func report(t *testing.T, violations []string) {
 	}
 }
 
-func TestLayerDependencies(t *testing.T)  { report(t, importViolations(sources(t, false))) }
-func TestPortsAreInterfaces(t *testing.T) { report(t, portsViolations(sources(t, false))) }
-func TestErrxNoTypedNil(t *testing.T)     { report(t, typedNilViolations(sources(t, false))) }
+func TestLayerDependencies(t *testing.T)   { report(t, importViolations(sources(t, false))) }
+func TestPortsAreInterfaces(t *testing.T)  { report(t, portsViolations(sources(t, false))) }
+func TestErrxNoTypedNil(t *testing.T)      { report(t, typedNilViolations(sources(t, false))) }
+func TestEventsMeetInTheRoot(t *testing.T) { report(t, eventViolations(sources(t, false))) }
+func TestRepositoriesJoinTheTransaction(t *testing.T) {
+	report(t, poolViolations(sources(t, false)))
+}
+func TestRepositoriesAreTenantScoped(t *testing.T) { report(t, tenantViolations(sources(t, false))) }
 func TestServicesExportNoConstants(t *testing.T) {
 	report(t, serviceConstViolations(sources(t, false)))
 }
@@ -342,6 +532,61 @@ import (_ "` + m + `widget/widgetsvc"; _ "` + m + `widget/adapters/widgetpg")`,
 		"order/ports.go: ports.go declares only interfaces (func Helper)",
 	)
 	expectViolations(t, serviceConstViolations(files), "exported const Max in a service")
+}
+
+func TestEventRulesCatchViolations(t *testing.T) {
+	m := modulePath
+	files := parseFixtures(t, map[string]string{
+		// correct
+		"event/event.go":      `package event; func helper() { Subscribe(nil, "x", 1, "x", nil) }`,
+		"widget/events.go":    `package widget; import (_ "time"; _ "` + m + `event"; _ "` + m + `identity")`,
+		"audit/auditsvc/s.go": `package auditsvc; import _ "` + m + `audit"`,
+		"bootstrap/a.go": `package bootstrap
+import _ "` + m + `audit"
+func f() { event.SubscribeAll(b, "audit.record", h); event.Subscribe[P](b, "widget.created", 1, "order.open", h) }`,
+
+		// violations
+		"order/events.go":     `package order; import (_ "` + m + `widget"; _ "github.com/google/uuid")`,
+		"order/ordersvc/s.go": `package ordersvc; import _ "` + m + `audit"; func f() { event.Subscribe(b, "a", 1, "order.a", h) }`,
+		"bootstrap/b.go":      `package bootstrap; func g() { event.Subscribe(b, "a", 1, "order.open", h); event.SubscribeAll(b, name, h) }`,
+	})
+	expectViolations(t, eventViolations(files),
+		"order/events.go: events.go imports only the standard library and foundation, not widget",
+		"order/events.go: events.go imports only the standard library and foundation, not github.com/google/uuid",
+		"order/ordersvc/s.go: publish an event instead of importing audit",
+		"order/ordersvc/s.go: only the composition root subscribes to events",
+		`duplicate subscription name "order.open"`,
+		"bootstrap/b.go: a subscription name must be a string literal",
+	)
+}
+
+func TestRepositoryRulesCatchViolations(t *testing.T) {
+	files := parseFixtures(t, map[string]string{
+		// correct
+		"widget/widget.go": `package widget; type Widget struct{ Tenant identity.TenantID }; type Loose struct{ ID int }`,
+		"widget/ports.go": `package widget
+type Repository interface {
+	Create(ctx context.Context, w Widget) error
+	Find(ctx context.Context, tenant identity.TenantID, id int) error
+}
+type Provisioner interface { Ensure(ctx context.Context) error }`,
+		"auth/ports.go":                 `package auth; type Repository interface { Find(ctx context.Context, hash []byte) error }`, // exempt
+		"widget/adapters/widgetpg/r.go": `package widgetpg; func (r *R) Find() { database.Q(ctx, r.pool).QueryRow(ctx, "x") }`,
+
+		// violations
+		"order/order.go":              `package order; type Order struct{ ID int }`,
+		"order/ports.go":              `package order; type Repository interface { Create(ctx context.Context, o Order) error; Find(ctx context.Context, id int, tenant identity.TenantID) error; Purge(ctx context.Context) error }`,
+		"order/adapters/orderpg/r.go": `package orderpg; func (r *R) Find() { r.pool.QueryRow(ctx, "x") }; func g() { pool.Begin(ctx) }`,
+	})
+	expectViolations(t, tenantViolations(files),
+		"order/ports.go: Repository.Create must take the TenantID",
+		"order/ports.go: Repository.Find must take the TenantID",
+		"order/ports.go: Repository.Purge must take the TenantID",
+	)
+	expectViolations(t, poolViolations(files),
+		"order/adapters/orderpg/r.go: use database.Q(ctx, pool) instead of pool.QueryRow",
+		"order/adapters/orderpg/r.go: use database.Q(ctx, pool) instead of pool.Begin",
+	)
 }
 
 func TestTypedNilRuleCatchesViolations(t *testing.T) {

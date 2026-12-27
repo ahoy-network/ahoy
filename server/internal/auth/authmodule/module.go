@@ -9,14 +9,18 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authhttp"
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authpg"
 	"github.com/ahoy-network/ahoy/server/internal/auth/authsvc"
+	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
+	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Deps are the module's dependencies. Repository overrides Postgres (tests).
 type Deps struct {
 	Pool       *pgxpool.Pool
+	Tx         txn.Runner
+	Events     event.Publisher
 	Repository auth.Repository
 	Provider   auth.Provider
 	Verifier   auth.Verifier
@@ -43,7 +47,7 @@ func New(d Deps) Module {
 	if repo == nil {
 		repo = authpg.New(d.Pool, d.Box)
 	}
-	svc := authsvc.New(d.Provider, d.Verifier, repo, d.Tenants,
+	svc := authsvc.New(d.Provider, d.Verifier, repo, d.Tenants, d.Tx, d.Events,
 		authsvc.Options{SessionTTL: d.SessionTTL, PostLogoutURL: d.PostLogoutURL}, d.Log)
 	return Module{Commands: svc, Queries: svc, HTTP: authhttp.New(svc, svc, d.Authorizer, d.Tenants, d.Box, d.HTTP, d.Log)}
 }

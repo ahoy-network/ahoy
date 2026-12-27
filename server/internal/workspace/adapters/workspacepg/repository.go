@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/ahoy-network/ahoy/server/internal/database"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/query"
@@ -34,7 +35,7 @@ func scan(row pgx.Row) (workspace.Workspace, error) {
 
 // Create inserts a workspace; a duplicate handle for the owner is a Conflict.
 func (r *Repository) Create(ctx context.Context, w workspace.Workspace) error {
-	_, err := r.pool.Exec(ctx, `INSERT INTO workspaces (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO workspaces (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
 		w.ID, w.Tenant, w.Owner, w.Handle, w.Name, w.Description, string(w.Visibility), w.CreatedAt, w.UpdatedAt)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -45,7 +46,7 @@ func (r *Repository) Create(ctx context.Context, w workspace.Workspace) error {
 
 // Find returns the owner's workspace; any other tenant/owner is NotFound.
 func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (workspace.Workspace, error) {
-	w, err := scan(r.pool.QueryRow(ctx,
+	w, err := scan(database.Q(ctx, r.pool).QueryRow(ctx,
 		`SELECT `+columns+` FROM workspaces WHERE tenant_id = $1 AND owner_id = $2 AND id = $3`, tenant, owner, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return workspace.Workspace{}, errx.NotFound("workspace not found")
@@ -65,10 +66,10 @@ func (r *Repository) List(ctx context.Context, tenant identity.TenantID, f works
 		owner = *f.Owner
 	}
 	where := `tenant_id = $1 AND ($2::uuid IS NULL OR owner_id = $2::uuid)`
-	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM workspaces WHERE `+where, tenant, owner).Scan(&out.Page.Total); err != nil {
+	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*) FROM workspaces WHERE `+where, tenant, owner).Scan(&out.Page.Total); err != nil {
 		return out, errx.Wrap(err, "count workspaces", errx.TypeInternal)
 	}
-	rows, err := r.pool.Query(ctx, `SELECT `+columns+` FROM workspaces WHERE `+where+
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM workspaces WHERE `+where+
 		` ORDER BY created_at DESC, id LIMIT $3 OFFSET $4`, tenant, owner, page.Limit, page.Offset)
 	if err != nil {
 		return out, errx.Wrap(err, "list workspaces", errx.TypeInternal)

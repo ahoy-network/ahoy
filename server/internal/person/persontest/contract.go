@@ -1,0 +1,142 @@
+// Package persontest holds the Repository contract suite run against every
+// adapter (in-memory and Postgres), so they cannot drift apart.
+package persontest
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/person"
+	"github.com/ahoy-network/ahoy/server/internal/query"
+)
+
+var at = time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC)
+
+func sample(tenant identity.TenantID, handle string) person.Person {
+	return person.Person{
+		Tenant: tenant, User: identity.NewUserID(), Organization: identity.NewOrganizationID(), Handle: handle,
+		Name: "Name " + handle, Email: handle + "@acme.test", CreatedAt: at, LastSeenAt: at,
+	}
+}
+
+func code(err error) errx.Type {
+	var ex *errx.Error
+	if errors.As(err, &ex) {
+		return ex.Type
+	}
+	return ""
+}
+
+func create(t *testing.T, repo person.Repository, p person.Person, want bool) {
+	t.Helper()
+	if created, err := repo.Create(context.Background(), p); err != nil || created != want {
+		t.Fatalf("create @%s: created=%v err=%v, want created=%v", p.Handle, created, err, want)
+	}
+}
+
+func same(a, b person.Person) bool {
+	if !a.CreatedAt.Equal(b.CreatedAt) || !a.LastSeenAt.Equal(b.LastSeenAt) {
+		return false
+	}
+	a.CreatedAt, a.LastSeenAt, b.CreatedAt, b.LastSeenAt = time.Time{}, time.Time{}, time.Time{}, time.Time{}
+	return a == b
+}
+
+// RunRepositoryContract exercises a person.Repository.
+func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) person.Repository) {
+	ctx := context.Background()
+	tenant, other := identity.NewTenantID(), identity.NewTenantID()
+
+	t.Run("create and find are tenant scoped", func(t *testing.T) {
+		repo := newRepo(t)
+		ann := sample(tenant, "ann")
+		create(t, repo, ann, true)
+		if got, err := repo.Find(ctx, tenant, ann.User); err != nil || !same(got, ann) {
+			t.Fatalf("find: %+v %v", got, err)
+		}
+		if _, err := repo.Find(ctx, other, ann.User); code(err) != errx.TypeNotFound {
+			t.Fatalf("another tenant must get NotFound, got %v", err)
+		}
+	})
+
+	t.Run("create reports a taken handle or a known person", func(t *testing.T) {
+		repo := newRepo(t)
+		ann := sample(tenant, "ann")
+		create(t, repo, ann, true)
+		create(t, repo, sample(tenant, "ann"), false)
+		again := ann
+		again.Handle = "ann-2"
+		create(t, repo, again, false)
+		create(t, repo, sample(other, "ann"), true) // handles are per tenant
+		if got, _ := repo.Find(ctx, tenant, ann.User); got.Handle != "ann" {
+			t.Fatalf("a refused create must change nothing: %+v", got)
+		}
+	})
+
+	t.Run("list is by handle and paginated", func(t *testing.T) {
+		repo := newRepo(t)
+		for _, h := range []string{"cid", "ann-2", "ann", "bob"} {
+			create(t, repo, sample(tenant, h), true)
+		}
+		create(t, repo, sample(other, "zoe"), true)
+		page, err := repo.List(ctx, tenant, query.Pagination{Limit: 3, Offset: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := []string{}
+		for _, p := range page.Items {
+			got = append(got, p.Handle)
+		}
+		if page.Page.Total != 4 || len(got) != 3 || got[0] != "ann-2" || got[1] != "bob" || got[2] != "cid" {
+			t.Fatalf("list: %v %+v", got, page.Page)
+		}
+		if empty, err := repo.List(ctx, identity.NewTenantID(), query.Pagination{}); err != nil || empty.Items == nil || len(empty.Items) != 0 {
+			t.Fatalf("empty list must be []: %+v %v", empty, err)
+		}
+	})
+
+	t.Run("update profile keeps the handle and ignores older sign-ins", func(t *testing.T) {
+		repo := newRepo(t)
+		ann := sample(tenant, "ann")
+		create(t, repo, ann, true)
+		next := ann
+		next.Handle, next.Name, next.Email, next.LastSeenAt = "ignored", "Ann B", "b@acme.test", at.Add(time.Hour)
+		if err := repo.UpdateProfile(ctx, next); err != nil {
+			t.Fatal(err)
+		}
+		want := next
+		want.Handle = "ann"
+		if got, _ := repo.Find(ctx, tenant, ann.User); !same(got, want) {
+			t.Fatalf("updated: %+v", got)
+		}
+		if err := repo.UpdateProfile(ctx, ann); err != nil { // an older sign-in, delivered late
+			t.Fatal(err)
+		}
+		if got, _ := repo.Find(ctx, tenant, ann.User); !same(got, want) {
+			t.Fatalf("a late event must not go back in time: %+v", got)
+		}
+	})
+
+	t.Run("update handle", func(t *testing.T) {
+		repo := newRepo(t)
+		ann, bob := sample(tenant, "ann"), sample(tenant, "bob")
+		create(t, repo, ann, true)
+		create(t, repo, bob, true)
+		if err := repo.UpdateHandle(ctx, tenant, ann.User, "bob"); code(err) != errx.TypeConflict {
+			t.Fatalf("taken handle: want conflict, got %v", err)
+		}
+		if err := repo.UpdateHandle(ctx, other, ann.User, "anna"); code(err) != errx.TypeNotFound {
+			t.Fatalf("another tenant: want NotFound, got %v", err)
+		}
+		if err := repo.UpdateHandle(ctx, tenant, ann.User, "anna"); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := repo.Find(ctx, tenant, ann.User); got.Handle != "anna" {
+			t.Fatalf("renamed: %+v", got)
+		}
+	})
+}

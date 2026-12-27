@@ -11,17 +11,21 @@ import (
 	"os"
 	"time"
 
+	"github.com/ahoy-network/ahoy/server/internal/audit/auditmodule"
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authhttp"
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authiamkit"
 	"github.com/ahoy-network/ahoy/server/internal/auth/authmodule"
 	"github.com/ahoy-network/ahoy/server/internal/config"
 	"github.com/ahoy-network/ahoy/server/internal/database"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/event"
+	"github.com/ahoy-network/ahoy/server/internal/event/eventpg"
 	"github.com/ahoy-network/ahoy/server/internal/iam"
 	"github.com/ahoy-network/ahoy/server/internal/iam/adapters/iamkitprov"
 	"github.com/ahoy-network/ahoy/server/internal/iam/iammodule"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
+	"github.com/ahoy-network/ahoy/server/internal/person/personmodule"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
 	"github.com/ahoy-network/ahoy/server/internal/platform/platformmodule"
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
@@ -40,10 +44,16 @@ type App struct {
 	Pool  *pgxpool.Pool
 	Log   *slog.Logger
 	cfg   config.Config
+
+	stopEvents func()
 }
 
-// Close releases resources.
-func (a *App) Close() { a.Pool.Close() }
+// Close stops delivering events and releases resources. A delivery cut short
+// is rolled back and runs again on the next start.
+func (a *App) Close() {
+	a.stopEvents()
+	a.Pool.Close()
+}
 
 // Shutdown stops the HTTP server gracefully.
 func (a *App) Shutdown(ctx context.Context) error { return a.Fiber.ShutdownWithContext(ctx) }
@@ -113,13 +123,24 @@ func Provision(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, log *
 	return mod.Commands.Provision(ctx, tenant.ID, Spec(cfg))
 }
 
-// Provisioned returns the result stored by an earlier Provision, or NotFound.
+// Provisioned returns the result stored by an earlier Provision. It is NotFound
+// when there is none, and an error when it registered another permission catalog
+// than this version's.
 func Provisioned(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) (iam.Result, error) {
 	tenant, err := Tenant(cfg)
 	if err != nil {
 		return iam.Result{}, err
 	}
-	return iammodule.New(iammodule.Deps{Pool: pool, Log: log}).Queries.Provisioned(ctx, tenant.ID)
+	result, err := iammodule.New(iammodule.Deps{Pool: pool, Log: log}).Queries.Provisioned(ctx, tenant.ID)
+	if err != nil {
+		return iam.Result{}, err
+	}
+	return result, result.CheckCatalog(Spec(cfg))
+}
+
+func isNotFound(err error) bool {
+	var ex *errx.Error
+	return errx.As(err, &ex) && ex.Type == errx.TypeNotFound
 }
 
 // iamBoundaries combines explicit config with the provisioning result; an
@@ -172,14 +193,12 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	var result iam.Result
 	if cfg.IAM.AutoProvision {
-		if result, err = Provision(ctx, cfg, pool, log); err != nil {
-			return nil, err
-		}
-	} else {
-		stored := iammodule.New(iammodule.Deps{Pool: pool, Log: log}).Queries
-		if r, err := stored.Provisioned(ctx, tenant.ID); err == nil {
-			result = r
-		}
+		result, err = Provision(ctx, cfg, pool, log)
+	} else if result, err = Provisioned(ctx, cfg, pool, log); isNotFound(err) {
+		err = nil // the ids may come from the configuration; Validate decides
+	}
+	if err != nil {
+		return nil, err
 	}
 	bounds := iamBoundaries(cfg, result)
 	if err := bounds.Validate(); err != nil {
@@ -206,21 +225,34 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 
 	plat := platformmodule.New(tenant)
+	tx := database.NewRunner(pool)
+	bus := &event.Bus{}
+	events := eventpg.NewPublisher(bus)
 	authMod := authmodule.New(authmodule.Deps{
-		Pool: pool, Provider: provider, Verifier: verifier, Authorizer: authiamkit.Authorizer{},
+		Pool: pool, Tx: tx, Events: events, Provider: provider, Verifier: verifier, Authorizer: authiamkit.Authorizer{},
 		Tenants: plat.Tenants, Box: box, Log: log, SessionTTL: cfg.SessionTTL, PostLogoutURL: cfg.PublicURL + "/login",
 		HTTP: authhttp.Options{
 			PublicURL: cfg.PublicURL, AllowedOrigins: cfg.AllowedOrigins(), CookieSecure: cfg.CookieSecure(), Edition: plat.Edition,
 		},
 	})
-	wsMod := workspacemodule.New(workspacemodule.Deps{Pool: pool, Plans: plat.Plans})
+	wsMod := workspacemodule.New(workspacemodule.Deps{Pool: pool, Tx: tx, Events: events, Plans: plat.Plans})
+	personMod := personmodule.New(personmodule.Deps{Pool: pool, Tx: tx, Events: events})
+	auditMod := auditmodule.New(auditmodule.Deps{Pool: pool})
+	subscribe(bus, personMod.Commands, auditMod.Commands)
 
 	app := server.New(server.Deps{
 		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version,
-		Domains: []server.Registrar{wsMod.HTTP},
+		Domains: []server.Registrar{wsMod.HTTP, personMod.HTTP},
 	})
 	ok = true
-	return &App{Fiber: app, Pool: pool, Log: log, cfg: cfg}, nil
+
+	dctx, stop := context.WithCancel(context.WithoutCancel(ctx))
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		eventpg.NewDispatcher(pool, bus, log).Run(dctx)
+	}()
+	return &App{Fiber: app, Pool: pool, Log: log, cfg: cfg, stopEvents: func() { stop(); <-stopped }}, nil
 }
 
 // Describe is a one-line summary for startup logs.

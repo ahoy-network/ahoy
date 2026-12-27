@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/auth"
+	"github.com/ahoy-network/ahoy/server/internal/database"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
@@ -58,7 +59,7 @@ func (r *Repository) Create(ctx context.Context, s auth.Session) error {
 	if err != nil {
 		return err
 	}
-	_, err = r.pool.Exec(ctx, `INSERT INTO auth_sessions (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+	_, err = database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO auth_sessions (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
 		s.ID, s.Tenant, s.User, s.Organization, s.TokenHash, s.Email, s.Name, access, refresh, idt,
 		s.AccessExpiresAt, s.ExpiresAt, s.CreatedAt)
 	return errx.Wrap(err, "insert session", errx.TypeInternal)
@@ -68,7 +69,7 @@ func (r *Repository) Create(ctx context.Context, s auth.Session) error {
 func (r *Repository) FindByTokenHash(ctx context.Context, hash []byte) (auth.Session, error) {
 	var s auth.Session
 	var access, refresh, idt []byte
-	err := r.pool.QueryRow(ctx, `SELECT `+columns+` FROM auth_sessions WHERE token_hash = $1`, hash).Scan(
+	err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT `+columns+` FROM auth_sessions WHERE token_hash = $1`, hash).Scan(
 		&s.ID, &s.Tenant, &s.User, &s.Organization, &s.TokenHash, &s.Email, &s.Name,
 		&access, &refresh, &idt, &s.AccessExpiresAt, &s.ExpiresAt, &s.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -103,7 +104,7 @@ func (r *Repository) UpdateTokens(ctx context.Context, id identity.SessionID, t 
 	if err != nil {
 		return err
 	}
-	tag, err := r.pool.Exec(ctx, `UPDATE auth_sessions SET access_token=$2, refresh_token=$3, id_token=$4, access_expires_at=$5 WHERE id=$1`,
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE auth_sessions SET access_token=$2, refresh_token=$3, id_token=$4, access_expires_at=$5 WHERE id=$1`,
 		id, access, refresh, idt, t.AccessExpiresAt)
 	if err != nil {
 		return errx.Wrap(err, "update session", errx.TypeInternal)
@@ -116,13 +117,13 @@ func (r *Repository) UpdateTokens(ctx context.Context, id identity.SessionID, t 
 
 // Delete removes a session (idempotent).
 func (r *Repository) Delete(ctx context.Context, id identity.SessionID) error {
-	_, err := r.pool.Exec(ctx, `DELETE FROM auth_sessions WHERE id = $1`, id)
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `DELETE FROM auth_sessions WHERE id = $1`, id)
 	return errx.Wrap(err, "delete session", errx.TypeInternal)
 }
 
 // DeleteExpired removes sessions past their lifetime.
 func (r *Repository) DeleteExpired(ctx context.Context, now time.Time) (int, error) {
-	tag, err := r.pool.Exec(ctx, `DELETE FROM auth_sessions WHERE expires_at <= $1`, now)
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `DELETE FROM auth_sessions WHERE expires_at <= $1`, now)
 	if err != nil {
 		return 0, errx.Wrap(err, "delete expired sessions", errx.TypeInternal)
 	}

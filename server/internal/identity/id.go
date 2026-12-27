@@ -99,6 +99,7 @@ type (
 	organizationTag struct{}
 	workspaceTag    struct{}
 	sessionTag      struct{}
+	eventTag        struct{}
 )
 
 func tagName[T any]() string {
@@ -114,6 +115,8 @@ func tagName[T any]() string {
 		return "workspace_id"
 	case sessionTag:
 		return "session_id"
+	case eventTag:
+		return "event_id"
 	default:
 		return "id"
 	}
@@ -134,6 +137,9 @@ type WorkspaceID = ID[workspaceTag]
 // SessionID identifies a browser (BFF) session.
 type SessionID = ID[sessionTag]
 
+// EventID identifies a domain event, and its entry in the audit log.
+type EventID = ID[eventTag]
+
 func NewTenantID() TenantID                                  { return NewID[tenantTag]() }
 func ParseTenantID(raw string) (TenantID, error)             { return ParseID[tenantTag](raw) }
 func MustParseTenantID(raw string) TenantID                  { return MustParseID[tenantTag](raw) }
@@ -148,3 +154,4 @@ func ParseWorkspaceID(raw string) (WorkspaceID, error)       { return ParseID[wo
 func MustParseWorkspaceID(raw string) WorkspaceID            { return MustParseID[workspaceTag](raw) }
 func NewSessionID() SessionID                                { return NewID[sessionTag]() }
 func ParseSessionID(raw string) (SessionID, error)           { return ParseID[sessionTag](raw) }
+func NewEventID() EventID                                    { return NewID[eventTag]() }

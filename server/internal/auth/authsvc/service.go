@@ -13,8 +13,10 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/auth"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
+	"github.com/ahoy-network/ahoy/server/internal/txn"
 )
 
 // refreshLeeway: refresh the provider access token this long before it expires.
@@ -32,6 +34,8 @@ type Service struct {
 	verifier auth.Verifier
 	repo     auth.Repository
 	tenants  platform.TenantResolver
+	tx       txn.Runner
+	events   event.Publisher
 	opts     Options
 	log      *slog.Logger
 	now      func() time.Time
@@ -45,8 +49,8 @@ var (
 )
 
 // New builds the service.
-func New(provider auth.Provider, verifier auth.Verifier, repo auth.Repository, tenants platform.TenantResolver, opts Options, log *slog.Logger) *Service {
-	return &Service{provider: provider, verifier: verifier, repo: repo, tenants: tenants, opts: opts, log: log, now: time.Now}
+func New(provider auth.Provider, verifier auth.Verifier, repo auth.Repository, tenants platform.TenantResolver, tx txn.Runner, events event.Publisher, opts Options, log *slog.Logger) *Service {
+	return &Service{provider: provider, verifier: verifier, repo: repo, tenants: tenants, tx: tx, events: events, opts: opts, log: log, now: time.Now}
 }
 
 // WithClock replaces the clock (tests).
@@ -120,7 +124,13 @@ func (s *Service) CompleteLogin(ctx context.Context, code, verifier string) (aut
 		AccessExpiresAt: s.accessExpiry(now, tokens, claims),
 		ExpiresAt:       now.Add(s.opts.SessionTTL), CreatedAt: now,
 	}
-	if err := s.repo.Create(ctx, session); err != nil {
+	err = s.tx.Do(ctx, func(ctx context.Context) error {
+		if err := s.repo.Create(ctx, session); err != nil {
+			return err
+		}
+		return s.events.Publish(ctx, auth.NewSignedIn(session))
+	})
+	if err != nil {
 		return auth.Grant{}, err
 	}
 	return auth.Grant{Token: cookie, Principal: principal(session, claims), ExpiresAt: session.ExpiresAt}, nil
@@ -247,7 +257,13 @@ func (s *Service) Logout(ctx context.Context, token string) (string, error) {
 		}
 		return "", err
 	}
-	if err := s.repo.Delete(ctx, session.ID); err != nil {
+	err = s.tx.Do(ctx, func(ctx context.Context) error {
+		if err := s.repo.Delete(ctx, session.ID); err != nil {
+			return err
+		}
+		return s.events.Publish(ctx, auth.NewSignedOut(session, s.now().UTC()))
+	})
+	if err != nil {
 		return "", err
 	}
 	if session.RefreshToken != "" {

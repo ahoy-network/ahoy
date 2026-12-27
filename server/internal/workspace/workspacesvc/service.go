@@ -6,17 +6,21 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
 	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 )
 
 // Service orchestrates workspace use cases.
 type Service struct {
-	repo  workspace.Repository
-	plans platform.Plans
-	now   func() time.Time
+	repo   workspace.Repository
+	plans  platform.Plans
+	tx     txn.Runner
+	events event.Publisher
+	now    func() time.Time
 }
 
 var (
@@ -25,8 +29,8 @@ var (
 )
 
 // New builds the service. plans enforces quotas (no-op in community).
-func New(repo workspace.Repository, plans platform.Plans) *Service {
-	return &Service{repo: repo, plans: plans, now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }}
+func New(repo workspace.Repository, plans platform.Plans, tx txn.Runner, events event.Publisher) *Service {
+	return &Service{repo: repo, plans: plans, tx: tx, events: events, now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }}
 }
 
 // WithClock replaces the clock (tests).
@@ -56,7 +60,13 @@ func (s *Service) Create(ctx context.Context, tenant identity.TenantID, owner id
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
-	if err := s.repo.Create(ctx, w); err != nil {
+	err := s.tx.Do(ctx, func(ctx context.Context) error {
+		if err := s.repo.Create(ctx, w); err != nil {
+			return err
+		}
+		return s.events.Publish(ctx, workspace.NewCreated(w))
+	})
+	if err != nil {
 		return workspace.Workspace{}, err
 	}
 	return w, nil

@@ -1,0 +1,122 @@
+package bootstrap_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"go/ast"
+	"go/token"
+	"os"
+	"path"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/auth"
+	"github.com/ahoy-network/ahoy/server/internal/event"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/person"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
+)
+
+var update = flag.Bool("update", false, "rewrite the event contracts in testdata/events")
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+// eventSamples has one event of every type and version Ahoy publishes.
+func eventSamples() []event.Event {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	tenant := must(identity.ParseTenantID("11111111-1111-4111-8111-111111111111"))
+	user := must(identity.ParseUserID("22222222-2222-4222-8222-222222222222"))
+	org := must(identity.ParseOrganizationID("33333333-3333-4333-8333-333333333333"))
+	ws := must(identity.ParseWorkspaceID("44444444-4444-4444-8444-444444444444"))
+
+	session := auth.Session{Tenant: tenant, User: user, Organization: org, Name: "Ann", Email: "ann@acme.test", CreatedAt: at}
+	ann := person.Person{Tenant: tenant, User: user, Organization: org, Handle: "ann", CreatedAt: at}
+	return []event.Event{
+		auth.NewSignedIn(session),
+		auth.NewSignedOut(session, at),
+		person.NewJoined(ann),
+		person.NewHandleChanged(ann, "annie", at),
+		workspace.NewCreated(workspace.Workspace{ID: ws, Tenant: tenant, Owner: user, Handle: "ann-laptop", CreatedAt: at}),
+	}
+}
+
+// TestEventContracts: stored events outlive a deploy and other domains decode
+// them, so a payload may only gain fields. Renaming or removing one needs a
+// new version, with its own sample and file.
+func TestEventContracts(t *testing.T) {
+	for _, e := range eventSamples() {
+		name := fmt.Sprintf("%s.v%d.json", e.Type, e.Version)
+		t.Run(name, func(t *testing.T) {
+			var got bytes.Buffer
+			if err := json.Indent(&got, e.Payload, "", "  "); err != nil {
+				t.Fatal(err)
+			}
+			got.WriteByte('\n')
+			file := filepath.Join("testdata", "events", name)
+			if *update {
+				if err := os.WriteFile(file, got.Bytes(), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatalf("no contract for this event; run `go test ./internal/bootstrap -run TestEventContracts -update`: %v", err)
+			}
+			if !bytes.Equal(got.Bytes(), want) {
+				t.Errorf("payload changed. Added a field? Run with -update. Renamed or removed one? Publish v%d instead.\ngot:\n%swant:\n%s",
+					e.Version+1, got.Bytes(), want)
+			}
+		})
+	}
+}
+
+// TestEveryEventHasAContract compares the Event* constants of every events.go
+// with the samples.
+func TestEveryEventHasAContract(t *testing.T) {
+	sampled := map[string]bool{}
+	for _, e := range eventSamples() {
+		sampled[e.Type] = true
+	}
+	declared := 0
+	for _, f := range sources(t, false) {
+		if path.Base(f.rel) != "events.go" {
+			continue
+		}
+		for _, decl := range f.file.Decls {
+			gen, ok := decl.(*ast.GenDecl)
+			if !ok || gen.Tok != token.CONST {
+				continue
+			}
+			for _, spec := range gen.Specs {
+				vs := spec.(*ast.ValueSpec)
+				for i, name := range vs.Names {
+					if !strings.HasPrefix(name.Name, "Event") || i >= len(vs.Values) {
+						continue
+					}
+					lit, ok := vs.Values[i].(*ast.BasicLit)
+					if !ok {
+						t.Errorf("%s: %s must be a string literal", f.rel, name.Name)
+						continue
+					}
+					declared++
+					if typ, _ := strconv.Unquote(lit.Value); !sampled[typ] {
+						t.Errorf("%s: %s has no sample in eventSamples", f.rel, name.Name)
+					}
+				}
+			}
+		}
+	}
+	if declared != len(sampled) {
+		t.Errorf("%d event types declared in events.go files, %d sampled", declared, len(sampled))
+	}
+}

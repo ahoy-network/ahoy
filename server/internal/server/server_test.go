@@ -14,28 +14,44 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authfake"
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authhttp"
 	"github.com/ahoy-network/ahoy/server/internal/auth/authmodule"
+	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
 	"github.com/ahoy-network/ahoy/server/internal/platform/platformmodule"
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
 	"github.com/ahoy-network/ahoy/server/internal/server"
+	"github.com/ahoy-network/ahoy/server/internal/txn"
+	"github.com/gofiber/fiber/v3"
 )
 
 type pinger struct{ err error }
 
 func (p pinger) Ping(context.Context) error { return p.err }
 
-func newApp(t *testing.T, db server.Pinger) http.Handler {
+func build(t *testing.T, db server.Pinger) *fiber.App {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	idp := authfake.NewProvider()
 	box, _ := secretbox.New(strings.Repeat("s", 32))
 	mod := authmodule.New(authmodule.Deps{
-		Repository: authfake.NewRepository(), Provider: idp, Verifier: authfake.Verifier{P: idp}, Authorizer: authfake.Allow(),
+		Repository: authfake.NewRepository(), Tx: txn.Inline{}, Events: &eventtest.Recorder{}, Provider: idp, Verifier: authfake.Verifier{P: idp}, Authorizer: authfake.Allow(),
 		Tenants: platformmodule.New(platform.Tenant{ID: identity.NewTenantID()}).Tenants, Box: box, Log: log, SessionTTL: time.Hour,
 		HTTP: authhttp.Options{PublicURL: "http://localhost:5173", AllowedOrigins: []string{"http://localhost:5173"}},
 	})
-	app := server.New(server.Deps{Log: log, Auth: mod.HTTP, DB: db, AllowedOrigins: []string{"http://localhost:5173"}, Version: "test"})
+	return server.New(server.Deps{Log: log, Auth: mod.HTTP, DB: db, AllowedOrigins: []string{"http://localhost:5173"}, Version: "test"})
+}
+
+// Fiber strings alias buffers that fasthttp reuses; a stored handle or slug
+// would silently turn into another request's bytes.
+func TestRequestStringsAreImmutable(t *testing.T) {
+	if !build(t, pinger{}).Config().Immutable {
+		t.Fatal("server.New must set fiber.Config.Immutable")
+	}
+}
+
+func newApp(t *testing.T, db server.Pinger) http.Handler {
+	t.Helper()
+	app := build(t, db)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		res, err := app.Test(r)
 		if err != nil {

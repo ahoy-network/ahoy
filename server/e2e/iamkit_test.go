@@ -409,6 +409,23 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 		t.Fatalf("get workspace: %d", res.StatusCode)
 	}
 
+	// ── Events reached the other domains: directory and audit log ──────
+	eventually(t, "the sign-in to reach the directory", func() bool {
+		var people struct {
+			Items []struct{ ID, Email, Handle string }
+		}
+		res := ahoy("GET", "/api/v1/people", nil, "", session)
+		_ = json.NewDecoder(res.Body).Decode(&people)
+		return res.StatusCode == 200 && len(people.Items) == 1 &&
+			people.Items[0].ID == first.OwnerUserID && people.Items[0].Email == ownerEmail && people.Items[0].Handle == "owner"
+	})
+	eventually(t, "sign-in, joining and the workspace to reach the audit log", func() bool {
+		var n int
+		err := pool.QueryRow(ctx, `SELECT count(DISTINCT action) FROM audit_events
+			WHERE actor_user_id = $1 AND action IN ('auth.signed_in', 'person.joined', 'workspace.created')`, first.OwnerUserID).Scan(&n)
+		return err == nil && n == 3
+	})
+
 	// ── Bearer token path (API/MCP clients): JWKS validation ───────────
 	verifier, challenge, err := authclient.NewPKCE()
 	if err != nil {
@@ -446,6 +463,15 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 	}
 	if res := ahoy("GET", "/api/v1/me", nil, "", session); res.StatusCode != 401 {
 		t.Fatalf("session after logout: %d", res.StatusCode)
+	}
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
 	}
 }
 

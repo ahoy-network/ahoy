@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
@@ -12,10 +13,12 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authfake"
 	"github.com/ahoy-network/ahoy/server/internal/auth/authsvc"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
 	"github.com/ahoy-network/ahoy/server/internal/platform/platformmodule"
+	"github.com/ahoy-network/ahoy/server/internal/txn"
 )
 
 var (
@@ -29,6 +32,7 @@ type env struct {
 	svc  *authsvc.Service
 	idp  *authfake.Provider
 	repo *authfake.Repository
+	rec  *eventtest.Recorder
 	now  time.Time
 }
 
@@ -36,9 +40,9 @@ func (e *env) clock() time.Time { return e.now }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	e := &env{idp: authfake.NewProvider(), repo: authfake.NewRepository(), now: time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)}
+	e := &env{idp: authfake.NewProvider(), repo: authfake.NewRepository(), rec: &eventtest.Recorder{}, now: time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)}
 	verifier := authfake.Verifier{P: e.idp, Now: e.clock}
-	e.svc = authsvc.New(e.idp, verifier, e.repo, platformmodule.New(tenant).Tenants,
+	e.svc = authsvc.New(e.idp, verifier, e.repo, platformmodule.New(tenant).Tenants, txn.Inline{}, e.rec,
 		authsvc.Options{SessionTTL: 24 * time.Hour, PostLogoutURL: "https://app.test/login"},
 		slog.New(slog.NewTextHandler(io.Discard, nil))).WithClock(e.clock)
 	return e
@@ -224,6 +228,42 @@ func TestLogout(t *testing.T) {
 		if r, err := e.svc.Logout(ctx, token); err != nil || r != "https://app.test/login" {
 			t.Fatalf("logout without a session should be a no-op redirect, got %q %v", r, err)
 		}
+	}
+}
+
+func TestSessionEventsArePublished(t *testing.T) {
+	e := newEnv(t)
+	e.idp.Codes["c"] = e.identity(time.Hour)
+	if _, err := e.svc.CompleteLogin(ctx, "unknown", "v"); err == nil || len(e.rec.Events()) != 0 {
+		t.Fatalf("a failed sign-in publishes nothing: %v %v", err, e.rec.Types())
+	}
+	g, err := e.svc.CompleteLogin(ctx, "c", "v")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Logout(ctx, g.Token); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.rec.Types(); !slices.Equal(got, []string{auth.EventSignedIn, auth.EventSignedOut}) {
+		t.Fatalf("events: %v", got)
+	}
+	for _, ev := range e.rec.Events() {
+		if ev.Tenant != tenant.ID || ev.Actor.User != user || ev.Subject.ID != user.String() || !ev.OccurredAt.Equal(e.now) {
+			t.Fatalf("event envelope: %+v", ev)
+		}
+	}
+	// Logging out without a session is not a sign-out.
+	if _, err := e.svc.Logout(ctx, g.Token); err != nil || len(e.rec.Events()) != 2 {
+		t.Fatalf("second logout: %v %v", err, e.rec.Types())
+	}
+}
+
+func TestSignInFailsWhenItsEventCannotBeStored(t *testing.T) {
+	e := newEnv(t)
+	e.idp.Codes["c"] = e.identity(time.Hour)
+	e.rec.Err = errx.Internal("outbox down")
+	if _, err := e.svc.CompleteLogin(ctx, "c", "v"); errType(err) != errx.TypeInternal {
+		t.Fatalf("want the publish error, got %v", err)
 	}
 }
 

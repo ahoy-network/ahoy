@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/ahoy-network/ahoy/server/internal/database"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/iam"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
@@ -28,7 +29,7 @@ func (r *Repository) Save(ctx context.Context, tenant identity.TenantID, result 
 	if err != nil {
 		return errx.Wrap(err, "encode provisioning result", errx.TypeInternal)
 	}
-	_, err = r.pool.Exec(ctx, `INSERT INTO iam_provisioning (tenant_id, result, updated_at) VALUES ($1,$2,$3)
+	_, err = database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO iam_provisioning (tenant_id, result, updated_at) VALUES ($1,$2,$3)
 		ON CONFLICT (tenant_id) DO UPDATE SET result = EXCLUDED.result, updated_at = EXCLUDED.updated_at`,
 		tenant, raw, time.Now().UTC())
 	return errx.Wrap(err, "save provisioning result", errx.TypeInternal)
@@ -37,7 +38,7 @@ func (r *Repository) Save(ctx context.Context, tenant identity.TenantID, result 
 // Find returns the stored result or NotFound.
 func (r *Repository) Find(ctx context.Context, tenant identity.TenantID) (iam.Result, error) {
 	var raw []byte
-	err := r.pool.QueryRow(ctx, `SELECT result FROM iam_provisioning WHERE tenant_id = $1`, tenant).Scan(&raw)
+	err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT result FROM iam_provisioning WHERE tenant_id = $1`, tenant).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return iam.Result{}, errx.NotFound("identity provider not provisioned yet; run `ahoy-server bootstrap`")
 	}

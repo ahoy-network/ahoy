@@ -10,10 +10,12 @@ import (
 	"testing"
 
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authfake"
+	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
 	"github.com/ahoy-network/ahoy/server/internal/httpx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
+	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacehttp"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacemem"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacesvc"
@@ -30,7 +32,7 @@ var (
 // reads the caller from the X-Test-User header, and a fake Authorizer.
 func newApp(t *testing.T, authz authfake.Authorizer) *fiber.App {
 	t.Helper()
-	svc := workspacesvc.New(workspacemem.New(), platformoss.UnlimitedPlans{})
+	svc := workspacesvc.New(workspacemem.New(), platformoss.UnlimitedPlans{}, txn.Inline{}, &eventtest.Recorder{})
 	h := workspacehttp.New(svc, svc)
 	app := fiber.New(fiber.Config{ErrorHandler: httpx.ErrorHandler(slog.New(slog.NewTextHandler(io.Discard, nil)))})
 	api := app.Group("/api/v1", func(c fiber.Ctx) error {
