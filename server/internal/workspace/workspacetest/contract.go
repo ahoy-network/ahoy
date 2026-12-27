@@ -16,7 +16,7 @@ import (
 func sample(tenant identity.TenantID, owner identity.UserID, handle string, at time.Time) workspace.Workspace {
 	return workspace.Workspace{
 		ID: identity.NewWorkspaceID(), Tenant: tenant, Owner: owner, Handle: handle, Name: "WS " + handle,
-		Description: "d", Visibility: workspace.VisibilityPrivate, CreatedAt: at, UpdatedAt: at,
+		Description: "d", Visibility: workspace.VisibilityPrivate, WakePolicy: workspace.WakePeople, CreatedAt: at, UpdatedAt: at,
 	}
 }
 
@@ -46,7 +46,8 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) workspace.Re
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.ID != w.ID || got.Handle != "main" || got.Visibility != workspace.VisibilityPrivate || !got.CreatedAt.Equal(t0) {
+		if got.ID != w.ID || got.Handle != "main" || got.Visibility != workspace.VisibilityPrivate ||
+			got.WakePolicy != workspace.WakePeople || got.Paused || !got.CreatedAt.Equal(t0) {
 			t.Fatalf("round trip mismatch: %+v", got)
 		}
 	})
@@ -141,13 +142,13 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) workspace.Re
 		}
 		next := w
 		next.Handle, next.Name, next.Description, next.Visibility = "ignored", "New", "text", workspace.VisibilityPublic
-		next.UpdatedAt = t0.Add(time.Hour)
+		next.WakePolicy, next.Paused, next.UpdatedAt = workspace.WakeApproval, true, t0.Add(time.Hour)
 		if err := r.Update(ctx, next); err != nil {
 			t.Fatal(err)
 		}
 		got, err := r.Lock(ctx, tenantA, alice, w.ID)
 		if err != nil || got.Handle != "main" || got.Name != "New" || got.Description != "text" ||
-			got.Visibility != workspace.VisibilityPublic || !got.UpdatedAt.Equal(next.UpdatedAt) || !got.CreatedAt.Equal(t0) {
+			got.Visibility != workspace.VisibilityPublic || got.WakePolicy != workspace.WakeApproval || !got.Paused || !got.UpdatedAt.Equal(next.UpdatedAt) || !got.CreatedAt.Equal(t0) {
 			t.Fatalf("updated: %+v %v", got, err)
 		}
 		for _, stranger := range []workspace.Workspace{{ID: w.ID, Tenant: tenantA, Owner: bob}, {ID: w.ID, Tenant: tenantB, Owner: alice}} {

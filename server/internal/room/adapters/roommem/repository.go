@@ -169,6 +169,19 @@ func (r *Repository) Find(_ context.Context, tenant identity.TenantID, id identi
 	return r.rooms[i], nil
 }
 
+// FindMany implements room.Repository.
+func (r *Repository) FindMany(_ context.Context, tenant identity.TenantID, ids []identity.RoomID) ([]room.Room, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []room.Room{}
+	for _, x := range r.rooms {
+		if x.Tenant == tenant && slices.Contains(ids, x.ID) {
+			out = append(out, x)
+		}
+	}
+	return out, nil
+}
+
 // views returns the rooms of the tenant viewer can see, by slug.
 func (r *Repository) views(tenant identity.TenantID, viewer identity.UserID) []room.View {
 	out := []room.View{}

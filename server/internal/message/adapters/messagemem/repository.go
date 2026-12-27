@@ -120,6 +120,19 @@ func (r *Repository) Find(_ context.Context, tenant identity.TenantID, in identi
 	return r.one(tenant, in, func(m message.Message) bool { return m.ID == id })
 }
 
+// FindMany implements message.Repository.
+func (r *Repository) FindMany(_ context.Context, tenant identity.TenantID, ids []identity.MessageID) ([]message.Message, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []message.Message{}
+	for _, m := range r.messages {
+		if m.Tenant == tenant && slices.Contains(ids, m.ID) {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
 // FindByKey implements message.Repository.
 func (r *Repository) FindByKey(_ context.Context, tenant identity.TenantID, in identity.RoomID, who room.Participant, key string) (message.Message, error) {
 	return r.one(tenant, in, func(m message.Message) bool { return m.Author.Participant == who && m.ClientKey == key && key != "" })

@@ -53,6 +53,8 @@ type Queries interface {
 
 	// The rest is for other domains, which answer for who may see the result.
 
+	// GetMany skips the ones it does not have.
+	GetMany(ctx context.Context, tenant identity.TenantID, ids []identity.RoomID) ([]Room, error)
 	// Everyone returns every member of a room.
 	Everyone(ctx context.Context, tenant identity.TenantID, id identity.RoomID) ([]Profile, error)
 	// PeopleIn returns the ones among users who are in the room.
@@ -74,6 +76,8 @@ type Repository interface {
 	Lock(ctx context.Context, tenant identity.TenantID, id identity.RoomID) (Room, error)
 	// Find is Lock without holding the room.
 	Find(ctx context.Context, tenant identity.TenantID, id identity.RoomID) (Room, error)
+	// FindMany skips the ones it does not have.
+	FindMany(ctx context.Context, tenant identity.TenantID, ids []identity.RoomID) ([]Room, error)
 	// View returns NotFound for a room viewer cannot see.
 	View(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, id identity.RoomID) (View, error)
 	List(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, filter Filter, page query.Pagination) (query.Paginated[View], error)

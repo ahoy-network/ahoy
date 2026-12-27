@@ -18,6 +18,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/auth"
 	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/room"
@@ -59,7 +60,16 @@ func eventSamples() []event.Event {
 		Author:   message.Author{Tenant: tenant, Participant: agent.Participant()},
 		Mentions: []message.Mention{{Participant: room.Participant{User: bob}, Handle: "bob"}}, CreatedAt: at,
 	}
+	item := inbox.Item{
+		ID:     must(identity.ParseInboxItemID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")),
+		Tenant: tenant, Owner: user, Workspace: ws, Room: launch.ID, Message: said.ID,
+		Reason: inbox.ReasonMention, State: inbox.StatePending, Hold: inbox.HoldRoomPaused, CreatedAt: at, UpdatedAt: at,
+	}
 	return []event.Event{
+		inbox.NewReceived(item, event.Actor{Tenant: tenant, User: bob}),
+		inbox.NewDecided(item, inbox.ActionApprove),
+		inbox.NewReopened(item, event.Actor{Tenant: tenant, User: bob}),
+		inbox.NewWithdrawn(item, at),
 		message.NewPosted(said, launch.Label(), 9),
 		message.NewEdited(said, launch.Label(), 10, at),
 		message.NewDeleted(said, launch.Label(), 11, event.Actor{Tenant: tenant, User: bob}, at),

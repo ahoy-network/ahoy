@@ -7,6 +7,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/auth"
 	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/live"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/person"
@@ -15,7 +16,7 @@ import (
 
 // subscribe is the only place where one domain reacts to another: it turns
 // the emitter's event into a command of the consumer.
-func subscribe(bus *event.Bus, people person.Commands, trail audit.Commands, notices live.Commands) {
+func subscribe(bus *event.Bus, people person.Commands, trail audit.Commands, inboxes inbox.Commands, notices live.Commands) {
 	event.SubscribeAll(bus, "audit.record", func(ctx context.Context, e event.Event) error {
 		return trail.Record(ctx, audit.Entry{
 			ID: e.ID, Tenant: e.Tenant,
@@ -27,6 +28,38 @@ func subscribe(bus *event.Bus, people person.Commands, trail audit.Commands, not
 		return people.RecordSignIn(ctx, person.SignIn{
 			Tenant: e.Tenant, User: p.User, Organization: p.Organization, Name: p.Name, Email: p.Email, At: e.OccurredAt,
 		})
+	})
+
+	event.Subscribe(bus, message.EventPosted, 1, "inbox.message_posted", func(ctx context.Context, e event.Event, p message.Posted) error {
+		return inboxes.Receive(ctx, e.Tenant, p.Message)
+	})
+	event.Subscribe(bus, message.EventEdited, 1, "inbox.message_edited", func(ctx context.Context, e event.Event, p message.Edited) error {
+		return inboxes.ReceiveEdit(ctx, e.Tenant, p.Message)
+	})
+	event.Subscribe(bus, message.EventDeleted, 1, "inbox.message_deleted", func(ctx context.Context, e event.Event, p message.Deleted) error {
+		return inboxes.Withdraw(ctx, e.Tenant, p.Room, p.Message)
+	})
+	event.Subscribe(bus, room.EventMemberRemoved, 1, "inbox.room_member_removed", func(ctx context.Context, e event.Event, p room.MemberRemoved) error {
+		if p.Workspace.IsZero() {
+			return nil // a person has no inbox; their agents leave with their own event
+		}
+		return inboxes.Leave(ctx, e.Tenant, p.Room, p.Workspace)
+	})
+
+	arrived := func(ctx context.Context, e event.Event, owner identity.UserID) error {
+		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicInbox, Users: []identity.UserID{owner}})
+	}
+	event.Subscribe(bus, inbox.EventReceived, 1, "live.inbox_received", func(ctx context.Context, e event.Event, p inbox.Received) error {
+		return arrived(ctx, e, p.Owner)
+	})
+	event.Subscribe(bus, inbox.EventDecided, 1, "live.inbox_decided", func(ctx context.Context, e event.Event, p inbox.Decided) error {
+		return arrived(ctx, e, p.Owner)
+	})
+	event.Subscribe(bus, inbox.EventReopened, 1, "live.inbox_reopened", func(ctx context.Context, e event.Event, p inbox.Reopened) error {
+		return arrived(ctx, e, p.Owner)
+	})
+	event.Subscribe(bus, inbox.EventWithdrawn, 1, "live.inbox_withdrawn", func(ctx context.Context, e event.Event, p inbox.Withdrawn) error {
+		return arrived(ctx, e, p.Owner)
 	})
 
 	said := func(ctx context.Context, e event.Event, in identity.RoomID, rev int64) error {

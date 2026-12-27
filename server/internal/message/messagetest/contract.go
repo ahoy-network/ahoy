@@ -133,6 +133,22 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		notFound(t, err)
 	})
 
+	t.Run("find many", func(t *testing.T) {
+		repo, in := open(t)
+		m := say(in, 1, ann, "hi @ann")
+		m.Mentions = []message.Mention{{Participant: ann, Handle: "ann"}}
+		ok(t, repo.Add(ctx, m))
+		ok(t, repo.Add(ctx, say(in, 2, ann, "another")))
+		ids := []identity.MessageID{m.ID, identity.NewMessageID()}
+		found, err := repo.FindMany(ctx, tenant, ids)
+		ok(t, err)
+		same(t, "found", bodies(found), []string{"hi @ann"})
+		same(t, "mentions", found[0].Mentions, m.Mentions)
+		found, err = repo.FindMany(ctx, other, ids)
+		ok(t, err)
+		same(t, "another tenant", bodies(found), []string{})
+	})
+
 	t.Run("client keys belong to their author", func(t *testing.T) {
 		repo, in := open(t)
 		mine, its := say(in, 1, ann, "mine"), say(in, 2, bot, "its")

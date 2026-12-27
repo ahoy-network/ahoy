@@ -1,0 +1,372 @@
+// Package inboxsvc implements inbox.Commands and inbox.Queries.
+package inboxsvc
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/event"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/inbox"
+	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/txn"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
+)
+
+// Deps are what the service needs.
+type Deps struct {
+	Repository inbox.Repository
+	Messages   message.Queries
+	Rooms      room.Queries
+	Workspaces workspace.Queries
+	Tx         txn.Runner
+	Events     event.Publisher
+}
+
+// Service orchestrates inbox use cases.
+type Service struct {
+	repo       inbox.Repository
+	messages   message.Queries
+	rooms      room.Queries
+	workspaces workspace.Queries
+	tx         txn.Runner
+	events     event.Publisher
+	now        func() time.Time
+}
+
+var (
+	_ inbox.Commands = (*Service)(nil)
+	_ inbox.Queries  = (*Service)(nil)
+)
+
+// New builds the service.
+func New(d Deps) *Service {
+	return &Service{
+		repo: d.Repository, messages: d.Messages, rooms: d.Rooms, workspaces: d.Workspaces, tx: d.Tx, events: d.Events,
+		now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
+	}
+}
+
+// Receive puts a message in the inbox of the agents it is for.
+func (s *Service) Receive(ctx context.Context, tenant identity.TenantID, id identity.MessageID) error {
+	return s.receive(ctx, tenant, id, false)
+}
+
+// ReceiveEdit does it only for the agents the message mentions.
+func (s *Service) ReceiveEdit(ctx context.Context, tenant identity.TenantID, id identity.MessageID) error {
+	return s.receive(ctx, tenant, id, true)
+}
+
+func (s *Service) receive(ctx context.Context, tenant identity.TenantID, id identity.MessageID, mentionsOnly bool) error {
+	m, found, err := s.message(ctx, tenant, id)
+	if err != nil || !found {
+		return err
+	}
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		if err := s.repo.Lock(ctx, tenant, m.Room); err != nil {
+			return err
+		}
+		// Again under the lock: a deletion or someone leaving is either seen
+		// here, or withdraws afterwards what is added here.
+		m, found, err := s.message(ctx, tenant, id)
+		if err != nil || !found || m.DeletedAt != nil {
+			return err
+		}
+		r, found, err := s.room(ctx, tenant, m.Room)
+		if err != nil || !found {
+			return err
+		}
+		at, author := s.now(), event.Actor{Tenant: m.Author.Tenant, User: m.Author.User, Workspace: m.Author.Workspace}
+		if err := s.reopen(ctx, m, r, author, at); err != nil {
+			return err
+		}
+		members, err := s.rooms.Everyone(ctx, tenant, m.Room)
+		if err != nil {
+			return err
+		}
+		reasons, ids := map[identity.WorkspaceID]inbox.Reason{}, []identity.WorkspaceID{}
+		for _, a := range members {
+			if reason := reasonFor(a.Member, r, m, mentionsOnly); reason != "" {
+				reasons[a.Workspace] = reason
+				ids = append(ids, a.Workspace)
+			}
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		agents, err := s.workspaces.GetMany(ctx, tenant, ids)
+		if err != nil {
+			return err
+		}
+		for _, w := range agents {
+			state, hold := inbox.Decide(w, r, m.Author.Participant)
+			item := inbox.Item{
+				ID: identity.NewInboxItemID(), Tenant: tenant, Owner: w.Owner, Workspace: w.ID, Room: r.ID, Message: m.ID,
+				Reason: reasons[w.ID], State: state, Hold: hold, Version: inbox.VersionOf(m), CreatedAt: at, UpdatedAt: at,
+			}
+			added, err := s.repo.Add(ctx, item)
+			if err != nil {
+				return err
+			}
+			if !added {
+				continue
+			}
+			if err := s.events.Publish(ctx, inbox.NewReceived(item, author)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// reopen asks for approval again where m was approved with another text, even
+// if it no longer mentions the agent.
+func (s *Service) reopen(ctx context.Context, m message.Message, r room.Room, author event.Actor, at time.Time) error {
+	items, err := s.repo.OfMessage(ctx, m.Tenant, m.Room, m.ID)
+	if err != nil || len(items) == 0 {
+		return err
+	}
+	ids := make([]identity.WorkspaceID, len(items))
+	for n, i := range items {
+		ids[n] = i.Workspace
+	}
+	found, err := s.workspaces.GetMany(ctx, m.Tenant, ids)
+	if err != nil {
+		return err
+	}
+	agents := map[identity.WorkspaceID]workspace.Workspace{}
+	for _, w := range found {
+		agents[w.ID] = w
+	}
+	for _, i := range items {
+		w, known := agents[i.Workspace]
+		if !known {
+			continue
+		}
+		next, changed := i.Reopen(m, w, r, at)
+		if !changed {
+			continue
+		}
+		if err := s.repo.Update(ctx, next); err != nil {
+			return err
+		}
+		if err := s.events.Publish(ctx, inbox.NewReopened(next, author)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// reasonFor is why m is for a member of r; empty when it is not.
+func reasonFor(a room.Member, r room.Room, m message.Message, mentionsOnly bool) inbox.Reason {
+	if a.Kind != room.KindAgent || a.Participant() == m.Author.Participant {
+		return ""
+	}
+	if slices.ContainsFunc(m.Mentions, func(x message.Mention) bool { return x.Participant == a.Participant() }) {
+		return inbox.ReasonMention
+	}
+	// What was said before the agent came in was not for it.
+	if mentionsOnly || a.JoinedAt.After(m.CreatedAt) {
+		return ""
+	}
+	if r.Kind == room.KindDM {
+		return inbox.ReasonDM
+	}
+	if r.WakeMode == room.WakeAlways {
+		return inbox.ReasonAlways
+	}
+	return ""
+}
+
+// Withdraw takes a deleted message out of every inbox.
+func (s *Service) Withdraw(ctx context.Context, tenant identity.TenantID, in identity.RoomID, id identity.MessageID) error {
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		if err := s.repo.Lock(ctx, tenant, in); err != nil {
+			return err
+		}
+		gone, err := s.repo.DeleteMessage(ctx, tenant, in, id)
+		if err != nil {
+			return err
+		}
+		return s.withdrawn(ctx, gone)
+	})
+}
+
+// Leave empties what an agent was sent in a room it is no longer in.
+func (s *Service) Leave(ctx context.Context, tenant identity.TenantID, in identity.RoomID, agent identity.WorkspaceID) error {
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		if err := s.repo.Lock(ctx, tenant, in); err != nil {
+			return err
+		}
+		members, err := s.rooms.Everyone(ctx, tenant, in)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(members, func(m room.Profile) bool { return m.Workspace == agent }) {
+			return nil // it came back
+		}
+		gone, err := s.repo.DeleteAgent(ctx, tenant, in, agent)
+		if err != nil {
+			return err
+		}
+		return s.withdrawn(ctx, gone)
+	})
+}
+
+func (s *Service) withdrawn(ctx context.Context, gone []inbox.Item) error {
+	at := s.now()
+	for _, i := range gone {
+		if err := s.events.Publish(ctx, inbox.NewWithdrawn(i, at)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Act does what the owner of the agent decided about an item.
+func (s *Service) Act(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.InboxItemID, decision inbox.Decision) (inbox.View, error) {
+	if err := decision.Validate(); err != nil {
+		return inbox.View{}, err
+	}
+	item, err := s.repo.Find(ctx, tenant, user, id)
+	if err != nil {
+		return inbox.View{}, err
+	}
+	err = s.tx.Do(ctx, func(ctx context.Context) error {
+		if err := s.repo.Lock(ctx, tenant, item.Room); err != nil {
+			return err
+		}
+		if item, err = s.repo.Find(ctx, tenant, user, id); err != nil {
+			return err
+		}
+		in, err := s.rooms.PeopleIn(ctx, tenant, item.Room, []identity.UserID{user})
+		if err != nil {
+			return err
+		}
+		r, inRoom, err := s.room(ctx, tenant, item.Room)
+		if err != nil {
+			return err
+		}
+		m, said, err := s.message(ctx, tenant, item.Message)
+		if err != nil {
+			return err
+		}
+		agents, err := s.workspaces.GetMany(ctx, tenant, []identity.WorkspaceID{item.Workspace})
+		if err != nil {
+			return err
+		}
+		if len(in) == 0 || !inRoom || !said || m.DeletedAt != nil || len(agents) == 0 {
+			return notFound()
+		}
+		next, changed, err := item.Apply(decision, m, agents[0], r, s.now())
+		if err != nil || !changed {
+			return err
+		}
+		item = next
+		if err := s.repo.Update(ctx, item); err != nil {
+			return err
+		}
+		return s.events.Publish(ctx, inbox.NewDecided(item, decision.Action))
+	})
+	if err != nil {
+		return inbox.View{}, err
+	}
+	views, err := s.views(ctx, tenant, []inbox.Item{item})
+	if err != nil {
+		return inbox.View{}, err
+	}
+	if len(views) == 0 {
+		return inbox.View{}, notFound()
+	}
+	return views[0], nil
+}
+
+func notFound() error { return errx.NotFound("inbox item not found") }
+
+// List returns what user's agents were sent in the rooms user is in.
+func (s *Service) List(ctx context.Context, tenant identity.TenantID, user identity.UserID, filter inbox.Filter, page query.Pagination) (query.Paginated[inbox.View], error) {
+	if err := filter.Validate(); err != nil {
+		return query.Paginated[inbox.View]{}, err
+	}
+	joined, err := s.rooms.Joined(ctx, tenant, user)
+	if err != nil {
+		return query.Paginated[inbox.View]{}, err
+	}
+	rooms := make([]identity.RoomID, len(joined))
+	for i, m := range joined {
+		rooms[i] = m.Room
+	}
+	found, err := s.repo.List(ctx, tenant, user, rooms, filter, page)
+	if err != nil {
+		return query.Paginated[inbox.View]{}, err
+	}
+	views, err := s.views(ctx, tenant, found.Items)
+	return query.Paginated[inbox.View]{Items: views, Page: found.Page}, err
+}
+
+// views puts together what the items are about. One whose message or room has
+// just been deleted is left out.
+func (s *Service) views(ctx context.Context, tenant identity.TenantID, items []inbox.Item) ([]inbox.View, error) {
+	out := []inbox.View{}
+	if len(items) == 0 {
+		return out, nil
+	}
+	messageIDs, roomIDs := []identity.MessageID{}, []identity.RoomID{}
+	for _, i := range items {
+		messageIDs, roomIDs = append(messageIDs, i.Message), append(roomIDs, i.Room)
+	}
+	found, err := s.messages.GetMany(ctx, tenant, messageIDs)
+	if err != nil {
+		return nil, err
+	}
+	inRooms, err := s.rooms.GetMany(ctx, tenant, roomIDs)
+	if err != nil {
+		return nil, err
+	}
+	said, rooms, who := map[identity.MessageID]message.Message{}, map[identity.RoomID]room.Room{}, []room.Participant{}
+	for _, m := range found {
+		said[m.ID] = m
+		who = append(who, m.Author.Participant)
+	}
+	for _, r := range inRooms {
+		rooms[r.ID] = r
+	}
+	for _, i := range items {
+		who = append(who, room.Participant{User: i.Owner, Workspace: i.Workspace})
+	}
+	names, err := s.rooms.Names(ctx, tenant, who)
+	if err != nil {
+		return nil, err
+	}
+	for _, i := range items {
+		m, hasMessage := said[i.Message]
+		r, hasRoom := rooms[i.Room]
+		if !hasMessage || !hasRoom || m.DeletedAt != nil {
+			continue
+		}
+		out = append(out, inbox.View{
+			Item: i, Agent: names[room.Participant{User: i.Owner, Workspace: i.Workspace}], Room: r, Said: m, By: names[m.Author.Participant],
+		})
+	}
+	return out, nil
+}
+
+func (s *Service) message(ctx context.Context, tenant identity.TenantID, id identity.MessageID) (message.Message, bool, error) {
+	found, err := s.messages.GetMany(ctx, tenant, []identity.MessageID{id})
+	if err != nil || len(found) == 0 {
+		return message.Message{}, false, err
+	}
+	return found[0], true, nil
+}
+
+func (s *Service) room(ctx context.Context, tenant identity.TenantID, id identity.RoomID) (room.Room, bool, error) {
+	found, err := s.rooms.GetMany(ctx, tenant, []identity.RoomID{id})
+	if err != nil || len(found) == 0 {
+		return room.Room{}, false, err
+	}
+	return found[0], true, nil
+}

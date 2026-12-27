@@ -88,8 +88,8 @@ func (r *Repository) Update(_ context.Context, w workspace.Workspace) error {
 	}
 	for i, x := range r.rows {
 		if x.Tenant == w.Tenant && x.Owner == w.Owner && x.ID == w.ID {
-			x.Name, x.Description, x.Visibility, x.UpdatedAt = w.Name, w.Description, w.Visibility, w.UpdatedAt
-			r.rows[i] = x
+			w.Handle, w.CreatedAt = x.Handle, x.CreatedAt
+			r.rows[i] = w
 			return nil
 		}
 	}

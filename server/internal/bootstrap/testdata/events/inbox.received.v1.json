@@ -1,0 +1,10 @@
+{
+  "item": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  "owner": "22222222-2222-4222-8222-222222222222",
+  "workspace": "44444444-4444-4444-8444-444444444444",
+  "room": "66666666-6666-4666-8666-666666666666",
+  "message": "88888888-8888-4888-8888-888888888888",
+  "reason": "mention",
+  "state": "pending",
+  "hold": "room_paused"
+}

@@ -25,7 +25,7 @@ func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
 const (
 	roomColumns = `r.id, r.tenant_id, r.kind, coalesce(r.dm_key, ''), r.slug, r.name, r.topic, r.visibility, r.join_policy,
-		r.created_at, r.updated_at`
+		r.wake_mode, r.agents_paused, r.created_at, r.updated_at`
 
 	// me is the viewer's membership: $1 is the tenant and $2 the viewer.
 	viewFrom = ` FROM rooms r LEFT JOIN room_members me ON me.room_id = r.id AND me.kind = 'person' AND me.user_id = $2
@@ -43,7 +43,8 @@ const (
 
 func roomFields(r *room.Room) []any {
 	return []any{
-		&r.ID, &r.Tenant, &r.Kind, &r.DMKey, &r.Slug, &r.Name, &r.Topic, &r.Visibility, &r.JoinPolicy, &r.CreatedAt, &r.UpdatedAt,
+		&r.ID, &r.Tenant, &r.Kind, &r.DMKey, &r.Slug, &r.Name, &r.Topic, &r.Visibility, &r.JoinPolicy,
+		&r.WakeMode, &r.AgentsPaused, &r.CreatedAt, &r.UpdatedAt,
 	}
 }
 
@@ -104,9 +105,10 @@ func slugError(err error, slug, what string) error {
 // Create implements room.Repository.
 func (r *Repository) Create(ctx context.Context, x room.Room) error {
 	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO rooms
-		(id, tenant_id, kind, dm_key, slug, name, topic, visibility, join_policy, created_at, updated_at)
-		VALUES ($1,$2,$3,nullif($4, ''),$5,$6,$7,$8,$9,$10,$11)`,
-		x.ID, x.Tenant, string(x.Kind), x.DMKey, x.Slug, x.Name, x.Topic, string(x.Visibility), string(x.JoinPolicy), x.CreatedAt, x.UpdatedAt)
+		(id, tenant_id, kind, dm_key, slug, name, topic, visibility, join_policy, wake_mode, agents_paused, created_at, updated_at)
+		VALUES ($1,$2,$3,nullif($4, ''),$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		x.ID, x.Tenant, string(x.Kind), x.DMKey, x.Slug, x.Name, x.Topic, string(x.Visibility), string(x.JoinPolicy),
+		string(x.WakeMode), x.AgentsPaused, x.CreatedAt, x.UpdatedAt)
 	if violates(err, "rooms_dm_key") {
 		return errx.Conflict("the direct message already exists")
 	}
@@ -116,8 +118,9 @@ func (r *Repository) Create(ctx context.Context, x room.Room) error {
 // Update implements room.Repository.
 func (r *Repository) Update(ctx context.Context, x room.Room) error {
 	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE rooms
-		SET slug = $3, name = $4, topic = $5, visibility = $6, join_policy = $7, updated_at = $8 WHERE tenant_id = $1 AND id = $2`,
-		x.Tenant, x.ID, x.Slug, x.Name, x.Topic, string(x.Visibility), string(x.JoinPolicy), x.UpdatedAt)
+		SET slug = $3, name = $4, topic = $5, visibility = $6, join_policy = $7, wake_mode = $8, agents_paused = $9, updated_at = $10
+		WHERE tenant_id = $1 AND id = $2`,
+		x.Tenant, x.ID, x.Slug, x.Name, x.Topic, string(x.Visibility), string(x.JoinPolicy), string(x.WakeMode), x.AgentsPaused, x.UpdatedAt)
 	if err != nil {
 		return slugError(err, x.Slug, "update room")
 	}
@@ -150,6 +153,11 @@ func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, id iden
 // Find implements room.Repository.
 func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, id identity.RoomID) (room.Room, error) {
 	return one(ctx, r, scanRoom, "room", findRoom+`r.id = $2`, tenant, id)
+}
+
+// FindMany implements room.Repository.
+func (r *Repository) FindMany(ctx context.Context, tenant identity.TenantID, ids []identity.RoomID) ([]room.Room, error) {
+	return all(ctx, r, scanRoom, "find rooms", findRoom+`r.id = ANY($2::uuid[])`, tenant, identity.Strings(ids))
 }
 
 // FindDM implements room.Repository.

@@ -421,6 +421,17 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 		t.Fatalf("add agent to room: %d", res.StatusCode)
 	}
 
+	// ── The sign-in reached the directory, which gives the owner a handle
+	eventually(t, "the sign-in to reach the directory", func() bool {
+		var people struct {
+			Items []struct{ ID, Email, Handle string }
+		}
+		res := ahoy("GET", "/api/v1/people", nil, "", session)
+		_ = json.NewDecoder(res.Body).Decode(&people)
+		return res.StatusCode == 200 && len(people.Items) == 1 &&
+			people.Items[0].ID == first.OwnerUserID && people.Items[0].Email == ownerEmail && people.Items[0].Handle == "owner"
+	})
+
 	// ── A message reaches an open stream, through the outbox ───────────
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -450,8 +461,11 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 			heard <- s.Text()
 		}
 	}()
-	if res := ahoy("POST", "/api/v1/rooms/"+room.ID+"/messages", origin, `{"body":"hello @owner/e2e"}`, session); res.StatusCode != 201 {
-		t.Fatalf("post message: %d", res.StatusCode)
+	var said struct{ Mentions []struct{ Handle string } }
+	posted := ahoy("POST", "/api/v1/rooms/"+room.ID+"/messages", origin, `{"body":"hello @owner/e2e"}`, session)
+	_ = json.NewDecoder(posted.Body).Decode(&said)
+	if posted.StatusCode != 201 || len(said.Mentions) != 1 {
+		t.Fatalf("post message: %d %+v", posted.StatusCode, said)
 	}
 	eventually(t, "the message to reach the stream", func() bool {
 		select {
@@ -462,16 +476,27 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 		}
 	})
 
-	// ── Events reached the other domains: directory and audit log ──────
-	eventually(t, "the sign-in to reach the directory", func() bool {
-		var people struct {
-			Items []struct{ ID, Email, Handle string }
-		}
-		res := ahoy("GET", "/api/v1/people", nil, "", session)
-		_ = json.NewDecoder(res.Body).Decode(&people)
-		return res.StatusCode == 200 && len(people.Items) == 1 &&
-			people.Items[0].ID == first.OwnerUserID && people.Items[0].Email == ownerEmail && people.Items[0].Handle == "owner"
+	// ── The mention reached the agent's inbox, and its owner closes it ─
+	var item struct {
+		ID, State, Hold string
+		Agent           struct{ Handle string }
+	}
+	eventually(t, "the mention to reach the inbox", func() bool {
+		var found struct{ Items []json.RawMessage }
+		res := ahoy("GET", "/api/v1/inbox?state=pending&workspace_id="+ws.ID, nil, "", session)
+		_ = json.NewDecoder(res.Body).Decode(&found)
+		return res.StatusCode == 200 && len(found.Items) == 1 && json.Unmarshal(found.Items[0], &item) == nil
 	})
+	if item.Agent.Handle != "owner/e2e" || item.Hold != "" {
+		t.Fatalf("inbox item: %+v", item)
+	}
+	ack := ahoy("POST", "/api/v1/inbox/"+item.ID+"/ack", origin, "", session)
+	_ = json.NewDecoder(ack.Body).Decode(&item)
+	if ack.StatusCode != 200 || item.State != "acked" {
+		t.Fatalf("close inbox item: %d %+v", ack.StatusCode, item)
+	}
+
+	// ── Events reached the audit log ───────────────────────────────────
 	eventually(t, "sign-in, joining, the workspace and the room to reach the audit log", func() bool {
 		var n int
 		err := pool.QueryRow(ctx, `SELECT count(DISTINCT action) FROM audit_events

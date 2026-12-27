@@ -87,6 +87,8 @@ func TestSettingsValidate(t *testing.T) {
 		"long topic":       {func(s *room.Settings) { s.Topic = strings.Repeat("x", room.MaxTopicLen+1) }, false},
 		"bad visibility":   {func(s *room.Settings) { s.Visibility = "public" }, false},
 		"bad join policy":  {func(s *room.Settings) { s.JoinPolicy = "maybe" }, false},
+		"wake always":      {func(s *room.Settings) { s.WakeMode = room.WakeAlways }, true},
+		"bad wake mode":    {func(s *room.Settings) { s.WakeMode = "never" }, false},
 	} {
 		s := valid
 		tc.change(&s)

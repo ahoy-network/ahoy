@@ -477,6 +477,11 @@ func (s *Service) Joined(ctx context.Context, tenant identity.TenantID, user ide
 	return s.repo.MembershipsOf(ctx, tenant, user)
 }
 
+// GetMany returns rooms for another domain, whoever is in them.
+func (s *Service) GetMany(ctx context.Context, tenant identity.TenantID, ids []identity.RoomID) ([]room.Room, error) {
+	return s.repo.FindMany(ctx, tenant, ids)
+}
+
 // Everyone returns every member of a room.
 func (s *Service) Everyone(ctx context.Context, tenant identity.TenantID, id identity.RoomID) ([]room.Profile, error) {
 	members, err := s.repo.MembersOf(ctx, tenant, []identity.RoomID{id})

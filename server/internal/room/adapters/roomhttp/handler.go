@@ -48,20 +48,22 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 // Room is the wire representation, as the caller sees it. A direct message is
 // a room of kind dm.
 type Room struct {
-	ID         string        `json:"id"`
-	Kind       string        `json:"kind"`
-	Slug       string        `json:"slug"`
-	Name       string        `json:"name"`
-	Topic      string        `json:"topic"`
-	Visibility string        `json:"visibility"`
-	JoinPolicy string        `json:"join_policy"`
-	Role       string        `json:"role"`    // the caller's; empty when not a member
-	Actions    []room.Action `json:"actions"` // what that role allows
-	People     int           `json:"people"`
-	Agents     int           `json:"agents"`
-	With       []Member      `json:"with,omitempty"` // of a direct message: everyone else in it
-	CreatedAt  time.Time     `json:"created_at"`
-	UpdatedAt  time.Time     `json:"updated_at"`
+	ID           string        `json:"id"`
+	Kind         string        `json:"kind"`
+	Slug         string        `json:"slug"`
+	Name         string        `json:"name"`
+	Topic        string        `json:"topic"`
+	Visibility   string        `json:"visibility"`
+	JoinPolicy   string        `json:"join_policy"`
+	WakeMode     string        `json:"wake_mode"`
+	AgentsPaused bool          `json:"agents_paused"`
+	Role         string        `json:"role"`    // the caller's; empty when not a member
+	Actions      []room.Action `json:"actions"` // what that role allows
+	People       int           `json:"people"`
+	Agents       int           `json:"agents"`
+	With         []Member      `json:"with,omitempty"` // of a direct message: everyone else in it
+	CreatedAt    time.Time     `json:"created_at"`
+	UpdatedAt    time.Time     `json:"updated_at"`
 }
 
 // Member is the wire representation of a person or an agent in a room.
@@ -84,15 +86,18 @@ type CreateRequest struct {
 	Topic      string `json:"topic"`
 	Visibility string `json:"visibility"`
 	JoinPolicy string `json:"join_policy"`
+	WakeMode   string `json:"wake_mode"`
 }
 
 // UpdateRequest is the body of PATCH /rooms/:id. Absent fields do not change.
 type UpdateRequest struct {
-	Slug       *string          `json:"slug"`
-	Name       *string          `json:"name"`
-	Topic      *string          `json:"topic"`
-	Visibility *room.Visibility `json:"visibility"`
-	JoinPolicy *room.JoinPolicy `json:"join_policy"`
+	Slug         *string          `json:"slug"`
+	Name         *string          `json:"name"`
+	Topic        *string          `json:"topic"`
+	Visibility   *room.Visibility `json:"visibility"`
+	JoinPolicy   *room.JoinPolicy `json:"join_policy"`
+	WakeMode     *room.WakeMode   `json:"wake_mode"`
+	AgentsPaused *bool            `json:"agents_paused"`
 }
 
 // TransferRequest is the body of POST /rooms/:id/transfer.
@@ -122,7 +127,7 @@ type OpenDMRequest struct {
 func toWire(v room.View) Room {
 	out := Room{
 		ID: v.ID.String(), Kind: string(v.Kind), Slug: v.Slug, Name: v.Name, Topic: v.Topic,
-		Visibility: string(v.Visibility), JoinPolicy: string(v.JoinPolicy),
+		Visibility: string(v.Visibility), JoinPolicy: string(v.JoinPolicy), WakeMode: string(v.WakeMode), AgentsPaused: v.AgentsPaused,
 		Role: string(v.Role), Actions: v.Allowed(v.Role), People: v.People, Agents: v.Agents, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
 	}
 	for _, p := range v.With {
@@ -246,7 +251,7 @@ func (h *Handler) create(c fiber.Ctx) error {
 	}
 	v, err := h.commands.Create(c.Context(), p.Tenant, p.User, room.Settings{
 		Slug: body.Slug, Name: body.Name, Topic: body.Topic,
-		Visibility: room.Visibility(body.Visibility), JoinPolicy: room.JoinPolicy(body.JoinPolicy),
+		Visibility: room.Visibility(body.Visibility), JoinPolicy: room.JoinPolicy(body.JoinPolicy), WakeMode: room.WakeMode(body.WakeMode),
 	})
 	if err != nil {
 		return err

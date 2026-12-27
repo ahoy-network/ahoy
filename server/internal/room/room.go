@@ -44,18 +44,32 @@ const (
 	MaxTopicLen = 250
 )
 
+// WakeMode says what wakes the agents of a room. Their owners' wake policies
+// still apply.
+type WakeMode string
+
+// Wake modes.
+const (
+	WakeOnMention WakeMode = "mention" // being mentioned
+	WakeAlways    WakeMode = "always"  // every message
+	WakeInbox     WakeMode = "inbox"   // nothing: mentions wait in their inbox
+)
+
 var slugPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
 
 // Settings is what the people who manage a room can change.
 type Settings struct {
-	Slug       string // #slug, unique in the team
-	Name       string
-	Topic      string // may be empty
-	Visibility Visibility
-	JoinPolicy JoinPolicy
+	Slug         string // #slug, unique in the team
+	Name         string
+	Topic        string // may be empty
+	Visibility   Visibility
+	JoinPolicy   JoinPolicy
+	WakeMode     WakeMode
+	AgentsPaused bool // no agent wakes here
 }
 
-// normalized trims text and fills the defaults, the most closed ones.
+// normalized trims text and fills the defaults, the most closed ones for who
+// can see and enter the room.
 func (s Settings) normalized() Settings {
 	s.Name, s.Topic = strings.TrimSpace(s.Name), strings.TrimSpace(s.Topic)
 	if s.Visibility == "" {
@@ -63,6 +77,9 @@ func (s Settings) normalized() Settings {
 	}
 	if s.JoinPolicy == "" {
 		s.JoinPolicy = JoinInvite
+	}
+	if s.WakeMode == "" {
+		s.WakeMode = WakeOnMention
 	}
 	return s
 }
@@ -88,6 +105,9 @@ func (s Settings) Validate() error {
 	}
 	if s.Visibility == VisibilityPrivate && s.JoinPolicy == JoinOpen {
 		return errx.Validation("nobody can find a private room to join it: use the invite join policy").WithDetail("field", "join_policy")
+	}
+	if s.WakeMode != WakeOnMention && s.WakeMode != WakeAlways && s.WakeMode != WakeInbox {
+		return errx.Validation("wake mode must be mention, always or inbox").WithDetail("field", "wake_mode")
 	}
 	return nil
 }
@@ -120,11 +140,13 @@ func (r Room) Label() string {
 
 // Update is a partial change of settings; nil keeps the current value.
 type Update struct {
-	Slug       *string
-	Name       *string
-	Topic      *string
-	Visibility *Visibility
-	JoinPolicy *JoinPolicy
+	Slug         *string
+	Name         *string
+	Topic        *string
+	Visibility   *Visibility
+	JoinPolicy   *JoinPolicy
+	WakeMode     *WakeMode
+	AgentsPaused *bool
 }
 
 // Validate checks that there is something to change. The values are checked
@@ -154,6 +176,12 @@ func (u Update) Apply(s Settings) (merged Settings, changed []string) {
 	if u.JoinPolicy != nil {
 		merged.JoinPolicy = *u.JoinPolicy
 	}
+	if u.WakeMode != nil {
+		merged.WakeMode = *u.WakeMode
+	}
+	if u.AgentsPaused != nil {
+		merged.AgentsPaused = *u.AgentsPaused
+	}
 	merged = merged.normalized()
 	for _, f := range []struct {
 		name string
@@ -164,6 +192,8 @@ func (u Update) Apply(s Settings) (merged Settings, changed []string) {
 		{"topic", merged.Topic != s.Topic},
 		{"visibility", merged.Visibility != s.Visibility},
 		{"join_policy", merged.JoinPolicy != s.JoinPolicy},
+		{"wake_mode", merged.WakeMode != s.WakeMode},
+		{"agents_paused", merged.AgentsPaused != s.AgentsPaused},
 	} {
 		if f.diff {
 			changed = append(changed, f.name)

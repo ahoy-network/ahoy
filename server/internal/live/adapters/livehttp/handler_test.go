@@ -110,6 +110,8 @@ func TestStream(t *testing.T) {
 	r.until(lines, `data: {"room_id":"`+in.String()+`","rev":7}`)
 	r.svc.Deliver(t.Context(), live.Notice{Tenant: r.tenant, Topic: live.TopicRooms})
 	r.until(lines, "event: rooms")
+	r.svc.Deliver(t.Context(), live.Notice{Tenant: r.tenant, Topic: live.TopicInbox})
+	r.until(lines, "event: inbox")
 	r.until(lines, "event: alive")
 }
 

@@ -127,6 +127,8 @@ func (s *Service) Deliver(ctx context.Context, n live.Notice) {
 			p.Messages[n.Room] = max(p.Messages[n.Room], n.Rev)
 		case live.TopicRooms:
 			p.Rooms = true
+		case live.TopicInbox:
+			p.Inbox = true
 		default: // from a newer replica during a deploy
 			p.Sync = true
 		}

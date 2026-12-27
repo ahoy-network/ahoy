@@ -30,6 +30,26 @@ func (v Visibility) Valid() bool {
 	return false
 }
 
+// WakePolicy says whose messages wake an agent. The rest wait in its inbox.
+type WakePolicy string
+
+// Wake policies.
+const (
+	WakeAnyone   WakePolicy = "anyone"   // any person or agent that can write to it
+	WakePeople   WakePolicy = "people"   // people, not other agents
+	WakeOwner    WakePolicy = "owner"    // its owner in person
+	WakeApproval WakePolicy = "approval" // its owner; everyone else once the owner approves
+)
+
+// Valid reports whether p is a known policy.
+func (p WakePolicy) Valid() bool {
+	switch p {
+	case WakeAnyone, WakePeople, WakeOwner, WakeApproval:
+		return true
+	}
+	return false
+}
+
 // Limits.
 const (
 	MaxNameLen        = 80
@@ -47,6 +67,8 @@ type Workspace struct {
 	Name        string
 	Description string
 	Visibility  Visibility
+	WakePolicy  WakePolicy
+	Paused      bool // nothing wakes it
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
@@ -92,12 +114,17 @@ type Update struct {
 	Name        *string
 	Description *string
 	Visibility  *Visibility
+	WakePolicy  *WakePolicy
+	Paused      *bool
 }
 
 // Validate checks the fields that are present.
 func (u Update) Validate() error {
 	if u == (Update{}) {
 		return errx.Validation("nothing to change")
+	}
+	if u.WakePolicy != nil && !u.WakePolicy.Valid() {
+		return errx.Validation("wake policy must be anyone, people, owner or approval").WithDetail("field", "wake_policy")
 	}
 	merged, _ := u.Apply(Workspace{Name: "current", Visibility: VisibilityPrivate})
 	return validateProfile(merged.Name, merged.Description, merged.Visibility)
@@ -115,6 +142,12 @@ func (u Update) Apply(w Workspace) (merged Workspace, changed []string) {
 	if u.Visibility != nil {
 		merged.Visibility = *u.Visibility
 	}
+	if u.WakePolicy != nil {
+		merged.WakePolicy = *u.WakePolicy
+	}
+	if u.Paused != nil {
+		merged.Paused = *u.Paused
+	}
 	if merged.Name != w.Name {
 		changed = append(changed, "name")
 	}
@@ -123,6 +156,12 @@ func (u Update) Apply(w Workspace) (merged Workspace, changed []string) {
 	}
 	if merged.Visibility != w.Visibility {
 		changed = append(changed, "visibility")
+	}
+	if merged.WakePolicy != w.WakePolicy {
+		changed = append(changed, "wake_policy")
+	}
+	if merged.Paused != w.Paused {
+		changed = append(changed, "paused")
 	}
 	return merged, changed
 }

@@ -59,6 +59,7 @@ func TestWhoHearsWhat(t *testing.T) {
 		"a message reaches who is in": {n: live.Notice{Topic: live.TopicMessages, Room: in, Rev: 7}, ann: said, bob: said},
 		"a room, and who left it":     {n: live.Notice{Topic: live.TopicRooms, Room: in, Users: []identity.UserID{eve}}, ann: rooms, bob: rooms, eve: rooms},
 		"only some people":            {n: live.Notice{Topic: live.TopicRooms, Users: []identity.UserID{bob}}, bob: rooms},
+		"the inbox of someone":        {n: live.Notice{Topic: live.TopicInbox, Users: []identity.UserID{bob}}, bob: live.Signals{Inbox: true}},
 		"the whole tenant":            {n: live.Notice{Topic: live.TopicRooms}, ann: rooms, bob: rooms, eve: rooms},
 		"a topic from the future":     {n: live.Notice{Topic: "tasks", Room: in}, ann: sync, bob: sync},
 		"not knowing who is in":       {n: live.Notice{Topic: live.TopicMessages, Room: gone, Rev: 1}, err: errors.New("db"), ann: sync, bob: sync, eve: sync},

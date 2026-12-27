@@ -1,0 +1,118 @@
+// Package inboxpg is the Postgres adapter of inbox.Repository.
+package inboxpg
+
+import (
+	"context"
+
+	"github.com/ahoy-network/ahoy/server/internal/database"
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/inbox"
+	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Repository stores items in the inbox_items table.
+type Repository struct{ pool *pgxpool.Pool }
+
+var _ inbox.Repository = (*Repository)(nil)
+
+// New returns a Repository over pool.
+func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
+
+const columns = `id, tenant_id, owner_id, workspace_id, room_id, message_id, reason, state, hold, decided_by, version, created_at, updated_at`
+
+func scan(row pgx.CollectableRow) (inbox.Item, error) {
+	var i inbox.Item
+	err := row.Scan(&i.ID, &i.Tenant, &i.Owner, &i.Workspace, &i.Room, &i.Message, &i.Reason, &i.State, &i.Hold,
+		&i.DecidedBy, &i.Version, &i.CreatedAt, &i.UpdatedAt)
+	return i, err
+}
+
+func (r *Repository) all(ctx context.Context, what, sql string, args ...any) ([]inbox.Item, error) {
+	rows, err := database.Q(ctx, r.pool).Query(ctx, sql, args...)
+	if err != nil {
+		return nil, errx.Wrap(err, what, errx.TypeInternal)
+	}
+	out, err := pgx.CollectRows(rows, scan)
+	return out, errx.Wrap(err, what, errx.TypeInternal)
+}
+
+// Lock implements inbox.Repository. The lock belongs to no row, because a room
+// may have no items yet.
+func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, room identity.RoomID) error {
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+		"inbox:"+tenant.String()+":"+room.String())
+	return errx.Wrap(err, "lock inbox", errx.TypeInternal)
+}
+
+// Add implements inbox.Repository.
+func (r *Repository) Add(ctx context.Context, i inbox.Item) (bool, error) {
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO inbox_items (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+		ON CONFLICT (workspace_id, message_id) DO NOTHING`,
+		i.ID, i.Tenant, i.Owner, i.Workspace, i.Room, i.Message, string(i.Reason), string(i.State), string(i.Hold),
+		i.DecidedBy, i.Version, i.CreatedAt, i.UpdatedAt)
+	return tag.RowsAffected() == 1, errx.Wrap(err, "insert inbox item", errx.TypeInternal)
+}
+
+// Update implements inbox.Repository.
+func (r *Repository) Update(ctx context.Context, i inbox.Item) error {
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE inbox_items SET state = $4, hold = $5, decided_by = $6, version = $7, updated_at = $8
+		WHERE tenant_id = $1 AND owner_id = $2 AND id = $3`,
+		i.Tenant, i.Owner, i.ID, string(i.State), string(i.Hold), i.DecidedBy, i.Version, i.UpdatedAt)
+	if err != nil {
+		return errx.Wrap(err, "update inbox item", errx.TypeInternal)
+	}
+	if tag.RowsAffected() == 0 {
+		return errx.NotFound("inbox item not found")
+	}
+	return nil
+}
+
+// Find implements inbox.Repository.
+func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.InboxItemID) (inbox.Item, error) {
+	found, err := r.all(ctx, "find inbox item",
+		`SELECT `+columns+` FROM inbox_items WHERE tenant_id = $1 AND owner_id = $2 AND id = $3`, tenant, owner, id)
+	if err != nil {
+		return inbox.Item{}, err
+	}
+	if len(found) == 0 {
+		return inbox.Item{}, errx.NotFound("inbox item not found")
+	}
+	return found[0], nil
+}
+
+// OfMessage implements inbox.Repository.
+func (r *Repository) OfMessage(ctx context.Context, tenant identity.TenantID, room identity.RoomID, message identity.MessageID) ([]inbox.Item, error) {
+	return r.all(ctx, "find items of message",
+		`SELECT `+columns+` FROM inbox_items WHERE tenant_id = $1 AND room_id = $2 AND message_id = $3 ORDER BY created_at, id`, tenant, room, message)
+}
+
+// List implements inbox.Repository.
+func (r *Repository) List(ctx context.Context, tenant identity.TenantID, owner identity.UserID, rooms []identity.RoomID, f inbox.Filter, page query.Pagination) (query.Paginated[inbox.Item], error) {
+	page = page.Normalize()
+	out := query.Paginated[inbox.Item]{Page: query.Page{Limit: page.Limit, Offset: page.Offset}}
+	const from = ` FROM inbox_items WHERE tenant_id = $1 AND owner_id = $2 AND room_id = ANY($3::uuid[])
+		AND ($4 = '' OR state = $4) AND ($5::uuid IS NULL OR workspace_id = $5::uuid)`
+	args := []any{tenant, owner, identity.Strings(rooms), string(f.State), f.Workspace}
+	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*)`+from, args...).Scan(&out.Page.Total); err != nil {
+		return out, errx.Wrap(err, "count inbox items", errx.TypeInternal)
+	}
+	var err error
+	out.Items, err = r.all(ctx, "list inbox items", `SELECT `+columns+from+` ORDER BY created_at DESC, id LIMIT $6 OFFSET $7`,
+		append(args, page.Limit, page.Offset)...)
+	return out, err
+}
+
+// DeleteMessage implements inbox.Repository.
+func (r *Repository) DeleteMessage(ctx context.Context, tenant identity.TenantID, room identity.RoomID, message identity.MessageID) ([]inbox.Item, error) {
+	return r.all(ctx, "delete message from inboxes",
+		`DELETE FROM inbox_items WHERE tenant_id = $1 AND room_id = $2 AND message_id = $3 RETURNING `+columns, tenant, room, message)
+}
+
+// DeleteAgent implements inbox.Repository.
+func (r *Repository) DeleteAgent(ctx context.Context, tenant identity.TenantID, room identity.RoomID, workspace identity.WorkspaceID) ([]inbox.Item, error) {
+	return r.all(ctx, "delete inbox of agent",
+		`DELETE FROM inbox_items WHERE tenant_id = $1 AND room_id = $2 AND workspace_id = $3 RETURNING `+columns, tenant, room, workspace)
+}

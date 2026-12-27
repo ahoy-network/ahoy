@@ -293,6 +293,11 @@ func (s *Service) Unread(ctx context.Context, tenant identity.TenantID, user ide
 	return s.repo.Unread(ctx, tenant, user, in)
 }
 
+// GetMany returns messages for another domain, whoever may read them.
+func (s *Service) GetMany(ctx context.Context, tenant identity.TenantID, ids []identity.MessageID) ([]message.Message, error) {
+	return s.repo.FindMany(ctx, tenant, ids)
+}
+
 func (s *Service) mentions(ctx context.Context, tenant identity.TenantID, in identity.RoomID, body string) ([]message.Mention, error) {
 	if !message.HasMentions(body) {
 		return nil, nil

@@ -109,13 +109,29 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) room.Reposit
 
 	t.Run("update", func(t *testing.T) {
 		repo, r, _ := setup(t)
-		r.Settings = room.Settings{Slug: "ship", Name: "Ship", Visibility: room.VisibilityTeam, JoinPolicy: room.JoinOpen}
+		r.Settings = room.Settings{
+			Slug: "ship", Name: "Ship", Visibility: room.VisibilityTeam, JoinPolicy: room.JoinOpen, WakeMode: room.WakeInbox, AgentsPaused: true,
+		}
 		r.UpdatedAt = at.Add(time.Hour)
 		ok(t, repo.Update(ctx, r))
 		got, err := repo.Lock(ctx, tenant, r.ID)
 		ok(t, err)
 		if got.Settings != r.Settings || !got.UpdatedAt.Equal(r.UpdatedAt) {
 			t.Fatalf("updated: %+v", got)
+		}
+	})
+
+	t.Run("find many", func(t *testing.T) {
+		repo, r, _ := setup(t)
+		second := newRoom(tenant, "second", room.VisibilityTeam)
+		ok(t, repo.Create(ctx, second))
+		ids := []identity.RoomID{r.ID, identity.NewRoomID()}
+		found, err := repo.FindMany(ctx, tenant, ids)
+		if err != nil || len(found) != 1 || found[0].ID != r.ID || found[0].Settings != r.Settings {
+			t.Fatalf("want only the first room, got %+v %v", found, err)
+		}
+		if found, err = repo.FindMany(ctx, other, ids); err != nil || len(found) != 0 {
+			t.Fatalf("leaked: %+v %v", found, err)
 		}
 	})
 

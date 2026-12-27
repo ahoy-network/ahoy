@@ -32,7 +32,7 @@ type Repository interface {
 	FindMany(ctx context.Context, tenant identity.TenantID, ids []identity.WorkspaceID) ([]Workspace, error)
 	// Lock is Find, holding the workspace until the transaction ends.
 	Lock(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (Workspace, error)
-	// Update stores name, description, visibility and update time.
+	// Update stores everything but the handle and the creation time.
 	Update(ctx context.Context, workspace Workspace) error
 	List(ctx context.Context, tenant identity.TenantID, filter Filter, page query.Pagination) (query.Paginated[Workspace], error)
 }

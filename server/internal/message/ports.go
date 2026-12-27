@@ -31,6 +31,9 @@ type Queries interface {
 	// Unread returns the rooms where user has something to read. What was said
 	// before they joined, or by themselves, does not count.
 	Unread(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]Unread, error)
+	// GetMany is for other domains, which answer for who may see the result.
+	// It skips the ones it does not have.
+	GetMany(ctx context.Context, tenant identity.TenantID, ids []identity.MessageID) ([]Message, error)
 }
 
 // Repository persists conversations. Another tenant's are NotFound.
@@ -47,6 +50,8 @@ type Repository interface {
 	// Update stores what can change: body, mentions, revision, replies and times.
 	Update(ctx context.Context, m Message) error
 	Find(ctx context.Context, tenant identity.TenantID, in identity.RoomID, id identity.MessageID) (Message, error)
+	// FindMany returns messages of any room, skipping the ones it does not have.
+	FindMany(ctx context.Context, tenant identity.TenantID, ids []identity.MessageID) ([]Message, error)
 	// FindByKey returns who's message with that client key.
 	FindByKey(ctx context.Context, tenant identity.TenantID, in identity.RoomID, who room.Participant, key string) (Message, error)
 	// List returns up to r.Limit messages from the oldest, and whether there

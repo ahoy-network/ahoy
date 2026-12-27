@@ -156,6 +156,13 @@ func TestRoomLifecycle(t *testing.T) {
 	if got := a.must(200, "ann", "PATCH", path, `{"topic":"Ship it"}`); got["topic"] != "Ship it" || got["name"] != "Launch" {
 		t.Fatalf("updated: %v", got)
 	}
+	if r["wake_mode"] != "mention" || r["agents_paused"] != false {
+		t.Errorf("wake defaults: %v", r)
+	}
+	if got := a.must(200, "ann", "PATCH", path, `{"wake_mode":"always","agents_paused":true}`); got["wake_mode"] != "always" || got["agents_paused"] != true {
+		t.Errorf("wake settings: %v", got)
+	}
+	a.must(400, "ann", "PATCH", path, `{"wake_mode":"never"}`)
 
 	bot := a.must(201, "ann", "POST", path+"/members", fmt.Sprintf(`{"workspace_id":%q,"role":"observer"}`, a.bot))
 	if bot["kind"] != "agent" || bot["handle"] != "ann/laptop" || bot["workspace_id"] != a.bot.String() || bot["effective_role"] != "observer" {

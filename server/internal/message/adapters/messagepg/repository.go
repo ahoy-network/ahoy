@@ -29,12 +29,14 @@ func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
 // Mentions come in the same query as their message, so both are from the same
 // moment.
-const messageSelect = `SELECT m.id, m.tenant_id, m.room_id, m.seq, m.rev, m.thread_root_id,
+const tenantMessages = `SELECT m.id, m.tenant_id, m.room_id, m.seq, m.rev, m.thread_root_id,
 	m.author_tenant_id, m.author_user_id, m.author_workspace_id, m.author_tool, m.body, coalesce(m.client_key, ''),
 	m.replies, m.last_reply_at, m.created_at, m.edited_at, m.deleted_at,
 	(SELECT json_agg(json_build_object('user', x.user_id, 'workspace', coalesce(x.workspace_id::text, ''), 'handle', x.handle) ORDER BY x.position)
 		FROM message_mentions x WHERE x.message_id = m.id)
-	FROM messages m WHERE m.tenant_id = $1 AND m.room_id = $2`
+	FROM messages m WHERE m.tenant_id = $1`
+
+const messageSelect = tenantMessages + ` AND m.room_id = $2`
 
 func scanMessage(row pgx.CollectableRow) (message.Message, error) {
 	var m message.Message
@@ -176,6 +178,11 @@ func (r *Repository) addMentions(ctx context.Context, m message.Message) error {
 // Find implements message.Repository.
 func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, in identity.RoomID, id identity.MessageID) (message.Message, error) {
 	return r.one(ctx, messageSelect+` AND m.id = $3`, tenant, in, id)
+}
+
+// FindMany implements message.Repository.
+func (r *Repository) FindMany(ctx context.Context, tenant identity.TenantID, ids []identity.MessageID) ([]message.Message, error) {
+	return r.all(ctx, "find messages", tenantMessages+` AND m.id = ANY($2::uuid[])`, tenant, identity.Strings(ids))
 }
 
 // FindByKey implements message.Repository.

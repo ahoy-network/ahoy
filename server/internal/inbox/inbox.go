@@ -1,0 +1,208 @@
+// Package inbox is the Inbox domain: what each agent has been sent, and
+// whether it wakes the agent. Everything stays in the inbox; the rules only
+// decide about waking.
+package inbox
+
+import (
+	"slices"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
+)
+
+// Reason is why a message is in an inbox.
+type Reason string
+
+// Reasons.
+const (
+	ReasonMention Reason = "mention" // it mentions the agent
+	ReasonDM      Reason = "dm"      // it was said in a direct message with the agent
+	ReasonAlways  Reason = "always"  // the room sends everything to its agents
+)
+
+// State is where an item is.
+type State string
+
+// States.
+const (
+	StateAwaiting State = "awaiting_approval" // the owner has not decided yet
+	StatePending  State = "pending"           // for the agent to read
+	StateAcked    State = "acked"             // dealt with
+	StateDenied   State = "denied"            // the owner said no
+)
+
+// Hold is why an item does not wake the agent; empty when it does.
+type Hold string
+
+// Holds.
+const (
+	HoldNone        Hold = ""
+	HoldAgentPaused Hold = "agent_paused"
+	HoldRoomPaused  Hold = "room_paused"
+	HoldRoomInbox   Hold = "room_inbox" // the room's wake mode
+	HoldPolicy      Hold = "policy"     // the owner's wake policy
+)
+
+// Item is a message sent to an agent. There is one per agent and message.
+type Item struct {
+	ID        identity.InboxItemID
+	Tenant    identity.TenantID // of the room
+	Owner     identity.UserID   // of the agent
+	Workspace identity.WorkspaceID
+	Room      identity.RoomID
+	Message   identity.MessageID
+	Reason    Reason
+	State     State
+	Hold      Hold
+	DecidedBy identity.UserID // who approved or denied; zero when nobody had to
+	Version   time.Time       // of the text it was let through with; see VersionOf
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// VersionOf says which text of m this is: when it was written.
+func VersionOf(m message.Message) time.Time {
+	if m.EditedAt != nil {
+		return *m.EditedAt
+	}
+	return m.CreatedAt
+}
+
+// Decide says what happens with something author wrote to w in r. Approval
+// comes first: a pause must not let through what the owner has not approved.
+func Decide(w workspace.Workspace, r room.Room, author room.Participant) (State, Hold) {
+	byOwner := author == room.Participant{User: w.Owner}
+	if w.WakePolicy == workspace.WakeApproval && !byOwner {
+		return StateAwaiting, HoldNone
+	}
+	if hold := held(w, r); hold != HoldNone {
+		return StatePending, hold
+	}
+	if (w.WakePolicy == workspace.WakePeople && !author.Workspace.IsZero()) || (w.WakePolicy == workspace.WakeOwner && !byOwner) {
+		return StatePending, HoldPolicy
+	}
+	return StatePending, HoldNone
+}
+
+// held is what keeps w from waking in r, whoever writes.
+func held(w workspace.Workspace, r room.Room) Hold {
+	switch {
+	case w.Paused:
+		return HoldAgentPaused
+	case r.AgentsPaused:
+		return HoldRoomPaused
+	case r.WakeMode == room.WakeInbox:
+		return HoldRoomInbox
+	}
+	return HoldNone
+}
+
+// Action is something the owner may do with an item.
+type Action string
+
+// Actions.
+const (
+	ActionApprove Action = "approve"
+	ActionDeny    Action = "deny"
+	ActionAck     Action = "ack"
+)
+
+// Allowed returns what can be done with the item.
+func (i Item) Allowed() []Action {
+	switch i.State {
+	case StateAwaiting:
+		return []Action{ActionApprove, ActionDeny}
+	case StatePending:
+		return []Action{ActionAck}
+	}
+	return []Action{}
+}
+
+// result is the state an action leads to.
+func (a Action) result() State {
+	switch a {
+	case ActionApprove:
+		return StatePending
+	case ActionDeny:
+		return StateDenied
+	}
+	return StateAcked
+}
+
+// Decision is what the owner of an agent decides about an item.
+type Decision struct {
+	Action  Action
+	Version time.Time // of the text they read; only to approve
+}
+
+// Validate checks the decision.
+func (d Decision) Validate() error {
+	if d.Action == ActionApprove && d.Version.IsZero() {
+		return errx.Validation("version is required to approve").WithDetail("field", "version")
+	}
+	return nil
+}
+
+// Apply returns the item after its owner decides about it at a moment, and
+// whether it changed: doing it twice is a no-op. Only the text the owner read
+// can be approved, and it still waits for a pause to end.
+func (i Item) Apply(d Decision, m message.Message, w workspace.Workspace, r room.Room, at time.Time) (Item, bool, error) {
+	if d.Action == ActionApprove && !d.Version.Equal(VersionOf(m)) {
+		return i, false, errx.Conflict("this message has changed; read it again before approving it")
+	}
+	if i.State == d.Action.result() {
+		return i, false, nil
+	}
+	if !slices.Contains(i.Allowed(), d.Action) {
+		return i, false, errx.Conflict("this message is already " + string(i.State))
+	}
+	i.State, i.UpdatedAt = d.Action.result(), at
+	if d.Action != ActionAck {
+		i.DecidedBy = i.Owner
+	}
+	if d.Action == ActionApprove {
+		i.Hold, i.Version = held(w, r), d.Version
+	}
+	return i, true, nil
+}
+
+// Reopen returns the item after its message is rewritten, and whether it
+// changed: an approval is for one text, so a new one needs its own.
+func (i Item) Reopen(m message.Message, w workspace.Workspace, r room.Room, at time.Time) (Item, bool) {
+	if i.State != StatePending || i.Version.Equal(VersionOf(m)) {
+		return i, false
+	}
+	if state, _ := Decide(w, r, m.Author.Participant); state != StateAwaiting {
+		return i, false
+	}
+	i.State, i.Hold, i.DecidedBy, i.UpdatedAt = StateAwaiting, HoldNone, identity.UserID{}, at
+	return i, true
+}
+
+// View is an item with what it is about.
+type View struct {
+	Item
+	Agent room.Named
+	Room  room.Room
+	Said  message.Message
+	By    room.Named
+}
+
+// Filter selects items. Zero fields select everything.
+type Filter struct {
+	State     State
+	Workspace identity.WorkspaceID
+}
+
+// Validate checks the filter.
+func (f Filter) Validate() error {
+	switch f.State {
+	case "", StateAwaiting, StatePending, StateAcked, StateDenied:
+		return nil
+	}
+	return errx.Validation("state must be awaiting_approval, pending, acked or denied").WithDetail("field", "state")
+}

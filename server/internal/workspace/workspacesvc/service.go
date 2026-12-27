@@ -57,6 +57,7 @@ func (s *Service) Create(ctx context.Context, tenant identity.TenantID, owner id
 		Name:        strings.TrimSpace(input.Name),
 		Description: strings.TrimSpace(input.Description),
 		Visibility:  visibility,
+		WakePolicy:  workspace.WakeAnyone,
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}

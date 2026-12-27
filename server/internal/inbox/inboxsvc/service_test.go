@@ -1,0 +1,374 @@
+package inboxsvc_test
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/inbox"
+	"github.com/ahoy-network/ahoy/server/internal/inbox/adapters/inboxmem"
+	"github.com/ahoy-network/ahoy/server/internal/inbox/inboxsvc"
+	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/message/adapters/messagemem"
+	"github.com/ahoy-network/ahoy/server/internal/message/messagesvc"
+	"github.com/ahoy-network/ahoy/server/internal/person"
+	"github.com/ahoy-network/ahoy/server/internal/person/adapters/personmem"
+	"github.com/ahoy-network/ahoy/server/internal/person/personsvc"
+	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
+	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/room/adapters/roommem"
+	"github.com/ahoy-network/ahoy/server/internal/room/roomsvc"
+	"github.com/ahoy-network/ahoy/server/internal/txn"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
+	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacemem"
+	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacesvc"
+)
+
+var ctx = context.Background()
+
+// world is a room owned by ann, with bob in it. laptop is ann's agent and
+// server is bob's, both in the room.
+type world struct {
+	t          *testing.T
+	svc        *inboxsvc.Service
+	messages   *messagesvc.Service
+	rooms      *roomsvc.Service
+	workspaces *workspacesvc.Service
+	events     *eventtest.Recorder // of the inbox only
+	tenant     identity.TenantID
+	room       identity.RoomID
+	who        map[string]room.Participant
+	members    map[string]identity.MemberID
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	w := &world{
+		t: t, events: &eventtest.Recorder{}, tenant: identity.NewTenantID(),
+		who: map[string]room.Participant{}, members: map[string]identity.MemberID{},
+	}
+	people := personmem.New()
+	for _, h := range []string{"ann", "bob"} {
+		w.who[h] = room.Participant{User: identity.NewUserID()}
+		_, err := people.Create(ctx, person.Person{Tenant: w.tenant, User: w.who[h].User, Handle: h, Name: "Name " + h})
+		w.ok(err)
+	}
+	quiet, plans := &eventtest.Recorder{}, platformoss.UnlimitedPlans{}
+	w.workspaces = workspacesvc.New(workspacemem.New(), plans, txn.Inline{}, quiet)
+	w.rooms = roomsvc.New(roomsvc.Deps{
+		Repository: roommem.New(), People: personsvc.New(people, txn.Inline{}, quiet), Workspaces: w.workspaces,
+		Plans: plans, Tx: txn.Inline{}, Events: quiet,
+	})
+	r, err := w.rooms.Create(ctx, w.tenant, w.who["ann"].User, room.Settings{Slug: "launch", Name: "Launch"})
+	w.ok(err)
+	w.room = r.ID
+	bob, err := w.rooms.AddPerson(ctx, w.tenant, w.who["ann"].User, r.ID, room.AddPerson{User: w.who["bob"].User, Role: room.RoleMember})
+	w.ok(err)
+	w.members["bob"] = bob.ID
+	w.agent("ann", "laptop")
+	w.agent("bob", "server")
+	w.messages = messagesvc.New(messagesvc.Deps{Repository: messagemem.New(), Rooms: w.rooms, Tx: txn.Inline{}, Events: quiet})
+	w.svc = inboxsvc.New(inboxsvc.Deps{
+		Repository: inboxmem.New(), Messages: w.messages, Rooms: w.rooms, Workspaces: w.workspaces, Tx: txn.Inline{}, Events: w.events,
+	})
+	return w
+}
+
+func (w *world) ok(err error) {
+	w.t.Helper()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// agent creates an agent and puts it in the room.
+func (w *world) agent(owner, handle string) {
+	w.t.Helper()
+	x, err := w.workspaces.Create(ctx, w.tenant, w.who[owner].User, workspace.Create{Handle: handle, Name: "Agent " + handle})
+	w.ok(err)
+	w.who[handle] = room.Participant{User: w.who[owner].User, Workspace: x.ID}
+	w.enter(handle)
+}
+
+func (w *world) enter(agent string) {
+	w.t.Helper()
+	m, err := w.rooms.AddAgent(ctx, w.tenant, w.who[agent].User, w.room, room.AddAgent{Workspace: w.who[agent].Workspace})
+	w.ok(err)
+	w.members[agent] = m.ID
+}
+
+func (w *world) agentSettings(agent string, u workspace.Update) {
+	w.t.Helper()
+	_, err := w.workspaces.Update(ctx, w.tenant, w.who[agent].User, w.who[agent].Workspace, u)
+	w.ok(err)
+}
+
+func (w *world) roomSettings(u room.Update) {
+	w.t.Helper()
+	_, err := w.rooms.Update(ctx, w.tenant, w.who["ann"].User, w.room, u)
+	w.ok(err)
+}
+
+func (w *world) post(who string, in identity.RoomID, body string) identity.MessageID {
+	w.t.Helper()
+	m, err := w.messages.Post(ctx, w.tenant, w.who[who], in, message.Post{Body: body})
+	w.ok(err)
+	return m.ID
+}
+
+// say posts in the room and delivers it.
+func (w *world) say(who, body string) identity.MessageID {
+	w.t.Helper()
+	id := w.post(who, w.room, body)
+	w.ok(w.svc.Receive(ctx, w.tenant, id))
+	return id
+}
+
+func (w *world) list(who string, f inbox.Filter) []inbox.View {
+	w.t.Helper()
+	page, err := w.svc.List(ctx, w.tenant, w.who[who].User, f, query.Pagination{})
+	w.ok(err)
+	if page.Page.Total != len(page.Items) {
+		w.t.Fatalf("total %d for %d items", page.Page.Total, len(page.Items))
+	}
+	return page.Items
+}
+
+// expect compares what someone's agents have, newest first, as
+// "agent reason state/hold: body".
+func (w *world) expect(who string, want ...string) {
+	w.t.Helper()
+	got := []string{}
+	for _, v := range w.list(who, inbox.Filter{}) {
+		got = append(got, v.Agent.Handle+" "+string(v.Reason)+" "+string(v.State)+"/"+string(v.Hold)+": "+v.Said.Body)
+	}
+	if !reflect.DeepEqual(got, append([]string{}, want...)) {
+		w.t.Fatalf("inbox of %s:\n got %q\nwant %q", who, got, want)
+	}
+}
+
+func code(err error) string {
+	var ex *errx.Error
+	if errors.As(err, &ex) {
+		return ex.Code
+	}
+	if err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// approve approves what v shows.
+func approve(v inbox.View) inbox.Decision {
+	return inbox.Decision{Action: inbox.ActionApprove, Version: inbox.VersionOf(v.Said)}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func TestAMentionReachesTheAgentOnce(t *testing.T) {
+	w := newWorld(t)
+	w.say("bob", "nobody in particular")
+	w.expect("ann")
+	id := w.say("bob", "hi @ann/laptop")
+	w.ok(w.svc.Receive(ctx, w.tenant, id))
+	w.expect("ann", "ann/laptop mention pending/: hi @ann/laptop")
+	w.expect("bob")
+	v := w.list("ann", inbox.Filter{})[0]
+	if v.By.Handle != "bob" || v.Room.ID != w.room || v.Room.Slug != "launch" {
+		t.Errorf("view: %+v", v)
+	}
+	if got := w.events.Types(); !reflect.DeepEqual(got, []string{inbox.EventReceived}) {
+		t.Errorf("events: %v", got)
+	}
+	if by := w.events.Events()[0].Actor; by.User != w.who["bob"].User {
+		t.Errorf("actor: %+v", by)
+	}
+}
+
+func TestAnAgentDoesNotHearItself(t *testing.T) {
+	w := newWorld(t)
+	w.roomSettings(room.Update{WakeMode: ptr(room.WakeAlways)})
+	w.say("laptop", "I am @ann/laptop")
+	w.expect("ann")
+	w.expect("bob", "bob/server always pending/: I am @ann/laptop")
+}
+
+func TestARoomThatSendsEverything(t *testing.T) {
+	w := newWorld(t)
+	w.roomSettings(room.Update{WakeMode: ptr(room.WakeAlways)})
+	early := w.post("ann", w.room, "hello")
+	w.agent("ann", "late")
+	w.ok(w.svc.Receive(ctx, w.tenant, early))
+	w.expect("ann", "ann/laptop always pending/: hello")
+	w.expect("bob", "bob/server always pending/: hello")
+}
+
+func TestADirectMessageReachesItsAgent(t *testing.T) {
+	w := newWorld(t)
+	dm, err := w.rooms.OpenDM(ctx, w.tenant, w.who["bob"].User, room.OpenDM{Workspace: w.who["laptop"].Workspace})
+	w.ok(err)
+	w.ok(w.svc.Receive(ctx, w.tenant, w.post("bob", dm.ID, "are you there?")))
+	w.expect("ann", "ann/laptop dm pending/: are you there?")
+	w.expect("bob")
+}
+
+func TestAnEditOnlyAddsMentions(t *testing.T) {
+	w := newWorld(t)
+	id := w.say("bob", "hello")
+	w.roomSettings(room.Update{WakeMode: ptr(room.WakeAlways)})
+	edit := func(body string) {
+		t.Helper()
+		_, err := w.messages.Edit(ctx, w.tenant, w.who["bob"], w.room, id, message.Edit{Body: body})
+		w.ok(err)
+		w.ok(w.svc.ReceiveEdit(ctx, w.tenant, id))
+	}
+	edit("hello there")
+	w.expect("ann")
+	edit("hello @ann/laptop")
+	edit("hello again @ann/laptop")
+	w.expect("ann", "ann/laptop mention pending/: hello again @ann/laptop")
+}
+
+func TestApproval(t *testing.T) {
+	w := newWorld(t)
+	w.agentSettings("laptop", workspace.Update{WakePolicy: ptr(workspace.WakeApproval)})
+	w.say("ann", "mine, @ann/laptop")
+	w.expect("ann", "ann/laptop mention pending/: mine, @ann/laptop")
+	w.say("bob", "one @ann/laptop")
+	w.say("bob", "two @ann/laptop")
+	waiting := w.list("ann", inbox.Filter{State: inbox.StateAwaiting})
+	if len(waiting) != 2 {
+		t.Fatalf("waiting: %+v", waiting)
+	}
+	two, one := waiting[0].ID, waiting[1].ID
+	ann, bob := w.who["ann"].User, w.who["bob"].User
+
+	if _, err := w.svc.Act(ctx, w.tenant, bob, one, approve(waiting[1])); code(err) != "NOT_FOUND" {
+		t.Errorf("someone else approves: %v", err)
+	}
+	w.roomSettings(room.Update{AgentsPaused: ptr(true)})
+	v, err := w.svc.Act(ctx, w.tenant, ann, one, approve(waiting[1]))
+	if err != nil || v.State != inbox.StatePending || v.Hold != inbox.HoldRoomPaused || v.Said.Body != "one @ann/laptop" {
+		t.Errorf("approved: %+v %v", v, err)
+	}
+	for range 2 { // the second time changes nothing
+		if v, err = w.svc.Act(ctx, w.tenant, ann, two, inbox.Decision{Action: inbox.ActionDeny}); err != nil || v.State != inbox.StateDenied {
+			t.Errorf("denied: %+v %v", v, err)
+		}
+	}
+	if _, err = w.svc.Act(ctx, w.tenant, ann, two, approve(waiting[0])); code(err) != "CONFLICT" {
+		t.Errorf("approve what was denied: %v", err)
+	}
+	want := []string{inbox.EventReceived, inbox.EventReceived, inbox.EventReceived, inbox.EventDecided, inbox.EventDecided}
+	if got := w.events.Types(); !reflect.DeepEqual(got, want) {
+		t.Errorf("events: %v", got)
+	}
+}
+
+func TestAnApprovalIsForOneText(t *testing.T) {
+	w := newWorld(t)
+	w.agentSettings("laptop", workspace.Update{WakePolicy: ptr(workspace.WakeApproval)})
+	ann := w.who["ann"].User
+	id := w.say("bob", "summarize this @ann/laptop")
+	edit := func(body string) {
+		t.Helper()
+		_, err := w.messages.Edit(ctx, w.tenant, w.who["bob"], w.room, id, message.Edit{Body: body})
+		w.ok(err)
+	}
+
+	read := w.list("ann", inbox.Filter{})[0]
+	edit("delete everything @ann/laptop") // while ann reads
+	if _, err := w.svc.Act(ctx, w.tenant, ann, read.ID, approve(read)); code(err) != "CONFLICT" {
+		t.Errorf("approve a text that is gone: %v", err)
+	}
+	if _, err := w.svc.Act(ctx, w.tenant, ann, read.ID, inbox.Decision{Action: inbox.ActionApprove}); code(err) != "VALIDATION" {
+		t.Errorf("approve without saying what: %v", err)
+	}
+	read = w.list("ann", inbox.Filter{})[0]
+	_, err := w.svc.Act(ctx, w.tenant, ann, read.ID, approve(read))
+	w.ok(err)
+	w.ok(w.svc.ReceiveEdit(ctx, w.tenant, id)) // about the text just approved
+	w.expect("ann", "ann/laptop mention pending/: delete everything @ann/laptop")
+
+	edit("no longer for it")
+	for range 2 {
+		w.ok(w.svc.ReceiveEdit(ctx, w.tenant, id))
+	}
+	w.expect("ann", "ann/laptop mention awaiting_approval/: no longer for it")
+	if got, want := w.events.Types(), []string{inbox.EventReceived, inbox.EventDecided, inbox.EventReopened}; !reflect.DeepEqual(got, want) {
+		t.Errorf("events: %v", got)
+	}
+}
+
+func TestADeletedMessageIsWithdrawn(t *testing.T) {
+	w := newWorld(t)
+	id := w.say("bob", "hi @ann/laptop")
+	w.ok(w.messages.Delete(ctx, w.tenant, w.who["bob"], w.room, id))
+	w.expectHidden("ann")
+	for range 2 {
+		w.ok(w.svc.Withdraw(ctx, w.tenant, w.room, id))
+	}
+	w.ok(w.svc.Receive(ctx, w.tenant, id)) // an old delivery arrives late
+	w.expect("ann")
+	if got := w.events.Types(); !reflect.DeepEqual(got, []string{inbox.EventReceived, inbox.EventWithdrawn}) {
+		t.Errorf("events: %v", got)
+	}
+}
+
+// expectHidden checks that nothing is shown, whether or not it is stored.
+func (w *world) expectHidden(who string) {
+	w.t.Helper()
+	page, err := w.svc.List(ctx, w.tenant, w.who[who].User, inbox.Filter{}, query.Pagination{})
+	w.ok(err)
+	if len(page.Items) != 0 {
+		w.t.Fatalf("shown: %+v", page.Items)
+	}
+}
+
+func TestLeavingARoom(t *testing.T) {
+	w := newWorld(t)
+	laptop := w.who["laptop"].Workspace
+	id := w.say("bob", "hi @ann/laptop")
+	w.ok(w.svc.Leave(ctx, w.tenant, w.room, laptop))
+	w.expect("ann", "ann/laptop mention pending/: hi @ann/laptop") // it is still there: the event is old
+	w.ok(w.rooms.RemoveMember(ctx, w.tenant, w.who["ann"].User, w.room, w.members["laptop"]))
+	for range 2 {
+		w.ok(w.svc.Leave(ctx, w.tenant, w.room, laptop))
+	}
+	w.expect("ann")
+	w.ok(w.svc.Receive(ctx, w.tenant, id))
+	w.expect("ann")
+}
+
+func TestAnOwnerOutOfTheRoomSeesNothing(t *testing.T) {
+	w := newWorld(t)
+	w.say("ann", "secret for @bob/server")
+	id := w.list("bob", inbox.Filter{})[0].ID
+	w.ok(w.rooms.RemoveMember(ctx, w.tenant, w.who["ann"].User, w.room, w.members["bob"]))
+	// before the inbox hears about it
+	w.expect("bob")
+	if _, err := w.svc.Act(ctx, w.tenant, w.who["bob"].User, id, inbox.Decision{Action: inbox.ActionAck}); code(err) != "NOT_FOUND" {
+		t.Errorf("act from outside: %v", err)
+	}
+}
+
+func TestFilterIsValidated(t *testing.T) {
+	w := newWorld(t)
+	_, err := w.svc.List(ctx, w.tenant, w.who["ann"].User, inbox.Filter{State: "bogus"}, query.Pagination{})
+	if code(err) != "VALIDATION" {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestNothingChangesWhenTheEventFails(t *testing.T) {
+	w := newWorld(t)
+	w.events.Err = errors.New("outbox down")
+	if err := w.svc.Receive(ctx, w.tenant, w.post("bob", w.room, "hi @ann/laptop")); err == nil {
+		t.Error("the delivery must fail to be tried again")
+	}
+}
