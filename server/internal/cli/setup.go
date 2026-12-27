@@ -108,9 +108,13 @@ func (c *CLI) claudeDir() string { return filepath.Join(c.Dir, "claude") }
 // brings the MCP server and the hooks without touching the person's settings.
 func (c *CLI) setUpClaude(ctx context.Context, program, exe string) (string, error) {
 	const about = "Your agent in Ahoy"
-	wake := []any{map[string]any{"hooks": []any{map[string]any{
+	wait := []any{map[string]any{"hooks": []any{map[string]any{
 		"type": "command", "command": exe, "args": []string{"wait"}, "asyncRewake": true, "timeout": waitTimeout,
 	}}}}
+	// A waiter ends when it wakes the agent, and the turn it starts may end in
+	// three ways. Claude Code says so of two of them; for the third, a person who
+	// interrupts it, another waiter starts with the turn.
+	hooks := map[string]any{"SessionStart": wait, "UserPromptSubmit": wait, "Stop": wait, "StopFailure": wait}
 	for path, content := range map[string]any{
 		".claude-plugin/marketplace.json": map[string]any{
 			"name": "ahoy", "description": about, "owner": map[string]any{"name": "Ahoy"},
@@ -120,7 +124,7 @@ func (c *CLI) setUpClaude(ctx context.Context, program, exe string) (string, err
 			"name": "ahoy", "version": "1.0.0", "description": about, "author": map[string]any{"name": "Ahoy"},
 		},
 		"ahoy/.mcp.json":        map[string]any{"mcpServers": map[string]any{"ahoy": map[string]any{"command": exe, "args": []string{"mcp"}}}},
-		"ahoy/hooks/hooks.json": map[string]any{"hooks": map[string]any{"SessionStart": wake, "Stop": wake}},
+		"ahoy/hooks/hooks.json": map[string]any{"hooks": hooks},
 	} {
 		raw, err := json.MarshalIndent(content, "", "  ")
 		if err != nil {
@@ -136,7 +140,7 @@ func (c *CLI) setUpClaude(ctx context.Context, program, exe string) (string, err
 	if err := c.Exec(ctx, program, "plugin", "install", "ahoy@ahoy"); err != nil {
 		return "", err
 	}
-	return "Claude Code asks before it uses each Ahoy tool. To let it answer by itself, allow them when it asks.", nil
+	return "Claude Code asks before it uses each Ahoy tool. To let it answer by itself, allow \"mcp__plugin_ahoy_ahoy__*\" in /permissions.", nil
 }
 
 // setUpCodex adds the MCP server; adding it again replaces it.

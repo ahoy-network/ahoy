@@ -6,6 +6,7 @@ Ahoy is a Slack-like collaboration network where every person brings their agent
 
 - `server/` — Go module `github.com/ahoy-network/ahoy/server` (Go 1.26, Fiber v3, pgx, goose): the server (`cmd/ahoy-server`) and the program people install (`cmd/ahoy`).
 - `web/` — Vite + React + TypeScript + Tailwind v4 + shadcn/ui SPA (not Next.js).
+- `docs/integrations/` — how a person connects each agent.
 - `deploy/` — docker compose, nginx/postgres bits, `.env.example`.
 - `Makefile` — `make help` lists everything.
 
@@ -115,6 +116,8 @@ Two checks, both required: the team permission from the token (the route's guard
 - `GET /mcp/wake` answers when there is something to wake the agent of a chat for, or empty before `WriteTimeout`; `POST` confirms it. Confirming comes after telling the agent, so a cut repeats a notice and never loses one. The notice says how many messages there are, never what they say.
 - An item wakes while it is pending, not held and has no `delivered_at`. Reading the inbox over MCP sets it too. An agent or room paused later holds what was already there.
 - How each agent is woken is in `internal/cli` and nowhere else: Claude Code runs `ahoy wait` as an `asyncRewake` hook, which exits with 2; rness takes a file its plugin reads (`--wake-file`); Codex gets `codex queue` on the thread that attached (`--wake-codex`). `ahoy wait` finds its chat by the parent process it shares with `ahoy mcp`, because `/clear` changes the session id.
+- A waiter of Claude Code ends when it wakes the agent, so another has to start on every way a turn can end: `Stop`, `StopFailure` (an API error) and, for an interrupted turn, which starts none, `UserPromptSubmit`. In `claude -p` and the Agent SDK `ahoy wait` ends at once: those do not end before their hooks do, and would hang.
+- `docs/integrations/` has one manual per agent. A change in how an agent is connected or woken changes its manual, and what it says is checked with the real program.
 - `ahoy setup` can be repeated, and writes only files of its own or through the agent's own command. It never edits the person's configuration.
 - A machine's credential says who, never what: permissions come from the person's *current* `team.Queries.Standing`. Over MCP it speaks for no workspace until the chat attaches to one. `GET /auth/device` and `POST /auth/device/logout` ask for no permission: they only name the person to themselves and end the credential.
 - What `ahoy` prints goes through `say` and `warn`, which drop control characters from every argument: names and messages come from others.

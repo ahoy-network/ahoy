@@ -70,11 +70,20 @@ func TestSetupConnectsWhatIsInstalled(t *testing.T) {
 	if err := json.Unmarshal([]byte(readFile(t, filepath.Join(plugin, "ahoy", "hooks", "hooks.json"))), &hooks); err != nil {
 		t.Fatal(err)
 	}
-	for _, on := range []string{"SessionStart", "Stop"} {
+	// Without UserPromptSubmit an interrupted turn, and without StopFailure one
+	// that ends in an error of the API, would leave the chat with nobody waiting.
+	for _, on := range []string{"SessionStart", "UserPromptSubmit", "Stop", "StopFailure"} {
+		if len(hooks.Hooks[on]) == 0 {
+			t.Errorf("%s: nothing waits after it", on)
+			continue
+		}
 		h := hooks.Hooks[on][0].Hooks[0]
 		if h.Command != exePath || !slices.Equal(h.Args, []string{"wait"}) || !h.Rewake {
 			t.Errorf("%s: %+v", on, h)
 		}
+	}
+	if !strings.Contains(said, "mcp__plugin_ahoy_ahoy__*") {
+		t.Errorf("it does not say how to let Claude Code use Ahoy without asking: %s", said)
 	}
 	lua := filepath.Join(m.Home, ".rness", "plugins", "ahoy.lua")
 	if source := readFile(t, lua); !strings.Contains(source, `"/opt/my \034tools\034/ahoy"`) || strings.Contains(source, "{{") {

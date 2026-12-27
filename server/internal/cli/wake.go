@@ -77,6 +77,9 @@ func (c *CLI) wait(ctx context.Context, args []string) error {
 	if err := c.parse("wait", args, noFlags); err != nil {
 		return err
 	}
+	if !staysOpen() {
+		return nil
+	}
 	agent, me := c.Parent(), uuid.NewString()
 	if err := c.note(agent, noteWaiter, me); err != nil {
 		return err
@@ -102,6 +105,11 @@ func (c *CLI) wait(ctx context.Context, args []string) error {
 	}
 	return nil
 }
+
+// staysOpen reports whether the Claude Code that started this one is a chat that
+// can be woken. One that a script runs (`claude -p`, the Agent SDK) does not end
+// before its hooks do, so a waiter would hang it.
+func staysOpen() bool { return !strings.HasPrefix(os.Getenv("CLAUDE_CODE_ENTRYPOINT"), "sdk-") }
 
 // ask waits, as long as the server lets it, for something to wake a chat for.
 func (c *CLI) ask(ctx context.Context, chat string) (waking, *api, error) {

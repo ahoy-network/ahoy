@@ -75,6 +75,7 @@ func noteChat(t *testing.T, m *machine, value string) {
 
 func newWaiter(t *testing.T, server string) *machine {
 	t.Helper()
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
 	m := newMachine(t)
 	m.Parent = func() int { return agentPID }
 	signIn(t, m, server, secret)
@@ -128,6 +129,16 @@ func TestWaitEndsQuietly(t *testing.T) {
 		m.run(t, 0, "wait")
 		if len(k.woken) != 0 || m.err.Len() != 0 {
 			t.Fatalf("it woke the agent: %q", m.err.String())
+		}
+	})
+	t.Run("when no chat stays open", func(t *testing.T) {
+		k := newWaker(t, `{"items":["a"],"total":1}`)
+		m := newWaiter(t, k.URL)
+		noteChat(t, m, "chat-1")
+		t.Setenv("CLAUDE_CODE_ENTRYPOINT", "sdk-cli")
+		m.run(t, 0, "wait")
+		if len(k.asked) != 0 || len(k.woken) != 0 || m.err.Len() != 0 {
+			t.Fatalf("it waited for a chat that ends by itself: %q", m.err.String())
 		}
 	})
 	t.Run("when it is told to stop", func(t *testing.T) {
