@@ -204,3 +204,23 @@ func TestPaginationParams(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdate(t *testing.T) {
+	app := newApp(t, full())
+	_, body := do(t, app, "POST", "/api/v1/workspaces", "alice", `{"handle":"main","name":"Main","description":"d"}`)
+	path := "/api/v1/workspaces/" + body["id"].(string)
+	res, body := do(t, app, "PATCH", path, "alice", `{"name":"New","visibility":"public"}`)
+	if res.StatusCode != 200 || body["name"] != "New" || body["visibility"] != "public" || body["description"] != "d" {
+		t.Fatalf("update: %d %v", res.StatusCode, body)
+	}
+	if res, _ := do(t, app, "PATCH", path, "bob", `{"name":"Mine"}`); res.StatusCode != 404 {
+		t.Fatalf("another owner: %d", res.StatusCode)
+	}
+	if res, _ := do(t, app, "PATCH", path, "alice", `{}`); res.StatusCode != 400 {
+		t.Fatalf("nothing to change: %d", res.StatusCode)
+	}
+	readOnly := newApp(t, authfake.Allow(permission.WorkspaceRead))
+	if res, _ := do(t, readOnly, "PATCH", path, "alice", `{"name":"x"}`); res.StatusCode != 403 {
+		t.Fatalf("without permission: %d", res.StatusCode)
+	}
+}

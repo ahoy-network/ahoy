@@ -1,0 +1,262 @@
+// Package roommem is an in-memory room.Repository for unit tests. The shared
+// contract suite keeps it aligned with the Postgres adapter.
+package roommem
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/room"
+)
+
+// Repository is an in-memory room.Repository.
+type Repository struct {
+	mu      sync.Mutex
+	rooms   []room.Room
+	members []room.Member
+}
+
+var _ room.Repository = (*Repository)(nil)
+
+// New returns an empty repository.
+func New() *Repository { return &Repository{} }
+
+// The helpers below expect the caller to hold the lock.
+
+func (r *Repository) room(tenant identity.TenantID, id identity.RoomID) int {
+	return slices.IndexFunc(r.rooms, func(x room.Room) bool { return x.Tenant == tenant && x.ID == id })
+}
+
+func (r *Repository) slugTaken(x room.Room) bool {
+	return slices.ContainsFunc(r.rooms, func(o room.Room) bool { return o.Tenant == x.Tenant && o.Slug == x.Slug && o.ID != x.ID })
+}
+
+func (r *Repository) member(tenant identity.TenantID, id identity.MemberID) int {
+	return slices.IndexFunc(r.members, func(m room.Member) bool { return m.Tenant == tenant && m.ID == id })
+}
+
+// roleIn is the role of a person in a room, empty when they are not in it.
+func (r *Repository) roleIn(id identity.RoomID, user identity.UserID) room.Role {
+	for _, m := range r.members {
+		if m.Room == id && m.Kind == room.KindPerson && m.User == user {
+			return m.Role
+		}
+	}
+	return ""
+}
+
+func (r *Repository) hasOwner(id identity.RoomID, except identity.MemberID) bool {
+	return slices.ContainsFunc(r.members, func(m room.Member) bool {
+		return m.Room == id && m.Role == room.RoleOwner && m.ID != except
+	})
+}
+
+// selectMembers returns the matching members, ordered, with their owner's role.
+func (r *Repository) selectMembers(tenant identity.TenantID, id identity.RoomID, match func(room.Member) bool) []room.Member {
+	out := []room.Member{}
+	for _, m := range r.members {
+		if m.Tenant != tenant || m.Room != id || !match(m) {
+			continue
+		}
+		m.OwnerRole = ""
+		if m.Kind == room.KindAgent {
+			m.OwnerRole = r.roleIn(id, m.User)
+		}
+		out = append(out, m)
+	}
+	rank := func(role room.Role) int { return slices.Index(room.Roles(), role) }
+	slices.SortFunc(out, func(a, b room.Member) int {
+		return cmp.Or(
+			-strings.Compare(string(a.Kind), string(b.Kind)),
+			cmp.Compare(rank(a.Role), rank(b.Role)),
+			a.JoinedAt.Compare(b.JoinedAt),
+			strings.Compare(a.ID.String(), b.ID.String()),
+		)
+	})
+	return out
+}
+
+func paged[T any](items []T, page query.Pagination) query.Paginated[T] {
+	page = page.Normalize()
+	from := min(page.Offset, len(items))
+	to := min(from+page.Limit, len(items))
+	return query.Paginated[T]{Items: items[from:to], Page: query.Page{Total: len(items), Limit: page.Limit, Offset: page.Offset}}
+}
+
+// Create implements room.Repository.
+func (r *Repository) Create(_ context.Context, x room.Room) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.slugTaken(x) {
+		return errx.Conflict("there is already a room #"+x.Slug).WithDetail("field", "slug")
+	}
+	r.rooms = append(r.rooms, x)
+	return nil
+}
+
+// Update implements room.Repository.
+func (r *Repository) Update(_ context.Context, x room.Room) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	i := r.room(x.Tenant, x.ID)
+	if i < 0 {
+		return errx.NotFound("room not found")
+	}
+	if r.slugTaken(x) {
+		return errx.Conflict("there is already a room #"+x.Slug).WithDetail("field", "slug")
+	}
+	r.rooms[i].Settings, r.rooms[i].UpdatedAt = x.Settings, x.UpdatedAt
+	return nil
+}
+
+// Delete implements room.Repository.
+func (r *Repository) Delete(_ context.Context, tenant identity.TenantID, id identity.RoomID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	i := r.room(tenant, id)
+	if i < 0 {
+		return errx.NotFound("room not found")
+	}
+	r.rooms = slices.Delete(r.rooms, i, i+1)
+	r.members = slices.DeleteFunc(r.members, func(m room.Member) bool { return m.Room == id })
+	return nil
+}
+
+// Lock implements room.Repository, without holding anything.
+func (r *Repository) Lock(_ context.Context, tenant identity.TenantID, id identity.RoomID) (room.Room, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	i := r.room(tenant, id)
+	if i < 0 {
+		return room.Room{}, errx.NotFound("room not found")
+	}
+	return r.rooms[i], nil
+}
+
+// views returns the rooms of the tenant viewer can see, by slug.
+func (r *Repository) views(tenant identity.TenantID, viewer identity.UserID) []room.View {
+	out := []room.View{}
+	for _, x := range r.rooms {
+		v := room.View{Room: x, Role: r.roleIn(x.ID, viewer)}
+		if x.Tenant != tenant || (v.Role == "" && x.Visibility == room.VisibilityPrivate) {
+			continue
+		}
+		for _, m := range r.members {
+			switch {
+			case m.Room != x.ID:
+			case m.Kind == room.KindPerson:
+				v.People++
+			default:
+				v.Agents++
+			}
+		}
+		out = append(out, v)
+	}
+	slices.SortFunc(out, func(a, b room.View) int { return strings.Compare(a.Slug, b.Slug) })
+	return out
+}
+
+// View implements room.Repository.
+func (r *Repository) View(_ context.Context, tenant identity.TenantID, viewer identity.UserID, id identity.RoomID) (room.View, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, v := range r.views(tenant, viewer) {
+		if v.ID == id {
+			return v, nil
+		}
+	}
+	return room.View{}, errx.NotFound("room not found")
+}
+
+// List implements room.Repository.
+func (r *Repository) List(_ context.Context, tenant identity.TenantID, viewer identity.UserID, filter room.Filter, page query.Pagination) (query.Paginated[room.View], error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	views := slices.DeleteFunc(r.views(tenant, viewer), func(v room.View) bool {
+		return filter.Joined != nil && (v.Role != "") != *filter.Joined
+	})
+	return paged(views, page), nil
+}
+
+// AddMember implements room.Repository.
+func (r *Repository) AddMember(_ context.Context, m room.Member) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, x := range r.members {
+		if x.Room == m.Room && x.Kind == m.Kind && x.Workspace == m.Workspace && (m.Kind == room.KindAgent || x.User == m.User) {
+			return errx.Conflict("already in the room")
+		}
+	}
+	if m.Role == room.RoleOwner && r.hasOwner(m.Room, m.ID) {
+		return errx.Conflict("the room already has an owner")
+	}
+	r.members = append(r.members, m)
+	return nil
+}
+
+func (r *Repository) one(tenant identity.TenantID, id identity.RoomID, match func(room.Member) bool) (room.Member, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	found := r.selectMembers(tenant, id, match)
+	if len(found) == 0 {
+		return room.Member{}, errx.NotFound("member not found")
+	}
+	return found[0], nil
+}
+
+// FindMember implements room.Repository.
+func (r *Repository) FindMember(_ context.Context, tenant identity.TenantID, id identity.RoomID, member identity.MemberID) (room.Member, error) {
+	return r.one(tenant, id, func(m room.Member) bool { return m.ID == member })
+}
+
+// FindPerson implements room.Repository.
+func (r *Repository) FindPerson(_ context.Context, tenant identity.TenantID, id identity.RoomID, user identity.UserID) (room.Member, error) {
+	return r.one(tenant, id, func(m room.Member) bool { return m.Kind == room.KindPerson && m.User == user })
+}
+
+// AgentsOf implements room.Repository.
+func (r *Repository) AgentsOf(_ context.Context, tenant identity.TenantID, id identity.RoomID, owner identity.UserID) ([]room.Member, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.selectMembers(tenant, id, func(m room.Member) bool { return m.Kind == room.KindAgent && m.User == owner }), nil
+}
+
+// Members implements room.Repository.
+func (r *Repository) Members(_ context.Context, tenant identity.TenantID, id identity.RoomID, page query.Pagination) (query.Paginated[room.Member], error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return paged(r.selectMembers(tenant, id, func(room.Member) bool { return true }), page), nil
+}
+
+// UpdateRole implements room.Repository.
+func (r *Repository) UpdateRole(_ context.Context, tenant identity.TenantID, id identity.MemberID, role room.Role) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	i := r.member(tenant, id)
+	if i < 0 {
+		return errx.NotFound("member not found")
+	}
+	if role == room.RoleOwner && r.hasOwner(r.members[i].Room, id) {
+		return errx.Conflict("the room already has an owner")
+	}
+	r.members[i].Role = role
+	return nil
+}
+
+// RemoveMember implements room.Repository.
+func (r *Repository) RemoveMember(_ context.Context, tenant identity.TenantID, id identity.MemberID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	i := r.member(tenant, id)
+	if i < 0 {
+		return errx.NotFound("member not found")
+	}
+	r.members = slices.Delete(r.members, i, i+1)
+	return nil
+}

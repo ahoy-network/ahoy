@@ -5,6 +5,7 @@ package workspacemem
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"sync"
 
@@ -55,6 +56,44 @@ func (r *Repository) Find(_ context.Context, tenant identity.TenantID, owner ide
 		}
 	}
 	return workspace.Workspace{}, errx.NotFound("workspace not found")
+}
+
+// Lock implements workspace.Repository, without holding anything.
+func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (workspace.Workspace, error) {
+	return r.Find(ctx, tenant, owner, id)
+}
+
+// FindMany implements workspace.Repository.
+func (r *Repository) FindMany(_ context.Context, tenant identity.TenantID, ids []identity.WorkspaceID) ([]workspace.Workspace, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []workspace.Workspace{}
+	if r.Err != nil {
+		return nil, r.Err
+	}
+	for _, x := range r.rows {
+		if x.Tenant == tenant && slices.Contains(ids, x.ID) {
+			out = append(out, x)
+		}
+	}
+	return out, nil
+}
+
+// Update implements workspace.Repository.
+func (r *Repository) Update(_ context.Context, w workspace.Workspace) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Err != nil {
+		return r.Err
+	}
+	for i, x := range r.rows {
+		if x.Tenant == w.Tenant && x.Owner == w.Owner && x.ID == w.ID {
+			x.Name, x.Description, x.Visibility, x.UpdatedAt = w.Name, w.Description, w.Visibility, w.UpdatedAt
+			r.rows[i] = x
+			return nil
+		}
+	}
+	return errx.NotFound("workspace not found")
 }
 
 // List implements workspace.Repository.

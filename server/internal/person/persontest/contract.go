@@ -121,6 +121,21 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) person.Repos
 		}
 	})
 
+	t.Run("find many", func(t *testing.T) {
+		repo := newRepo(t)
+		ann, bob, foreign := sample(tenant, "ann"), sample(tenant, "bob"), sample(other, "cat")
+		create(t, repo, ann, true)
+		create(t, repo, bob, true)
+		create(t, repo, foreign, true)
+		got, err := repo.FindMany(ctx, tenant, []identity.UserID{ann.User, bob.User, foreign.User, identity.NewUserID()})
+		if err != nil || len(got) != 2 {
+			t.Fatalf("want the two of the tenant, got %+v %v", got, err)
+		}
+		if got, err := repo.FindMany(ctx, tenant, nil); err != nil || len(got) != 0 {
+			t.Fatalf("no ids: %+v %v", got, err)
+		}
+	})
+
 	t.Run("update handle", func(t *testing.T) {
 		repo := newRepo(t)
 		ann, bob := sample(tenant, "ann"), sample(tenant, "bob")

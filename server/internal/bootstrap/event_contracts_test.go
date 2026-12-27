@@ -19,6 +19,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/person"
+	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 )
 
@@ -41,12 +42,29 @@ func eventSamples() []event.Event {
 
 	session := auth.Session{Tenant: tenant, User: user, Organization: org, Name: "Ann", Email: "ann@acme.test", CreatedAt: at}
 	ann := person.Person{Tenant: tenant, User: user, Organization: org, Handle: "ann", CreatedAt: at}
+	laptop := workspace.Workspace{ID: ws, Tenant: tenant, Owner: user, Handle: "ann-laptop", CreatedAt: at, UpdatedAt: at}
+	bob := must(identity.ParseUserID("55555555-5555-4555-8555-555555555555"))
+	launch := room.New(tenant, room.Settings{Slug: "launch", Name: "Launch"}, at)
+	launch.ID = must(identity.ParseRoomID("66666666-6666-4666-8666-666666666666"))
+	agent := room.Member{
+		ID:     must(identity.ParseMemberID("77777777-7777-4777-8777-777777777777")),
+		Tenant: tenant, Room: launch.ID, Kind: room.KindAgent, MemberTenant: tenant, User: user, Workspace: ws,
+		Role: room.RoleMember, AddedBy: user, JoinedAt: at,
+	}
 	return []event.Event{
 		auth.NewSignedIn(session),
 		auth.NewSignedOut(session, at),
 		person.NewJoined(ann),
 		person.NewHandleChanged(ann, "annie", at),
-		workspace.NewCreated(workspace.Workspace{ID: ws, Tenant: tenant, Owner: user, Handle: "ann-laptop", CreatedAt: at}),
+		workspace.NewCreated(laptop),
+		workspace.NewUpdated(laptop, []string{"name"}),
+		room.NewCreated(launch, user),
+		room.NewUpdated(launch, user, []string{"topic"}),
+		room.NewDeleted(launch, user, at),
+		room.NewTransferred(launch, user, bob, at),
+		room.NewMemberAdded(launch, agent),
+		room.NewMemberRemoved(launch, agent, bob, at),
+		room.NewMemberRoleChanged(launch, agent, room.RoleObserver, bob, at),
 	}
 }
 

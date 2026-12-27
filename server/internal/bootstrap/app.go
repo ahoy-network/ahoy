@@ -28,6 +28,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/person/personmodule"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
 	"github.com/ahoy-network/ahoy/server/internal/platform/platformmodule"
+	"github.com/ahoy-network/ahoy/server/internal/room/roommodule"
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
 	"github.com/ahoy-network/ahoy/server/internal/server"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacemodule"
@@ -237,12 +238,15 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	})
 	wsMod := workspacemodule.New(workspacemodule.Deps{Pool: pool, Tx: tx, Events: events, Plans: plat.Plans})
 	personMod := personmodule.New(personmodule.Deps{Pool: pool, Tx: tx, Events: events})
+	roomMod := roommodule.New(roommodule.Deps{
+		Pool: pool, Tx: tx, Events: events, Plans: plat.Plans, People: personMod.Queries, Workspaces: wsMod.Queries,
+	})
 	auditMod := auditmodule.New(auditmodule.Deps{Pool: pool})
 	subscribe(bus, personMod.Commands, auditMod.Commands)
 
 	app := server.New(server.Deps{
 		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version,
-		Domains: []server.Registrar{wsMod.HTTP, personMod.HTTP},
+		Domains: []server.Registrar{wsMod.HTTP, personMod.HTTP, roomMod.HTTP},
 	})
 	ok = true
 

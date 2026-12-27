@@ -46,8 +46,17 @@ func (r *Repository) Create(ctx context.Context, w workspace.Workspace) error {
 
 // Find returns the owner's workspace; any other tenant/owner is NotFound.
 func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (workspace.Workspace, error) {
+	return r.find(ctx, tenant, owner, id, "")
+}
+
+// Lock implements workspace.Repository.
+func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (workspace.Workspace, error) {
+	return r.find(ctx, tenant, owner, id, " FOR UPDATE")
+}
+
+func (r *Repository) find(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID, lock string) (workspace.Workspace, error) {
 	w, err := scan(database.Q(ctx, r.pool).QueryRow(ctx,
-		`SELECT `+columns+` FROM workspaces WHERE tenant_id = $1 AND owner_id = $2 AND id = $3`, tenant, owner, id))
+		`SELECT `+columns+` FROM workspaces WHERE tenant_id = $1 AND owner_id = $2 AND id = $3`+lock, tenant, owner, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return workspace.Workspace{}, errx.NotFound("workspace not found")
 	}
@@ -55,6 +64,41 @@ func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, owner i
 		return workspace.Workspace{}, errx.Wrap(err, "find workspace", errx.TypeInternal)
 	}
 	return w, nil
+}
+
+// FindMany implements workspace.Repository.
+func (r *Repository) FindMany(ctx context.Context, tenant identity.TenantID, ids []identity.WorkspaceID) ([]workspace.Workspace, error) {
+	out := []workspace.Workspace{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM workspaces WHERE tenant_id = $1 AND id = ANY($2::uuid[])`,
+		tenant, identity.Strings(ids))
+	if err != nil {
+		return nil, errx.Wrap(err, "find workspaces", errx.TypeInternal)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		w, err := scan(rows)
+		if err != nil {
+			return nil, errx.Wrap(err, "scan workspace", errx.TypeInternal)
+		}
+		out = append(out, w)
+	}
+	return out, errx.Wrap(rows.Err(), "find workspaces", errx.TypeInternal)
+}
+
+// Update implements workspace.Repository.
+func (r *Repository) Update(ctx context.Context, w workspace.Workspace) error {
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE workspaces SET name = $4, description = $5, visibility = $6, updated_at = $7
+		WHERE tenant_id = $1 AND owner_id = $2 AND id = $3`, w.Tenant, w.Owner, w.ID, w.Name, w.Description, string(w.Visibility), w.UpdatedAt)
+	if err != nil {
+		return errx.Wrap(err, "update workspace", errx.TypeInternal)
+	}
+	if tag.RowsAffected() == 0 {
+		return errx.NotFound("workspace not found")
+	}
+	return nil
 }
 
 // List pages the tenant's workspaces, newest first.

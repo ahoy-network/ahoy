@@ -116,6 +116,51 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) workspace.Re
 		}
 	})
 
+	t.Run("find many crosses owners but not tenants", func(t *testing.T) {
+		r := newRepo(t)
+		mine, theirs, foreign := sample(tenantA, alice, "a", t0), sample(tenantA, bob, "b", t0), sample(tenantB, alice, "c", t0)
+		for _, w := range []workspace.Workspace{mine, theirs, foreign} {
+			if err := r.Create(ctx, w); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := r.FindMany(ctx, tenantA, []identity.WorkspaceID{mine.ID, theirs.ID, foreign.ID, identity.NewWorkspaceID()})
+		if err != nil || len(got) != 2 {
+			t.Fatalf("want the two of the tenant, got %+v %v", got, err)
+		}
+		if got, err := r.FindMany(ctx, tenantA, nil); err != nil || len(got) != 0 {
+			t.Fatalf("no ids: %+v %v", got, err)
+		}
+	})
+
+	t.Run("update is scoped and keeps the handle", func(t *testing.T) {
+		r := newRepo(t)
+		w := sample(tenantA, alice, "main", t0)
+		if err := r.Create(ctx, w); err != nil {
+			t.Fatal(err)
+		}
+		next := w
+		next.Handle, next.Name, next.Description, next.Visibility = "ignored", "New", "text", workspace.VisibilityPublic
+		next.UpdatedAt = t0.Add(time.Hour)
+		if err := r.Update(ctx, next); err != nil {
+			t.Fatal(err)
+		}
+		got, err := r.Lock(ctx, tenantA, alice, w.ID)
+		if err != nil || got.Handle != "main" || got.Name != "New" || got.Description != "text" ||
+			got.Visibility != workspace.VisibilityPublic || !got.UpdatedAt.Equal(next.UpdatedAt) || !got.CreatedAt.Equal(t0) {
+			t.Fatalf("updated: %+v %v", got, err)
+		}
+		for _, stranger := range []workspace.Workspace{{ID: w.ID, Tenant: tenantA, Owner: bob}, {ID: w.ID, Tenant: tenantB, Owner: alice}} {
+			stranger.Name, stranger.Visibility = "Hijacked", workspace.VisibilityPrivate
+			if err := r.Update(ctx, stranger); code(err) != errx.TypeNotFound {
+				t.Fatalf("another owner or tenant: want NotFound, got %v", err)
+			}
+			if _, err := r.Lock(ctx, stranger.Tenant, stranger.Owner, w.ID); code(err) != errx.TypeNotFound {
+				t.Fatalf("lock by another owner or tenant: want NotFound, got %v", err)
+			}
+		}
+	})
+
 	t.Run("empty list is an empty slice", func(t *testing.T) {
 		r := newRepo(t)
 		page, err := r.List(ctx, tenantA, workspace.Filter{Owner: &alice}, query.Pagination{})

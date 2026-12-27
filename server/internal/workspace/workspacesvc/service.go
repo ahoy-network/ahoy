@@ -72,6 +72,39 @@ func (s *Service) Create(ctx context.Context, tenant identity.TenantID, owner id
 	return w, nil
 }
 
+// Update changes one of the owner's workspaces.
+func (s *Service) Update(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID, input workspace.Update) (workspace.Workspace, error) {
+	if err := input.Validate(); err != nil {
+		return workspace.Workspace{}, err
+	}
+	var w workspace.Workspace
+	err := s.tx.Do(ctx, func(ctx context.Context) error {
+		current, err := s.repo.Lock(ctx, tenant, owner, id)
+		if err != nil {
+			return err
+		}
+		merged, changed := input.Apply(current)
+		w = merged
+		if len(changed) == 0 {
+			return nil
+		}
+		w.UpdatedAt = s.now()
+		if err := s.repo.Update(ctx, w); err != nil {
+			return err
+		}
+		return s.events.Publish(ctx, workspace.NewUpdated(w, changed))
+	})
+	if err != nil {
+		return workspace.Workspace{}, err
+	}
+	return w, nil
+}
+
+// GetMany returns the known ones among ids, whoever owns them.
+func (s *Service) GetMany(ctx context.Context, tenant identity.TenantID, ids []identity.WorkspaceID) ([]workspace.Workspace, error) {
+	return s.repo.FindMany(ctx, tenant, ids)
+}
+
 // Get returns one of the owner's workspaces.
 func (s *Service) Get(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (workspace.Workspace, error) {
 	return s.repo.Find(ctx, tenant, owner, id)

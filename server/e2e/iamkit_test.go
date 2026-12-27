@@ -409,6 +409,17 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 		t.Fatalf("get workspace: %d", res.StatusCode)
 	}
 
+	// A room with the owner's agent in it.
+	rr := ahoy("POST", "/api/v1/rooms", origin, `{"slug":"e2e","name":"E2E room"}`, session)
+	var room struct{ ID, Role string }
+	_ = json.NewDecoder(rr.Body).Decode(&room)
+	if rr.StatusCode != 201 || room.ID == "" || room.Role != "owner" {
+		t.Fatalf("create room: %d %+v", rr.StatusCode, room)
+	}
+	if res := ahoy("POST", "/api/v1/rooms/"+room.ID+"/members", origin, `{"workspace_id":"`+ws.ID+`","role":"member"}`, session); res.StatusCode != 201 {
+		t.Fatalf("add agent to room: %d", res.StatusCode)
+	}
+
 	// ── Events reached the other domains: directory and audit log ──────
 	eventually(t, "the sign-in to reach the directory", func() bool {
 		var people struct {
@@ -419,11 +430,11 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 		return res.StatusCode == 200 && len(people.Items) == 1 &&
 			people.Items[0].ID == first.OwnerUserID && people.Items[0].Email == ownerEmail && people.Items[0].Handle == "owner"
 	})
-	eventually(t, "sign-in, joining and the workspace to reach the audit log", func() bool {
+	eventually(t, "sign-in, joining, the workspace and the room to reach the audit log", func() bool {
 		var n int
 		err := pool.QueryRow(ctx, `SELECT count(DISTINCT action) FROM audit_events
-			WHERE actor_user_id = $1 AND action IN ('auth.signed_in', 'person.joined', 'workspace.created')`, first.OwnerUserID).Scan(&n)
-		return err == nil && n == 3
+			WHERE actor_user_id = $1 AND action IN ('auth.signed_in', 'person.joined', 'workspace.created', 'room.created', 'room.member_added')`, first.OwnerUserID).Scan(&n)
+		return err == nil && n == 5
 	})
 
 	// ── Bearer token path (API/MCP clients): JWKS validation ───────────

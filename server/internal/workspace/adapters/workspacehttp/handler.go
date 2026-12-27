@@ -29,6 +29,7 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Post("/workspaces", guard(permission.WorkspaceWrite), h.create)
 	r.Get("/workspaces", guard(permission.WorkspaceRead), h.list)
 	r.Get("/workspaces/:id", guard(permission.WorkspaceRead), h.get)
+	r.Patch("/workspaces/:id", guard(permission.WorkspaceWrite), h.update)
 }
 
 // Workspace is the wire representation.
@@ -49,6 +50,14 @@ type CreateRequest struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Visibility  string `json:"visibility"`
+}
+
+// UpdateRequest is the body of PATCH /workspaces/:id. Absent fields do not
+// change; the handle never does.
+type UpdateRequest struct {
+	Name        *string               `json:"name"`
+	Description *string               `json:"description"`
+	Visibility  *workspace.Visibility `json:"visibility"`
 }
 
 func toWire(w workspace.Workspace) Workspace {
@@ -106,6 +115,26 @@ func (h *Handler) get(c fiber.Ctx) error {
 		return errx.NotFound("workspace not found") // a malformed id names nothing
 	}
 	w, err := h.queries.Get(c.Context(), p.Tenant, p.User, id)
+	if err != nil {
+		return err
+	}
+	return c.JSON(toWire(w))
+}
+
+func (h *Handler) update(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	id, err := identity.ParseWorkspaceID(c.Params("id"))
+	if err != nil {
+		return errx.NotFound("workspace not found")
+	}
+	var body UpdateRequest
+	if err := c.Bind().JSON(&body); err != nil {
+		return errx.Validation("request body must be valid JSON")
+	}
+	w, err := h.commands.Update(c.Context(), p.Tenant, p.User, id, workspace.Update(body))
 	if err != nil {
 		return err
 	}

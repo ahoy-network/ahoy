@@ -1,0 +1,258 @@
+// Package roomtest holds the Repository contract suite run against every
+// adapter (in-memory and Postgres), so they cannot drift apart.
+package roomtest
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/room"
+)
+
+var at = time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC)
+
+func code(err error) errx.Type {
+	var ex *errx.Error
+	if errors.As(err, &ex) {
+		return ex.Type
+	}
+	return ""
+}
+
+func ok(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func want(t *testing.T, typ errx.Type, err error) {
+	t.Helper()
+	if code(err) != typ {
+		t.Fatalf("want %s, got %v", typ, err)
+	}
+}
+
+func newRoom(tenant identity.TenantID, slug string, v room.Visibility) room.Room {
+	return room.New(tenant, room.Settings{Slug: slug, Name: "Room " + slug, Topic: "About " + slug, Visibility: v}, at)
+}
+
+func person(r room.Room, user identity.UserID, role room.Role) room.Member {
+	return room.Member{
+		ID: identity.NewMemberID(), Tenant: r.Tenant, Room: r.ID, Kind: room.KindPerson, MemberTenant: r.Tenant,
+		User: user, Role: role, AddedBy: user, JoinedAt: at,
+	}
+}
+
+func agent(r room.Room, owner identity.UserID, role room.Role) room.Member {
+	m := person(r, owner, role)
+	m.Kind, m.Workspace = room.KindAgent, identity.NewWorkspaceID()
+	return m
+}
+
+func slugs(p query.Paginated[room.View]) string {
+	out := ""
+	for _, v := range p.Items {
+		out += v.Slug + " "
+	}
+	return out
+}
+
+// RunRepositoryContract exercises a room.Repository.
+func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) room.Repository) {
+	ctx := context.Background()
+	tenant, other := identity.NewTenantID(), identity.NewTenantID()
+	ann, bob := identity.NewUserID(), identity.NewUserID()
+
+	// setup stores a private room owned by ann.
+	setup := func(t *testing.T) (room.Repository, room.Room, room.Member) {
+		repo := newRepo(t)
+		r := newRoom(tenant, "launch", room.VisibilityPrivate)
+		ok(t, repo.Create(ctx, r))
+		owner := person(r, ann, room.RoleOwner)
+		ok(t, repo.AddMember(ctx, owner))
+		return repo, r, owner
+	}
+
+	t.Run("round trip", func(t *testing.T) {
+		repo, r, owner := setup(t)
+		got, err := repo.Lock(ctx, tenant, r.ID)
+		ok(t, err)
+		if got.Settings != r.Settings || got.ID != r.ID || got.Tenant != tenant || !got.CreatedAt.Equal(at) {
+			t.Fatalf("room: %+v", got)
+		}
+		m, err := repo.FindMember(ctx, tenant, r.ID, owner.ID)
+		ok(t, err)
+		if !m.JoinedAt.Equal(at) {
+			t.Fatalf("joined at %v", m.JoinedAt)
+		}
+		m.JoinedAt = owner.JoinedAt
+		if m != owner {
+			t.Fatalf("member: %+v, want %+v", m, owner)
+		}
+	})
+
+	t.Run("slug is unique in the tenant", func(t *testing.T) {
+		repo, r, _ := setup(t)
+		want(t, errx.TypeConflict, repo.Create(ctx, newRoom(tenant, r.Slug, room.VisibilityTeam)))
+		ok(t, repo.Create(ctx, newRoom(other, r.Slug, room.VisibilityTeam)))
+		second := newRoom(tenant, "second", room.VisibilityTeam)
+		ok(t, repo.Create(ctx, second))
+		second.Slug = r.Slug
+		want(t, errx.TypeConflict, repo.Update(ctx, second))
+	})
+
+	t.Run("update", func(t *testing.T) {
+		repo, r, _ := setup(t)
+		r.Settings = room.Settings{Slug: "ship", Name: "Ship", Visibility: room.VisibilityTeam, JoinPolicy: room.JoinOpen}
+		r.UpdatedAt = at.Add(time.Hour)
+		ok(t, repo.Update(ctx, r))
+		got, err := repo.Lock(ctx, tenant, r.ID)
+		ok(t, err)
+		if got.Settings != r.Settings || !got.UpdatedAt.Equal(r.UpdatedAt) {
+			t.Fatalf("updated: %+v", got)
+		}
+	})
+
+	t.Run("another tenant finds nothing", func(t *testing.T) {
+		repo, r, owner := setup(t)
+		foreign := r
+		foreign.Tenant = other
+		_, err := repo.Lock(ctx, other, r.ID)
+		want(t, errx.TypeNotFound, err)
+		_, err = repo.View(ctx, other, ann, r.ID)
+		want(t, errx.TypeNotFound, err)
+		_, err = repo.FindMember(ctx, other, r.ID, owner.ID)
+		want(t, errx.TypeNotFound, err)
+		_, err = repo.FindPerson(ctx, other, r.ID, ann)
+		want(t, errx.TypeNotFound, err)
+		want(t, errx.TypeNotFound, repo.Update(ctx, foreign))
+		want(t, errx.TypeNotFound, repo.UpdateRole(ctx, other, owner.ID, room.RoleAdmin))
+		want(t, errx.TypeNotFound, repo.RemoveMember(ctx, other, owner.ID))
+		want(t, errx.TypeNotFound, repo.Delete(ctx, other, r.ID))
+		rooms, err := repo.List(ctx, other, ann, room.Filter{}, query.Pagination{})
+		ok(t, err)
+		members, err := repo.Members(ctx, other, r.ID, query.Pagination{})
+		ok(t, err)
+		agents, err := repo.AgentsOf(ctx, other, r.ID, ann)
+		ok(t, err)
+		if rooms.Page.Total+len(rooms.Items)+members.Page.Total+len(members.Items)+len(agents) != 0 {
+			t.Fatalf("leaked: %+v %+v %+v", rooms, members, agents)
+		}
+	})
+
+	t.Run("a member of another room is not found", func(t *testing.T) {
+		repo, _, owner := setup(t)
+		second := newRoom(tenant, "second", room.VisibilityTeam)
+		ok(t, repo.Create(ctx, second))
+		_, err := repo.FindMember(ctx, tenant, second.ID, owner.ID)
+		want(t, errx.TypeNotFound, err)
+	})
+
+	t.Run("views", func(t *testing.T) {
+		repo, private, _ := setup(t)
+		ok(t, repo.AddMember(ctx, agent(private, ann, room.RoleMember)))
+		team := newRoom(tenant, "all-hands", room.VisibilityTeam)
+		ok(t, repo.Create(ctx, team))
+		ok(t, repo.AddMember(ctx, person(team, bob, room.RoleOwner)))
+
+		v, err := repo.View(ctx, tenant, ann, private.ID)
+		ok(t, err)
+		if v.Role != room.RoleOwner || v.People != 1 || v.Agents != 1 || v.Settings != private.Settings {
+			t.Fatalf("ann's view: %+v", v)
+		}
+		_, err = repo.View(ctx, tenant, bob, private.ID)
+		want(t, errx.TypeNotFound, err)
+		if v, err = repo.View(ctx, tenant, ann, team.ID); err != nil || v.Role != "" {
+			t.Fatalf("a team room from outside: %+v %v", v, err)
+		}
+
+		yes, no := true, false
+		for _, tc := range []struct {
+			viewer identity.UserID
+			joined *bool
+			want   string
+		}{
+			{ann, nil, "all-hands launch "}, {ann, &yes, "launch "}, {ann, &no, "all-hands "},
+			{bob, nil, "all-hands "}, {bob, &no, ""},
+		} {
+			got, err := repo.List(ctx, tenant, tc.viewer, room.Filter{Joined: tc.joined}, query.Pagination{})
+			ok(t, err)
+			if slugs(got) != tc.want || got.Page.Total != len(got.Items) || got.Items == nil {
+				t.Errorf("list: got %q total %d, want %q", slugs(got), got.Page.Total, tc.want)
+			}
+		}
+		second, err := repo.List(ctx, tenant, ann, room.Filter{}, query.Pagination{Limit: 1, Offset: 1})
+		ok(t, err)
+		if slugs(second) != "launch " || second.Page.Total != 2 {
+			t.Fatalf("second page: %+v", second)
+		}
+	})
+
+	t.Run("nobody is in twice", func(t *testing.T) {
+		repo, r, _ := setup(t)
+		want(t, errx.TypeConflict, repo.AddMember(ctx, person(r, ann, room.RoleMember)))
+		a := agent(r, ann, room.RoleMember)
+		ok(t, repo.AddMember(ctx, a))
+		again := a
+		again.ID = identity.NewMemberID()
+		want(t, errx.TypeConflict, repo.AddMember(ctx, again))
+		ok(t, repo.AddMember(ctx, agent(r, ann, room.RoleMember))) // another agent of the same owner
+	})
+
+	t.Run("one owner at a time", func(t *testing.T) {
+		repo, r, owner := setup(t)
+		b := person(r, bob, room.RoleMember)
+		ok(t, repo.AddMember(ctx, b))
+		want(t, errx.TypeConflict, repo.UpdateRole(ctx, tenant, b.ID, room.RoleOwner))
+		ok(t, repo.UpdateRole(ctx, tenant, owner.ID, room.RoleAdmin))
+		ok(t, repo.UpdateRole(ctx, tenant, b.ID, room.RoleOwner))
+		m, err := repo.FindPerson(ctx, tenant, r.ID, bob)
+		if err != nil || m.Role != room.RoleOwner {
+			t.Fatalf("bob: %+v %v", m, err)
+		}
+	})
+
+	t.Run("members are ordered and agents know their owner's role", func(t *testing.T) {
+		repo, r, owner := setup(t)
+		bot, b := agent(r, bob, room.RoleMember), person(r, bob, room.RoleObserver)
+		for _, m := range []room.Member{bot, b} {
+			ok(t, repo.AddMember(ctx, m))
+		}
+		got, err := repo.Members(ctx, tenant, r.ID, query.Pagination{})
+		ok(t, err)
+		if len(got.Items) != 3 || got.Items[0].ID != owner.ID || got.Items[1].ID != b.ID || got.Items[2].ID != bot.ID {
+			t.Fatalf("order: %+v", got.Items)
+		}
+		if a := got.Items[2]; a.OwnerRole != room.RoleObserver || a.EffectiveRole() != room.RoleObserver || a.Workspace != bot.Workspace {
+			t.Fatalf("agent: %+v", a)
+		}
+		page, err := repo.Members(ctx, tenant, r.ID, query.Pagination{Limit: 1, Offset: 1})
+		ok(t, err)
+		if page.Page.Total != 3 || len(page.Items) != 1 || page.Items[0].ID != b.ID {
+			t.Fatalf("page: %+v", page)
+		}
+		agents, err := repo.AgentsOf(ctx, tenant, r.ID, bob)
+		if err != nil || len(agents) != 1 || agents[0].ID != bot.ID {
+			t.Fatalf("bob's agents: %+v %v", agents, err)
+		}
+	})
+
+	t.Run("remove and delete", func(t *testing.T) {
+		repo, r, owner := setup(t)
+		b := person(r, bob, room.RoleMember)
+		ok(t, repo.AddMember(ctx, b))
+		ok(t, repo.RemoveMember(ctx, tenant, b.ID))
+		want(t, errx.TypeNotFound, repo.RemoveMember(ctx, tenant, b.ID))
+		ok(t, repo.Delete(ctx, tenant, r.ID))
+		want(t, errx.TypeNotFound, repo.Delete(ctx, tenant, r.ID))
+		_, err := repo.FindMember(ctx, tenant, r.ID, owner.ID)
+		want(t, errx.TypeNotFound, err)
+		ok(t, repo.Create(ctx, newRoom(tenant, r.Slug, room.VisibilityTeam))) // the slug is free again
+	})
+}

@@ -54,6 +54,28 @@ func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, user id
 	return p, nil
 }
 
+// FindMany implements person.Repository.
+func (r *Repository) FindMany(ctx context.Context, tenant identity.TenantID, users []identity.UserID) ([]person.Person, error) {
+	out := []person.Person{}
+	if len(users) == 0 {
+		return out, nil
+	}
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM people WHERE tenant_id = $1 AND user_id = ANY($2::uuid[])`,
+		tenant, identity.Strings(users))
+	if err != nil {
+		return nil, errx.Wrap(err, "find people", errx.TypeInternal)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		p, err := scan(rows)
+		if err != nil {
+			return nil, errx.Wrap(err, "scan person", errx.TypeInternal)
+		}
+		out = append(out, p)
+	}
+	return out, errx.Wrap(rows.Err(), "find people", errx.TypeInternal)
+}
+
 // List implements person.Repository.
 func (r *Repository) List(ctx context.Context, tenant identity.TenantID, page query.Pagination) (query.Paginated[person.Person], error) {
 	page = page.Normalize()

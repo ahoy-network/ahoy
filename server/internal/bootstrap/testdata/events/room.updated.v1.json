@@ -1,0 +1,9 @@
+{
+  "room": "66666666-6666-4666-8666-666666666666",
+  "slug": "launch",
+  "visibility": "private",
+  "join_policy": "invite",
+  "changed": [
+    "topic"
+  ]
+}

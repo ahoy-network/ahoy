@@ -137,6 +137,11 @@ func (s *Service) Get(ctx context.Context, tenant identity.TenantID, user identi
 	return s.repo.Find(ctx, tenant, user)
 }
 
+// GetMany returns the known ones among users.
+func (s *Service) GetMany(ctx context.Context, tenant identity.TenantID, users []identity.UserID) ([]person.Person, error) {
+	return s.repo.FindMany(ctx, tenant, users)
+}
+
 // List returns the team by handle.
 func (s *Service) List(ctx context.Context, tenant identity.TenantID, page query.Pagination) (query.Paginated[person.Person], error) {
 	return s.repo.List(ctx, tenant, page.Normalize())

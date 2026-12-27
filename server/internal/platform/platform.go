@@ -23,6 +23,7 @@ type Resource string
 // Resources that plans can limit.
 const (
 	ResourceWorkspace Resource = "workspace"
+	ResourceRoom      Resource = "room"
 )
 
 // Unlimited is the limit value meaning "no limit".

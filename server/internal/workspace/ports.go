@@ -10,6 +10,7 @@ import (
 // Commands are the write operations offered to handlers and other modules.
 type Commands interface {
 	Create(ctx context.Context, tenant identity.TenantID, owner identity.UserID, input Create) (Workspace, error)
+	Update(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID, input Update) (Workspace, error)
 }
 
 // Queries are the read operations offered to handlers and other modules.
@@ -17,11 +18,21 @@ type Commands interface {
 type Queries interface {
 	Get(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (Workspace, error)
 	List(ctx context.Context, tenant identity.TenantID, owner identity.UserID, page query.Pagination) (query.Paginated[Workspace], error)
+	// GetMany returns the known ones among ids, whoever owns them, in no
+	// particular order. It is for other domains to name the agents they
+	// already show; the caller answers for who may see the result.
+	GetMany(ctx context.Context, tenant identity.TenantID, ids []identity.WorkspaceID) ([]Workspace, error)
 }
 
 // Repository is the persistence contract, used only by the service.
 type Repository interface {
 	Create(ctx context.Context, workspace Workspace) error
 	Find(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (Workspace, error)
+	// FindMany skips the ones it does not have.
+	FindMany(ctx context.Context, tenant identity.TenantID, ids []identity.WorkspaceID) ([]Workspace, error)
+	// Lock is Find, holding the workspace until the transaction ends.
+	Lock(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (Workspace, error)
+	// Update stores name, description, visibility and update time.
+	Update(ctx context.Context, workspace Workspace) error
 	List(ctx context.Context, tenant identity.TenantID, filter Filter, page query.Pagination) (query.Paginated[Workspace], error)
 }

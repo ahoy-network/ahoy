@@ -440,6 +440,103 @@ func tenantViolations(files []goFile) []string {
 	return out
 }
 
+// lockViolations: in a domain whose Repository has Lock, an exported service
+// method that changes or removes something stored must take it. Otherwise two
+// requests check the same state and both write. Creating the entity needs no
+// lock: nobody else knows it yet.
+func lockViolations(files []goFile) []string {
+	lockable := map[string]bool{} // domain
+	for _, f := range files {
+		if path.Base(f.rel) != "ports.go" {
+			continue
+		}
+		ast.Inspect(f.file, func(n ast.Node) bool {
+			ts, ok := n.(*ast.TypeSpec)
+			if !ok || ts.Name.Name != "Repository" {
+				return true
+			}
+			if iface, ok := ts.Type.(*ast.InterfaceType); ok {
+				for _, m := range iface.Methods.List {
+					if len(m.Names) == 1 && m.Names[0].Name == "Lock" {
+						lockable[path.Dir(f.rel)] = true
+					}
+				}
+			}
+			return true
+		})
+	}
+	type method struct {
+		pos         string
+		repo, calls []string // s.repo.X and s.X
+	}
+	services := map[string]map[string]method{} // dir -> method name
+	for _, f := range files {
+		r := roleOf(path.Dir(f.rel))
+		if r.kind != "svc" || !lockable[r.domain] {
+			continue
+		}
+		if services[r.dir] == nil {
+			services[r.dir] = map[string]method{}
+		}
+		for _, decl := range f.file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || receiverType(fn) == "" || len(fn.Recv.List[0].Names) == 0 || fn.Body == nil {
+				continue
+			}
+			self := fn.Recv.List[0].Names[0].Name
+			m := method{pos: f.fset.Position(fn.Pos()).String()}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				sel, ok := n.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				if isSelector(sel.X, self, "repo") {
+					m.repo = append(m.repo, sel.Sel.Name)
+				} else if id, ok := sel.X.(*ast.Ident); ok && id.Name == self {
+					m.calls = append(m.calls, sel.Sel.Name)
+				}
+				return true
+			})
+			services[r.dir][fn.Name.Name] = m
+		}
+	}
+	var out []string
+	for _, methods := range services {
+		for name, m := range methods {
+			if !ast.IsExported(name) {
+				continue
+			}
+			used, seen := map[string]bool{}, map[string]bool{}
+			var visit func(string)
+			visit = func(n string) {
+				if seen[n] {
+					return
+				}
+				seen[n] = true
+				for _, c := range methods[n].repo {
+					used[c] = true
+				}
+				for _, c := range methods[n].calls {
+					visit(c)
+				}
+			}
+			visit(name)
+			if used["Lock"] || used["Create"] {
+				continue
+			}
+			for c := range used {
+				for _, prefix := range []string{"Add", "Update", "Delete", "Remove"} {
+					if strings.HasPrefix(c, prefix) {
+						out = append(out, m.pos+": "+name+" calls repo."+c+" without repo.Lock")
+					}
+				}
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 func report(t *testing.T, violations []string) {
 	t.Helper()
 	for _, v := range violations {
@@ -455,6 +552,7 @@ func TestRepositoriesJoinTheTransaction(t *testing.T) {
 	report(t, poolViolations(sources(t, false)))
 }
 func TestRepositoriesAreTenantScoped(t *testing.T) { report(t, tenantViolations(sources(t, false))) }
+func TestChangesTakeTheLock(t *testing.T)          { report(t, lockViolations(sources(t, false))) }
 func TestServicesExportNoConstants(t *testing.T) {
 	report(t, serviceConstViolations(sources(t, false)))
 }
@@ -586,6 +684,31 @@ type Provisioner interface { Ensure(ctx context.Context) error }`,
 	expectViolations(t, poolViolations(files),
 		"order/adapters/orderpg/r.go: use database.Q(ctx, pool) instead of pool.QueryRow",
 		"order/adapters/orderpg/r.go: use database.Q(ctx, pool) instead of pool.Begin",
+	)
+}
+
+func TestLockRuleCatchesViolations(t *testing.T) {
+	files := parseFixtures(t, map[string]string{
+		"widget/ports.go": `package widget; type Repository interface { Lock(); Update(); RemovePart(); Create(); AddPart() }`,
+		"loose/ports.go":  `package loose; type Repository interface { Update() }`,
+
+		// correct: directly, through a helper, or on a new entity
+		"widget/widgetsvc/ok.go": `package widgetsvc
+func (s *Service) enter() { s.repo.Lock() }
+func (s *Service) remove() { s.repo.RemovePart() }
+func (s *Service) Rename() { s.enter(); s.repo.Update() }
+func (s *Service) Create() { s.repo.Create(); s.repo.AddPart() }
+func (s *Service) Get() { s.repo.Find() }`,
+		"loose/loosesvc/ok.go": `package loosesvc; func (s *Service) Rename() { s.repo.Update() }`,
+
+		// violations
+		"widget/widgetsvc/bad.go": `package widgetsvc
+func (s *Service) Resize() { s.tx.Do(func() { s.repo.Update() }) }
+func (s *Service) Strip() { s.remove() }`,
+	})
+	expectViolations(t, lockViolations(files),
+		"Resize calls repo.Update without repo.Lock",
+		"Strip calls repo.RemovePart without repo.Lock",
 	)
 }
 

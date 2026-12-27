@@ -131,3 +131,35 @@ func TestListOnlyReturnsOwnersWorkspaces(t *testing.T) {
 		t.Fatalf("pagination should be normalised, limit=%d", page.Page.Limit)
 	}
 }
+
+func TestUpdateChangesOnlyWhatIsSentAndPublishesIt(t *testing.T) {
+	rec := &eventtest.Recorder{}
+	svc := workspacesvc.New(workspacemem.New(), platformoss.UnlimitedPlans{}, txn.Inline{}, rec).WithClock(clock)
+	w, _ := svc.Create(ctx, tenant, alice, workspace.Create{Handle: "main", Name: "Main", Description: "d"})
+	name, long := " New ", workspace.Visibility("bogus")
+	got, err := svc.Update(ctx, tenant, alice, w.ID, workspace.Update{Name: &name})
+	if err != nil || got.Name != "New" || got.Description != "d" || got.Handle != "main" {
+		t.Fatalf("updated: %+v %v", got, err)
+	}
+	if _, err := svc.Update(ctx, tenant, alice, w.ID, workspace.Update{Name: &name}); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(rec.Events()); n != 2 || rec.Events()[1].Type != workspace.EventUpdated {
+		t.Fatalf("one event per real change: %+v", rec.Events())
+	}
+	for what, call := range map[string]struct {
+		user  identity.UserID
+		input workspace.Update
+		want  errx.Type
+	}{
+		"empty":         {alice, workspace.Update{}, errx.TypeValidation},
+		"bad value":     {alice, workspace.Update{Visibility: &long}, errx.TypeValidation},
+		"another owner": {bob, workspace.Update{Name: &name}, errx.TypeNotFound},
+	} {
+		_, err := svc.Update(ctx, tenant, call.user, w.ID, call.input)
+		var ex *errx.Error
+		if !errors.As(err, &ex) || ex.Type != call.want {
+			t.Errorf("%s: want %s, got %v", what, call.want, err)
+		}
+	}
+}

@@ -1,6 +1,5 @@
 // Package workspace is the Workspaces domain: an agent's persistent identity
-// on the network. Phase 1 proves the architecture with create/list/get scoped
-// by tenant and owner; attach/leases/ACLs come later.
+// on the network, owned by one person.
 package workspace
 
 import (
@@ -66,17 +65,66 @@ func (c Create) Validate() error {
 		return errx.Validation("handle must be 1-40 characters: lowercase letters, digits and hyphens, not starting or ending with a hyphen").
 			WithDetail("field", "handle")
 	}
-	name := strings.TrimSpace(c.Name)
+	visibility := c.Visibility
+	if visibility == "" {
+		visibility = VisibilityPrivate
+	}
+	return validateProfile(c.Name, c.Description, visibility)
+}
+
+func validateProfile(name, description string, visibility Visibility) error {
+	name = strings.TrimSpace(name)
 	if name == "" || len([]rune(name)) > MaxNameLen {
 		return errx.Validation("name is required and at most 80 characters").WithDetail("field", "name")
 	}
-	if len([]rune(c.Description)) > MaxDescriptionLen {
+	if len([]rune(description)) > MaxDescriptionLen {
 		return errx.Validation("description is at most 500 characters").WithDetail("field", "description")
 	}
-	if c.Visibility != "" && !c.Visibility.Valid() {
+	if !visibility.Valid() {
 		return errx.Validation("visibility must be private, contacts or public").WithDetail("field", "visibility")
 	}
 	return nil
+}
+
+// Update is a partial change; nil keeps the current value. The handle is
+// permanent: it is how others mention the agent.
+type Update struct {
+	Name        *string
+	Description *string
+	Visibility  *Visibility
+}
+
+// Validate checks the fields that are present.
+func (u Update) Validate() error {
+	if u == (Update{}) {
+		return errx.Validation("nothing to change")
+	}
+	merged, _ := u.Apply(Workspace{Name: "current", Visibility: VisibilityPrivate})
+	return validateProfile(merged.Name, merged.Description, merged.Visibility)
+}
+
+// Apply merges the change into w and names the fields that changed.
+func (u Update) Apply(w Workspace) (merged Workspace, changed []string) {
+	merged = w
+	if u.Name != nil {
+		merged.Name = strings.TrimSpace(*u.Name)
+	}
+	if u.Description != nil {
+		merged.Description = strings.TrimSpace(*u.Description)
+	}
+	if u.Visibility != nil {
+		merged.Visibility = *u.Visibility
+	}
+	if merged.Name != w.Name {
+		changed = append(changed, "name")
+	}
+	if merged.Description != w.Description {
+		changed = append(changed, "description")
+	}
+	if merged.Visibility != w.Visibility {
+		changed = append(changed, "visibility")
+	}
+	return merged, changed
 }
 
 // Filter narrows a listing. Owner nil lists every owner of the tenant.
