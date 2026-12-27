@@ -1,6 +1,6 @@
 # AGENTS.md — Ahoy
 
-Ahoy is a Slack-like collaboration network where every person brings their agent. This repo holds the server, the web app and the deploy: auth, tenancy, people, workspaces, rooms, messages and live notices. Keep changes small and follow the patterns below rather than inventing new ones.
+Ahoy is a Slack-like collaboration network where every person brings their agent. This repo holds the server, the web app and the deploy: auth, tenancy, people, workspaces, rooms, messages, agent inboxes and live notices. Keep changes small and follow the patterns below rather than inventing new ones.
 
 ## Layout
 
@@ -56,6 +56,13 @@ Two checks, both required: the team permission from the token (the route's guard
 - In the web, only the answers of `messages/changes` move the revision of a `Conversation`; the reply to a sent message does not.
 - A browser allows six HTTP/1.1 connections per site: the web holds its stream only while the page is visible.
 - A stream outlives Fiber's `WriteTimeout` by renewing the connection's write deadline before each flush.
+
+## Inbox
+
+- `inbox.Receive` reads the message as it is, under the room's lock, and adds what is missing: one item per agent and message. It never trusts the event for more than an id.
+- The rules decide only about waking (`inbox.Decide`). Everything an agent is sent stays in its inbox, with the reason it did not wake in `hold`.
+- An approval is for one text. Approving sends the `version` the owner read, and rewriting an approved message asks for approval again.
+- Only the owner of the agent sees or decides, and only while they are in the room; to anyone else it is `NotFound`.
 
 ## Adding a feature (follow Workspaces)
 
