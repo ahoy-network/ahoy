@@ -65,6 +65,18 @@ func (r *Repository) Find(_ context.Context, tenant identity.TenantID, user iden
 	return person.Person{}, errx.NotFound("person not found")
 }
 
+// FindByHandle implements person.Repository.
+func (r *Repository) FindByHandle(_ context.Context, tenant identity.TenantID, handle string) (person.Person, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, x := range r.rows {
+		if x.Tenant == tenant && x.Handle == handle {
+			return x, nil
+		}
+	}
+	return person.Person{}, errx.NotFound("person not found")
+}
+
 // FindMany implements person.Repository.
 func (r *Repository) FindMany(_ context.Context, tenant identity.TenantID, users []identity.UserID) ([]person.Person, error) {
 	r.mu.Lock()

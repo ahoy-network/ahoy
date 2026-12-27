@@ -16,41 +16,72 @@ func (s *Service) OpenDM(ctx context.Context, tenant identity.TenantID, user ide
 	if input.User == user {
 		return room.View{}, errx.Validation("a direct message needs someone else").WithDetail("field", "user_id")
 	}
-	key := input.Key(user)
-	r, err := s.repo.FindDM(ctx, tenant, key)
-	if isNotFound(err) {
-		r, err = s.createDM(ctx, tenant, user, key, input)
-		if isConflict(err) { // the other side opened it at the same time
-			r, err = s.repo.FindDM(ctx, tenant, key)
-		}
-	}
+	r, err := s.findOrCreateDM(ctx, tenant, room.Participant{User: user}, input)
 	if err != nil {
 		return room.View{}, err
 	}
 	return s.Get(ctx, tenant, user, r.ID)
 }
 
-func (s *Service) createDM(ctx context.Context, tenant identity.TenantID, user identity.UserID, key string, input room.OpenDM) (room.Room, error) {
+// OpenDMAsAgent returns the direct message between agent and someone, creating
+// it the first time.
+func (s *Service) OpenDMAsAgent(ctx context.Context, tenant identity.TenantID, agent room.Participant, input room.OpenDM) (room.Room, error) {
+	if err := input.Validate(); err != nil {
+		return room.Room{}, err
+	}
+	if input.Workspace == agent.Workspace {
+		return room.Room{}, errx.Validation("a direct message needs someone else").WithDetail("field", "workspace_id")
+	}
+	if _, err := s.workspaces.Get(ctx, tenant, agent.User, agent.Workspace); err != nil {
+		return room.Room{}, err
+	}
+	return s.findOrCreateDM(ctx, tenant, agent, input)
+}
+
+func (s *Service) findOrCreateDM(ctx context.Context, tenant identity.TenantID, who room.Participant, input room.OpenDM) (room.Room, error) {
+	key := input.Key(who)
+	r, err := s.repo.FindDM(ctx, tenant, key)
+	if isNotFound(err) {
+		r, err = s.createDM(ctx, tenant, who, key, input)
+		if isConflict(err) { // the other side opened it at the same time
+			r, err = s.repo.FindDM(ctx, tenant, key)
+		}
+	}
+	return r, err
+}
+
+// createDM puts who in with the other side. An agent comes with its owner, who
+// may always read what it says.
+func (s *Service) createDM(ctx context.Context, tenant identity.TenantID, who room.Participant, key string, input room.OpenDM) (room.Room, error) {
 	r := room.NewDM(tenant, key, s.now())
-	others, err := s.otherSide(ctx, r, user, input)
-	if err != nil {
-		return r, err
+	var others []room.Member
+	if !who.Workspace.IsZero() {
+		agent := s.person(r, who.User, tenant, room.RoleMember, who.User)
+		agent.Kind, agent.Workspace = room.KindAgent, who.Workspace
+		others = append(others, agent)
+	}
+	if input.User != who.User {
+		more, err := s.otherSide(ctx, r, who.User, input)
+		if err != nil {
+			return r, err
+		}
+		others = append(others, more...)
 	}
 	return r, s.tx.Do(ctx, func(ctx context.Context) error {
 		if err := s.repo.Create(ctx, r); err != nil {
 			return err
 		}
-		if err := s.repo.AddMember(ctx, s.person(r, user, tenant, room.RoleMember, user)); err != nil {
+		if err := s.repo.AddMember(ctx, s.person(r, who.User, tenant, room.RoleMember, who.User)); err != nil {
 			return err
 		}
-		if err := s.events.Publish(ctx, room.NewCreated(r, user)); err != nil {
+		if err := s.events.Publish(ctx, room.ByAgent(room.NewCreated(r, who.User), who.Workspace)); err != nil {
 			return err
 		}
 		for _, m := range others {
 			if err := s.repo.AddMember(ctx, m); err != nil {
 				return err
 			}
-			if err := s.events.Publish(ctx, room.NewMemberAdded(r, m)); err != nil {
+			if err := s.events.Publish(ctx, room.ByAgent(room.NewMemberAdded(r, m), who.Workspace)); err != nil {
 				return err
 			}
 		}

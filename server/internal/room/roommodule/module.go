@@ -31,6 +31,7 @@ type Deps struct {
 type Module struct {
 	Commands room.Commands
 	Queries  room.Queries
+	Agents   room.AgentCommands
 	HTTP     *roomhttp.Handler
 }
 
@@ -40,5 +41,5 @@ func New(d Deps) Module {
 		Repository: roompg.New(d.Pool), People: d.People, Workspaces: d.Workspaces, Team: d.Team, Invitations: d.Invitations,
 		Plans: d.Plans, Tx: d.Tx, Events: d.Events,
 	})
-	return Module{Commands: svc, Queries: svc, HTTP: roomhttp.New(svc, svc)}
+	return Module{Commands: svc, Queries: svc, Agents: svc, HTTP: roomhttp.New(svc, svc)}
 }

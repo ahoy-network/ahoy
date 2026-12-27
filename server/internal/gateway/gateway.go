@@ -5,6 +5,7 @@ package gateway
 
 import (
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
+	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
@@ -61,12 +62,21 @@ type Contacts struct {
 	Places []Place
 }
 
-// Send is a message from the agent.
+// Send is a message from the agent, to a room or to someone.
 type Send struct {
 	Room      identity.RoomID
+	To        string // ann, or ann/laptop for an agent
 	Body      string
 	Thread    identity.MessageID
 	ClientKey string
+}
+
+// Validate checks the input.
+func (s Send) Validate() error {
+	if s.Room.IsZero() == (s.To == "") {
+		return errx.Validation("say where the message goes: either room_id or to")
+	}
+	return nil
 }
 
 // Failure is an item that could not be closed, and why.

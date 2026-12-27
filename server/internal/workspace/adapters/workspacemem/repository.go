@@ -58,6 +58,21 @@ func (r *Repository) Find(_ context.Context, tenant identity.TenantID, owner ide
 	return workspace.Workspace{}, errx.NotFound("workspace not found")
 }
 
+// FindByHandle implements workspace.Repository.
+func (r *Repository) FindByHandle(_ context.Context, tenant identity.TenantID, owner identity.UserID, handle string) (workspace.Workspace, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Err != nil {
+		return workspace.Workspace{}, r.Err
+	}
+	for _, x := range r.rows {
+		if x.Tenant == tenant && x.Owner == owner && x.Handle == handle {
+			return x, nil
+		}
+	}
+	return workspace.Workspace{}, errx.NotFound("workspace not found")
+}
+
 // Lock implements workspace.Repository, without holding anything.
 func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (workspace.Workspace, error) {
 	return r.Find(ctx, tenant, owner, id)

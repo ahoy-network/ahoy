@@ -59,6 +59,14 @@ type Commands interface {
 	DeleteOwnerless(ctx context.Context, tenant identity.TenantID, admin identity.UserID, id identity.RoomID) error
 }
 
+// AgentCommands are what an agent changes on its own.
+type AgentCommands interface {
+	// OpenDMAsAgent returns the direct message between agent and someone,
+	// creating it the first time. It reaches whoever its owner could write to,
+	// and the owner too. The owner of every agent in it is in the conversation.
+	OpenDMAsAgent(ctx context.Context, tenant identity.TenantID, agent Participant, input OpenDM) (Room, error)
+}
+
 // Queries read rooms as user sees them: the ones they are in and the ones
 // visible to the team.
 type Queries interface {

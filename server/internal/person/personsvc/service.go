@@ -137,6 +137,11 @@ func (s *Service) Get(ctx context.Context, tenant identity.TenantID, user identi
 	return s.repo.Find(ctx, tenant, user)
 }
 
+// GetByHandle returns the person of the team with that handle.
+func (s *Service) GetByHandle(ctx context.Context, tenant identity.TenantID, handle string) (person.Person, error) {
+	return s.repo.FindByHandle(ctx, tenant, handle)
+}
+
 // GetMany returns the known ones among users.
 func (s *Service) GetMany(ctx context.Context, tenant identity.TenantID, users []identity.UserID) ([]person.Person, error) {
 	return s.repo.FindMany(ctx, tenant, users)

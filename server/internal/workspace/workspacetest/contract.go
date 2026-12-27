@@ -84,6 +84,24 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) workspace.Re
 		}
 	})
 
+	t.Run("find by handle is scoped by tenant and owner", func(t *testing.T) {
+		r := newRepo(t)
+		mine := sample(tenantA, alice, "main", t0)
+		for _, w := range []workspace.Workspace{sample(tenantA, bob, "main", t0), sample(tenantB, alice, "main", t0), mine, sample(tenantA, bob, "his", t0)} {
+			if err := r.Create(ctx, w); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got, err := r.FindByHandle(ctx, tenantA, alice, "main"); err != nil || got.ID != mine.ID {
+			t.Fatalf("got %+v %v", got, err)
+		}
+		for _, handle := range []string{"his", "mai", ""} {
+			if _, err := r.FindByHandle(ctx, tenantA, alice, handle); code(err) != errx.TypeNotFound {
+				t.Errorf("%q: want NotFound, got %v", handle, err)
+			}
+		}
+	})
+
 	t.Run("list is scoped, newest first, paginated", func(t *testing.T) {
 		r := newRepo(t)
 		for i, h := range []string{"a", "b", "c"} {

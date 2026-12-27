@@ -44,17 +44,23 @@ func (r *Repository) Create(ctx context.Context, w workspace.Workspace) error {
 
 // Find returns the owner's workspace; any other tenant/owner is NotFound.
 func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (workspace.Workspace, error) {
-	return r.find(ctx, tenant, owner, id, "")
+	return r.find(ctx, tenant, owner, `id = $3`, id)
+}
+
+// FindByHandle implements workspace.Repository.
+func (r *Repository) FindByHandle(ctx context.Context, tenant identity.TenantID, owner identity.UserID, handle string) (workspace.Workspace, error) {
+	return r.find(ctx, tenant, owner, `handle = $3`, handle)
 }
 
 // Lock implements workspace.Repository.
 func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (workspace.Workspace, error) {
-	return r.find(ctx, tenant, owner, id, " FOR UPDATE")
+	return r.find(ctx, tenant, owner, `id = $3 FOR UPDATE`, id)
 }
 
-func (r *Repository) find(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID, lock string) (workspace.Workspace, error) {
+// find returns the owner's workspace that where, about $3, picks.
+func (r *Repository) find(ctx context.Context, tenant identity.TenantID, owner identity.UserID, where string, value any) (workspace.Workspace, error) {
 	w, err := scan(database.Q(ctx, r.pool).QueryRow(ctx,
-		`SELECT `+columns+` FROM workspaces WHERE tenant_id = $1 AND owner_id = $2 AND id = $3`+lock, tenant, owner, id))
+		`SELECT `+columns+` FROM workspaces WHERE tenant_id = $1 AND owner_id = $2 AND `+where, tenant, owner, value))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return workspace.Workspace{}, errx.NotFound("workspace not found")
 	}

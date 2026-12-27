@@ -212,7 +212,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) room.Reposit
 
 	t.Run("direct messages", func(t *testing.T) {
 		repo, _, _ := setup(t)
-		key := room.OpenDM{User: bob}.Key(ann)
+		key := room.OpenDM{User: bob}.Key(room.Participant{User: ann})
 		older, dm := room.NewDM(tenant, "agent:x", at.Add(-time.Hour)), room.NewDM(tenant, key, at)
 		for _, r := range []room.Room{older, dm} { // no slug, and that is no conflict
 			ok(t, repo.Create(ctx, r))

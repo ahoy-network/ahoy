@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import type { Room } from '@/lib/api'
 import type { Conversation, ConversationState } from '@/lib/conversation'
 import { Permission } from '@/lib/permissions'
-import { nameOf, otherSide, pathOf, titleOf } from '@/lib/rooms'
+import { handlesOf, hasAgent, nameOf, othersIn, ownerIn, pathOf, titleOf } from '@/lib/rooms'
 import { cn } from '@/lib/utils'
 import { useLive } from '@/live/context'
 
@@ -65,23 +65,27 @@ export function ConversationView({ room }: { room: Room }) {
 }
 
 function Header({ room }: { room: Room }) {
-  const { me } = useAuth()
-  const other = room.kind === 'dm' ? otherSide(room) : undefined
-  const owner = other?.kind === 'agent' && other.user_id !== me?.user.id && room.with?.find((m) => m.kind === 'person')
+  const dm = room.kind === 'dm'
+  const reader = dm ? ownerIn(room) : undefined
   return (
     <header className="flex items-center justify-between gap-4 border-b px-6 py-3">
       <div className="min-w-0">
         <div className="flex items-center gap-2">
-          {other?.kind === 'agent' && (
+          {dm && hasAgent(room) && (
             <Bot className="size-5 shrink-0 text-muted-foreground" aria-label="Agent" role="img" />
           )}
           <h1 className="truncate text-lg font-semibold">{titleOf(room)}</h1>
           <span className="truncate text-muted-foreground">
-            {room.kind === 'room' ? `#${room.slug}` : other?.handle && `@${other.handle}`}
+            {dm ? handlesOf(room) : `#${room.slug}`}
           </span>
         </div>
         {room.topic && <p className="truncate text-sm text-muted-foreground">{room.topic}</p>}
-        {owner && <p className="text-sm text-muted-foreground">{nameOf(owner)}, its owner, can read this too.</p>}
+        {reader && (
+          <p className="text-sm text-muted-foreground">
+            {nameOf(reader.owner)}, {othersIn(room).length > 1 ? `the owner of ${nameOf(reader.agent)}` : 'its owner'}, can
+            read this too.
+          </p>
+        )}
       </div>
       {room.kind === 'room' && (
         <div className="flex shrink-0 gap-2">

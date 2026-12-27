@@ -82,6 +82,88 @@ func TestDMWithAnAgent(t *testing.T) {
 	}
 }
 
+func TestAnAgentOpensADM(t *testing.T) {
+	w := newWorld(t, platformoss.UnlimitedPlans{}, everyone...)
+	member, target := w.users["member"], w.users["target"]
+	bot := room.Participant{User: member, Workspace: w.agent("member")}
+	there := func(r room.Room, want ...room.Participant) {
+		t.Helper()
+		all, err := w.repo.MembersOf(ctx, w.tenant, []identity.RoomID{r.ID})
+		w.ok(err)
+		if len(all) != len(want) {
+			t.Fatalf("members: %+v", all)
+		}
+		for _, p := range want {
+			if !slices.ContainsFunc(all, func(m room.Member) bool { return m.Participant() == p }) {
+				t.Fatalf("%+v is not in %+v", p, all)
+			}
+		}
+	}
+
+	r, err := w.svc.OpenDMAsAgent(ctx, w.tenant, bot, room.OpenDM{User: target})
+	w.ok(err)
+	there(r, bot, room.Participant{User: member}, room.Participant{User: target})
+	if got := w.types(); !slices.Equal(got, []string{room.EventCreated, room.EventMemberAdded, room.EventMemberAdded}) {
+		t.Fatalf("events: %v", got)
+	}
+	for _, e := range w.events.Events() {
+		if e.Actor.User != member || e.Actor.Workspace != bot.Workspace {
+			t.Fatalf("actor of %s: %+v", e.Type, e.Actor)
+		}
+	}
+	same, err := w.svc.OpenDM(ctx, w.tenant, target, room.OpenDM{Workspace: bot.Workspace})
+	w.ok(err)
+	if same.ID != r.ID || len(w.types()) != 3 {
+		t.Fatalf("from the other side: %+v", same)
+	}
+
+	own, err := w.svc.OpenDMAsAgent(ctx, w.tenant, bot, room.OpenDM{User: member})
+	w.ok(err)
+	there(own, bot, room.Participant{User: member})
+	mine, err := w.svc.OpenDM(ctx, w.tenant, member, room.OpenDM{Workspace: bot.Workspace})
+	w.ok(err)
+	if mine.ID != own.ID {
+		t.Fatalf("an agent and its owner have two conversations: %s and %s", mine.ID, own.ID)
+	}
+
+	sibling := room.Participant{User: member, Workspace: w.agent("member")}
+	between, err := w.svc.OpenDMAsAgent(ctx, w.tenant, bot, room.OpenDM{Workspace: sibling.Workspace})
+	w.ok(err)
+	there(between, bot, sibling, room.Participant{User: member})
+
+	theirs := room.Participant{User: w.users["owner"], Workspace: w.agent("owner")}
+	if _, err := w.svc.OpenDMAsAgent(ctx, w.tenant, bot, room.OpenDM{Workspace: theirs.Workspace}); code(err) != "NOT_FOUND" {
+		t.Fatalf("an agent its owner never met: %v", err)
+	}
+	launch := w.room(room.VisibilityPrivate)
+	_, err = w.svc.AddAgent(ctx, w.tenant, theirs.User, launch.ID, room.AddAgent{Workspace: theirs.Workspace})
+	w.ok(err)
+	met, err := w.svc.OpenDMAsAgent(ctx, w.tenant, bot, room.OpenDM{Workspace: theirs.Workspace})
+	w.ok(err)
+	there(met, bot, theirs, room.Participant{User: member}, room.Participant{User: theirs.User})
+	back, err := w.svc.OpenDMAsAgent(ctx, w.tenant, theirs, room.OpenDM{Workspace: bot.Workspace})
+	w.ok(err)
+	if back.ID != met.ID {
+		t.Fatalf("two agents have two conversations: %s and %s", back.ID, met.ID)
+	}
+
+	for what, tc := range map[string]struct {
+		who   room.Participant
+		input room.OpenDM
+		want  string
+	}{
+		"itself":        {bot, room.OpenDM{Workspace: bot.Workspace}, "VALIDATION"},
+		"nobody":        {bot, room.OpenDM{}, "VALIDATION"},
+		"unknown":       {bot, room.OpenDM{User: identity.NewUserID()}, "NOT_FOUND"},
+		"unknown agent": {bot, room.OpenDM{Workspace: identity.NewWorkspaceID()}, "NOT_FOUND"},
+		"not its owner": {room.Participant{User: target, Workspace: bot.Workspace}, room.OpenDM{User: w.users["admin"]}, "NOT_FOUND"},
+	} {
+		if _, err := w.svc.OpenDMAsAgent(ctx, w.tenant, tc.who, tc.input); code(err) != tc.want {
+			t.Errorf("%s: got %v, want %s", what, err, tc.want)
+		}
+	}
+}
+
 func TestNobodyRunsADM(t *testing.T) {
 	w := newWorld(t, platformoss.UnlimitedPlans{}, everyone...)
 	me := w.users["member"]

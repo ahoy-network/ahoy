@@ -558,6 +558,13 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 	if res := ahoy("GET", "/api/v1/rooms/"+room.ID+"/messages/"+wrote.ID, nil, "", session); res.StatusCode != 200 {
 		t.Fatalf("read the agent's message: %d", res.StatusCode)
 	}
+	var told struct {
+		RoomID string `json:"room_id"`
+	}
+	tool("send_message", map[string]any{"to": "owner", "body": "just for you"}, &told)
+	if res := ahoy("GET", "/api/v1/rooms/"+told.RoomID+"/messages", nil, "", session); told.RoomID == room.ID || res.StatusCode != 200 {
+		t.Fatalf("read the agent's direct message in %q: %d", told.RoomID, res.StatusCode)
+	}
 	if res := ahoy("POST", "/api/v1/rooms/"+room.ID+"/messages", origin, `{"body":"again @owner/e2e"}`, session); res.StatusCode != 201 {
 		t.Fatalf("mention the agent again: %d", res.StatusCode)
 	}

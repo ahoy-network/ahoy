@@ -37,11 +37,19 @@ func TestRolePowers(t *testing.T) {
 
 func TestDMKeyIsTheSameFromBothSides(t *testing.T) {
 	ann, bob, bot := identity.NewUserID(), identity.NewUserID(), identity.NewWorkspaceID()
-	if (room.OpenDM{User: bob}).Key(ann) != (room.OpenDM{User: ann}).Key(bob) {
+	person := func(u identity.UserID) room.Participant { return room.Participant{User: u} }
+	hers, his := room.Participant{User: ann, Workspace: bot}, room.Participant{User: bob, Workspace: identity.NewWorkspaceID()}
+	if (room.OpenDM{User: bob}).Key(person(ann)) != (room.OpenDM{User: ann}).Key(person(bob)) {
 		t.Fatal("two people have one conversation")
 	}
-	if (room.OpenDM{Workspace: bot}).Key(ann) == (room.OpenDM{Workspace: bot}).Key(bob) {
+	if (room.OpenDM{Workspace: bot}).Key(person(ann)) == (room.OpenDM{Workspace: bot}).Key(person(bob)) {
 		t.Fatal("each person has their own conversation with an agent")
+	}
+	if (room.OpenDM{User: bob}).Key(hers) != (room.OpenDM{Workspace: bot}).Key(person(bob)) {
+		t.Fatal("a person and an agent have one conversation")
+	}
+	if (room.OpenDM{Workspace: his.Workspace}).Key(hers) != (room.OpenDM{Workspace: bot}).Key(his) {
+		t.Fatal("two agents have one conversation")
 	}
 	for name, tc := range map[string]struct {
 		input room.OpenDM

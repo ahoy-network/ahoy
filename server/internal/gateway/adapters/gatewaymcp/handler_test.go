@@ -116,7 +116,7 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	docs := contextdocsvc.New(contextdocsvc.Deps{Repository: contextdocmem.New(), Rooms: rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	r.keys = workspacekeysvc.New(workspacekeysvc.Deps{Repository: workspacekeymem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	svc := gatewaysvc.New(gatewaysvc.Deps{
-		Team: r.team, Workspaces: workspaces, People: peopleSvc, Rooms: rooms, Messages: messages, Posting: messages,
+		Team: r.team, Workspaces: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
 		Inbox: items, InboxCommands: items, Contexts: docs, Writing: docs,
 	})
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -290,6 +290,15 @@ func TestAnAgentTakesPartThroughTheSDKClient(t *testing.T) {
 	thread := must(t, s, "read_thread", map[string]any{"room_id": r.room.ID.String(), "message_id": reply["id"]})
 	if thread["root"].(map[string]any)["id"] != sent["id"] || len(thread["replies"].([]any)) != 1 {
 		t.Fatalf("thread: %v", thread)
+	}
+
+	direct := must(t, s, "send_message", map[string]any{"to": "bob", "body": "hello bob"})
+	back := must(t, s, "send_message", map[string]any{"room_id": direct["room_id"], "body": "one more thing"})
+	if direct["room_id"] == r.room.ID.String() || back["room_id"] != direct["room_id"] {
+		t.Fatalf("direct message: %v then %v", direct, back)
+	}
+	if _, failed := call(t, s, "send_message", map[string]any{"body": "to nobody"}); !strings.Contains(failed, "either room_id or to") {
+		t.Fatalf("send nowhere: %q", failed)
 	}
 
 	box := must(t, s, "inbox", nil)

@@ -119,6 +119,12 @@ func NewCreated(r Room, owner identity.UserID) event.Event {
 	return newEvent(EventCreated, r, owner, summary, r.CreatedAt, Created{Room: r.ID, Kind: r.Kind, Slug: r.Slug, Owner: owner})
 }
 
+// ByAgent is e when agent did it for its owner. A zero agent changes nothing.
+func ByAgent(e event.Event, agent identity.WorkspaceID) event.Event {
+	e.Actor.Workspace = agent
+	return e
+}
+
 // NewUpdated is published when the named settings of r, already updated, change.
 func NewUpdated(r Room, by identity.UserID, changed []string) event.Event {
 	return newEvent(EventUpdated, r, by, "Changed "+strings.Join(changed, ", ")+" of "+r.Label(), r.UpdatedAt,

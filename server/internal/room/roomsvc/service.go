@@ -46,8 +46,9 @@ type Service struct {
 }
 
 var (
-	_ room.Commands = (*Service)(nil)
-	_ room.Queries  = (*Service)(nil)
+	_ room.Commands      = (*Service)(nil)
+	_ room.Queries       = (*Service)(nil)
+	_ room.AgentCommands = (*Service)(nil)
 )
 
 // New builds the service.

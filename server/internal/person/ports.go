@@ -19,6 +19,7 @@ type Commands interface {
 // Queries read the directory.
 type Queries interface {
 	Get(ctx context.Context, tenant identity.TenantID, user identity.UserID) (Person, error)
+	GetByHandle(ctx context.Context, tenant identity.TenantID, handle string) (Person, error)
 	// GetMany returns the known ones among users, in no particular order.
 	GetMany(ctx context.Context, tenant identity.TenantID, users []identity.UserID) ([]Person, error)
 	// List returns the team by handle.
@@ -31,6 +32,7 @@ type Repository interface {
 	// the handle or the person already exists.
 	Create(ctx context.Context, p Person) (created bool, err error)
 	Find(ctx context.Context, tenant identity.TenantID, user identity.UserID) (Person, error)
+	FindByHandle(ctx context.Context, tenant identity.TenantID, handle string) (Person, error)
 	// FindMany skips the ones it does not have.
 	FindMany(ctx context.Context, tenant identity.TenantID, users []identity.UserID) ([]Person, error)
 	List(ctx context.Context, tenant identity.TenantID, page query.Pagination) (query.Paginated[Person], error)

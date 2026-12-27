@@ -27,6 +27,7 @@ type Deps struct {
 	Workspaces    workspace.Queries
 	People        person.Queries
 	Rooms         room.Queries
+	DMs           room.AgentCommands
 	Messages      message.Queries
 	Posting       message.Commands
 	Inbox         inbox.AgentQueries
@@ -41,6 +42,7 @@ type Service struct {
 	workspaces    workspace.Queries
 	people        person.Queries
 	rooms         room.Queries
+	dms           room.AgentCommands
 	messages      message.Queries
 	posting       message.Commands
 	inbox         inbox.AgentQueries
@@ -57,7 +59,7 @@ var (
 // New builds the service.
 func New(d Deps) *Service {
 	return &Service{
-		team: d.Team, workspaces: d.Workspaces, people: d.People, rooms: d.Rooms, messages: d.Messages,
+		team: d.Team, workspaces: d.Workspaces, people: d.People, rooms: d.Rooms, dms: d.DMs, messages: d.Messages,
 		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, contexts: d.Contexts, writing: d.Writing,
 	}
 }
@@ -174,12 +176,45 @@ func (s *Service) others(ctx context.Context, a gateway.Agent, in identity.RoomI
 
 // Send posts as the agent.
 func (s *Service) Send(ctx context.Context, a gateway.Agent, input gateway.Send) (message.View, error) {
+	if err := input.Validate(); err != nil {
+		return message.View{}, err
+	}
 	if err := s.require(ctx, a, permission.MessageSend); err != nil {
 		return message.View{}, err
 	}
-	return s.posting.Post(ctx, a.Tenant, a.Participant(), input.Room, message.Post{
-		Body: input.Body, Thread: input.Thread, ClientKey: input.ClientKey, Tool: a.Tool,
-	})
+	post := message.Post{Body: input.Body, Thread: input.Thread, ClientKey: input.ClientKey, Tool: a.Tool}
+	in := input.Room
+	if input.To != "" {
+		// Checked here too, so a refused text leaves no empty conversation.
+		if err := post.Validate(); err != nil {
+			return message.View{}, err
+		}
+		dm, err := s.directMessage(ctx, a, input.To)
+		if err != nil {
+			return message.View{}, err
+		}
+		in = dm.ID
+	}
+	return s.posting.Post(ctx, a.Tenant, a.Participant(), in, post)
+}
+
+// directMessage returns the agent's conversation with the person or agent
+// that has the handle.
+func (s *Service) directMessage(ctx context.Context, a gateway.Agent, to string) (room.Room, error) {
+	owner, agent, isAgent := strings.Cut(strings.ToLower(strings.TrimPrefix(strings.TrimSpace(to), "@")), "/")
+	p, err := s.people.GetByHandle(ctx, a.Tenant, owner)
+	if err != nil {
+		return room.Room{}, err
+	}
+	with := room.OpenDM{User: p.User}
+	if isAgent {
+		w, err := s.workspaces.GetByHandle(ctx, a.Tenant, p.User, agent)
+		if err != nil {
+			return room.Room{}, err
+		}
+		with = room.OpenDM{Workspace: w.ID}
+	}
+	return s.dms.OpenDMAsAgent(ctx, a.Tenant, a.Participant(), with)
 }
 
 // Inbox returns what was sent to the agent.

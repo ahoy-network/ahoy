@@ -24,15 +24,26 @@ func (o OpenDM) Validate() error {
 	return nil
 }
 
-// Key identifies the direct message between user and the other side, whoever
+// Key identifies the direct message between who and the other side, whoever
 // opens it.
-func (o OpenDM) Key(user identity.UserID) string {
-	if !o.Workspace.IsZero() {
-		return "agent:" + user.String() + ":" + o.Workspace.String()
+func (o OpenDM) Key(who Participant) string {
+	switch {
+	case who.Workspace.IsZero() && o.Workspace.IsZero():
+		return "people:" + pair(who.User.String(), o.User.String())
+	case who.Workspace.IsZero():
+		return "agent:" + who.User.String() + ":" + o.Workspace.String()
+	case o.Workspace.IsZero():
+		return "agent:" + o.User.String() + ":" + who.Workspace.String()
+	default:
+		return "agents:" + pair(who.Workspace.String(), o.Workspace.String())
 	}
-	pair := []string{user.String(), o.User.String()}
-	slices.Sort(pair)
-	return "people:" + strings.Join(pair, ":")
+}
+
+// pair is the same for a and b in either order.
+func pair(a, b string) string {
+	both := []string{a, b}
+	slices.Sort(both)
+	return strings.Join(both, ":")
 }
 
 // NewDM builds the room of a direct message. Nobody owns or manages it.

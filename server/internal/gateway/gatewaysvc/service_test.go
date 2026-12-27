@@ -133,7 +133,7 @@ func newWorld(t *testing.T) *world {
 		Repository: contextdocmem.New(), Rooms: w.rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet,
 	})
 	w.svc = gatewaysvc.New(gatewaysvc.Deps{
-		Team: w.team, Workspaces: workspaces, People: peopleSvc, Rooms: w.rooms, Messages: w.messages, Posting: w.messages,
+		Team: w.team, Workspaces: workspaces, People: peopleSvc, Rooms: w.rooms, DMs: w.rooms, Messages: w.messages, Posting: w.messages,
 		Inbox: w.inbox, InboxCommands: w.inbox, Contexts: docs, Writing: docs,
 	})
 	return w
@@ -191,6 +191,86 @@ func TestSendThatRepeatsItsClientKeyIsOneMessage(t *testing.T) {
 	w.ok(err)
 	if first.ID != second.ID {
 		t.Fatalf("two messages: %s and %s", first.ID, second.ID)
+	}
+}
+
+func TestSendToSomeoneOpensTheDirectMessage(t *testing.T) {
+	w := newWorld(t)
+	laptop, server, eve := w.agents["laptop"], w.agents["server"], room.Participant{}
+	people, err := w.svc.Contacts(ctx, laptop, query.Pagination{})
+	w.ok(err)
+	for _, p := range people.People.Items {
+		if p.Handle == "eve" {
+			eve.User = p.User
+		}
+	}
+
+	first, err := w.svc.Send(ctx, laptop, gateway.Send{To: "eve", Body: "hello", ClientKey: "k-1"})
+	w.ok(err)
+	if first.By.Handle != "ann/laptop" || first.Room == w.room {
+		t.Fatalf("sent: %+v", first)
+	}
+	for who, p := range map[string]room.Participant{"eve": eve, "the owner": {User: laptop.Owner}} {
+		if page, err := w.messages.List(ctx, w.tenant, p, first.Room, message.Range{}); err != nil || len(page.Items) != 1 {
+			t.Fatalf("%s reads it: %v %+v", who, err, page.Items)
+		}
+	}
+	for _, to := range []string{"@eve", " Eve "} {
+		again, err := w.svc.Send(ctx, laptop, gateway.Send{To: to, Body: "hello", ClientKey: "k-1"})
+		w.ok(err)
+		if again.ID != first.ID {
+			t.Fatalf("%q made a second message", to)
+		}
+	}
+
+	toServer, err := w.svc.Send(ctx, laptop, gateway.Send{To: "bob/server", Body: "can you deploy?"})
+	w.ok(err)
+	w.ok(w.inbox.Receive(ctx, w.tenant, toServer.ID))
+	box, err := w.svc.Inbox(ctx, server, "", query.Pagination{})
+	w.ok(err)
+	if len(box.Items) != 1 || box.Items[0].Said.ID != toServer.ID || box.Items[0].Reason != inbox.ReasonDM {
+		t.Fatalf("bob's agent was sent: %+v", box.Items)
+	}
+	back, err := w.svc.Send(ctx, server, gateway.Send{To: "ann/laptop", Body: "done"})
+	w.ok(err)
+	if back.Room != toServer.Room {
+		t.Fatal("the answer went to another conversation")
+	}
+}
+
+func TestSendToSomeoneThatIsRefusedOpensNothing(t *testing.T) {
+	w := newWorld(t)
+	laptop := w.agents["laptop"]
+	for what, tc := range map[string]struct {
+		agent string
+		input gateway.Send
+		want  string
+	}{
+		"nowhere":                {"laptop", gateway.Send{Body: "x"}, "VALIDATION"},
+		"both":                   {"laptop", gateway.Send{Room: w.room, To: "bob", Body: "x"}, "VALIDATION"},
+		"empty text":             {"laptop", gateway.Send{To: "bob", Body: " "}, "VALIDATION"},
+		"itself":                 {"laptop", gateway.Send{To: "ann/laptop", Body: "x"}, "VALIDATION"},
+		"unknown person":         {"laptop", gateway.Send{To: "zoe", Body: "x"}, "NOT_FOUND"},
+		"unknown agent":          {"laptop", gateway.Send{To: "bob/nope", Body: "x"}, "NOT_FOUND"},
+		"no agent after the bar": {"laptop", gateway.Send{To: "bob/", Body: "x"}, "NOT_FOUND"},
+		"an agent nobody showed": {"server", gateway.Send{To: "ann/spare", Body: "x"}, "NOT_FOUND"},
+		"only an at sign":        {"laptop", gateway.Send{To: "@", Body: "x"}, "NOT_FOUND"},
+		"a malformed client key": {"laptop", gateway.Send{To: "bob", Body: "x", ClientKey: "a b"}, "VALIDATION"},
+	} {
+		if _, err := w.svc.Send(ctx, w.agents[tc.agent], tc.input); code(err) != tc.want {
+			t.Errorf("%s: got %v, want %s", what, err, tc.want)
+		}
+	}
+	w.team.set(laptop.Owner, member(permission.WorkspaceRead, permission.RoomRead))
+	if _, err := w.svc.Send(ctx, laptop, gateway.Send{To: "bob", Body: "x"}); code(err) != "FORBIDDEN" {
+		t.Errorf("without message:send: %v", err)
+	}
+	for _, a := range []string{"laptop", "server"} {
+		got, err := w.svc.Contacts(ctx, w.agents[a], query.Pagination{})
+		w.ok(err)
+		if len(got.Places) != 1 {
+			t.Errorf("%s was left in a conversation: %+v", a, got.Places)
+		}
 	}
 }
 

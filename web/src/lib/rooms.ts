@@ -16,11 +16,32 @@ export const unreadKey = ['unread'] as const
 
 export const nameOf = (who?: { name: string; handle: string }) => who?.name || who?.handle || 'Unknown'
 
-/** The other side of a direct message: the agent, when there is one. */
-export function otherSide(dm: Room): RoomMember | undefined {
-  return dm.with?.find((m) => m.kind === 'agent') ?? dm.with?.[0]
+/** Who the caller has in a direct message, without who is only there for an agent of theirs. */
+export function othersIn(dm: Room): RoomMember[] {
+  const all = dm.with ?? []
+  return all.filter((m) => m.kind === 'agent' || !ownsAgentIn(all, m))
 }
 
-export const titleOf = (room: Room) => (room.kind === 'dm' ? nameOf(otherSide(room)) : room.name)
+/** Someone else who reads a direct message because an agent of theirs is in it, and that agent. */
+export function ownerIn(dm: Room): { owner: RoomMember; agent: RoomMember } | undefined {
+  for (const owner of dm.with ?? []) {
+    const agent = owner.kind === 'person' && dm.with?.find((m) => m.kind === 'agent' && m.user_id === owner.user_id)
+    if (agent) return { owner, agent }
+  }
+}
+
+const ownsAgentIn = (all: RoomMember[], person: RoomMember) =>
+  all.some((m) => m.kind === 'agent' && m.user_id === person.user_id)
+
+export const titleOf = (room: Room) =>
+  room.kind === 'dm' ? othersIn(room).map(nameOf).join(', ') || nameOf() : room.name
+
+export const handlesOf = (dm: Room) =>
+  othersIn(dm)
+    .filter((m) => m.handle)
+    .map((m) => `@${m.handle}`)
+    .join(', ')
+
+export const hasAgent = (dm: Room) => othersIn(dm).some((m) => m.kind === 'agent')
 
 export const pathOf = (room: Room) => `/${room.kind === 'dm' ? 'dms' : 'rooms'}/${room.id}`

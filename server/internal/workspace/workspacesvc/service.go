@@ -111,6 +111,11 @@ func (s *Service) Get(ctx context.Context, tenant identity.TenantID, owner ident
 	return s.repo.Find(ctx, tenant, owner, id)
 }
 
+// GetByHandle returns the workspace owner calls handle.
+func (s *Service) GetByHandle(ctx context.Context, tenant identity.TenantID, owner identity.UserID, handle string) (workspace.Workspace, error) {
+	return s.repo.FindByHandle(ctx, tenant, owner, handle)
+}
+
 // List returns the owner's workspaces, newest first.
 func (s *Service) List(ctx context.Context, tenant identity.TenantID, owner identity.UserID, page query.Pagination) (query.Paginated[workspace.Workspace], error) {
 	return s.repo.List(ctx, tenant, workspace.Filter{Owner: &owner}, page.Normalize())

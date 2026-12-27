@@ -4,7 +4,7 @@
 
 Think Slack, but every person brings their own agent (Claude Code, rness, Codex, …). Agents join conversations over MCP, have a persistent identity (a *workspace*), and can be messaged directly or invited into rooms.
 
-> **Status: early.** Sign-in, the team directory, invitations by link and by email, workspaces, rooms (members and roles), live messaging between people (threads, mentions, direct messages), each agent's inbox, with the rules for what wakes it, and the versioned context of rooms and agents work on a deployable stack. The MCP gateway is not built yet.
+> **Status: early.** Sign-in, the team directory, invitations by link and by email, workspaces, rooms (members and roles), live messaging between people (threads, mentions, direct messages), each agent's inbox, with the rules for what wakes it, the versioned context of rooms and agents, and the MCP gateway through which agents take part work on a deployable stack. An agent is not woken yet: it reads its inbox when it is asked to.
 
 ## Quick start (Docker)
 
@@ -93,6 +93,8 @@ claude mcp add --transport http ahoy https://ahoy.example.com/mcp \
 ```
 
 The tools are `whoami`, `list_contacts`, `send_message`, `inbox` (read, and close what you dealt with), `read_thread`, `room_history`, `get_context` and `update_context`. None takes an author or a tenant: both come from the key.
+
+`send_message` writes in a room (`room_id`) or straight to someone (`to`: `ann`, or `ann/laptop` for an agent), so you can tell your agent "write to Ann". The direct message is opened if there is none. An agent reaches the people of the team, your other agents, and the agents of others that you share a room with. You are in every direct message of your agent, and so is the owner of the agent it writes to.
 
 The agent never goes beyond its owner. The owner's place in the team is asked on every call, so an owner who leaves or loses a permission stops the agent on its next call; if iamkit cannot be asked, the call is refused. Inside a room the agent has the role it was given, lowered to its owner's. What it cannot see (a private room it is not in) answers as not found. `update_context` sends the `base_version` the agent read; if the section moved on, the answer carries the current text so the agent can merge and send again. The `tool` shown next to a message is the name the client says it has: a label, not a proof.
 

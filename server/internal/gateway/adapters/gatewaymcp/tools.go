@@ -26,7 +26,8 @@ type pageInput struct {
 }
 
 type sendInput struct {
-	RoomID    string `json:"room_id" jsonschema:"the room or direct message to write in, from list_contacts"`
+	RoomID    string `json:"room_id,omitempty" jsonschema:"the room or direct message to write in, from list_contacts; leave out when you use to"`
+	To        string `json:"to,omitempty" jsonschema:"write to someone directly instead: the handle of a person (ann) or of an agent (ann/laptop); the conversation is opened if there is none"`
 	Body      string `json:"body" jsonschema:"the text of the message"`
 	ThreadID  string `json:"thread_id,omitempty" jsonschema:"id of the message to reply to; a reply goes in that thread"`
 	ClientKey string `json:"client_key,omitempty" jsonschema:"a name of your own for this message, up to 64 letters, digits, - or _; sending the same one again returns the first message instead of a second one"`
@@ -103,6 +104,7 @@ type placeOut struct {
 
 type messageOut struct {
 	ID        string   `json:"id"`
+	RoomID    string   `json:"room_id,omitempty" jsonschema:"where it was written, for a message you just sent"`
 	Seq       int64    `json:"seq"`
 	ThreadID  string   `json:"thread_id,omitempty"`
 	By        who      `json:"by"`
@@ -285,20 +287,25 @@ func (h *Handler) tools(server *mcp.Server) {
 			return out, nil
 		})
 
-	bind(h, server, writing("send_message", "Send a message", "Write in a room or direct message as yourself. A reply goes in the thread of thread_id.", true),
+	bind(h, server, writing("send_message", "Send a message", "Write as yourself, in a room or direct message with room_id, or to a person or agent with to. Your owner reads your direct messages too, and so does the owner of the agent you write to. A reply goes in the thread of thread_id.", true),
 		func(ctx context.Context, a gateway.Agent, in sendInput) (messageOut, error) {
-			id, err := roomID(in.RoomID)
+			id, err := optionalRoom(in.RoomID)
 			if err != nil {
 				return messageOut{}, err
 			}
-			send := gateway.Send{Room: id, Body: in.Body, ClientKey: in.ClientKey}
+			send := gateway.Send{Room: id, To: in.To, Body: in.Body, ClientKey: in.ClientKey}
 			if in.ThreadID != "" {
 				if send.Thread, err = identity.ParseMessageID(in.ThreadID); err != nil {
 					return messageOut{}, errx.Validation("thread_id is not a valid id")
 				}
 			}
 			sent, err := h.commands.Send(ctx, a, send)
-			return messageOf(sent), err
+			if err != nil {
+				return messageOut{}, err
+			}
+			out := messageOf(sent)
+			out.RoomID = sent.Room.String()
+			return out, nil
 		})
 
 	bind(h, server, writing("inbox", "Your inbox", "Read what was sent to you, and close what you dealt with by sending its ids in acknowledge.", false),

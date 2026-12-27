@@ -3,7 +3,7 @@ import { Bot, Hash, Lock, UserRound } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 
 import { fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type Unread } from '@/lib/api'
-import { otherSide, pathOf, roomKeys, titleOf, unreadKey } from '@/lib/rooms'
+import { hasAgent, pathOf, roomKeys, titleOf, unreadKey } from '@/lib/rooms'
 import { cn } from '@/lib/utils'
 
 /** The caller's rooms and direct messages, with what they have not read. */
@@ -35,7 +35,7 @@ function Section({ title, rooms, pending }: { title: string; rooms?: Room[]; pen
 
 function RoomIcon({ room }: { room: Room }) {
   const look = { className: 'size-4 shrink-0', 'aria-hidden': true }
-  if (room.kind === 'dm') return otherSide(room)?.kind === 'agent' ? <Bot {...look} /> : <UserRound {...look} />
+  if (room.kind === 'dm') return hasAgent(room) ? <Bot {...look} /> : <UserRound {...look} />
   return room.visibility === 'private' ? <Lock {...look} /> : <Hash {...look} />
 }
 

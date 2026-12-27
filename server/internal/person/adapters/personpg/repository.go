@@ -44,7 +44,17 @@ func (r *Repository) Create(ctx context.Context, p person.Person) (bool, error) 
 
 // Find implements person.Repository.
 func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, user identity.UserID) (person.Person, error) {
-	p, err := scan(database.Q(ctx, r.pool).QueryRow(ctx, `SELECT `+columns+` FROM people WHERE tenant_id = $1 AND user_id = $2`, tenant, user))
+	return r.one(ctx, `user_id = $2`, tenant, user)
+}
+
+// FindByHandle implements person.Repository.
+func (r *Repository) FindByHandle(ctx context.Context, tenant identity.TenantID, handle string) (person.Person, error) {
+	return r.one(ctx, `handle = $2`, tenant, handle)
+}
+
+// one returns the person of the tenant that where, about $2, picks.
+func (r *Repository) one(ctx context.Context, where string, tenant identity.TenantID, value any) (person.Person, error) {
+	p, err := scan(database.Q(ctx, r.pool).QueryRow(ctx, `SELECT `+columns+` FROM people WHERE tenant_id = $1 AND `+where, tenant, value))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return person.Person{}, errx.NotFound("person not found")
 	}

@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
 import { fetchDMs, fetchEveryone, fetchEveryWorkspace } from '@/lib/api'
 import { Permission } from '@/lib/permissions'
-import { nameOf, otherSide, pathOf, roomKeys, titleOf } from '@/lib/rooms'
+import { handlesOf, hasAgent, nameOf, pathOf, roomKeys, titleOf } from '@/lib/rooms'
 
 export function DMsPage() {
   const { can } = useAuth()
@@ -39,20 +39,17 @@ export function DMsPage() {
       {dms.data?.length === 0 && <p className="text-muted-foreground">You have no direct messages yet.</p>}
       {!!dms.data?.length && (
         <ul aria-label="Direct messages" className="divide-y rounded-xl border">
-          {dms.data.map((dm) => {
-            const other = otherSide(dm)
-            return (
-              <li key={dm.id} className="flex items-center gap-2 px-4 py-3">
-                {other?.kind === 'agent' && (
-                  <Bot className="size-4 shrink-0 text-muted-foreground" aria-label="Agent" role="img" />
-                )}
-                <Link to={pathOf(dm)} className="truncate font-medium underline-offset-4 hover:underline">
-                  {titleOf(dm)}
-                </Link>
-                {other?.handle && <span className="truncate text-muted-foreground">@{other.handle}</span>}
-              </li>
-            )
-          })}
+          {dms.data.map((dm) => (
+            <li key={dm.id} className="flex items-center gap-2 px-4 py-3">
+              {hasAgent(dm) && (
+                <Bot className="size-4 shrink-0 text-muted-foreground" aria-label="Agent" role="img" />
+              )}
+              <Link to={pathOf(dm)} className="truncate font-medium underline-offset-4 hover:underline">
+                {titleOf(dm)}
+              </Link>
+              <span className="truncate text-muted-foreground">{handlesOf(dm)}</span>
+            </li>
+          ))}
         </ul>
       )}
     </div>

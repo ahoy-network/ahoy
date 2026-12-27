@@ -17,6 +17,9 @@ type Commands interface {
 // A workspace of another owner or tenant is NotFound, never Forbidden.
 type Queries interface {
 	Get(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (Workspace, error)
+	// GetByHandle returns the workspace owner calls handle. When owner is not
+	// who asks, the caller answers for who may know about it.
+	GetByHandle(ctx context.Context, tenant identity.TenantID, owner identity.UserID, handle string) (Workspace, error)
 	List(ctx context.Context, tenant identity.TenantID, owner identity.UserID, page query.Pagination) (query.Paginated[Workspace], error)
 	// GetMany returns the known ones among ids, whoever owns them, in no
 	// particular order. It is for other domains to name the agents they
@@ -28,6 +31,7 @@ type Queries interface {
 type Repository interface {
 	Create(ctx context.Context, workspace Workspace) error
 	Find(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (Workspace, error)
+	FindByHandle(ctx context.Context, tenant identity.TenantID, owner identity.UserID, handle string) (Workspace, error)
 	// FindMany skips the ones it does not have.
 	FindMany(ctx context.Context, tenant identity.TenantID, ids []identity.WorkspaceID) ([]Workspace, error)
 	// Lock is Find, holding the workspace until the transaction ends.

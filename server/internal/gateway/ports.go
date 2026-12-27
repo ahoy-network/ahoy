@@ -14,6 +14,7 @@ import (
 // the team first: an owner who left or lost the permission stops the agent on
 // its next call. An answer that cannot be had is a refusal.
 type Commands interface {
+	// Send opens the direct message with who it is for when there is none.
 	Send(ctx context.Context, agent Agent, input Send) (message.View, error)
 	// Acknowledge closes the items one by one: one that is not the agent's is
 	// reported, and the others are closed anyway.

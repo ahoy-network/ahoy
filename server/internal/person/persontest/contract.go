@@ -121,6 +121,22 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) person.Repos
 		}
 	})
 
+	t.Run("find by handle", func(t *testing.T) {
+		repo := newRepo(t)
+		ann, foreign := sample(tenant, "ann"), sample(other, "ann")
+		create(t, repo, foreign, true)
+		create(t, repo, ann, true)
+		create(t, repo, sample(other, "cat"), true)
+		if got, err := repo.FindByHandle(ctx, tenant, "ann"); err != nil || !same(got, ann) {
+			t.Fatalf("got %+v %v", got, err)
+		}
+		for _, handle := range []string{"cat", "an", ""} {
+			if _, err := repo.FindByHandle(ctx, tenant, handle); code(err) != errx.TypeNotFound {
+				t.Errorf("%q: want NotFound, got %v", handle, err)
+			}
+		}
+	})
+
 	t.Run("find many", func(t *testing.T) {
 		repo := newRepo(t)
 		ann, bob, foreign := sample(tenant, "ann"), sample(tenant, "bob"), sample(other, "cat")

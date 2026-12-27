@@ -279,6 +279,25 @@ describe('direct messages', () => {
     expect(screen.getByText('Bob, its owner, can read this too.')).toBeInTheDocument()
   })
 
+  it('of an agent of mine say who it talks to', async () => {
+    const mine: RoomMember = { ...ann, id: 'm-4', kind: 'agent', workspace_id: 'w-1', handle: 'ann/desk', name: 'Desk' }
+    serve({ room: dm('r-1', bob, mine), dms: [dm('r-1', bob, mine), dm('r-2', mine), dm('r-3', bob, mine, bot)] })
+    renderApp('/dms/r-1')
+    expect(await screen.findByRole('heading', { name: 'Bob, Desk' })).toBeInTheDocument()
+    expect(screen.queryByText(/can read this too/)).not.toBeInTheDocument()
+    const dms = await screen.findByRole('navigation', { name: 'Direct messages' })
+    expect(within(dms).getByRole('link', { name: 'Desk' })).toHaveAttribute('href', '/dms/r-2')
+    expect(within(dms).getByRole('link', { name: 'Desk, Laptop' })).toHaveAttribute('href', '/dms/r-3')
+  })
+
+  it('between two agents say whose the other one is', async () => {
+    const mine: RoomMember = { ...ann, id: 'm-4', kind: 'agent', workspace_id: 'w-1', handle: 'ann/desk', name: 'Desk' }
+    serve({ room: dm('r-1', bob, mine, bot) })
+    renderApp('/dms/r-1')
+    expect(await screen.findByRole('heading', { name: 'Desk, Laptop' })).toBeInTheDocument()
+    expect(screen.getByText('Bob, the owner of Laptop, can read this too.')).toBeInTheDocument()
+  })
+
   it('start by choosing someone', async () => {
     const { sent } = serve({ room: dm('r-1', bob) })
     renderApp('/dms')

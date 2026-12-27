@@ -315,7 +315,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	keyMod := workspacekeymodule.New(workspacekeymodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries})
 	gatewayMod := gatewaymodule.New(gatewaymodule.Deps{
 		Team: directory, Keys: keyMod.Commands, Workspaces: wsMod.Queries, People: personMod.Queries, Rooms: roomMod.Queries,
-		Messages: messageMod.Queries, Posting: messageMod.Commands, Inbox: inboxMod.Agent.Queries, InboxCommands: inboxMod.Agent.Commands,
+		DMs: roomMod.Agents, Messages: messageMod.Queries, Posting: messageMod.Commands, Inbox: inboxMod.Agent.Queries, InboxCommands: inboxMod.Agent.Commands,
 		Contexts: contextMod.Queries, Writing: contextMod.Commands, Log: log,
 	})
 	liveMod := livemodule.New(livemodule.Deps{Pool: pool, Rooms: roomMod.Queries, Log: log})
