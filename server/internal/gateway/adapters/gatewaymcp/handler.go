@@ -1,6 +1,7 @@
 // Package gatewaymcp serves the gateway over MCP, Streamable HTTP. Every HTTP
-// request carries a workspace key; the agent a tool acts as is the one that
-// key speaks for, whatever the arguments say.
+// request carries a credential: a workspace key, or the account of a person
+// signed in on a machine. The agent a tool acts as is the one the key speaks
+// for, whatever the arguments say.
 package gatewaymcp
 
 import (
@@ -15,6 +16,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/gateway"
+	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/adaptor"
@@ -29,11 +31,14 @@ const (
 	toolLabelMax = 40
 	// agentKey is where the authenticated agent travels in the token's extras.
 	agentKey = "ahoy.agent"
+	// accountKey is where the account travels, when there is one instead.
+	accountKey = "ahoy.account"
 )
 
 // Deps are what the endpoint needs.
 type Deps struct {
 	Keys     workspacekey.Commands
+	Machines machine.Commands
 	Commands gateway.Commands
 	Queries  gateway.Queries
 	Log      *slog.Logger
@@ -42,6 +47,7 @@ type Deps struct {
 // Handler is the MCP endpoint.
 type Handler struct {
 	keys     workspacekey.Commands
+	machines machine.Commands
 	commands gateway.Commands
 	queries  gateway.Queries
 	log      *slog.Logger
@@ -50,7 +56,7 @@ type Handler struct {
 
 // New builds the endpoint with its tools.
 func New(d Deps) *Handler {
-	h := &Handler{keys: d.Keys, commands: d.Commands, queries: d.Queries, log: d.Log}
+	h := &Handler{keys: d.Keys, machines: d.Machines, commands: d.Commands, queries: d.Queries, log: d.Log}
 	server := mcp.NewServer(&mcp.Implementation{Name: "ahoy", Version: "1"}, &mcp.ServerOptions{
 		Instructions: instructions, Logger: d.Log,
 	})
@@ -84,28 +90,57 @@ func withoutStandaloneStream(next http.Handler) http.Handler {
 // Handle serves /mcp.
 func (h *Handler) Handle() fiber.Handler { return adaptor.HTTPHandler(h.http) }
 
-// verify turns a key into the agent behind it, on every request: a revoked key
-// stops working in the next one, whatever session it opened. Not being able to
-// check a key is not the same as the key being wrong: the client may retry.
+// verify turns a credential into who is behind it, on every request: a revoked
+// one stops working in the next, whatever session it opened. Not being able to
+// check it is not the same as it being wrong: the client may retry.
 func (h *Handler) verify(ctx context.Context, secret string, _ *http.Request) (*auth.TokenInfo, error) {
-	access, err := h.keys.Authenticate(ctx, secret)
+	info, err := h.identify(ctx, secret)
 	if err != nil {
 		var e *errx.Error
 		if errx.As(err, &e) && e.Type == errx.TypeAuthorization {
 			return nil, fmt.Errorf("%w", auth.ErrInvalidToken)
 		}
-		h.log.Error("workspace key not checked", "err", err)
+		h.log.Error("credential not checked", "err", err)
 		return nil, errors.New(unavailableText)
 	}
-	agent := gateway.AgentOf(access, "")
-	return &auth.TokenInfo{UserID: access.Key.String(), Extra: map[string]any{agentKey: agent}}, nil
+	return info, nil
+}
+
+// identify reads a credential by its prefix: the account of a person signed in
+// on a machine, or else a workspace key. The session belongs to that very
+// credential.
+func (h *Handler) identify(ctx context.Context, secret string) (*auth.TokenInfo, error) {
+	if strings.HasPrefix(secret, machine.SecretPrefix) {
+		access, err := h.machines.Authenticate(ctx, secret)
+		if err != nil {
+			return nil, err
+		}
+		return &auth.TokenInfo{UserID: access.Machine.String(), Extra: map[string]any{accountKey: gateway.AccountOf(access)}}, nil
+	}
+	access, err := h.keys.Authenticate(ctx, secret)
+	if err != nil {
+		return nil, err
+	}
+	return &auth.TokenInfo{UserID: access.Key.String(), Extra: map[string]any{agentKey: gateway.AgentOf(access, "")}}, nil
+}
+
+// accountOf returns the account a call is made with, if it is made with one.
+func accountOf(req *mcp.CallToolRequest) (gateway.Account, bool) {
+	if req.Extra == nil || req.Extra.TokenInfo == nil {
+		return gateway.Account{}, false
+	}
+	account, ok := req.Extra.TokenInfo.Extra[accountKey].(gateway.Account)
+	return account, ok
 }
 
 // agentOf returns who a call is made by: the key's agent, and the name the
-// client gave itself.
+// client gave itself. An account is no agent.
 func agentOf(req *mcp.CallToolRequest) (gateway.Agent, error) {
 	if req.Extra == nil || req.Extra.TokenInfo == nil {
 		return gateway.Agent{}, fmt.Errorf("%w", auth.ErrInvalidToken)
+	}
+	if _, ok := accountOf(req); ok {
+		return gateway.Agent{}, errors.New(noWorkspaceText)
 	}
 	agent, ok := req.Extra.TokenInfo.Extra[agentKey].(gateway.Agent)
 	if !ok {

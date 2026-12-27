@@ -48,6 +48,8 @@ type Provider struct {
 	Codes     map[string]Identity // authorization code -> identity
 	Tokens    map[string]Identity // access token -> identity
 	Refreshes map[string]Identity // refresh token -> identity
+	Approved  map[string]Identity // device code -> who approved it
+	Refused   map[string]string   // device code -> the auth.CodeDevice… it answers with
 	Revoked   []string
 	FailNext  error
 	seq       int
@@ -66,7 +68,10 @@ var _ auth.Provider = (*Provider)(nil)
 
 // NewProvider returns an empty fake provider.
 func NewProvider() *Provider {
-	return &Provider{Codes: map[string]Identity{}, Tokens: map[string]Identity{}, Refreshes: map[string]Identity{}}
+	return &Provider{
+		Codes: map[string]Identity{}, Tokens: map[string]Identity{}, Refreshes: map[string]Identity{},
+		Approved: map[string]Identity{}, Refused: map[string]string{},
+	}
 }
 
 // AuthorizeURL implements auth.Provider.
@@ -97,6 +102,39 @@ func (p *Provider) Exchange(_ context.Context, code, _ string) (auth.Tokens, err
 		return auth.Tokens{}, errx.Unauthorized("invalid authorization code")
 	}
 	delete(p.Codes, code)
+	return p.mint(id), nil
+}
+
+// AuthorizeDevice implements auth.Provider.
+func (p *Provider) AuthorizeDevice(context.Context) (auth.Device, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.takeFailure(); err != nil {
+		return auth.Device{}, err
+	}
+	p.seq++
+	user := fmt.Sprintf("USER-%d", p.seq)
+	return auth.Device{
+		Code: fmt.Sprintf("device-%d", p.seq), UserCode: user, URL: "https://idp.test/device",
+		DirectURL: "https://idp.test/device?user_code=" + user, ExpiresIn: 10 * time.Minute, Interval: 5 * time.Second,
+	}, nil
+}
+
+// PollDevice implements auth.Provider. A code nobody decided on is pending.
+func (p *Provider) PollDevice(_ context.Context, code string) (auth.Tokens, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.takeFailure(); err != nil {
+		return auth.Tokens{}, err
+	}
+	if refused, ok := p.Refused[code]; ok {
+		return auth.Tokens{}, auth.ErrDevice(refused)
+	}
+	id, ok := p.Approved[code]
+	if !ok {
+		return auth.Tokens{}, auth.ErrDevice(auth.CodeDevicePending)
+	}
+	delete(p.Approved, code)
 	return p.mint(id), nil
 }
 

@@ -173,6 +173,25 @@ func TestWhoamiAnswersFromTheKey(t *testing.T) {
 	}
 }
 
+func TestAccountAnswersWhoAndTheirWorkspaces(t *testing.T) {
+	w := newWorld(t)
+	ann := gateway.Account{Machine: identity.NewMachineID(), MachineName: "desk", Tenant: w.tenant, User: w.agents["laptop"].Owner}
+	got, err := w.svc.Account(ctx, ann, query.Pagination{})
+	w.ok(err)
+	if got.Person.Handle != "ann" || got.Machine != "desk" || len(got.Workspaces.Items) != 2 || len(got.Permissions) != len(all) {
+		t.Fatalf("account: %+v", got)
+	}
+	for _, x := range got.Workspaces.Items {
+		if x.Owner != ann.User {
+			t.Fatalf("a workspace of someone else: %+v", x)
+		}
+	}
+	w.team.set(ann.User, team.Standing{Permissions: all})
+	if _, err := w.svc.Account(ctx, ann, query.Pagination{}); code(err) != "FORBIDDEN" {
+		t.Fatalf("someone who left the team: %v", err)
+	}
+}
+
 func TestSendSignsAsTheAgentWithTheClientsTool(t *testing.T) {
 	w := newWorld(t)
 	m := w.send("laptop", "hello team")

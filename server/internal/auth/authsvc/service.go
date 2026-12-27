@@ -136,6 +136,55 @@ func (s *Service) CompleteLogin(ctx context.Context, code, verifier string) (aut
 	return auth.Grant{Token: cookie, Principal: principal(session, claims), ExpiresAt: session.ExpiresAt}, nil
 }
 
+// BeginDevice starts a sign-in for a program.
+func (s *Service) BeginDevice(ctx context.Context) (auth.Device, error) {
+	return s.provider.AuthorizeDevice(ctx)
+}
+
+// CompleteDevice returns who approved the sign-in. The provider's tokens have
+// told all they are needed for, so they are revoked and never stored.
+func (s *Service) CompleteDevice(ctx context.Context, code string) (identity.Principal, error) {
+	if code == "" {
+		return identity.Principal{}, errx.Validation("device code is required")
+	}
+	tokens, err := s.provider.PollDevice(ctx, code)
+	if err != nil {
+		return identity.Principal{}, err
+	}
+	defer s.discard(ctx, tokens)
+	claims, err := s.verifier.Verify(ctx, tokens.Access)
+	if err != nil {
+		return identity.Principal{}, err
+	}
+	tenant, err := s.tenants.Resolve(ctx, claims.Organization)
+	if err != nil {
+		return identity.Principal{}, err
+	}
+	person := auth.Session{Tenant: tenant.ID, User: claims.User, Organization: claims.Organization, CreatedAt: s.now().UTC()}
+	if profile, err := s.provider.UserInfo(ctx, tokens.Access); err != nil {
+		s.log.Warn("userinfo failed; continuing without profile", "err", err)
+	} else {
+		person.Name, person.Email = profile.Name, profile.Email
+	}
+	err = s.tx.Do(ctx, func(ctx context.Context) error { return s.events.Publish(ctx, auth.NewSignedIn(person)) })
+	if err != nil {
+		return identity.Principal{}, err
+	}
+	return principal(person, claims), nil
+}
+
+// discard revokes tokens nobody will use, best effort.
+func (s *Service) discard(ctx context.Context, tokens auth.Tokens) {
+	for _, token := range []string{tokens.Refresh, tokens.Access} {
+		if token == "" {
+			continue
+		}
+		if err := s.provider.Revoke(ctx, token); err != nil {
+			s.log.Warn("revoke device token failed", "err", err)
+		}
+	}
+}
+
 func (s *Service) accessExpiry(now time.Time, t auth.Tokens, c auth.Claims) time.Time {
 	if !c.ExpiresAt.IsZero() {
 		return c.ExpiresAt.UTC()

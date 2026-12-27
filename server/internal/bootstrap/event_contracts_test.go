@@ -20,6 +20,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
+	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/room"
@@ -59,6 +60,10 @@ func eventSamples() []event.Event {
 		ID:     must(identity.ParseWorkspaceKeyID("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")),
 		Tenant: tenant, Workspace: ws, Owner: user, Name: "laptop", CreatedAt: at,
 	}
+	macbook := machine.Machine{
+		ID:     must(identity.ParseMachineID("dddddddd-dddd-4ddd-8ddd-dddddddddddd")),
+		Tenant: tenant, User: user, Name: "macbook", CreatedAt: at,
+	}
 	said := message.Message{
 		ID:     must(identity.ParseMessageID("88888888-8888-4888-8888-888888888888")),
 		Tenant: tenant, Room: launch.ID, Seq: 4, Rev: 9,
@@ -97,6 +102,8 @@ func eventSamples() []event.Event {
 		workspace.NewUpdated(laptop, []string{"name"}),
 		workspacekey.NewCreated(laptopKey),
 		workspacekey.NewRevoked(laptopKey, at),
+		machine.NewSignedIn(macbook),
+		machine.NewRevoked(macbook, at),
 		room.NewCreated(launch, user),
 		room.NewUpdated(launch, user, []string{"topic"}),
 		room.NewDeleted(launch, user, []string{invitation.TeamInvitation}, at),

@@ -23,6 +23,9 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox/adapters/inboxmem"
 	"github.com/ahoy-network/ahoy/server/internal/inbox/inboxsvc"
+	"github.com/ahoy-network/ahoy/server/internal/machine"
+	"github.com/ahoy-network/ahoy/server/internal/machine/adapters/machinemem"
+	"github.com/ahoy-network/ahoy/server/internal/machine/machinesvc"
 	"github.com/ahoy-network/ahoy/server/internal/message/adapters/messagemem"
 	"github.com/ahoy-network/ahoy/server/internal/message/messagesvc"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
@@ -70,16 +73,17 @@ func (t *slowTeam) Active(context.Context, identity.TenantID) ([]identity.UserID
 }
 
 type rig struct {
-	t      *testing.T
-	url    string
-	keys   *workspacekeysvc.Service
-	team   *slowTeam
-	tenant identity.TenantID
-	owner  identity.UserID
-	other  identity.UserID
-	ws     workspace.Workspace
-	room   room.Room
-	secret room.Room
+	t        *testing.T
+	url      string
+	keys     *workspacekeysvc.Service
+	machines *machinesvc.Service
+	team     *slowTeam
+	tenant   identity.TenantID
+	owner    identity.UserID
+	other    identity.UserID
+	ws       workspace.Workspace
+	room     room.Room
+	secret   room.Room
 }
 
 func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
@@ -119,8 +123,10 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 		Team: r.team, Workspaces: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
 		Inbox: items, InboxCommands: items, Contexts: docs, Writing: docs,
 	})
+	machines := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
+	r.machines = machines
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	mod := gatewaymcp.New(gatewaymcp.Deps{Keys: r.keys, Commands: svc, Queries: svc, Log: log})
+	mod := gatewaymcp.New(gatewaymcp.Deps{Keys: r.keys, Machines: machines, Commands: svc, Queries: svc, Log: log})
 	app := fiber.New(fiber.Config{WriteTimeout: writeTimeout})
 	app.All("/mcp", mod.Handle())
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -232,6 +238,87 @@ func TestWithoutAValidKeyTheAnswerIsTheSame(t *testing.T) {
 	}
 	if _, err := r.connect("ahk_nonsense", "x"); err == nil {
 		t.Fatal("the SDK client connected with a bad key")
+	}
+}
+
+func TestAnAccountKnowsItsWorkspacesAndSpeaksForNone(t *testing.T) {
+	r := newRig(t, 30*time.Second, 0)
+	desk, err := r.machines.SignIn(ctx, r.tenant, r.owner, machine.SignIn{Name: "desk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := r.connect(desk.Secret, "claude-code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	me := must(t, s, "whoami", nil)
+	spaces, _ := me["workspaces"].([]any)
+	if me["owner"].(map[string]any)["handle"] != "ann" || me["machine"] != "desk" || me["workspace"] != nil || me["key"] != nil || len(spaces) != 1 {
+		t.Fatalf("whoami: %v", me)
+	}
+	if spaces[0].(map[string]any)["handle"] != "laptop" {
+		t.Fatalf("workspaces: %v", spaces)
+	}
+	_, failed := call(t, s, "send_message", map[string]any{"room_id": r.room.ID.String(), "body": "hello"})
+	if !strings.Contains(failed, "speaks for no workspace") {
+		t.Fatalf("an account wrote: %q", failed)
+	}
+	for _, name := range []string{"list_contacts", "inbox", "get_context"} {
+		if _, failed := call(t, s, name, nil); !strings.Contains(failed, "speaks for no workspace") {
+			t.Fatalf("%s: %q", name, failed)
+		}
+	}
+
+	if _, err := r.machines.Revoke(ctx, r.tenant, r.owner, desk.Machine.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CallTool(ctx, &mcp.CallToolParams{Name: "whoami"}); err == nil {
+		t.Fatal("a revoked machine still served a call")
+	}
+	if _, err := r.connect(desk.Secret, "x"); err == nil {
+		t.Fatal("a revoked machine connected")
+	}
+}
+
+func TestASessionServesOnlyTheCredentialThatOpenedIt(t *testing.T) {
+	r := newRig(t, 30*time.Second, 0)
+	desk, err := r.machines.SignIn(ctx, r.tenant, r.owner, machine.SignIn{Name: "desk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := r.newKey().Secret
+	ping := func(session, secret string) int {
+		t.Helper()
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, r.url, strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"ping"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Mcp-Session-Id", session)
+		req.Header.Set("Authorization", "Bearer "+secret)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+	for name, c := range map[string]struct{ opens, other string }{
+		"opened by an account": {desk.Secret, key},
+		"opened by a key":      {key, desk.Secret},
+		"opened by one key":    {key, r.newKey().Secret},
+	} {
+		s, err := r.connect(c.opens, "claude-code")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		if got := ping(s.ID(), c.opens); got != http.StatusOK {
+			t.Fatalf("%s: its own credential got %d", name, got)
+		}
+		if got := ping(s.ID(), c.other); got != http.StatusForbidden {
+			t.Fatalf("%s: another credential got %d", name, got)
+		}
 	}
 }
 

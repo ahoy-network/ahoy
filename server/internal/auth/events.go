@@ -27,7 +27,7 @@ type SignedOut struct {
 	User identity.UserID `json:"user"`
 }
 
-// NewSignedIn is published when a browser session opens.
+// NewSignedIn is published when a person signs in, from a browser or a program.
 func NewSignedIn(s Session) event.Event {
 	return event.New(EventSignedIn, 1, s.Tenant, actor(s), subject(s), "Signed in", s.CreatedAt,
 		SignedIn{User: s.User, Organization: s.Organization, Name: s.Name, Email: s.Email})

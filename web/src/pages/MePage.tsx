@@ -1,5 +1,6 @@
 import { useAuth } from '@/auth/context'
 import { HandleCard } from '@/components/HandleCard'
+import { MachinesCard } from '@/components/MachinesCard'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
@@ -34,6 +35,7 @@ export function MePage() {
         </CardContent>
       </Card>
       <HandleCard />
+      <MachinesCard />
       <Card>
         <CardHeader>
           <CardTitle>Tenant</CardTitle>

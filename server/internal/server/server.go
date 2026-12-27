@@ -39,8 +39,8 @@ type Deps struct {
 	Auth    *authhttp.Handler
 	Domains []Registrar
 	Public  []PublicRegistrar
-	// Agents serves /mcp. It checks its own credential, a workspace key, so
-	// it sits outside the session and token the API asks for. Nil serves none.
+	// Agents serves /mcp. It checks its own credentials, so it sits outside
+	// the session and token the API asks for. Nil serves none.
 	Agents         fiber.Handler
 	DB             Pinger
 	AllowedOrigins []string

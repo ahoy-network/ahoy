@@ -60,6 +60,17 @@ export interface IssuedKey extends WorkspaceKey {
   secret: string
 }
 
+/** A computer where the person is signed in with the ahoy program. */
+export interface Machine {
+  id: string
+  name: string
+  /** The last characters of its credential, to recognise it. */
+  hint: string
+  created_at: string
+  last_used_at: string | null
+  revoked_at: string | null
+}
+
 export type RoomRole = 'owner' | 'admin' | 'member' | 'observer'
 export type RoomAction = 'post' | 'edit_context' | 'add_agents' | 'manage' | 'transfer' | 'delete'
 
@@ -374,6 +385,14 @@ export function createWorkspaceKey(workspace: string, name: string): Promise<Iss
 
 export function revokeWorkspaceKey(workspace: string, key: string): Promise<WorkspaceKey> {
   return request('DELETE', `/api/v1/workspaces/${workspace}/keys/${key}`)
+}
+
+export function fetchMachines(offset = 0): Promise<Paginated<Machine>> {
+  return request('GET', `/api/v1/machines?offset=${offset}`)
+}
+
+export function revokeMachine(machine: string): Promise<Machine> {
+  return request('DELETE', `/api/v1/machines/${machine}`)
 }
 
 /** One page of the rooms the caller is in, or of the others they can see. */

@@ -291,7 +291,7 @@ func roles(ctx context.Context, env iamclient.Environment, resourceID string, wa
 	return ids, nil
 }
 
-var grantTypes = []string{"authorization_code", "refresh_token"}
+var grantTypes = []string{iamclient.GrantAuthorizationCode, iamclient.GrantRefreshToken, iamclient.GrantDeviceCode}
 
 func oauthClient(ctx context.Context, env iamclient.Environment, res iam.Result, spec iam.Spec) (string, error) {
 	list, err := env.OAuthClients(ctx)

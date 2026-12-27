@@ -99,6 +99,45 @@ func (p *Provider) Exchange(ctx context.Context, code, verifier string) (auth.To
 	return tokens(t), nil
 }
 
+// AuthorizeDevice starts a device authorization (RFC 8628). It cannot name the
+// organization, as AuthorizeURL does; the Verifier refuses any other.
+func (p *Provider) AuthorizeDevice(ctx context.Context) (auth.Device, error) {
+	d, err := p.oauth.AuthorizeDevice(ctx, "openid", "profile", "email")
+	if err != nil {
+		var oe *authclient.OAuthError
+		if errors.As(err, &oe) && oe.Code == "unauthorized_client" {
+			return auth.Device{}, errx.Wrap(err, "this server does not offer signing in from a program; its administrator has to run `ahoy-server bootstrap`", errx.TypeBusiness)
+		}
+		return auth.Device{}, errx.Wrap(err, "sign-in could not start", errx.TypeExternal)
+	}
+	return auth.Device{
+		Code: d.DeviceCode, UserCode: d.UserCode, URL: d.VerificationURI, DirectURL: d.VerificationURIComplete,
+		ExpiresIn: time.Duration(d.ExpiresIn) * time.Second, Interval: time.Duration(d.Interval) * time.Second,
+	}, nil
+}
+
+// PollDevice asks once for the tokens of a device authorization.
+func (p *Provider) PollDevice(ctx context.Context, code string) (auth.Tokens, error) {
+	t, err := p.oauth.PollDevice(ctx, code)
+	if err != nil {
+		var oe *authclient.OAuthError
+		if errors.As(err, &oe) {
+			switch {
+			case oe.Code == authclient.DeviceAuthorizationPending:
+				return auth.Tokens{}, auth.ErrDevice(auth.CodeDevicePending)
+			case oe.Code == authclient.DeviceSlowDown, oe.HTTPStatus == http.StatusTooManyRequests:
+				return auth.Tokens{}, auth.ErrDevice(auth.CodeDeviceSlowDown)
+			case oe.Code == authclient.DeviceExpired:
+				return auth.Tokens{}, auth.ErrDevice(auth.CodeDeviceExpired)
+			case oe.Code == authclient.DeviceAccessDenied:
+				return auth.Tokens{}, auth.ErrDevice(auth.CodeDeviceDenied)
+			}
+		}
+		return auth.Tokens{}, mapOAuthError(err, "sign-in failed")
+	}
+	return tokens(t), nil
+}
+
 // Refresh renews tokens with a refresh token.
 func (p *Provider) Refresh(ctx context.Context, refreshToken string) (auth.Tokens, error) {
 	t, err := p.oauth.Refresh(ctx, refreshToken)
@@ -207,6 +246,11 @@ func (v *Verifier) claims(c *authclient.Claims) (auth.Claims, error) {
 	org, err := identity.ParseOrganizationID(c.OrganizationID)
 	if err != nil {
 		return auth.Claims{}, errx.Unauthorized("token has no organization")
+	}
+	// The environment may hold other organizations, whose people have valid
+	// tokens for this application.
+	if c.OrganizationID != v.b.OrganizationID {
+		return auth.Claims{}, errx.Unauthorized("token is from another organization")
 	}
 	out := auth.Claims{User: user, Organization: org, Permissions: permission.FromStrings(c.Permissions)}
 	if c.ExpiresAt != nil {

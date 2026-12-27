@@ -82,6 +82,7 @@ describe('own handle', () => {
     mockFetch({
       'GET /api/v1/me': json(reader),
       'GET /api/v1/people/me': json(ann),
+      'GET /api/v1/machines?offset=0': page([]),
       'PATCH /api/v1/people/me': json({ error: { code: 'CONFLICT', message: 'handle bob is taken' } }, 409),
     })
     renderApp('/me')

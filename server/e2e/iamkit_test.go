@@ -32,6 +32,7 @@ import (
 
 	"github.com/Abraxas-365/iamkit/sdk/authclient"
 	"github.com/ahoy-network/ahoy/server/internal/bootstrap"
+	"github.com/ahoy-network/ahoy/server/internal/cli"
 	"github.com/ahoy-network/ahoy/server/internal/config"
 	"github.com/ahoy-network/ahoy/server/internal/database"
 	"github.com/ahoy-network/ahoy/server/internal/iam"
@@ -260,6 +261,43 @@ func (p page) field(name string) string {
 	return ""
 }
 
+// signInAt fills in the hosted sign-in page at address and returns what the
+// password step answers.
+func (b *browser) signInAt(address, email, password string) page {
+	b.t.Helper()
+	login := b.do("GET", address, nil)
+	ticket := login.field("ticket")
+	if login.Status != 200 || ticket == "" {
+		b.t.Fatalf("hosted login page: %d %s", login.Status, login.Body)
+	}
+	hosted := address[:strings.Index(address, "/hosted/")] + "/hosted/login/"
+	if r := b.do("POST", hosted+"identify", url.Values{"ticket": {ticket}, "email": {email}}); r.Status != 200 {
+		b.t.Fatalf("identify: %d %s", r.Status, r.Body)
+	}
+	return b.do("POST", hosted+"password", url.Values{"ticket": {ticket}, "email": {email}, "password": {password}})
+}
+
+// approveDevice opens the page a program shows, checks the code in it and
+// signs in to approve it.
+func (b *browser) approveDevice(address, email, password string) {
+	b.t.Helper()
+	code := b.do("GET", address, nil).field("user_code")
+	if code == "" {
+		b.t.Fatalf("no code to approve at %s", address)
+	}
+	hosted := address[:strings.Index(address, "/hosted/")] + "/hosted/device"
+	if p := b.do("POST", hosted, url.Values{"user_code": {code}}); p.Status != 200 {
+		b.t.Fatalf("confirm the device: %d %s", p.Status, p.Body)
+	}
+	approve := b.do("POST", hosted+"/approve", url.Values{"user_code": {code}})
+	if approve.Status != 303 {
+		b.t.Fatalf("approve the device: %d %s", approve.Status, approve.Body)
+	}
+	if done := b.signInAt(approve.Location, email, password); done.Status != 200 {
+		b.t.Fatalf("sign in to approve the device: %d %s", done.Status, done.Body)
+	}
+}
+
 // hostedLogin follows an authorize URL through iamkit's hosted sign-in page
 // and returns the final redirect back to the application (code + state).
 func (b *browser) hostedLogin(authorizeURL, email, password string) *url.URL {
@@ -268,17 +306,7 @@ func (b *browser) hostedLogin(authorizeURL, email, password string) *url.URL {
 	if start.Status != 303 {
 		b.t.Fatalf("authorize: %d %s", start.Status, start.Body)
 	}
-	login := b.do("GET", start.Location, nil)
-	ticket := login.field("ticket")
-	if login.Status != 200 || ticket == "" {
-		b.t.Fatalf("hosted login page: %d %s", login.Status, login.Body)
-	}
-	if r := b.do("POST", start.Location[:strings.Index(start.Location, "/hosted/")]+"/hosted/login/identify",
-		url.Values{"ticket": {ticket}, "email": {email}}); r.Status != 200 {
-		b.t.Fatalf("identify: %d %s", r.Status, r.Body)
-	}
-	done := b.do("POST", start.Location[:strings.Index(start.Location, "/hosted/")]+"/hosted/login/password",
-		url.Values{"ticket": {ticket}, "email": {email}, "password": {password}})
+	done := b.signInAt(start.Location, email, password)
 	if done.Status != 303 {
 		b.t.Fatalf("password step: %d %s", done.Status, done.Body)
 	}
@@ -591,6 +619,51 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 	}
 	if _, err := agent.CallTool(ctx, &mcp.CallToolParams{Name: "whoami"}); err == nil {
 		t.Fatal("a revoked key still served a call")
+	}
+
+	// ── The same person signs in with the ahoy program ─────────────────
+	person := newBrowser(t)
+	var printed, complained strings.Builder
+	program := cli.New(&printed, &complained)
+	program.Dir = filepath.Join(t.TempDir(), "ahoy")
+	program.Open = func(page string) error { person.approveDevice(page, ownerEmail, ownerPassword); return nil }
+	runs := func(args ...string) string {
+		t.Helper()
+		printed.Reset()
+		if code := program.Run(ctx, args); code != 0 {
+			t.Fatalf("ahoy %v: %d %s%s", args, code, printed.String(), complained.String())
+		}
+		return printed.String()
+	}
+	runs("login", "--server", "http://"+ln.Addr().String(), "--name", "e2e machine")
+	if out := runs("whoami"); !strings.Contains(out, ownerEmail) || !strings.Contains(out, "e2e machine") {
+		t.Fatalf("ahoy whoami: %s", out)
+	}
+	raw, err := os.ReadFile(filepath.Join(program.Dir, "credentials.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept struct{ Secret string }
+	if err := json.Unmarshal(raw, &kept); err != nil {
+		t.Fatal(err)
+	}
+	account, err := mcp.NewClient(&mcp.Implementation{Name: "e2e-agent", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint: "http://" + ln.Addr().String() + "/mcp", HTTPClient: &http.Client{Transport: withKey(kept.Secret)}, MaxRetries: -1,
+	}, nil)
+	if err != nil {
+		t.Fatalf("connect with the account: %v", err)
+	}
+	defer func() { _ = account.Close() }()
+	who, err := account.CallTool(ctx, &mcp.CallToolParams{Name: "whoami"})
+	if err != nil || who.IsError {
+		t.Fatalf("whoami with the account: %+v %v", who, err)
+	}
+	if raw, _ := json.Marshal(who.StructuredContent); !strings.Contains(string(raw), `"handle":"e2e"`) || !strings.Contains(string(raw), `"machine":"e2e machine"`) {
+		t.Fatalf("whoami with the account: %s", raw)
+	}
+	runs("logout")
+	if _, err := account.CallTool(ctx, &mcp.CallToolParams{Name: "whoami"}); err == nil {
+		t.Fatal("a machine that signed out still served a call")
 	}
 
 	// ── Events reached the audit log ───────────────────────────────────

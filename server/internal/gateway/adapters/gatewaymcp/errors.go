@@ -11,6 +11,7 @@ import (
 const (
 	notFoundText    = "not found, or you cannot see it"
 	unavailableText = "not available right now; try again later"
+	noWorkspaceText = "you are connected with your owner's account, which speaks for no workspace; only whoami works with it"
 )
 
 // failure turns an error into the answer of a tool: a text the agent can act

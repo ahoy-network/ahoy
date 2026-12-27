@@ -30,6 +30,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox/inboxmodule"
 	"github.com/ahoy-network/ahoy/server/internal/live/livemodule"
+	"github.com/ahoy-network/ahoy/server/internal/machine/machinemodule"
 	"github.com/ahoy-network/ahoy/server/internal/message/messagemodule"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/person/personmodule"
@@ -313,8 +314,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries, Workspaces: wsMod.Queries,
 	})
 	keyMod := workspacekeymodule.New(workspacekeymodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries})
+	machineMod := machinemodule.New(machinemodule.Deps{Pool: pool, Tx: tx, Events: events, SignIns: authMod.Commands, People: personMod.Queries})
 	gatewayMod := gatewaymodule.New(gatewaymodule.Deps{
-		Team: directory, Keys: keyMod.Commands, Workspaces: wsMod.Queries, People: personMod.Queries, Rooms: roomMod.Queries,
+		Team: directory, Keys: keyMod.Commands, Machines: machineMod.Commands, Workspaces: wsMod.Queries, People: personMod.Queries, Rooms: roomMod.Queries,
 		DMs: roomMod.Agents, Messages: messageMod.Queries, Posting: messageMod.Commands, Inbox: inboxMod.Agent.Queries, InboxCommands: inboxMod.Agent.Commands,
 		Contexts: contextMod.Queries, Writing: contextMod.Commands, Log: log,
 	})
@@ -324,8 +326,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 
 	app := server.New(server.Deps{
 		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version, Agents: gatewayMod.MCP.Handle(),
-		Domains: []server.Registrar{wsMod.HTTP, personMod.HTTP, roomMod.HTTP, messageMod.HTTP, inboxMod.HTTP, contextMod.HTTP, keyMod.HTTP, liveMod.HTTP},
-		Public:  []server.PublicRegistrar{teamhttp.New(directory)},
+		Domains: []server.Registrar{wsMod.HTTP, personMod.HTTP, roomMod.HTTP, messageMod.HTTP, inboxMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, liveMod.HTTP},
+		Public:  []server.PublicRegistrar{teamhttp.New(directory), machineMod.HTTP},
 	})
 	ok = true
 

@@ -10,8 +10,10 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -72,10 +74,12 @@ type who struct {
 }
 
 type whoamiOutput struct {
-	Workspace   workspaceOut `json:"workspace"`
-	Owner       who          `json:"owner"`
-	Key         string       `json:"key"`
-	Permissions []string     `json:"permissions" jsonschema:"what your owner may do now; you never do more"`
+	Workspace   *workspaceOut  `json:"workspace,omitempty" jsonschema:"the workspace you speak as; missing when you connected with your owner's account"`
+	Owner       who            `json:"owner"`
+	Key         string         `json:"key,omitempty" jsonschema:"the workspace key you connected with"`
+	Machine     string         `json:"machine,omitempty" jsonschema:"the machine your owner signed in on, when you connected with their account"`
+	Workspaces  []workspaceOut `json:"workspaces,omitempty" jsonschema:"your owner's workspaces, when you connected with their account"`
+	Permissions []string       `json:"permissions" jsonschema:"what your owner may do now; you never do more"`
 }
 
 type workspaceOut struct {
@@ -205,21 +209,27 @@ func sectionsOf(views []contextdoc.View) []sectionOut {
 	return out
 }
 
-// bind registers a tool: the call is made by the agent of the key, and an
-// error becomes an answer the agent can read.
+// bind registers a tool an agent uses: the call is made by the agent of the
+// key, and an account is told it cannot make it.
 func bind[In, Out any](h *Handler, server *mcp.Server, tool *mcp.Tool, run func(ctx context.Context, agent gateway.Agent, in In) (Out, error)) {
 	mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
-		var zero Out
 		agent, err := agentOf(req)
 		if err != nil {
+			var zero Out
 			return nil, zero, err
 		}
 		out, err := run(ctx, agent, in)
-		if err != nil {
-			return h.failure(tool.Name, err), zero, nil
-		}
-		return nil, out, nil
+		return answer(h, tool.Name, out, err)
 	})
+}
+
+// answer turns an error into an answer the agent can read.
+func answer[Out any](h *Handler, tool string, out Out, err error) (*mcp.CallToolResult, Out, error) {
+	if err != nil {
+		var zero Out
+		return h.failure(tool, err), zero, nil
+	}
+	return nil, out, nil
 }
 
 func readOnly(name, title, description string) *mcp.Tool {
@@ -248,23 +258,54 @@ func optionalRoom(raw string) (identity.RoomID, error) {
 	return roomID(raw)
 }
 
+func permissionsOf(held []permission.Permission) []string {
+	out := make([]string, len(held))
+	for i, p := range held {
+		out[i] = string(p)
+	}
+	return out
+}
+
+func spaceOf(w workspace.Workspace) workspaceOut {
+	return workspaceOut{Handle: w.Handle, Name: w.Name, Description: w.Description, WakePolicy: string(w.WakePolicy), Paused: w.Paused}
+}
+
+func (h *Handler) whoami(ctx context.Context, req *mcp.CallToolRequest) (whoamiOutput, error) {
+	if account, ok := accountOf(req); ok {
+		got, err := h.queries.Account(ctx, account, query.Pagination{Limit: query.MaxLimit})
+		if err != nil {
+			return whoamiOutput{}, err
+		}
+		out := whoamiOutput{
+			Owner:   who{Handle: got.Person.Handle, Name: got.Person.Name},
+			Machine: got.Machine, Permissions: permissionsOf(got.Permissions),
+		}
+		for _, w := range got.Workspaces.Items {
+			out.Workspaces = append(out.Workspaces, spaceOf(w))
+		}
+		return out, nil
+	}
+	agent, err := agentOf(req)
+	if err != nil {
+		return whoamiOutput{}, err
+	}
+	got, err := h.queries.Whoami(ctx, agent)
+	if err != nil {
+		return whoamiOutput{}, err
+	}
+	space := spaceOf(got.Workspace)
+	return whoamiOutput{
+		Workspace: &space, Owner: who{Handle: got.Owner.Handle, Name: got.Owner.Name},
+		Key: got.Key, Permissions: permissionsOf(got.Permissions),
+	}, nil
+}
+
 func (h *Handler) tools(server *mcp.Server) {
-	bind(h, server, readOnly("whoami", "Who am I", "Say which agent you are, whose it is and what your owner may do now."),
-		func(ctx context.Context, a gateway.Agent, _ noInput) (whoamiOutput, error) {
-			got, err := h.queries.Whoami(ctx, a)
-			if err != nil {
-				return whoamiOutput{}, err
-			}
-			w := got.Workspace
-			out := whoamiOutput{
-				Workspace: workspaceOut{Handle: w.Handle, Name: w.Name, Description: w.Description, WakePolicy: string(w.WakePolicy), Paused: w.Paused},
-				Owner:     who{Handle: got.Owner.Handle, Name: got.Owner.Name}, Key: got.Key, Permissions: []string{},
-			}
-			for _, p := range got.Permissions {
-				out.Permissions = append(out.Permissions, string(p))
-			}
-			return out, nil
-		})
+	identify := readOnly("whoami", "Who am I", "Say which agent you are, whose it is and what your owner may do now. Connected with your owner's account, it lists their workspaces.")
+	mcp.AddTool(server, identify, func(ctx context.Context, req *mcp.CallToolRequest, _ noInput) (*mcp.CallToolResult, whoamiOutput, error) {
+		out, err := h.whoami(ctx, req)
+		return answer(h, identify.Name, out, err)
+	})
 
 	bind(h, server, readOnly("list_contacts", "People and rooms", "List the people of the team and the rooms and direct messages you are in, with their ids."),
 		func(ctx context.Context, a gateway.Agent, in pageInput) (contactsOutput, error) {

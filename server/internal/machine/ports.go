@@ -1,0 +1,42 @@
+package machine
+
+import (
+	"context"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/query"
+)
+
+// Commands change where a person is signed in. Someone else's machine is
+// NotFound.
+type Commands interface {
+	// SignIn returns the secret, which cannot be read again. The caller has
+	// already checked who the person is.
+	SignIn(ctx context.Context, tenant identity.TenantID, user identity.UserID, input SignIn) (Issued, error)
+	// Revoke signs the person out of the machine. Repeating it changes nothing.
+	Revoke(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.MachineID) (Machine, error)
+	// Authenticate returns who a secret speaks for. Unauthorized for one that is
+	// malformed, unknown or revoked, whichever it is.
+	Authenticate(ctx context.Context, secret string) (Access, error)
+}
+
+// Queries read where a person is signed in.
+type Queries interface {
+	// List returns the person's machines from the newest, revoked ones too.
+	List(ctx context.Context, tenant identity.TenantID, user identity.UserID, page query.Pagination) (query.Paginated[Machine], error)
+}
+
+// Repository persists machines. Another tenant's are NotFound.
+type Repository interface {
+	Create(ctx context.Context, machine Machine) error
+	// Lock returns the machine and holds it until the transaction ends.
+	Lock(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.MachineID) (Machine, error)
+	// Update stores the revocation.
+	Update(ctx context.Context, machine Machine) error
+	// FindByHash returns NotFound for a hash nobody holds.
+	FindByHash(ctx context.Context, tenant identity.TenantID, hash []byte) (Machine, error)
+	// MarkUsed stores when the machine was last used, unless a later use is stored.
+	MarkUsed(ctx context.Context, tenant identity.TenantID, id identity.MachineID, at time.Time) error
+	List(ctx context.Context, tenant identity.TenantID, user identity.UserID, page query.Pagination) (query.Paginated[Machine], error)
+}

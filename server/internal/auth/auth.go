@@ -7,6 +7,7 @@ package auth
 import (
 	"time"
 
+	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 )
@@ -66,6 +67,40 @@ type Login struct {
 	State    string
 	Verifier string
 	Nonce    string
+}
+
+// Device is a sign-in started by a program without a browser of its own: the
+// person approves UserCode at URL, on any device, while the program asks with
+// Code every Interval.
+type Device struct {
+	Code      string
+	UserCode  string
+	URL       string
+	DirectURL string // URL with the user code filled in
+	ExpiresIn time.Duration
+	Interval  time.Duration
+}
+
+// Codes of the errors a device sign-in answers with while it has no result.
+const (
+	CodeDevicePending  = "authorization_pending" // the person has not decided
+	CodeDeviceSlowDown = "slow_down"             // asked too soon: wait longer
+	CodeDeviceExpired  = "expired_token"
+	CodeDeviceDenied   = "access_denied"
+)
+
+var deviceMessages = map[string]string{
+	CodeDevicePending:  "the sign-in is waiting for approval",
+	CodeDeviceSlowDown: "asking too often; wait longer between attempts",
+	CodeDeviceExpired:  "the sign-in expired; start again",
+	CodeDeviceDenied:   "the sign-in was refused",
+}
+
+// ErrDevice is the error with one of the codes above.
+func ErrDevice(code string) error {
+	e := errx.Business(deviceMessages[code])
+	e.Code = code
+	return e
 }
 
 // Grant is a new session: the cookie value and the principal it stands for.

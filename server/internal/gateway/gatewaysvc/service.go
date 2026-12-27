@@ -64,39 +64,50 @@ func New(d Deps) *Service {
 	}
 }
 
-// standing returns the owner's place in the team now, or refuses the call:
-// not knowing is not the same as not being in the team, and neither lets the
-// agent through.
-func (s *Service) standing(ctx context.Context, a gateway.Agent) (team.Standing, error) {
-	st, err := s.team.Standing(ctx, a.Tenant, a.Owner)
+// standing returns the owner's place in the team now, or refuses the call
+// unless they are in it and hold p. Not knowing is not the same as not being
+// in the team, and neither lets the agent through.
+func (s *Service) standing(ctx context.Context, tenant identity.TenantID, owner identity.UserID, p permission.Permission) (team.Standing, error) {
+	st, err := s.team.Standing(ctx, tenant, owner)
 	if err != nil {
 		refused := errx.External("the permissions of this agent's owner cannot be checked right now; try again later")
 		refused.Err = err
 		return team.Standing{}, refused
+	}
+	if !st.Has(p) {
+		return team.Standing{}, errx.Forbidden("the owner of this agent is not allowed to do this now")
 	}
 	return st, nil
 }
 
 // require refuses unless the owner is in the team now and holds p.
 func (s *Service) require(ctx context.Context, a gateway.Agent, p permission.Permission) error {
-	st, err := s.standing(ctx, a)
+	_, err := s.standing(ctx, a.Tenant, a.Owner, p)
+	return err
+}
+
+// Account returns the person behind an account and their workspaces.
+func (s *Service) Account(ctx context.Context, a gateway.Account, page query.Pagination) (gateway.AccountIdentity, error) {
+	st, err := s.standing(ctx, a.Tenant, a.User, permission.WorkspaceRead)
 	if err != nil {
-		return err
+		return gateway.AccountIdentity{}, err
 	}
-	if !st.Has(p) {
-		return errx.Forbidden("the owner of this agent is not allowed to do this now")
+	who, err := s.people.Get(ctx, a.Tenant, a.User)
+	if err != nil {
+		return gateway.AccountIdentity{}, err
 	}
-	return nil
+	workspaces, err := s.workspaces.List(ctx, a.Tenant, a.User, page)
+	if err != nil {
+		return gateway.AccountIdentity{}, err
+	}
+	return gateway.AccountIdentity{Person: who, Machine: a.MachineName, Workspaces: workspaces, Permissions: st.Permissions}, nil
 }
 
 // Whoami returns the agent's workspace, its owner and what the owner may do now.
 func (s *Service) Whoami(ctx context.Context, a gateway.Agent) (gateway.Identity, error) {
-	st, err := s.standing(ctx, a)
+	st, err := s.standing(ctx, a.Tenant, a.Owner, permission.WorkspaceRead)
 	if err != nil {
 		return gateway.Identity{}, err
-	}
-	if !st.Has(permission.WorkspaceRead) {
-		return gateway.Identity{}, errx.Forbidden("the owner of this agent is not allowed to do this now")
 	}
 	w, err := s.workspace(ctx, a)
 	if err != nil {

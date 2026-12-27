@@ -9,6 +9,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/gateway/adapters/gatewaymcp"
 	"github.com/ahoy-network/ahoy/server/internal/gateway/gatewaysvc"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
+	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/room"
@@ -21,6 +22,7 @@ import (
 type Deps struct {
 	Team          team.Queries
 	Keys          workspacekey.Commands
+	Machines      machine.Commands
 	Workspaces    workspace.Queries
 	People        person.Queries
 	Rooms         room.Queries
@@ -49,6 +51,6 @@ func New(d Deps) Module {
 	})
 	return Module{
 		Commands: svc, Queries: svc,
-		MCP: gatewaymcp.New(gatewaymcp.Deps{Keys: d.Keys, Commands: svc, Queries: svc, Log: d.Log}),
+		MCP: gatewaymcp.New(gatewaymcp.Deps{Keys: d.Keys, Machines: d.Machines, Commands: svc, Queries: svc, Log: d.Log}),
 	}
 }

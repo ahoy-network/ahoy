@@ -1,12 +1,14 @@
 // Package gateway is the Gateway domain: what an agent does in Ahoy once it
-// connects with a workspace key. It speaks as its workspace, for its owner,
-// and never beyond what the owner may do now.
+// connects. With a workspace key it speaks as that workspace, for its owner,
+// and never beyond what the owner may do now. With its owner's account it only
+// learns who that is and which workspaces they have.
 package gateway
 
 import (
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/person"
@@ -36,6 +38,28 @@ func AgentOf(a workspacekey.Access, tool string) Agent {
 // Participant is the agent in a room.
 func (a Agent) Participant() room.Participant {
 	return room.Participant{User: a.Owner, Workspace: a.Workspace}
+}
+
+// Account is a person signed in on a machine. It speaks for no workspace, so
+// it is not an agent.
+type Account struct {
+	Machine     identity.MachineID
+	MachineName string
+	Tenant      identity.TenantID
+	User        identity.UserID
+}
+
+// AccountOf returns the account the credential of a machine speaks for.
+func AccountOf(a machine.Access) Account {
+	return Account{Machine: a.Machine, MachineName: a.Name, Tenant: a.Tenant, User: a.User}
+}
+
+// AccountIdentity answers whose account it is and which workspaces they have.
+type AccountIdentity struct {
+	Person      person.Person
+	Machine     string
+	Workspaces  query.Paginated[workspace.Workspace]
+	Permissions []permission.Permission
 }
 
 // Identity answers who the agent is and what it may do now.

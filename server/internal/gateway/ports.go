@@ -27,6 +27,8 @@ type Commands interface {
 // Queries are what an agent reads. What it cannot see is NotFound.
 type Queries interface {
 	Whoami(ctx context.Context, agent Agent) (Identity, error)
+	// Account returns the person behind an account and their workspaces.
+	Account(ctx context.Context, account Account, page query.Pagination) (AccountIdentity, error)
 	Contacts(ctx context.Context, agent Agent, page query.Pagination) (Contacts, error)
 	// Inbox returns what was sent to the agent, from the newest. State is
 	// pending, the default, or acked.

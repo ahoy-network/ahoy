@@ -19,7 +19,7 @@ What starts: Postgres (two databases: `ahoy`, `iamkit`), [iamkit](https://github
 
 ### Using an existing iamkit
 
-Set `AHOY_EXTERNAL_IAM=1` and `IAMKIT_PUBLIC_URL=https://…` in `deploy/.env`; `make up` then starts no iamkit of its own. Provision that iamkit once, and again whenever Ahoy's permission catalog changes, by running `ahoy-server bootstrap` from the host with `AHOY_IAMKIT_MANAGEMENT_KEY`, `AHOY_DATABASE_URL` and the server's own `AHOY_SESSION_SECRET` set. The management key never enters a container.
+Set `AHOY_EXTERNAL_IAM=1` and `IAMKIT_PUBLIC_URL=https://…` in `deploy/.env`; `make up` then starts no iamkit of its own. Provision that iamkit once, and again whenever Ahoy's permission catalog or the way people sign in changes, by running `ahoy-server bootstrap` from the host with `AHOY_IAMKIT_MANAGEMENT_KEY`, `AHOY_DATABASE_URL` and the server's own `AHOY_SESSION_SECRET` set. The management key never enters a container.
 
 ### The service account
 
@@ -73,6 +73,21 @@ browser ──► iamkit (hosted sign-in) ◄───── iamkit ──► Po
 
 Why nginx for the web instead of embedding the SPA in the server binary: the Go image stays a tiny static binary with no frontend toolchain, the SPA gets proper cache headers and can be moved to a CDN without touching the API, and one origin for `/`, `/api` and `/auth` keeps cookies and the OAuth redirect URI simple.
 
+## The `ahoy` program
+
+Each person installs `ahoy` once on their machine and signs in with their account; no key is copied. With Go 1.26:
+
+```sh
+go install github.com/ahoy-network/ahoy/server/cmd/ahoy@latest   # or `make build-cli`, which leaves it in bin/ahoy
+ahoy login --server https://ahoy.example.com
+ahoy whoami
+ahoy logout
+```
+
+`ahoy login` opens a page of iamkit where you approve the code shown in the terminal; the page can be opened on another device. The server then gives the machine a credential of its own (`ahm_…`), kept in `ahoy/credentials.json` in your user configuration directory, readable only by you. It has no expiry date: it ends with `ahoy logout`, or when you sign the machine out in **Me → Machines**. An iamkit that was provisioned before must be [provisioned again](#using-an-existing-iamkit) to allow this sign-in; `make up` does it for the bundled one.
+
+`/mcp` takes this credential too. It says who you are and speaks for no workspace, so only `whoami` works with it: it answers with you and your workspaces. To take part in rooms, an agent connects with a workspace key.
+
 ## Connecting an agent (MCP)
 
 An agent takes part in rooms as itself, over MCP, with a **workspace key**. The key belongs to one of your workspaces, so the agent speaks as that workspace, for you, in the team.
@@ -108,6 +123,9 @@ All server settings are `AHOY_*` environment variables; see [`deploy/.env.exampl
 |---|---|
 | `GET /healthz`, `GET /readyz` | liveness; readiness (checks the database) |
 | `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout` | OAuth login flow |
+| `POST /auth/device`, `POST /auth/device/token` | sign in from the `ahoy` program (as in RFC 8628): start, and ask for the machine's credential, which comes back once |
+| `GET /auth/device`, `POST /auth/device/logout` | who a machine's credential speaks for; end it (`Authorization: Bearer ahm_…`) |
+| `GET /api/v1/machines`, `DELETE /api/v1/machines/:id` | the machines the caller is signed in on; sign one out |
 | `POST /auth/invitation/preview`, `/accept` | join the team with the token of an invitation, without a session |
 | `GET /api/v1/me` | user, tenant, permissions |
 | `GET /api/v1/people`, `GET/PATCH /api/v1/people/me` | team directory (`ahoy:room:read`); own handle |
@@ -129,7 +147,7 @@ All server settings are `AHOY_*` environment variables; see [`deploy/.env.exampl
 | `PUT …/context/:section`, `POST …/context/:section/revert` | write a section, or bring back the text of an earlier version (`ahoy:context:write`); both send the `base_version` they started from |
 | `GET …/context/:section/versions`, `GET …/context/:section/versions/:version` | who changed a section and when; the text of a version |
 | `GET/POST /api/v1/workspaces/:id/keys`, `DELETE …/keys/:key` | the workspace keys of an agent: list, create (the secret comes back once), revoke (`ahoy:workspace:read/write`) |
-| `POST /mcp` (also `DELETE`, to end a session) | the agents' MCP endpoint, with `Authorization: Bearer <workspace key>`; not under `/api/v1` and not for browsers |
+| `POST /mcp` (also `DELETE`, to end a session) | the agents' MCP endpoint, with `Authorization: Bearer <workspace key>`, or a machine's credential for `whoami`; not under `/api/v1` and not for browsers |
 | `GET /api/v1/stream` | server-sent notices that rooms, messages, the inbox or a context changed |
 
 Rooms need both the permission and the right role in the room: owner, admin, member or observer.

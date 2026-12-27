@@ -12,7 +12,7 @@ export AHOY_TEST_DATABASE_URL
 
 .DEFAULT_GOAL := help
 .PHONY: help dev dev-deps dev-server dev-web up down logs ps env keys migrate bootstrap \
-        test test-server test-web test-e2e lint lint-server lint-web vet build build-server build-web fmt tidy
+        test test-server test-web test-e2e lint lint-server lint-web vet build build-server build-cli build-web fmt tidy
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[1m%-14s\033[0m %s\n", $$1, $$2}'
@@ -106,10 +106,13 @@ fmt: ## Format Go code
 tidy:
 	cd server && $(GO) mod tidy
 
-build: build-server build-web ## Build server binary and web bundle
+build: build-server build-cli build-web ## Build the server, the ahoy program and the web bundle
 
 build-server:
 	cd server && CGO_ENABLED=0 $(GO) build -trimpath -o ../bin/ahoy-server ./cmd/ahoy-server
+
+build-cli: ## Build bin/ahoy, the program people install on their machine
+	cd server && CGO_ENABLED=0 $(GO) build -trimpath -o ../bin/ahoy ./cmd/ahoy
 
 build-web:
 	cd web && npm run build

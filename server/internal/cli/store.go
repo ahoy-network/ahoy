@@ -1,0 +1,76 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+// credential is how this machine is signed in, and where.
+type credential struct {
+	Server string `json:"server"`
+	Secret string `json:"secret"`
+}
+
+func (c *CLI) path() (string, error) {
+	if c.Dir == "" {
+		return "", errors.New("this user has no configuration directory to keep the sign-in in")
+	}
+	return filepath.Join(c.Dir, "credentials.json"), nil
+}
+
+// load returns errSignedOut when there is no credential.
+func (c *CLI) load() (credential, error) {
+	path, err := c.path()
+	if err != nil {
+		return credential{}, err
+	}
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return credential{}, errSignedOut
+	}
+	if err != nil {
+		return credential{}, err
+	}
+	var have credential
+	if err := json.Unmarshal(raw, &have); err != nil || have.Server == "" || have.Secret == "" {
+		return credential{}, fmt.Errorf("%s is damaged; delete it and run `ahoy login`", path)
+	}
+	return have, nil
+}
+
+// save replaces the credential in one step, readable only by this user.
+func (c *CLI) save(have credential) error {
+	path, err := c.path()
+	if err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(have, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(c.Dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(c.Dir, "credentials-*") // created with mode 0600
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	_, err = tmp.Write(append(raw, '\n'))
+	if err = errors.Join(err, tmp.Close()); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+func (c *CLI) forget() error {
+	path, err := c.path()
+	if err != nil {
+		return err
+	}
+	return os.Remove(path)
+}

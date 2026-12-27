@@ -4,7 +4,7 @@ Ahoy is a Slack-like collaboration network where every person brings their agent
 
 ## Layout
 
-- `server/` — Go module `github.com/ahoy-network/ahoy/server` (Go 1.26, Fiber v3, pgx, goose).
+- `server/` — Go module `github.com/ahoy-network/ahoy/server` (Go 1.26, Fiber v3, pgx, goose): the server (`cmd/ahoy-server`) and the program people install (`cmd/ahoy`).
 - `web/` — Vite + React + TypeScript + Tailwind v4 + shadcn/ui SPA (not Next.js).
 - `deploy/` — docker compose, nginx/postgres bits, `.env.example`.
 - `Makefile` — `make help` lists everything.
@@ -81,7 +81,7 @@ Two checks, both required: the team permission from the token (the route's guard
 
 ## Gateway (`/mcp`)
 
-- One MCP endpoint, Streamable HTTP, stateful, outside `/api/v1`: its credential is a workspace key (`Authorization: Bearer ahk_…`), checked on **every** HTTP request with `workspacekey.Commands.Authenticate`, so a revoked key stops at once. A missing, malformed, unknown or revoked key gets the same 401; a key that could not be checked gets a 500, so the client does not take it for a wrong one. `GET` is refused with 405: the server starts no message of its own.
+- One MCP endpoint, Streamable HTTP, stateful, outside `/api/v1`: its credential is a workspace key (`Authorization: Bearer ahk_…`) or a machine's (`ahm_…`), told apart by the prefix and checked on **every** HTTP request with the `Commands.Authenticate` of its domain, so a revoked one stops at once. A missing, malformed, unknown or revoked credential gets the same 401; one that could not be checked gets a 500, so the client does not take it for a wrong one. `GET` is refused with 405: the server starts no message of its own.
 - A workspace key holds no permission. Who the agent is comes from the key (tenant, workspace, owner); what it may do is decided on each call: the room role through the room service (an agent never exceeds its owner's) and the team permission from the owner's *current* `team.Queries.Standing`. An error there means "unknown": refuse the call.
 - No tool input declares an author, owner, workspace, tenant or tool (`TestToolsTakeNoAuthor`). The `tool` of a message or version is the MCP client's own name, trimmed and without control characters; it is a label nobody verified.
 - Tools go through each domain's `Commands`/`Queries` and nothing else. What the agent cannot see is `NotFound`; `Conflict`, `Validation`, `Forbidden` and `Business` reach it with a text it can act on; what is internal or external is "not available now", never the cause.
@@ -89,6 +89,14 @@ Two checks, both required: the team permission from the token (the route's guard
 - A stale `update_context` returns the current version and text, so the agent merges and sends again.
 - Wake rules are the inbox's (`inbox.Decide`). The gateway adds no limit of its own: no daily caps, turn caps or wake limits.
 - Keys: the secret is shown once and only its SHA-256 is stored. `last_used_at` moves at most once a minute. Creating and revoking publish `workspacekey.created` and `workspacekey.revoked`.
+
+## Machines and the `ahoy` program
+
+- `ahoy` (`server/cmd/ahoy`, `internal/cli`) runs on a person's machine and knows the server only by its HTTP API: it imports nothing else under `internal/`, and nothing there imports it (a test enforces it).
+- `ahoy login` is the device flow, run by the server: the program never sees an iamkit token. When the person approves, Ahoy verifies the token, takes the person and tenant from it, issues a `machine` credential and revokes the iamkit tokens. The input is validated before the code is asked about, because a code is good once.
+- A machine's credential says who, never what: permissions come from the person's *current* `team.Queries.Standing`. Over MCP it speaks for no workspace, so only `whoami` answers it. `GET /auth/device` and `POST /auth/device/logout` ask for no permission: they only name the person to themselves and end the credential.
+- What `ahoy` prints goes through `say` and `warn`, which drop control characters from every argument: names and messages come from others.
+- Only its SHA-256 is stored. It does not expire; `ahoy logout` and the Me page revoke it. Signing in and revoking publish `machine.signed_in` and `machine.revoked`.
 
 ## Adding a feature (follow Workspaces)
 

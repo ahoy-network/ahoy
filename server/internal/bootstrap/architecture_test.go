@@ -37,6 +37,10 @@ var foundation = map[string]bool{
 // wiring packages (composition root) may import everything.
 var wiring = map[string]bool{"bootstrap": true, "server": true}
 
+// programs run on a person's machine and know the server only by its HTTP API:
+// they import nothing under internal/, and nothing there imports them.
+var programs = map[string]bool{"cli": true}
+
 // forbiddenInCore: a domain root package and its *svc never touch transport
 // or SQL; that is the adapters' job.
 var forbiddenInCore = []string{
@@ -80,6 +84,7 @@ func sources(t *testing.T, withTests bool) []goFile {
 //
 //	errx/...                    → "foundation", ""
 //	bootstrap                   → "wiring", ""
+//	cli                         → "program", ""
 //	widget                      → "domain", "widget"
 //	widget/widgetsvc            → "svc", "widget"
 //	widget/widgetmodule         → "module", "widget"
@@ -94,6 +99,8 @@ func roleOf(dir string) pkgRole {
 		r.kind = "foundation"
 	case wiring[parts[0]]:
 		r.kind = "wiring"
+	case programs[parts[0]]:
+		r.kind = "program"
 	case len(parts) == 1:
 		r.kind, r.domain = "domain", parts[0]
 	case parts[1] == "adapters":
@@ -129,6 +136,10 @@ func importViolations(files []goFile) []string {
 			to := roleOf(strings.TrimPrefix(p, modulePath))
 			bad := ""
 			switch {
+			case from.kind == "program" && !programs[strings.Split(to.dir, "/")[0]]:
+				bad = "a program knows the server only by its HTTP API; it must not import " + to.dir
+			case to.kind == "program" && from.kind != "program":
+				bad = "the server must not import the program " + to.dir
 			case to.kind == "wiring" && from.kind != "wiring":
 				bad = "only the composition root (and cmd) may import " + to.dir
 			case from.kind == "foundation" && to.kind != "foundation":
@@ -661,8 +672,11 @@ const batch = 10`,
 		"widget/widgetmodule/m.go": `package widgetmodule
 import (_ "` + m + `widget/widgetsvc"; _ "` + m + `widget/adapters/widgetpg")`,
 		"order/order.go": `package order`,
+		"cli/cli.go":     `package cli; import _ "net/http"`,
 
 		// violations
+		"cli/bad.go":                    `package cli; import _ "` + m + `errx"`,                                 // program → server
+		"bootstrap/bad.go":              `package bootstrap; import _ "` + m + `cli"`,                            // server → program
 		"identity/id.go":                `package identity; import _ "` + m + `widget"`,                          // foundation → domain
 		"order/ordersvc/s.go":           `package ordersvc; import _ "` + m + `widget/widgetsvc"; const Max = 3`, // svc → svc, exported const
 		"order/orderdb.go":              `package order; import _ "github.com/jmoiron/sqlx"`,                     // SQL in domain
@@ -672,6 +686,8 @@ import (_ "` + m + `widget/widgetsvc"; _ "` + m + `widget/adapters/widgetpg")`,
 		"widget/widget_boot.go":         `package widget; import _ "` + m + `bootstrap"`,                         // domain → wiring
 	})
 	expectViolations(t, importViolations(files),
+		"cli/bad.go: a program knows the server only by its HTTP API",
+		"bootstrap/bad.go: the server must not import the program cli",
 		"identity/id.go: foundation packages import no domain code",
 		"order/ordersvc/s.go: depend on the Commands/Queries ports in widget",
 		"order/orderdb.go: domain order must not import github.com/jmoiron/sqlx",
