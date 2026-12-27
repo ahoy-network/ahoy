@@ -319,7 +319,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	sessionMod := agentsessionmodule.New(agentsessionmodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries})
 	liveMod := livemodule.New(livemodule.Deps{Pool: pool, Rooms: roomMod.Queries, Log: log})
 	gatewayMod := gatewaymodule.New(gatewaymodule.Deps{
-		Team: directory, Sessions: sessionMod.Commands, Keys: keyMod.Commands, Machines: machineMod.Commands, Workspaces: wsMod.Queries, People: personMod.Queries, Rooms: roomMod.Queries,
+		Team: directory, Sessions: sessionMod.Commands, Keys: keyMod.Commands, Machines: machineMod.Commands, Workspaces: wsMod.Queries, Creating: wsMod.Commands, People: personMod.Queries, Rooms: roomMod.Queries,
 		DMs: roomMod.Agents, Messages: messageMod.Queries, Posting: messageMod.Commands, Inbox: inboxMod.Agent.Queries, InboxCommands: inboxMod.Agent.Commands,
 		Contexts: contextMod.Queries, Writing: contextMod.Commands, Live: liveMod.Queries, Log: log,
 	})

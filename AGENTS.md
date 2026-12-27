@@ -97,7 +97,7 @@ Two checks, both required: the team permission from the token (the route's guard
 
 - A session speaks as one workspace at a time and a workspace has one session: attaching takes the place of whoever was there. Two unique keys and the owner's lock hold it. The replaced one keeps its connection; its tools answer that another session took its place, and it never comes back by itself.
 - A session is its id **and** its credential. The id comes from the `Ahoy-Session` header of a machine, or is the MCP session's; it is a secret of its chat, so the API and the logs do not tell it.
-- A key attaches to its workspace when its session starts, and to no other. An account attaches when the person asks (`attach_workspace`).
+- A key attaches to its workspace when its session starts, and to no other. An account attaches when the person asks (`attach_workspace`), and only an account creates workspaces (`create_workspace`), with the owner's current `ahoy:workspace:write`.
 - Online is a row that has not expired; every request renews it. An expired row stays, shows as offline and comes back with the next request, so expiring publishes nothing and the web asks again from time to time.
 - Revoking a key or a machine detaches its sessions, through the outbox.
 

@@ -6,8 +6,10 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/gateway"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/machine"
+	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/team"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
 )
 
@@ -113,5 +115,43 @@ func TestWhoLeftTheTeamAttachesNothing(t *testing.T) {
 	}
 	if err := w.svc.Open(ctx, key); code(err) != "FORBIDDEN" {
 		t.Fatalf("open: %v", err)
+	}
+}
+
+func TestAnAccountCreatesAWorkspaceAndTakesItWhenAsked(t *testing.T) {
+	w := newWorld(t)
+	chat := w.account("ann")
+	made, err := w.svc.CreateWorkspace(ctx, chat, workspace.Create{Handle: " Backend ", Name: "Backend"})
+	w.ok(err)
+	if made.Handle != "backend" || made.Owner != chat.Owner || made.Tenant != w.tenant || !w.speaks(chat).Workspace.IsZero() {
+		t.Fatalf("created %+v, speaks as %+v", made, w.speaks(chat))
+	}
+	_, err = w.svc.Attach(ctx, chat, "backend")
+	w.ok(err)
+	if w.speaks(chat).Workspace != made.ID {
+		t.Fatalf("it speaks as %+v", w.speaks(chat))
+	}
+	if _, err := w.svc.CreateWorkspace(ctx, chat, workspace.Create{Handle: "backend", Name: "Again"}); code(err) != "CONFLICT" {
+		t.Fatalf("the same handle: %v", err)
+	}
+	if _, err := w.svc.CreateWorkspace(ctx, chat, workspace.Create{Handle: "no spaces", Name: "X"}); code(err) != "VALIDATION" {
+		t.Fatalf("a bad handle: %v", err)
+	}
+}
+
+func TestWhoMayNotCreateAWorkspace(t *testing.T) {
+	w := newWorld(t)
+	input := workspace.Create{Handle: "backend", Name: "Backend"}
+	if _, err := w.svc.CreateWorkspace(ctx, w.key("laptop"), input); code(err) != "FORBIDDEN" {
+		t.Fatalf("a key: %v", err)
+	}
+	chat := w.account("ann")
+	w.team.set(chat.Owner, member(permission.WorkspaceRead))
+	if _, err := w.svc.CreateWorkspace(ctx, chat, input); code(err) != "FORBIDDEN" {
+		t.Fatalf("an observer: %v", err)
+	}
+	w.team.set(chat.Owner, team.Standing{Permissions: all})
+	if _, err := w.svc.CreateWorkspace(ctx, chat, input); code(err) != "FORBIDDEN" {
+		t.Fatalf("someone who left: %v", err)
 	}
 }

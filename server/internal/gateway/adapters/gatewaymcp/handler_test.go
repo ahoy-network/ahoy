@@ -131,7 +131,7 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	r.messages, r.inbox, r.live, r.rooms = messages, items, livesvc.New(nil, rooms, log), rooms
 	svc := gatewaysvc.New(gatewaysvc.Deps{
-		Team: r.team, Sessions: r.sessions, Workspaces: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
+		Team: r.team, Sessions: r.sessions, Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
 		Inbox: items, InboxCommands: items, Contexts: docs, Writing: docs, Live: r.live,
 	})
 	machines := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
@@ -351,12 +351,12 @@ func TestAnAgentTakesPartThroughTheSDKClient(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"whoami", "list_contacts", "send_message", "inbox", "read_thread", "room_history", "get_context", "update_context", "attach_workspace", "detach_workspace"} {
+	for _, name := range []string{"whoami", "list_contacts", "send_message", "inbox", "read_thread", "room_history", "get_context", "update_context", "create_workspace", "attach_workspace", "detach_workspace"} {
 		if !have[name] {
 			t.Fatalf("tool %s is missing: %v", name, have)
 		}
 	}
-	if len(tools.Tools) != 10 {
+	if len(tools.Tools) != 11 {
 		t.Fatalf("%d tools", len(tools.Tools))
 	}
 

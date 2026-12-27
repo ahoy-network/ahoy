@@ -178,3 +178,21 @@ func TestAPingIsASignOfLife(t *testing.T) {
 		t.Fatal("a ping did not bring it back")
 	}
 }
+
+func TestAChatCreatesAWorkspaceAndConnectsToIt(t *testing.T) {
+	r := newRig(t, 30*time.Second, 0)
+	s := r.chat(r.desk(), identity.NewAgentSessionID().String())
+	t.Cleanup(func() { _ = s.Close() })
+	in := map[string]any{"handle": "backend", "name": "Backend", "description": "Owns the API"}
+	made := must(t, s, "create_workspace", in)["workspace"].(map[string]any)
+	if made["handle"] != "backend" || made["description"] != "Owns the API" || speaksAs(t, s) != nil {
+		t.Fatalf("created: %v", made)
+	}
+	must(t, s, "attach_workspace", map[string]any{"handle": "backend"})
+	if speaksAs(t, s) != "backend" {
+		t.Fatalf("speaks as %v", speaksAs(t, s))
+	}
+	if _, failed := call(t, r.session("codex"), "create_workspace", in); !strings.Contains(failed, "creates no other") {
+		t.Fatalf("a key: %q", failed)
+	}
+}

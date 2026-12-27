@@ -34,6 +34,21 @@ func (s *Service) take(ctx context.Context, c gateway.Connection, id identity.Wo
 	return s.sessions.Attach(ctx, c.Tenant, c.Owner, agentsession.Attach{Ref: c.Ref(), Workspace: id, Tool: c.Tool})
 }
 
+// CreateWorkspace adds a workspace to the ones of the person signed in.
+func (s *Service) CreateWorkspace(ctx context.Context, c gateway.Connection, input workspace.Create) (workspace.Workspace, error) {
+	input.Handle = strings.ToLower(strings.TrimSpace(input.Handle))
+	if err := input.Validate(); err != nil {
+		return workspace.Workspace{}, err
+	}
+	if !c.IsAccount() {
+		return workspace.Workspace{}, errx.Forbidden("the key of this session speaks for one workspace and creates no other; your owner can create it in the web, or connect with their account")
+	}
+	if _, err := s.standing(ctx, c.Tenant, c.Owner, permission.WorkspaceWrite); err != nil {
+		return workspace.Workspace{}, err
+	}
+	return s.creating.Create(ctx, c.Tenant, c.Owner, input)
+}
+
 // Attach puts the session in the workspace the owner calls handle.
 func (s *Service) Attach(ctx context.Context, c gateway.Connection, handle string) (gateway.Attachment, error) {
 	handle = strings.ToLower(strings.TrimSpace(handle))

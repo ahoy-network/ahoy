@@ -28,6 +28,7 @@ type Deps struct {
 	Team          team.Queries
 	Sessions      agentsession.Commands
 	Workspaces    workspace.Queries
+	Creating      workspace.Commands
 	People        person.Queries
 	Rooms         room.Queries
 	DMs           room.AgentCommands
@@ -45,6 +46,7 @@ type Service struct {
 	team          team.Queries
 	sessions      agentsession.Commands
 	workspaces    workspace.Queries
+	creating      workspace.Commands
 	people        person.Queries
 	rooms         room.Queries
 	dms           room.AgentCommands
@@ -65,7 +67,7 @@ var (
 // New builds the service.
 func New(d Deps) *Service {
 	return &Service{
-		team: d.Team, sessions: d.Sessions, workspaces: d.Workspaces, people: d.People, rooms: d.Rooms, dms: d.DMs, messages: d.Messages,
+		team: d.Team, sessions: d.Sessions, workspaces: d.Workspaces, creating: d.Creating, people: d.People, rooms: d.Rooms, dms: d.DMs, messages: d.Messages,
 		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, contexts: d.Contexts, writing: d.Writing, live: d.Live,
 	}
 }

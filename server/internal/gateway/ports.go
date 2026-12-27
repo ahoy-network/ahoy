@@ -19,6 +19,9 @@ type Commands interface {
 	// Open is the start of a session: with a key it takes the key's workspace,
 	// in place of the session that was there. With an account it takes nothing.
 	Open(ctx context.Context, c Connection) error
+	// CreateWorkspace adds a workspace to the owner's. Only an account does, and
+	// the session stays where it is.
+	CreateWorkspace(ctx context.Context, c Connection, input workspace.Create) (workspace.Workspace, error)
 	// Attach puts the session in the owner's workspace with that handle, in
 	// place of the session that was there. A key takes no other than its own.
 	Attach(ctx context.Context, c Connection, handle string) (Attachment, error)

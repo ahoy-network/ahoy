@@ -714,6 +714,8 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 		raw, _ := io.ReadAll(ahoy("GET", "/api/v1/agent-sessions", nil, "", session).Body)
 		return string(raw)
 	}
+	inChat("create_workspace", map[string]any{"handle": "from-chat", "name": "From the chat"})
+	inChat("attach_workspace", map[string]any{"handle": "from-chat"})
 	inChat("attach_workspace", map[string]any{"handle": "e2e"})
 	if got := present(); !strings.Contains(got, `"tool":"e2e-chat","online":true`) {
 		t.Fatalf("attached: %s", got)
@@ -848,11 +850,15 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 	if res := ahoy("GET", "/api/v1/workspaces", bearer, ""); res.StatusCode != 200 {
 		t.Fatalf("bearer list workspaces: %d", res.StatusCode)
 	}
-	// the workspace created with the cookie session belongs to the same user
-	var list struct{ Items []struct{ ID string } }
+	// the workspaces created with the cookie session and from the chat belong to the same user
+	var list struct{ Items []struct{ ID, Handle string } }
 	res := ahoy("GET", "/api/v1/workspaces", bearer, "")
 	_ = json.NewDecoder(res.Body).Decode(&list)
-	if len(list.Items) != 1 || list.Items[0].ID != ws.ID {
+	owned := map[string]string{}
+	for _, item := range list.Items {
+		owned[item.Handle] = item.ID
+	}
+	if len(list.Items) != 2 || owned["e2e"] != ws.ID || owned["from-chat"] == "" {
 		t.Fatalf("bearer and cookie identify the same owner: %+v", list)
 	}
 	if res := ahoy("GET", "/api/v1/me", map[string]string{"Authorization": "Bearer " + tokens.AccessToken + "x"}, ""); res.StatusCode != 401 {

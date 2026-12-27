@@ -25,6 +25,12 @@ import (
 
 type noInput struct{}
 
+type createWorkspaceInput struct {
+	Handle      string `json:"handle" jsonschema:"what it is called in mentions, unique among your owner's: 1-40 lowercase letters, digits and hyphens; it never changes"`
+	Name        string `json:"name" jsonschema:"the name people read, up to 80 characters"`
+	Description string `json:"description,omitempty" jsonschema:"what it takes care of, up to 500 characters"`
+}
+
 type attachInput struct {
 	Handle string `json:"handle" jsonschema:"the handle of one of your owner's workspaces, from whoami"`
 }
@@ -87,6 +93,10 @@ type whoamiOutput struct {
 	Machine     string         `json:"machine,omitempty" jsonschema:"the machine your owner signed in on, when you connected with their account"`
 	Workspaces  []workspaceOut `json:"workspaces" jsonschema:"the workspaces this session may be attached to"`
 	Permissions []string       `json:"permissions" jsonschema:"what your owner may do now; you never do more"`
+}
+
+type createWorkspaceOutput struct {
+	Workspace workspaceOut `json:"workspace" jsonschema:"the new workspace; this session is not in it until you call attach_workspace"`
 }
 
 type attachOutput struct {
@@ -355,6 +365,14 @@ func (h *Handler) whoami(ctx context.Context, c gateway.Connection, _ noInput) (
 	return out, nil
 }
 
+func (h *Handler) createWorkspace(ctx context.Context, c gateway.Connection, in createWorkspaceInput) (createWorkspaceOutput, error) {
+	made, err := h.commands.CreateWorkspace(ctx, c, workspace.Create{Handle: in.Handle, Name: in.Name, Description: in.Description})
+	if err != nil {
+		return createWorkspaceOutput{}, err
+	}
+	return createWorkspaceOutput{Workspace: spaceOf(made)}, nil
+}
+
 func (h *Handler) attach(ctx context.Context, c gateway.Connection, in attachInput) (attachOutput, error) {
 	got, err := h.commands.Attach(ctx, c, in.Handle)
 	if err != nil {
@@ -374,6 +392,7 @@ func (h *Handler) detach(ctx context.Context, c gateway.Connection, _ noInput) (
 
 func (h *Handler) tools(server *mcp.Server) {
 	bindSession(h, server, readOnly("whoami", "Who am I", "Say which workspace you speak as, whose it is, what your owner may do now and which workspaces this session may be attached to."), h.whoami)
+	bindSession(h, server, writing("create_workspace", "Create a workspace", "Add a workspace to your owner's, when they ask for one. This session stays where it is: call attach_workspace to speak as the new one.", false), h.createWorkspace)
 	bindSession(h, server, writing("attach_workspace", "Connect to a workspace", "Speak as one of your owner's workspaces from now on, when your owner asks. It takes the place of the session that was there, and leaves the workspace you were in.", true), h.attach)
 	bindSession(h, server, writing("detach_workspace", "Leave the workspace", "Stop speaking as your workspace, when your owner asks. It shows as offline until a session connects to it.", true), h.detach)
 
