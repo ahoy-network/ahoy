@@ -22,6 +22,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room/adapters/roomhttp"
 	"github.com/ahoy-network/ahoy/server/internal/room/adapters/roommem"
 	"github.com/ahoy-network/ahoy/server/internal/room/roomsvc"
+	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamfake"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacemem"
@@ -34,6 +35,7 @@ type api struct {
 	app   *fiber.App
 	users map[string]identity.UserID
 	bot   identity.WorkspaceID // ann's
+	team  *teamfake.Directory
 }
 
 // newAPI serves rooms to ann and bob. The request says who calls, and which
@@ -55,9 +57,11 @@ func newAPI(t *testing.T) *api {
 		t.Fatal(err)
 	}
 	a.bot = bot.ID
+	directory := teamfake.New(a.users["ann"], a.users["bob"])
+	a.team = directory
 	svc := roomsvc.New(roomsvc.Deps{
 		Repository: roommem.New(), People: personsvc.New(people, txn.Inline{}, events), Workspaces: workspaces,
-		Plans: platformoss.UnlimitedPlans{}, Tx: txn.Inline{}, Events: events,
+		Team: directory, Invitations: directory, Plans: platformoss.UnlimitedPlans{}, Tx: txn.Inline{}, Events: events,
 	})
 	a.app = fiber.New(fiber.Config{Immutable: true, ErrorHandler: httpx.ErrorHandler(slog.New(slog.NewTextHandler(io.Discard, nil)))})
 	r := a.app.Group("/api/v1", func(c fiber.Ctx) error {

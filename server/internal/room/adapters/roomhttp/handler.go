@@ -43,6 +43,7 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Post("/rooms/:id/members", guard(permission.RoomWrite), h.addMember)
 	r.Patch("/rooms/:id/members/:member", guard(permission.RoomWrite), h.changeRole)
 	r.Delete("/rooms/:id/members/:member", guard(permission.RoomWrite), h.removeMember)
+	h.registerInvitations(r, guard)
 }
 
 // Room is the wire representation, as the caller sees it. A direct message is

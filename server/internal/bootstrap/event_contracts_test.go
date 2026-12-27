@@ -66,6 +66,11 @@ func eventSamples() []event.Event {
 		Tenant: tenant, Owner: user, Workspace: ws, Room: launch.ID, Message: said.ID,
 		Reason: inbox.ReasonMention, State: inbox.StatePending, Hold: inbox.HoldRoomPaused, CreatedAt: at, UpdatedAt: at,
 	}
+	invitation := room.Invitation{
+		ID:     must(identity.ParseInvitationID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")),
+		Tenant: tenant, Room: launch.ID, Kind: room.InvitationEmail, Role: room.RoleMember, Email: "bob@acme.test",
+		TeamInvitation: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", Issued: true, MaxUses: 1, InvitedBy: user, CreatedAt: at,
+	}
 	goal := contextdoc.Version{
 		Section: contextdoc.SectionGoal, Number: 3, RevertedFrom: 1,
 		Author: contextdoc.Author{Tenant: tenant, Participant: room.Participant{User: bob}}, CreatedAt: at,
@@ -87,8 +92,11 @@ func eventSamples() []event.Event {
 		workspace.NewUpdated(laptop, []string{"name"}),
 		room.NewCreated(launch, user),
 		room.NewUpdated(launch, user, []string{"topic"}),
-		room.NewDeleted(launch, user, at),
-		room.NewTransferred(launch, user, bob, at),
+		room.NewDeleted(launch, user, []string{invitation.TeamInvitation}, at),
+		room.NewTransferred(launch, user, bob, user, at),
+		room.NewInvitationCreated(launch, invitation),
+		room.NewInvitationRevoked(launch, invitation, user, at),
+		room.NewInvitationUsed(launch, invitation, bob, at),
 		room.NewMemberAdded(launch, agent),
 		room.NewMemberRemoved(launch, agent, bob, at),
 		room.NewMemberRoleChanged(launch, agent, room.RoleObserver, bob, at),

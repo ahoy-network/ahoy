@@ -28,11 +28,17 @@ type Registrar interface {
 	Register(r fiber.Router, guard httpx.Guard)
 }
 
+// PublicRegistrar mounts routes for someone without a session, under /auth.
+type PublicRegistrar interface {
+	RegisterPublic(r fiber.Router)
+}
+
 // Deps are what the app needs.
 type Deps struct {
 	Log            *slog.Logger
 	Auth           *authhttp.Handler
 	Domains        []Registrar
+	Public         []PublicRegistrar
 	DB             Pinger
 	AllowedOrigins []string
 	Version        string
@@ -77,6 +83,10 @@ func New(d Deps) *fiber.App {
 	})
 
 	d.Auth.RegisterAuth(app)
+	public := app.Group("/auth")
+	for _, dom := range d.Public {
+		dom.RegisterPublic(public)
+	}
 
 	api := app.Group("/api/v1", d.Auth.Authenticate())
 	d.Auth.RegisterAPI(api)

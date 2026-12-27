@@ -1,4 +1,7 @@
 {
   "room": "66666666-6666-4666-8666-666666666666",
-  "slug": "launch"
+  "slug": "launch",
+  "team_invitations": [
+    "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+  ]
 }

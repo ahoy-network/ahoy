@@ -13,6 +13,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/platform"
 	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 )
@@ -20,23 +21,27 @@ import (
 // Deps are what the service needs. People and Workspaces say who can be added
 // and how members are called.
 type Deps struct {
-	Repository room.Repository
-	People     person.Queries
-	Workspaces workspace.Queries
-	Plans      platform.Plans
-	Tx         txn.Runner
-	Events     event.Publisher
+	Repository  room.Repository
+	People      person.Queries
+	Workspaces  workspace.Queries
+	Team        team.Queries
+	Invitations team.Invitations
+	Plans       platform.Plans
+	Tx          txn.Runner
+	Events      event.Publisher
 }
 
 // Service orchestrates room use cases.
 type Service struct {
-	repo       room.Repository
-	people     person.Queries
-	workspaces workspace.Queries
-	plans      platform.Plans
-	tx         txn.Runner
-	events     event.Publisher
-	now        func() time.Time
+	repo        room.Repository
+	people      person.Queries
+	workspaces  workspace.Queries
+	team        team.Queries
+	invitations team.Invitations
+	plans       platform.Plans
+	tx          txn.Runner
+	events      event.Publisher
+	now         func() time.Time
 }
 
 var (
@@ -47,7 +52,8 @@ var (
 // New builds the service.
 func New(d Deps) *Service {
 	return &Service{
-		repo: d.Repository, people: d.People, workspaces: d.Workspaces, plans: d.Plans, tx: d.Tx, events: d.Events,
+		repo: d.Repository, people: d.People, workspaces: d.Workspaces, team: d.Team, invitations: d.Invitations,
+		plans: d.Plans, tx: d.Tx, events: d.Events,
 		now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
 	}
 }
@@ -169,11 +175,20 @@ func (s *Service) Delete(ctx context.Context, tenant identity.TenantID, user ide
 		if err != nil {
 			return err
 		}
-		if err := s.repo.Delete(ctx, tenant, id); err != nil {
-			return err
-		}
-		return s.events.Publish(ctx, room.NewDeleted(r, user, s.now()))
+		return s.drop(ctx, r, user)
 	})
+}
+
+// drop deletes r, already locked, on behalf of by.
+func (s *Service) drop(ctx context.Context, r room.Room, by identity.UserID) error {
+	withdrawn, err := s.repo.IssuedFor(ctx, r.Tenant, r.ID)
+	if err != nil {
+		return err
+	}
+	if err := s.repo.Delete(ctx, r.Tenant, r.ID); err != nil {
+		return err
+	}
+	return s.events.Publish(ctx, room.NewDeleted(r, by, withdrawn, s.now()))
 }
 
 // Transfer makes another person of the room its owner.
@@ -191,20 +206,25 @@ func (s *Service) Transfer(ctx context.Context, tenant identity.TenantID, user i
 		if next.Kind != room.KindPerson || next.ID == me.ID {
 			return errx.Validation("the new owner must be another person of the room").WithDetail("field", "member_id")
 		}
-		// In this order: a room never has two owners.
-		if err := s.repo.UpdateRole(ctx, tenant, me.ID, room.RoleAdmin); err != nil {
-			return err
-		}
-		if err := s.repo.UpdateRole(ctx, tenant, next.ID, room.RoleOwner); err != nil {
-			return err
-		}
-		if err := s.events.Publish(ctx, room.NewTransferred(r, user, next.User, s.now())); err != nil {
+		if err := s.handOver(ctx, r, me, next, user); err != nil {
 			return err
 		}
 		view, err = s.repo.View(ctx, tenant, user, id)
 		return err
 	})
 	return view, err
+}
+
+// handOver makes next the owner of r, already locked. The owner stays as admin.
+func (s *Service) handOver(ctx context.Context, r room.Room, owner, next room.Member, by identity.UserID) error {
+	// In this order: a room never has two owners.
+	if err := s.repo.UpdateRole(ctx, r.Tenant, owner.ID, room.RoleAdmin); err != nil {
+		return err
+	}
+	if err := s.repo.UpdateRole(ctx, r.Tenant, next.ID, room.RoleOwner); err != nil {
+		return err
+	}
+	return s.events.Publish(ctx, room.NewTransferred(r, owner.User, next.User, by, s.now()))
 }
 
 // Join enters an open room.

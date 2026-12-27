@@ -37,6 +37,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room/roommodule"
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
 	"github.com/ahoy-network/ahoy/server/internal/server"
+	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamhttp"
 	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamiamkit"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacemodule"
 	"github.com/gofiber/fiber/v3"
@@ -294,8 +295,13 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	})
 	wsMod := workspacemodule.New(workspacemodule.Deps{Pool: pool, Tx: tx, Events: events, Plans: plat.Plans})
 	personMod := personmodule.New(personmodule.Deps{Pool: pool, Tx: tx, Events: events})
+	directory, err := Team(cfg, result, tenant.ID, hc)
+	if err != nil {
+		return nil, err
+	}
 	roomMod := roommodule.New(roommodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Plans: plat.Plans, People: personMod.Queries, Workspaces: wsMod.Queries,
+		Team: directory, Invitations: directory,
 	})
 	messageMod := messagemodule.New(messagemodule.Deps{Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries})
 	inboxMod := inboxmodule.New(inboxmodule.Deps{
@@ -306,11 +312,12 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	})
 	liveMod := livemodule.New(livemodule.Deps{Pool: pool, Rooms: roomMod.Queries, Log: log})
 	auditMod := auditmodule.New(auditmodule.Deps{Pool: pool})
-	subscribe(bus, personMod.Commands, auditMod.Commands, inboxMod.Commands, liveMod.Commands)
+	subscribe(bus, personMod.Commands, auditMod.Commands, roomMod.Commands, inboxMod.Commands, liveMod.Commands)
 
 	app := server.New(server.Deps{
 		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version,
 		Domains: []server.Registrar{wsMod.HTTP, personMod.HTTP, roomMod.HTTP, messageMod.HTTP, inboxMod.HTTP, contextMod.HTTP, liveMod.HTTP},
+		Public:  []server.PublicRegistrar{teamhttp.New(directory)},
 	})
 	ok = true
 

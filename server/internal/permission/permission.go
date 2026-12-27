@@ -18,6 +18,8 @@ const (
 	RoomAdmin      Permission = "ahoy:room:admin"
 	MessageSend    Permission = "ahoy:message:send"
 	ContextWrite   Permission = "ahoy:context:write"
+	// PeopleInvite brings new people to the team.
+	PeopleInvite Permission = "ahoy:people:invite"
 	// AdminAccess opens the Ahoy Admin area (web) and its API.
 	AdminAccess Permission = "ahoy:admin:access"
 )
@@ -38,6 +40,7 @@ func Catalog() []Described {
 		{RoomAdmin, "Administer rooms (settings, members)"},
 		{MessageSend, "Send messages"},
 		{ContextWrite, "Edit workspace and room context"},
+		{PeopleInvite, "Invite new people to the team"},
 		{AdminAccess, "Open the Ahoy Admin area"},
 	}
 }
@@ -67,7 +70,7 @@ const (
 // Roles returns the roles Ahoy registers in iamkit.
 func Roles() []Role {
 	member := []Permission{WorkspaceRead, WorkspaceWrite, RoomRead, RoomWrite, MessageSend, ContextWrite}
-	admin := append(append([]Permission{}, member...), RoomAdmin, AdminAccess)
+	admin := append(append([]Permission{}, member...), RoomAdmin, PeopleInvite, AdminAccess)
 	return []Role{
 		{RoleOwner, All()},
 		{RoleAdmin, admin},

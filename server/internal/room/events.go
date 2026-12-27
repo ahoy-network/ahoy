@@ -17,6 +17,9 @@ const (
 	EventMemberAdded       = "room.member_added"
 	EventMemberRemoved     = "room.member_removed"
 	EventMemberRoleChanged = "room.member_role_changed"
+	EventInvitationCreated = "room.invitation_created"
+	EventInvitationRevoked = "room.invitation_revoked"
+	EventInvitationUsed    = "room.invitation_used"
 )
 
 // Created v1. Owner is who opened it when it is a direct message, which nobody
@@ -37,10 +40,12 @@ type Updated struct {
 	Changed    []string        `json:"changed"`
 }
 
-// Deleted v1. Members are gone with the room: no event for each.
+// Deleted v1. Members and invitations are gone with the room: no event for
+// each. TeamInvitations are the ones to the team that the room was waiting for.
 type Deleted struct {
-	Room identity.RoomID `json:"room"`
-	Slug string          `json:"slug"`
+	Room            identity.RoomID `json:"room"`
+	Slug            string          `json:"slug"`
+	TeamInvitations []string        `json:"team_invitations"`
 }
 
 // Transferred v1.
@@ -80,6 +85,31 @@ type MemberRoleChanged struct {
 	To        Role                 `json:"to"`
 }
 
+// InvitationCreated v1.
+type InvitationCreated struct {
+	Room       identity.RoomID       `json:"room"`
+	Invitation identity.InvitationID `json:"invitation"`
+	Kind       InvitationKind        `json:"kind"`
+	Role       Role                  `json:"role"`
+}
+
+// InvitationRevoked v1. TeamInvitation is the one to the team that Ahoy made
+// for it, if any.
+type InvitationRevoked struct {
+	Room           identity.RoomID       `json:"room"`
+	Invitation     identity.InvitationID `json:"invitation"`
+	Kind           InvitationKind        `json:"kind"`
+	TeamInvitation string                `json:"team_invitation"`
+}
+
+// InvitationUsed v1. MemberAdded comes with it.
+type InvitationUsed struct {
+	Room       identity.RoomID       `json:"room"`
+	Invitation identity.InvitationID `json:"invitation"`
+	Kind       InvitationKind        `json:"kind"`
+	User       identity.UserID       `json:"user"`
+}
+
 // NewCreated is published when owner creates r.
 func NewCreated(r Room, owner identity.UserID) event.Event {
 	summary := "Created room " + r.Label()
@@ -95,14 +125,46 @@ func NewUpdated(r Room, by identity.UserID, changed []string) event.Event {
 		Updated{Room: r.ID, Slug: r.Slug, Visibility: r.Visibility, JoinPolicy: r.JoinPolicy, Changed: changed})
 }
 
-// NewDeleted is published when r is deleted.
-func NewDeleted(r Room, by identity.UserID, at time.Time) event.Event {
-	return newEvent(EventDeleted, r, by, "Deleted room #"+r.Slug, at, Deleted{Room: r.ID, Slug: r.Slug})
+// NewDeleted is published when r is deleted, while it waited for people with
+// those invitations to the team.
+func NewDeleted(r Room, by identity.UserID, teamInvitations []string, at time.Time) event.Event {
+	return newEvent(EventDeleted, r, by, "Deleted room #"+r.Slug, at,
+		Deleted{Room: r.ID, Slug: r.Slug, TeamInvitations: teamInvitations})
 }
 
 // NewTransferred is published when r passes from its owner to another person.
-func NewTransferred(r Room, from, to identity.UserID, at time.Time) event.Event {
-	return newEvent(EventTransferred, r, from, "Transferred room #"+r.Slug, at, Transferred{Room: r.ID, From: from, To: to})
+// by is the owner, or an administrator of the team when the owner left it.
+func NewTransferred(r Room, from, to, by identity.UserID, at time.Time) event.Event {
+	summary := "Transferred room #" + r.Slug
+	if by != from {
+		summary += ", whose owner left the team"
+	}
+	return newEvent(EventTransferred, r, by, summary, at, Transferred{Room: r.ID, From: from, To: to})
+}
+
+// NewInvitationCreated is published when i, to r, is made.
+func NewInvitationCreated(r Room, i Invitation) event.Event {
+	summary := "Created an invitation link to "
+	if i.Kind == InvitationEmail {
+		summary = "Invited someone by email to "
+	}
+	return newEvent(EventInvitationCreated, r, i.InvitedBy, summary+r.Label()+" as "+string(i.Role), i.CreatedAt,
+		InvitationCreated{Room: r.ID, Invitation: i.ID, Kind: i.Kind, Role: i.Role})
+}
+
+// NewInvitationRevoked is published when i, to r, is revoked.
+func NewInvitationRevoked(r Room, i Invitation, by identity.UserID, at time.Time) event.Event {
+	payload := InvitationRevoked{Room: r.ID, Invitation: i.ID, Kind: i.Kind}
+	if i.Issued {
+		payload.TeamInvitation = i.TeamInvitation
+	}
+	return newEvent(EventInvitationRevoked, r, by, "Revoked an invitation to "+r.Label(), at, payload)
+}
+
+// NewInvitationUsed is published when user enters r with i.
+func NewInvitationUsed(r Room, i Invitation, user identity.UserID, at time.Time) event.Event {
+	return newEvent(EventInvitationUsed, r, user, "Used an invitation to "+r.Label(), at,
+		InvitationUsed{Room: r.ID, Invitation: i.ID, Kind: i.Kind, User: user})
 }
 
 // NewMemberAdded is published when m enters r, by themselves or not.

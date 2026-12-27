@@ -17,7 +17,7 @@ import (
 
 // subscribe is the only place where one domain reacts to another: it turns
 // the emitter's event into a command of the consumer.
-func subscribe(bus *event.Bus, people person.Commands, trail audit.Commands, inboxes inbox.Commands, notices live.Commands) {
+func subscribe(bus *event.Bus, people person.Commands, trail audit.Commands, rooms room.Commands, inboxes inbox.Commands, notices live.Commands) {
 	event.SubscribeAll(bus, "audit.record", func(ctx context.Context, e event.Event) error {
 		return trail.Record(ctx, audit.Entry{
 			ID: e.ID, Tenant: e.Tenant,
@@ -29,6 +29,21 @@ func subscribe(bus *event.Bus, people person.Commands, trail audit.Commands, inb
 		return people.RecordSignIn(ctx, person.SignIn{
 			Tenant: e.Tenant, User: p.User, Organization: p.Organization, Name: p.Name, Email: p.Email, At: e.OccurredAt,
 		})
+	})
+
+	// Whoever accepted an email invitation on the identity provider's own page
+	// never brings the token back: signing in is enough.
+	event.Subscribe(bus, auth.EventSignedIn, 1, "room.redeem_accepted", func(ctx context.Context, e event.Event, p auth.SignedIn) error {
+		return rooms.RedeemAccepted(ctx, e.Tenant, p.User, p.Email)
+	})
+	event.Subscribe(bus, room.EventInvitationRevoked, 1, "room.invitation_revoked", func(ctx context.Context, e event.Event, p room.InvitationRevoked) error {
+		if p.TeamInvitation == "" {
+			return nil
+		}
+		return rooms.WithdrawFromTeam(ctx, e.Tenant, []string{p.TeamInvitation})
+	})
+	event.Subscribe(bus, room.EventDeleted, 1, "room.deleted", func(ctx context.Context, e event.Event, p room.Deleted) error {
+		return rooms.WithdrawFromTeam(ctx, e.Tenant, p.TeamInvitations)
 	})
 
 	event.Subscribe(bus, message.EventPosted, 1, "inbox.message_posted", func(ctx context.Context, e event.Event, p message.Posted) error {

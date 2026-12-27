@@ -124,6 +124,25 @@ func TestConcurrentChanges(t *testing.T) {
 		}
 	})
 
+	t.Run("the last use of a link", func(t *testing.T) {
+		v := newRoom(t, "link")
+		inv, err := svc.InviteByLink(ctx, tenant, ann, v.ID, room.InviteByLink{MaxUses: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		errs := together(
+			func() error { _, err := svc.Redeem(ctx, tenant, bob, inv.Token); return err },
+			func() error { _, err := svc.Redeem(ctx, tenant, bob, inv.Token); return err },
+			func() error { _, err := svc.Redeem(ctx, tenant, cat, inv.Token); return err },
+		)
+		if n := refusals(t, errs); n != 1 && n != 2 {
+			t.Fatalf("only one person must enter, %d refused", n)
+		}
+		if got, err := svc.Get(ctx, tenant, ann, v.ID); err != nil || got.People != 2 {
+			t.Fatalf("people: %+v %v", got, err)
+		}
+	})
+
 	t.Run("the next owner leaving during a transfer", func(t *testing.T) {
 		v := newRoom(t, "leave")
 		if _, err := svc.Join(ctx, tenant, bob, v.ID); err != nil {

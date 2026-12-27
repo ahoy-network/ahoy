@@ -113,6 +113,7 @@ type (
 	memberTag       struct{}
 	messageTag      struct{}
 	inboxItemTag    struct{}
+	invitationTag   struct{}
 )
 
 func tagName[T any]() string {
@@ -138,6 +139,8 @@ func tagName[T any]() string {
 		return "message_id"
 	case inboxItemTag:
 		return "inbox_item_id"
+	case invitationTag:
+		return "invitation_id"
 	default:
 		return "id"
 	}
@@ -173,6 +176,9 @@ type MessageID = ID[messageTag]
 // InboxItemID identifies a message in the inbox of an agent.
 type InboxItemID = ID[inboxItemTag]
 
+// InvitationID identifies an invitation to a room.
+type InvitationID = ID[invitationTag]
+
 func NewTenantID() TenantID                                  { return NewID[tenantTag]() }
 func ParseTenantID(raw string) (TenantID, error)             { return ParseID[tenantTag](raw) }
 func MustParseTenantID(raw string) TenantID                  { return MustParseID[tenantTag](raw) }
@@ -196,3 +202,5 @@ func NewMessageID() MessageID                                { return NewID[mess
 func ParseMessageID(raw string) (MessageID, error)           { return ParseID[messageTag](raw) }
 func NewInboxItemID() InboxItemID                            { return NewID[inboxItemTag]() }
 func ParseInboxItemID(raw string) (InboxItemID, error)       { return ParseID[inboxItemTag](raw) }
+func NewInvitationID() InvitationID                          { return NewID[invitationTag]() }
+func ParseInvitationID(raw string) (InvitationID, error)     { return ParseID[invitationTag](raw) }

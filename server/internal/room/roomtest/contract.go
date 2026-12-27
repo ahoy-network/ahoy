@@ -360,4 +360,108 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) room.Reposit
 		want(t, errx.TypeNotFound, err)
 		ok(t, repo.Create(ctx, newRoom(tenant, r.Slug, room.VisibilityTeam))) // the slug is free again
 	})
+
+	t.Run("invitations", func(t *testing.T) {
+		repo, r, _ := setup(t)
+		link := room.Invitation{
+			ID: identity.NewInvitationID(), Tenant: tenant, Room: r.ID, Kind: room.InvitationLink, Role: room.RoleMember,
+			TokenHash: room.HashInvitationToken("one"), MaxUses: 2, InvitedBy: ann, CreatedAt: at, ExpiresAt: at.Add(time.Hour),
+		}
+		email := room.Invitation{
+			ID: identity.NewInvitationID(), Tenant: tenant, Room: r.ID, Kind: room.InvitationEmail, Role: room.RoleObserver,
+			Email: "bob@acme.test", TeamInvitation: "t1", Issued: true, MaxUses: 1,
+			InvitedBy: ann, CreatedAt: at.Add(time.Minute), ExpiresAt: at.Add(2 * time.Hour),
+		}
+		ok(t, repo.AddInvitation(ctx, link))
+		ok(t, repo.AddInvitation(ctx, email))
+
+		got, err := repo.FindInvitationByToken(ctx, tenant, link.TokenHash)
+		ok(t, err)
+		if got.ID != link.ID || got.MaxUses != 2 || got.Role != link.Role || !got.ExpiresAt.Equal(link.ExpiresAt) || got.RevokedAt != nil {
+			t.Fatalf("by token: %+v", got)
+		}
+		got, err = repo.FindInvitation(ctx, tenant, email.ID)
+		ok(t, err)
+		if got.Email != email.Email || got.TeamInvitation != "t1" || !got.Issued || len(got.TokenHash) != 0 {
+			t.Fatalf("by id: %+v", got)
+		}
+		for name, find := range map[string]func() error{
+			"another tenant's token": func() error { _, err := repo.FindInvitationByToken(ctx, other, link.TokenHash); return err },
+			"another tenant's id":    func() error { _, err := repo.FindInvitation(ctx, other, link.ID); return err },
+			"no token":               func() error { _, err := repo.FindInvitationByToken(ctx, tenant, nil); return err },
+			"update elsewhere": func() error {
+				moved := link
+				moved.Tenant = other
+				return repo.UpdateInvitation(ctx, moved)
+			},
+		} {
+			if code(find()) != errx.TypeNotFound {
+				t.Errorf("%s should not be found", name)
+			}
+		}
+
+		open := func(when time.Time) string {
+			res, err := repo.OpenInvitations(ctx, tenant, r.ID, when, query.Pagination{})
+			ok(t, err)
+			out := ""
+			for _, i := range res.Items {
+				out += string(i.Kind) + " "
+			}
+			if res.Page.Total != len(res.Items) {
+				t.Errorf("total %d of %d", res.Page.Total, len(res.Items))
+			}
+			return out
+		}
+		if got := open(at); got != "email link " {
+			t.Fatalf("open: %q", got)
+		}
+		if got := open(at.Add(time.Hour)); got != "email " {
+			t.Fatalf("after the link expires: %q", got)
+		}
+		if got := open(at.Add(3 * time.Hour)); got != "email " {
+			t.Fatalf("whoever accepted the email in time can still enter: %q", got)
+		}
+
+		waiting := func() (emails, sharing, issued int) {
+			a, err := repo.EmailInvitations(ctx, tenant, email.Email)
+			ok(t, err)
+			b, err := repo.SharingInvitation(ctx, tenant, "t1")
+			ok(t, err)
+			c, err := repo.IssuedFor(ctx, tenant, r.ID)
+			ok(t, err)
+			return len(a), len(b), len(c)
+		}
+		if a, b, c := waiting(); a != 1 || b != 1 || c != 1 {
+			t.Fatalf("waiting: %d %d %d", a, b, c)
+		}
+		email.Uses = 1
+		ok(t, repo.UpdateInvitation(ctx, email))
+		if a, b, c := waiting(); a != 0 || b != 1 || c != 0 {
+			t.Fatalf("once used: %d %d %d", a, b, c)
+		}
+		revoked := at.Add(time.Minute)
+		link.RevokedAt = &revoked
+		ok(t, repo.UpdateInvitation(ctx, link))
+		if got := open(at); got != "" {
+			t.Fatalf("used or revoked: %q", got)
+		}
+
+		ok(t, repo.Delete(ctx, tenant, r.ID))
+		_, err = repo.FindInvitation(ctx, tenant, link.ID)
+		want(t, errx.TypeNotFound, err)
+	})
+
+	t.Run("owners except", func(t *testing.T) {
+		repo, _, owner := setup(t)
+		for _, tc := range []struct {
+			tenant identity.TenantID
+			users  []identity.UserID
+			want   int
+		}{{tenant, []identity.UserID{bob}, 1}, {tenant, nil, 1}, {tenant, []identity.UserID{ann, bob}, 0}, {other, nil, 0}} {
+			got, err := repo.OwnersExcept(ctx, tc.tenant, tc.users)
+			if err != nil || len(got) != tc.want || (tc.want == 1 && got[0].ID != owner.ID) {
+				t.Errorf("except %v: %+v %v", tc.users, got, err)
+			}
+		}
+	})
 }

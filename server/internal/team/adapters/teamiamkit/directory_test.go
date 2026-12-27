@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -24,6 +25,17 @@ type fakeIamkit struct {
 	rolesStatus int
 	refuse      int // answers 401 to this many API calls
 	tokens      int
+	routes      map[string]answer // by "METHOD /last/segments"; before the others
+	bodies      map[string]string // received by routes
+}
+
+type answer struct {
+	status int
+	body   any
+}
+
+func apiError(status int, code, message string) answer {
+	return answer{status, map[string]any{"code": code, "message": message, "http_status": status}}
 }
 
 func (f *fakeIamkit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -40,6 +52,23 @@ func (f *fakeIamkit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if f.refuse > 0 {
 		f.refuse--
 		reply(401, map[string]any{"code": "AUTHORIZATION", "message": "expired", "http_status": 401})
+		return
+	}
+	for route, a := range f.routes {
+		method, path, _ := strings.Cut(route, " ")
+		if r.Method != method || !strings.HasSuffix(r.URL.Path, path) {
+			continue
+		}
+		raw, _ := io.ReadAll(r.Body)
+		if f.bodies == nil {
+			f.bodies = map[string]string{}
+		}
+		f.bodies[route] = string(raw)
+		if a.body == nil {
+			w.WriteHeader(a.status)
+			return
+		}
+		reply(a.status, a.body)
 		return
 	}
 	switch {
@@ -68,7 +97,7 @@ func directory(t *testing.T, f *fakeIamkit, tenant identity.TenantID, secret str
 	t.Cleanup(srv.Close)
 	return teamiamkit.New(teamiamkit.Options{
 		URL: srv.URL, Secret: secret, Environment: "env", Organization: "org", Resource: "res", Tenant: tenant,
-		Roles: map[string]string{permission.RoleAdmin: "r-admin", permission.RoleObserver: "r-observer"},
+		Roles: map[string]string{permission.RoleAdmin: "r-admin", permission.RoleMember: "r-member", permission.RoleObserver: "r-observer"},
 	})
 }
 

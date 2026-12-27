@@ -261,7 +261,7 @@ func (p page) field(name string) string {
 
 // hostedLogin follows an authorize URL through iamkit's hosted sign-in page
 // and returns the final redirect back to the application (code + state).
-func (b *browser) hostedLogin(authorizeURL string) *url.URL {
+func (b *browser) hostedLogin(authorizeURL, email, password string) *url.URL {
 	b.t.Helper()
 	start := b.do("GET", authorizeURL, nil)
 	if start.Status != 303 {
@@ -273,11 +273,11 @@ func (b *browser) hostedLogin(authorizeURL string) *url.URL {
 		b.t.Fatalf("hosted login page: %d %s", login.Status, login.Body)
 	}
 	if r := b.do("POST", start.Location[:strings.Index(start.Location, "/hosted/")]+"/hosted/login/identify",
-		url.Values{"ticket": {ticket}, "email": {ownerEmail}}); r.Status != 200 {
+		url.Values{"ticket": {ticket}, "email": {email}}); r.Status != 200 {
 		b.t.Fatalf("identify: %d %s", r.Status, r.Body)
 	}
 	done := b.do("POST", start.Location[:strings.Index(start.Location, "/hosted/")]+"/hosted/login/password",
-		url.Values{"ticket": {ticket}, "email": {ownerEmail}, "password": {ownerPassword}})
+		url.Values{"ticket": {ticket}, "email": {email}, "password": {password}})
 	if done.Status != 303 {
 		b.t.Fatalf("password step: %d %s", done.Status, done.Body)
 	}
@@ -374,7 +374,7 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 	}
 	loginCookie := cookie(loginRes, "ahoy_login")
 
-	redirect := newBrowser(t).hostedLogin(authorizeURL)
+	redirect := newBrowser(t).hostedLogin(authorizeURL, ownerEmail, ownerPassword)
 	cb := ahoy("GET", "/auth/callback?"+redirect.RawQuery, nil, "", loginCookie)
 	if cb.StatusCode != 303 || cb.Header.Get("Location") != publicURL+"/workspaces" {
 		t.Fatalf("callback: %d -> %s", cb.StatusCode, cb.Header.Get("Location"))
@@ -507,6 +507,66 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 		return err == nil && n == 5
 	})
 
+	// ── Someone new is invited by email, and ends up in the room ───────
+	call := func(want int, method, path, body string, out any, as *http.Cookie) {
+		t.Helper()
+		var cookies []*http.Cookie
+		if as != nil {
+			cookies = append(cookies, as)
+		}
+		res := ahoy(method, path, origin, body, cookies...)
+		raw, _ := io.ReadAll(res.Body)
+		if res.StatusCode != want {
+			t.Fatalf("%s %s: got %d %s, want %d", method, path, res.StatusCode, raw, want)
+		}
+		if out != nil {
+			if err := json.Unmarshal(raw, out); err != nil {
+				t.Fatalf("%s %s: %v in %s", method, path, err, raw)
+			}
+		}
+	}
+	const newEmail, newPassword = "new@ahoy.test", "another horse battery staple 43"
+	invitations := "/api/v1/rooms/" + room.ID + "/invitations"
+	var invited struct{ ID, Token, Delivery string }
+	call(409, "POST", invitations+"/email", `{"email":"`+ownerEmail+`"}`, nil, session) // in the team already
+	call(201, "POST", invitations+"/email", `{"email":"`+newEmail+`","role":"observer"}`, &invited, session)
+	if invited.Token == "" || invited.Delivery != "skipped" {
+		t.Fatalf("invited: %+v", invited)
+	}
+
+	// Revoking it ends the invitation to the team as well.
+	call(204, "DELETE", invitations+"/"+invited.ID, "", nil, session)
+	eventually(t, "the revoked invitation to stop working in iamkit", func() bool {
+		return ahoy("POST", "/auth/invitation/preview", origin, `{"token":"`+invited.Token+`"}`).StatusCode == 404
+	})
+
+	call(201, "POST", invitations+"/email", `{"email":"`+newEmail+`","role":"observer"}`, &invited, session)
+	token := `{"token":"` + invited.Token + `"}`
+	var preview struct {
+		Team, Email      string
+		PasswordRequired bool `json:"password_required"`
+	}
+	call(200, "POST", "/auth/invitation/preview", token, &preview, nil)
+	if preview.Team != cfg.IAM.OrganizationName || preview.Email == newEmail || !preview.PasswordRequired {
+		t.Fatalf("preview: %+v", preview)
+	}
+	call(400, "POST", "/auth/invitation/accept", `{"token":"`+invited.Token+`","name":"New","password":"short"}`, nil, nil)
+	call(204, "POST", "/auth/invitation/accept", `{"token":"`+invited.Token+`","name":"New Person","password":"`+newPassword+`"}`, nil, nil)
+	call(200, "POST", "/api/v1/invitations/redeem", token, nil, session) // already in the room: it spends nothing
+
+	signIn := ahoy("GET", "/auth/login?next=/", nil, "")
+	back := newBrowser(t).hostedLogin(signIn.Header.Get("Location"), newEmail, newPassword)
+	newSession := cookie(ahoy("GET", "/auth/callback?"+back.RawQuery, nil, "", cookie(signIn, "ahoy_login")), "ahoy_session")
+	if newSession == nil {
+		t.Fatal("no session for the invited person")
+	}
+	var entered struct{ ID, Role string }
+	call(200, "POST", "/api/v1/invitations/redeem", token, &entered, newSession)
+	if entered.ID != room.ID || entered.Role != "observer" {
+		t.Fatalf("entered: %+v", entered)
+	}
+	call(403, "POST", invitations+"/email", `{"email":"third@ahoy.test"}`, nil, newSession)
+
 	// ── Bearer token path (API/MCP clients): JWKS validation ───────────
 	verifier, challenge, err := authclient.NewPKCE()
 	if err != nil {
@@ -517,7 +577,7 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 	q := url.Values{"client_id": {first.ClientID}, "redirect_uri": {cfg.RedirectURI()}, "response_type": {"code"},
 		"scope": {"openid offline_access"}, "state": {state}, "nonce": {nonce},
 		"code_challenge_method": {"S256"}, "code_challenge": {challenge}}
-	red := newBrowser(t).hostedLogin(iamURL + "/oauth/authorize?" + q.Encode())
+	red := newBrowser(t).hostedLogin(iamURL+"/oauth/authorize?"+q.Encode(), ownerEmail, ownerPassword)
 	tokens, err := oauth.Exchange(ctx, red.Query().Get("code"), cfg.RedirectURI(), verifier)
 	if err != nil {
 		t.Fatalf("token exchange: %v", err)

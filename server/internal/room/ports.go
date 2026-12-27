@@ -2,6 +2,7 @@ package room
 
 import (
 	"context"
+	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/query"
@@ -34,6 +35,28 @@ type Commands interface {
 	// RemoveMember removes a person with their agents, or one agent. Anyone may
 	// remove their own agents.
 	RemoveMember(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, member identity.MemberID) error
+
+	// InviteByLink makes a link for people of the team.
+	InviteByLink(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, input InviteByLink) (IssuedInvitation, error)
+	// InviteByEmail invites someone to the team and to the room. It is Conflict
+	// for someone who is in the team, or already invited to the room.
+	InviteByEmail(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, input InviteByEmail) (IssuedInvitation, error)
+	// RevokeInvitation does nothing to one that is used up or revoked.
+	RevokeInvitation(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, invitation identity.InvitationID) error
+	// Redeem lets user into the room the token is for, or returns it when they
+	// are in it.
+	Redeem(ctx context.Context, tenant identity.TenantID, user identity.UserID, token string) (View, error)
+	// RedeemAccepted lets user into every room that invited their email, when
+	// they are who accepted the invitation.
+	RedeemAccepted(ctx context.Context, tenant identity.TenantID, user identity.UserID, email string) error
+	// WithdrawFromTeam revokes the invitations to the team that no room needs.
+	WithdrawFromTeam(ctx context.Context, tenant identity.TenantID, teamInvitations []string) error
+
+	// TransferOwnerless and DeleteOwnerless are for an administrator of the
+	// team, who may not be in the room. A room whose owner is still in the team
+	// is NotFound.
+	TransferOwnerless(ctx context.Context, tenant identity.TenantID, admin identity.UserID, id identity.RoomID, to identity.MemberID) error
+	DeleteOwnerless(ctx context.Context, tenant identity.TenantID, admin identity.UserID, id identity.RoomID) error
 }
 
 // Queries read rooms as user sees them: the ones they are in and the ones
@@ -50,6 +73,11 @@ type Queries interface {
 	Access(ctx context.Context, tenant identity.TenantID, who Participant, id identity.RoomID) (Access, error)
 	// Joined returns user's own membership of every room and direct message.
 	Joined(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]Member, error)
+	// Invitations returns the open ones, newest first, to who manages the room.
+	Invitations(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, page query.Pagination) (query.Paginated[InvitationView], error)
+	// Ownerless returns the rooms whose owner left the team, by slug, to an
+	// administrator of the team.
+	Ownerless(ctx context.Context, tenant identity.TenantID, admin identity.UserID) ([]Ownerless, error)
 
 	// The rest is for other domains, which answer for who may see the result.
 
@@ -104,4 +132,24 @@ type Repository interface {
 	// UpdateRole returns Conflict for a second owner.
 	UpdateRole(ctx context.Context, tenant identity.TenantID, id identity.MemberID, role Role) error
 	RemoveMember(ctx context.Context, tenant identity.TenantID, id identity.MemberID) error
+	// OwnersExcept returns the owners who are not among users.
+	OwnersExcept(ctx context.Context, tenant identity.TenantID, users []identity.UserID) ([]Member, error)
+
+	AddInvitation(ctx context.Context, i Invitation) error
+	FindInvitation(ctx context.Context, tenant identity.TenantID, id identity.InvitationID) (Invitation, error)
+	FindInvitationByToken(ctx context.Context, tenant identity.TenantID, hash []byte) (Invitation, error)
+	// UpdateInvitation stores its uses and when it was revoked.
+	UpdateInvitation(ctx context.Context, i Invitation) error
+	// OpenInvitations returns the room's that are Redeemable at some time,
+	// newest first.
+	OpenInvitations(ctx context.Context, tenant identity.TenantID, room identity.RoomID, at time.Time, page query.Pagination) (query.Paginated[Invitation], error)
+	// EmailInvitations returns the ones for an email that are not spent, in
+	// every room.
+	EmailInvitations(ctx context.Context, tenant identity.TenantID, email string) ([]Invitation, error)
+	// SharingInvitation returns every invitation that goes with one of the
+	// identity provider.
+	SharingInvitation(ctx context.Context, tenant identity.TenantID, teamInvitation string) ([]Invitation, error)
+	// IssuedFor returns the identity provider's invitations that Ahoy issued
+	// and the room is waiting for.
+	IssuedFor(ctx context.Context, tenant identity.TenantID, room identity.RoomID) ([]string, error)
 }

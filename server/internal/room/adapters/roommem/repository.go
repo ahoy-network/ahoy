@@ -17,9 +17,10 @@ import (
 
 // Repository is an in-memory room.Repository.
 type Repository struct {
-	mu      sync.Mutex
-	rooms   []room.Room
-	members []room.Member
+	mu          sync.Mutex
+	rooms       []room.Room
+	members     []room.Member
+	invitations []room.Invitation
 }
 
 var _ room.Repository = (*Repository)(nil)
@@ -139,6 +140,7 @@ func (r *Repository) Delete(_ context.Context, tenant identity.TenantID, id iden
 	}
 	r.rooms = slices.Delete(r.rooms, i, i+1)
 	r.members = slices.DeleteFunc(r.members, func(m room.Member) bool { return m.Room == id })
+	r.invitations = slices.DeleteFunc(r.invitations, func(i room.Invitation) bool { return i.Room == id })
 	return nil
 }
 

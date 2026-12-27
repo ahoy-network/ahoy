@@ -33,7 +33,7 @@ type Options struct {
 	HTTP         *http.Client
 }
 
-// Directory implements team.Queries.
+// Directory implements every port of team.
 type Directory struct {
 	opts  Options
 	auth  *authclient.Client
@@ -186,9 +186,12 @@ func status(err error) int {
 }
 
 func mapError(err error, what string) error {
+	var known *errx.Error
 	switch {
 	case err == nil:
 		return nil
+	case errors.As(err, &known):
+		return err
 	case status(err) == http.StatusForbidden:
 		return errx.Wrap(err, "iamkit: the service account may not "+what, errx.TypeExternal)
 	default:

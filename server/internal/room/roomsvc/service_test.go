@@ -19,6 +19,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/room/adapters/roommem"
 	"github.com/ahoy-network/ahoy/server/internal/room/roomsvc"
+	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamfake"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacemem"
@@ -42,6 +43,7 @@ type world struct {
 	svc        *roomsvc.Service
 	repo       *roommem.Repository
 	workspaces *workspacesvc.Service
+	team       *teamfake.Directory
 	events     *eventtest.Recorder
 	tenant     identity.TenantID
 	users      map[string]identity.UserID
@@ -51,17 +53,20 @@ func newWorld(t *testing.T, plans platform.Plans, handles ...string) *world {
 	t.Helper()
 	w := &world{t: t, repo: roommem.New(), events: &eventtest.Recorder{}, tenant: identity.NewTenantID(), users: map[string]identity.UserID{}}
 	people := personmem.New()
+	var members []identity.UserID
 	for _, h := range handles {
 		w.users[h] = identity.NewUserID()
+		members = append(members, w.users[h])
 		if _, err := people.Create(ctx, person.Person{Tenant: w.tenant, User: w.users[h], Handle: h, Name: "Name " + h}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	quiet := &eventtest.Recorder{}
 	w.workspaces = workspacesvc.New(workspacemem.New(), platformoss.UnlimitedPlans{}, txn.Inline{}, quiet)
+	w.team = teamfake.New(members...)
 	w.svc = roomsvc.New(roomsvc.Deps{
 		Repository: w.repo, People: personsvc.New(people, txn.Inline{}, quiet), Workspaces: w.workspaces,
-		Plans: plans, Tx: txn.Inline{}, Events: w.events,
+		Team: w.team, Invitations: w.team, Plans: plans, Tx: txn.Inline{}, Events: w.events,
 	}).WithClock(func() time.Time { return at })
 	return w
 }
