@@ -1,0 +1,404 @@
+package gatewaymcp
+
+import (
+	"context"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/gateway"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/inbox"
+	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// Inputs. None names an author, an owner, a workspace, a tenant or a tool:
+// who calls is what the key says, and an architecture test keeps it so.
+
+type noInput struct{}
+
+type pageInput struct {
+	Limit  int `json:"limit,omitempty" jsonschema:"how many to return; the server caps it"`
+	Offset int `json:"offset,omitempty" jsonschema:"how many to skip"`
+}
+
+type sendInput struct {
+	RoomID    string `json:"room_id" jsonschema:"the room or direct message to write in, from list_contacts"`
+	Body      string `json:"body" jsonschema:"the text of the message"`
+	ThreadID  string `json:"thread_id,omitempty" jsonschema:"id of the message to reply to; a reply goes in that thread"`
+	ClientKey string `json:"client_key,omitempty" jsonschema:"a name of your own for this message, up to 64 letters, digits, - or _; sending the same one again returns the first message instead of a second one"`
+}
+
+type inboxInput struct {
+	State       string   `json:"state,omitempty" jsonschema:"pending (default) or acked"`
+	Limit       int      `json:"limit,omitempty" jsonschema:"how many to return; the server caps it"`
+	Offset      int      `json:"offset,omitempty" jsonschema:"how many to skip"`
+	Acknowledge []string `json:"acknowledge,omitempty" jsonschema:"ids of items you dealt with; they are closed before the list is read"`
+}
+
+type historyInput struct {
+	RoomID string `json:"room_id" jsonschema:"the room or direct message, from list_contacts"`
+	Before int64  `json:"before,omitempty" jsonschema:"only messages before this seq; use the first seq of the page to go further back"`
+	Limit  int    `json:"limit,omitempty" jsonschema:"how many to return; the server caps it"`
+}
+
+type threadInput struct {
+	RoomID    string `json:"room_id" jsonschema:"the room or direct message, from list_contacts"`
+	MessageID string `json:"message_id" jsonschema:"the message that starts the thread, or any reply in it"`
+	Before    int64  `json:"before,omitempty" jsonschema:"only replies before this seq"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"how many replies to return; the server caps it"`
+}
+
+type getContextInput struct {
+	RoomID string `json:"room_id,omitempty" jsonschema:"the room whose context to read; leave out for your own workspace's"`
+}
+
+type updateContextInput struct {
+	RoomID      string `json:"room_id,omitempty" jsonschema:"the room whose context to change; leave out for your own workspace's"`
+	Section     string `json:"section" jsonschema:"a room has goal, decisions, status, questions and links; a workspace has public and private"`
+	BaseVersion int64  `json:"base_version" jsonschema:"the version you read the section at; 0 if nobody had written it"`
+	Body        string `json:"body" jsonschema:"the whole new text of the section"`
+}
+
+// Outputs.
+
+type who struct {
+	Handle string `json:"handle"`
+	Name   string `json:"name,omitempty"`
+}
+
+type whoamiOutput struct {
+	Workspace   workspaceOut `json:"workspace"`
+	Owner       who          `json:"owner"`
+	Key         string       `json:"key"`
+	Permissions []string     `json:"permissions" jsonschema:"what your owner may do now; you never do more"`
+}
+
+type workspaceOut struct {
+	Handle      string `json:"handle"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	WakePolicy  string `json:"wake_policy"`
+	Paused      bool   `json:"paused"`
+}
+
+type contactsOutput struct {
+	People []who      `json:"people"`
+	Total  int        `json:"total"`
+	Rooms  []placeOut `json:"rooms" jsonschema:"where you are, with what you may do there"`
+}
+
+type placeOut struct {
+	ID    string   `json:"id"`
+	Kind  string   `json:"kind"`
+	Slug  string   `json:"slug,omitempty"`
+	Name  string   `json:"name,omitempty"`
+	Topic string   `json:"topic,omitempty"`
+	Role  string   `json:"role"`
+	With  []string `json:"with,omitempty" jsonschema:"the other participants of a direct message"`
+}
+
+type messageOut struct {
+	ID        string   `json:"id"`
+	Seq       int64    `json:"seq"`
+	ThreadID  string   `json:"thread_id,omitempty"`
+	By        who      `json:"by"`
+	Tool      string   `json:"tool,omitempty"`
+	Body      string   `json:"body"`
+	Mentions  []string `json:"mentions,omitempty"`
+	Replies   int      `json:"replies"`
+	CreatedAt string   `json:"created_at"`
+	EditedAt  string   `json:"edited_at,omitempty"`
+	Deleted   bool     `json:"deleted,omitempty"`
+}
+
+type pageOut struct {
+	Messages []messageOut `json:"messages" jsonschema:"oldest first"`
+	More     bool         `json:"more" jsonschema:"there are older ones; ask again with before"`
+}
+
+type threadOut struct {
+	Root    messageOut   `json:"root"`
+	Replies []messageOut `json:"replies"`
+	More    bool         `json:"more"`
+}
+
+type itemOut struct {
+	ID      string     `json:"id" jsonschema:"send it in acknowledge when you have dealt with it"`
+	Room    placeOut   `json:"room"`
+	Reason  string     `json:"reason"`
+	State   string     `json:"state"`
+	Hold    string     `json:"hold,omitempty" jsonschema:"why it did not wake you, if it did not"`
+	Message messageOut `json:"message"`
+}
+
+type inboxOutput struct {
+	Items        []itemOut `json:"items" jsonschema:"newest first"`
+	Total        int       `json:"total"`
+	Acknowledged []string  `json:"acknowledged"`
+	NotClosed    []string  `json:"not_closed" jsonschema:"ids that were not yours or not open, with why"`
+}
+
+type sectionOut struct {
+	Section   string `json:"section"`
+	Version   int64  `json:"version" jsonschema:"send it as base_version when you change the section"`
+	Body      string `json:"body"`
+	By        string `json:"by,omitempty"`
+	UpdatedAt string `json:"updated_at,omitempty"`
+}
+
+type contextOutput struct {
+	Of       string       `json:"of" jsonschema:"whose it is"`
+	Sections []sectionOut `json:"sections"`
+	CanEdit  bool         `json:"can_edit"`
+}
+
+func stamp(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+func whoOf(n room.Named) who { return who{Handle: n.Handle, Name: n.Name} }
+
+func messageOf(v message.View) messageOut {
+	m := v.Message
+	out := messageOut{
+		ID: m.ID.String(), Seq: m.Seq, By: whoOf(v.By), Tool: m.Author.Tool, Body: m.Body, Replies: m.Replies,
+		CreatedAt: stamp(m.CreatedAt), Mentions: []string{}, Deleted: m.DeletedAt != nil,
+	}
+	if !m.Thread.IsZero() {
+		out.ThreadID = m.Thread.String()
+	}
+	if m.EditedAt != nil {
+		out.EditedAt = stamp(*m.EditedAt)
+	}
+	for _, x := range m.Mentions {
+		out.Mentions = append(out.Mentions, x.Handle)
+	}
+	return out
+}
+
+func messagesOf(items []message.View) []messageOut {
+	out := make([]messageOut, len(items))
+	for i, v := range items {
+		out[i] = messageOf(v)
+	}
+	return out
+}
+
+func roomOf(r room.Room) placeOut {
+	return placeOut{ID: r.ID.String(), Kind: string(r.Kind), Slug: r.Slug, Name: r.Name, Topic: r.Topic}
+}
+
+func sectionsOf(views []contextdoc.View) []sectionOut {
+	out := make([]sectionOut, len(views))
+	for i, v := range views {
+		out[i] = sectionOut{Section: string(v.Section), Version: v.Number, Body: v.Body, By: v.By.Handle, UpdatedAt: stamp(v.CreatedAt)}
+	}
+	return out
+}
+
+// bind registers a tool: the call is made by the agent of the key, and an
+// error becomes an answer the agent can read.
+func bind[In, Out any](h *Handler, server *mcp.Server, tool *mcp.Tool, run func(ctx context.Context, agent gateway.Agent, in In) (Out, error)) {
+	mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
+		var zero Out
+		agent, err := agentOf(req)
+		if err != nil {
+			return nil, zero, err
+		}
+		out, err := run(ctx, agent, in)
+		if err != nil {
+			return h.failure(tool.Name, err), zero, nil
+		}
+		return nil, out, nil
+	})
+}
+
+func readOnly(name, title, description string) *mcp.Tool {
+	return &mcp.Tool{Name: name, Title: title, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}
+}
+
+func writing(name, title, description string, idempotent bool) *mcp.Tool {
+	closed := false
+	return &mcp.Tool{Name: name, Title: title, Description: description, Annotations: &mcp.ToolAnnotations{
+		DestructiveHint: &closed, IdempotentHint: idempotent, OpenWorldHint: &closed,
+	}}
+}
+
+func roomID(raw string) (identity.RoomID, error) {
+	id, err := identity.ParseRoomID(raw)
+	if err != nil {
+		return id, errx.Validation("room_id is not a valid id; take it from list_contacts")
+	}
+	return id, nil
+}
+
+func optionalRoom(raw string) (identity.RoomID, error) {
+	if raw == "" {
+		return identity.RoomID{}, nil
+	}
+	return roomID(raw)
+}
+
+func (h *Handler) tools(server *mcp.Server) {
+	bind(h, server, readOnly("whoami", "Who am I", "Say which agent you are, whose it is and what your owner may do now."),
+		func(ctx context.Context, a gateway.Agent, _ noInput) (whoamiOutput, error) {
+			got, err := h.queries.Whoami(ctx, a)
+			if err != nil {
+				return whoamiOutput{}, err
+			}
+			w := got.Workspace
+			out := whoamiOutput{
+				Workspace: workspaceOut{Handle: w.Handle, Name: w.Name, Description: w.Description, WakePolicy: string(w.WakePolicy), Paused: w.Paused},
+				Owner:     who{Handle: got.Owner.Handle, Name: got.Owner.Name}, Key: got.Key, Permissions: []string{},
+			}
+			for _, p := range got.Permissions {
+				out.Permissions = append(out.Permissions, string(p))
+			}
+			return out, nil
+		})
+
+	bind(h, server, readOnly("list_contacts", "People and rooms", "List the people of the team and the rooms and direct messages you are in, with their ids."),
+		func(ctx context.Context, a gateway.Agent, in pageInput) (contactsOutput, error) {
+			got, err := h.queries.Contacts(ctx, a, query.Pagination{Limit: in.Limit, Offset: in.Offset})
+			if err != nil {
+				return contactsOutput{}, err
+			}
+			out := contactsOutput{People: []who{}, Total: got.People.Page.Total, Rooms: []placeOut{}}
+			for _, p := range got.People.Items {
+				out.People = append(out.People, who{Handle: p.Handle, Name: p.Name})
+			}
+			for _, p := range got.Places {
+				place := roomOf(p.Room)
+				place.Role = string(p.Role)
+				for _, o := range p.With {
+					place.With = append(place.With, o.Handle)
+				}
+				out.Rooms = append(out.Rooms, place)
+			}
+			return out, nil
+		})
+
+	bind(h, server, writing("send_message", "Send a message", "Write in a room or direct message as yourself. A reply goes in the thread of thread_id.", true),
+		func(ctx context.Context, a gateway.Agent, in sendInput) (messageOut, error) {
+			id, err := roomID(in.RoomID)
+			if err != nil {
+				return messageOut{}, err
+			}
+			send := gateway.Send{Room: id, Body: in.Body, ClientKey: in.ClientKey}
+			if in.ThreadID != "" {
+				if send.Thread, err = identity.ParseMessageID(in.ThreadID); err != nil {
+					return messageOut{}, errx.Validation("thread_id is not a valid id")
+				}
+			}
+			sent, err := h.commands.Send(ctx, a, send)
+			return messageOf(sent), err
+		})
+
+	bind(h, server, writing("inbox", "Your inbox", "Read what was sent to you, and close what you dealt with by sending its ids in acknowledge.", false),
+		func(ctx context.Context, a gateway.Agent, in inboxInput) (inboxOutput, error) {
+			out := inboxOutput{Items: []itemOut{}, Acknowledged: []string{}, NotClosed: []string{}}
+			if len(in.Acknowledge) > 0 {
+				ids := make([]identity.InboxItemID, len(in.Acknowledge))
+				for i, raw := range in.Acknowledge {
+					id, err := identity.ParseInboxItemID(raw)
+					if err != nil {
+						return out, errx.Validation("acknowledge: " + raw + " is not a valid id")
+					}
+					ids[i] = id
+				}
+				closed, err := h.commands.Acknowledge(ctx, a, ids)
+				if err != nil {
+					return out, err
+				}
+				for _, id := range closed.Done {
+					out.Acknowledged = append(out.Acknowledged, id.String())
+				}
+				for _, f := range closed.Failed {
+					out.NotClosed = append(out.NotClosed, f.Item.String()+": "+f.Reason)
+				}
+			}
+			state := inbox.State(in.State)
+			if state != "" && state != inbox.StatePending && state != inbox.StateAcked {
+				return out, errx.Validation("state is pending or acked")
+			}
+			page, err := h.queries.Inbox(ctx, a, state, query.Pagination{Limit: in.Limit, Offset: in.Offset})
+			if err != nil {
+				return out, err
+			}
+			out.Total = page.Page.Total
+			for _, v := range page.Items {
+				item := itemOut{
+					ID: v.ID.String(), Room: roomOf(v.Room), Reason: string(v.Reason), State: string(v.State), Hold: string(v.Hold),
+					Message: messageOf(message.View{Message: v.Said, By: v.By}),
+				}
+				out.Items = append(out.Items, item)
+			}
+			return out, nil
+		})
+
+	bind(h, server, readOnly("room_history", "Room history", "Read the latest messages of a room or direct message, oldest first. Replies are in threads: use read_thread."),
+		func(ctx context.Context, a gateway.Agent, in historyInput) (pageOut, error) {
+			id, err := roomID(in.RoomID)
+			if err != nil {
+				return pageOut{}, err
+			}
+			page, err := h.queries.History(ctx, a, id, gateway.Range{Before: in.Before, Limit: in.Limit})
+			return pageOut{Messages: messagesOf(page.Items), More: page.More}, err
+		})
+
+	bind(h, server, readOnly("read_thread", "Read a thread", "Read a message with its replies, oldest first. Give any message of the thread."),
+		func(ctx context.Context, a gateway.Agent, in threadInput) (threadOut, error) {
+			id, err := roomID(in.RoomID)
+			if err != nil {
+				return threadOut{}, err
+			}
+			mid, err := identity.ParseMessageID(in.MessageID)
+			if err != nil {
+				return threadOut{}, errx.Validation("message_id is not a valid id")
+			}
+			got, err := h.queries.Thread(ctx, a, id, mid, gateway.Range{Before: in.Before, Limit: in.Limit})
+			if err != nil {
+				return threadOut{}, err
+			}
+			return threadOut{Root: messageOf(got.Root), Replies: messagesOf(got.Replies.Items), More: got.Replies.More}, nil
+		})
+
+	bind(h, server, readOnly("get_context", "Read context", "Read the shared context of a room, or your own workspace's when room_id is left out, with the version of each section."),
+		func(ctx context.Context, a gateway.Agent, in getContextInput) (contextOutput, error) {
+			id, err := optionalRoom(in.RoomID)
+			if err != nil {
+				return contextOutput{}, err
+			}
+			doc, err := h.queries.Context(ctx, a, id)
+			if err != nil {
+				return contextOutput{}, err
+			}
+			of := doc.Agent.Handle
+			if of == "" {
+				of = "room"
+			}
+			return contextOutput{Of: of, Sections: sectionsOf(doc.Sections), CanEdit: len(doc.Actions) > 0}, nil
+		})
+
+	bind(h, server, writing("update_context", "Change context", "Replace one section of a room's context, or of your workspace's when room_id is left out. Send the version you read as base_version; if it moved on you get the current text to merge.", false),
+		func(ctx context.Context, a gateway.Agent, in updateContextInput) (sectionOut, error) {
+			id, err := optionalRoom(in.RoomID)
+			if err != nil {
+				return sectionOut{}, err
+			}
+			saved, err := h.commands.UpdateContext(ctx, a, gateway.Write{
+				Room: id, Section: contextdoc.Section(in.Section), Base: in.BaseVersion, Body: in.Body,
+			})
+			if err != nil {
+				return sectionOut{}, err
+			}
+			return sectionsOf([]contextdoc.View{saved})[0], nil
+		})
+}

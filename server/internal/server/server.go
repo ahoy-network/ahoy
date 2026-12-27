@@ -35,10 +35,13 @@ type PublicRegistrar interface {
 
 // Deps are what the app needs.
 type Deps struct {
-	Log            *slog.Logger
-	Auth           *authhttp.Handler
-	Domains        []Registrar
-	Public         []PublicRegistrar
+	Log     *slog.Logger
+	Auth    *authhttp.Handler
+	Domains []Registrar
+	Public  []PublicRegistrar
+	// Agents serves /mcp. It checks its own credential, a workspace key, so
+	// it sits outside the session and token the API asks for. Nil serves none.
+	Agents         fiber.Handler
 	DB             Pinger
 	AllowedOrigins []string
 	Version        string
@@ -86,6 +89,9 @@ func New(d Deps) *fiber.App {
 	public := app.Group("/auth")
 	for _, dom := range d.Public {
 		dom.RegisterPublic(public)
+	}
+	if d.Agents != nil {
+		app.All("/mcp", d.Agents)
 	}
 
 	api := app.Group("/api/v1", d.Auth.Authenticate())

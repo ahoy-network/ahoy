@@ -1,0 +1,403 @@
+package gatewaysvc_test
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+
+	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
+	"github.com/ahoy-network/ahoy/server/internal/contextdoc/adapters/contextdocmem"
+	"github.com/ahoy-network/ahoy/server/internal/contextdoc/contextdocsvc"
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
+	"github.com/ahoy-network/ahoy/server/internal/gateway"
+	"github.com/ahoy-network/ahoy/server/internal/gateway/gatewaysvc"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/inbox"
+	"github.com/ahoy-network/ahoy/server/internal/inbox/adapters/inboxmem"
+	"github.com/ahoy-network/ahoy/server/internal/inbox/inboxsvc"
+	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/message/adapters/messagemem"
+	"github.com/ahoy-network/ahoy/server/internal/message/messagesvc"
+	"github.com/ahoy-network/ahoy/server/internal/permission"
+	"github.com/ahoy-network/ahoy/server/internal/person"
+	"github.com/ahoy-network/ahoy/server/internal/person/adapters/personmem"
+	"github.com/ahoy-network/ahoy/server/internal/person/personsvc"
+	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
+	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/room/adapters/roommem"
+	"github.com/ahoy-network/ahoy/server/internal/room/roomsvc"
+	"github.com/ahoy-network/ahoy/server/internal/team"
+	"github.com/ahoy-network/ahoy/server/internal/txn"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
+	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacemem"
+	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacesvc"
+)
+
+var ctx = context.Background()
+
+// directory is a team whose members can be changed, or made unreachable.
+type directory struct {
+	mu    sync.Mutex
+	held  map[identity.UserID]team.Standing
+	down  bool
+	calls int
+}
+
+func (d *directory) Standing(_ context.Context, _ identity.TenantID, user identity.UserID) (team.Standing, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.calls++
+	if d.down {
+		return team.Standing{}, errors.New("iamkit is down")
+	}
+	return d.held[user], nil
+}
+
+func (d *directory) Active(context.Context, identity.TenantID) ([]identity.UserID, error) {
+	return nil, errors.New("not used")
+}
+
+func (d *directory) set(user identity.UserID, s team.Standing) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.held[user] = s
+}
+
+func member(ps ...permission.Permission) team.Standing {
+	return team.Standing{Active: true, Permissions: ps}
+}
+
+var all = []permission.Permission{
+	permission.WorkspaceRead, permission.WorkspaceWrite, permission.RoomRead, permission.RoomWrite,
+	permission.MessageSend, permission.ContextWrite,
+}
+
+// world is a team of ann and bob. ann owns the room "launch" and the agents
+// laptop (in it) and spare (not in it); bob has the agent server, also in it.
+type world struct {
+	t        *testing.T
+	svc      *gatewaysvc.Service
+	team     *directory
+	rooms    *roomsvc.Service
+	messages *messagesvc.Service
+	inbox    *inboxsvc.Service
+	tenant   identity.TenantID
+	room     identity.RoomID
+	secret   identity.RoomID // private, ann and bob only
+	agents   map[string]gateway.Agent
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	w := &world{t: t, team: &directory{held: map[identity.UserID]team.Standing{}}, tenant: identity.NewTenantID(), agents: map[string]gateway.Agent{}}
+	people, users := personmem.New(), map[string]identity.UserID{}
+	for _, h := range []string{"ann", "bob", "eve"} {
+		users[h] = identity.NewUserID()
+		_, err := people.Create(ctx, person.Person{Tenant: w.tenant, User: users[h], Handle: h, Name: "Name " + h})
+		w.ok(err)
+		w.team.set(users[h], member(all...))
+	}
+	quiet, plans := &eventtest.Recorder{}, platformoss.UnlimitedPlans{}
+	workspaces := workspacesvc.New(workspacemem.New(), plans, txn.Inline{}, quiet)
+	peopleSvc := personsvc.New(people, txn.Inline{}, quiet)
+	w.rooms = roomsvc.New(roomsvc.Deps{
+		Repository: roommem.New(), People: peopleSvc, Workspaces: workspaces, Plans: plans, Tx: txn.Inline{}, Events: quiet,
+	})
+	r, err := w.rooms.Create(ctx, w.tenant, users["ann"], room.Settings{Slug: "launch", Name: "Launch"})
+	w.ok(err)
+	w.room = r.ID
+	p, err := w.rooms.Create(ctx, w.tenant, users["ann"], room.Settings{Slug: "secret", Name: "Secret", Visibility: room.VisibilityPrivate})
+	w.ok(err)
+	w.secret = p.ID
+	_, err = w.rooms.AddPerson(ctx, w.tenant, users["ann"], r.ID, room.AddPerson{User: users["bob"], Role: room.RoleMember})
+	w.ok(err)
+	for _, a := range []struct{ owner, handle string }{{"ann", "laptop"}, {"ann", "spare"}, {"bob", "server"}} {
+		x, err := workspaces.Create(ctx, w.tenant, users[a.owner], workspace.Create{Handle: a.handle, Name: "Agent " + a.handle})
+		w.ok(err)
+		w.agents[a.handle] = gateway.Agent{
+			Key: identity.NewWorkspaceKeyID(), KeyName: a.handle + " key", Tenant: w.tenant, Workspace: x.ID, Owner: users[a.owner], Tool: "test-client",
+		}
+		if a.handle != "spare" {
+			_, err = w.rooms.AddAgent(ctx, w.tenant, users[a.owner], r.ID, room.AddAgent{Workspace: x.ID})
+			w.ok(err)
+		}
+	}
+	w.messages = messagesvc.New(messagesvc.Deps{Repository: messagemem.New(), Rooms: w.rooms, Tx: txn.Inline{}, Events: quiet})
+	w.inbox = inboxsvc.New(inboxsvc.Deps{
+		Repository: inboxmem.New(), Messages: w.messages, Rooms: w.rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet,
+	})
+	docs := contextdocsvc.New(contextdocsvc.Deps{
+		Repository: contextdocmem.New(), Rooms: w.rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet,
+	})
+	w.svc = gatewaysvc.New(gatewaysvc.Deps{
+		Team: w.team, Workspaces: workspaces, People: peopleSvc, Rooms: w.rooms, Messages: w.messages, Posting: w.messages,
+		Inbox: w.inbox, InboxCommands: w.inbox, Contexts: docs, Writing: docs,
+	})
+	return w
+}
+
+func (w *world) ok(err error) {
+	w.t.Helper()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func code(err error) string {
+	var e *errx.Error
+	if errors.As(err, &e) {
+		return e.Code
+	}
+	if err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+func (w *world) send(agent, body string) message.View {
+	w.t.Helper()
+	m, err := w.svc.Send(ctx, w.agents[agent], gateway.Send{Room: w.room, Body: body})
+	w.ok(err)
+	return m
+}
+
+func TestWhoamiAnswersFromTheKey(t *testing.T) {
+	w := newWorld(t)
+	got, err := w.svc.Whoami(ctx, w.agents["laptop"])
+	w.ok(err)
+	if got.Workspace.Handle != "laptop" || got.Owner.Handle != "ann" || got.Key != "laptop key" || len(got.Permissions) != len(all) {
+		t.Fatalf("whoami: %+v", got)
+	}
+}
+
+func TestSendSignsAsTheAgentWithTheClientsTool(t *testing.T) {
+	w := newWorld(t)
+	m := w.send("laptop", "hello team")
+	a := w.agents["laptop"]
+	if m.Author.User != a.Owner || m.Author.Workspace != a.Workspace || m.Author.Tenant != w.tenant || m.Author.Tool != "test-client" || m.By.Handle != "ann/laptop" {
+		t.Fatalf("author: %+v by %+v", m.Author, m.By)
+	}
+}
+
+func TestSendThatRepeatsItsClientKeyIsOneMessage(t *testing.T) {
+	w := newWorld(t)
+	a := w.agents["laptop"]
+	first, err := w.svc.Send(ctx, a, gateway.Send{Room: w.room, Body: "once", ClientKey: "k-1"})
+	w.ok(err)
+	second, err := w.svc.Send(ctx, a, gateway.Send{Room: w.room, Body: "once", ClientKey: "k-1"})
+	w.ok(err)
+	if first.ID != second.ID {
+		t.Fatalf("two messages: %s and %s", first.ID, second.ID)
+	}
+}
+
+func TestAnAgentOutsideARoomCannotWriteOrReadIt(t *testing.T) {
+	w := newWorld(t)
+	spare := w.agents["spare"]
+	if _, err := w.svc.Send(ctx, spare, gateway.Send{Room: w.secret, Body: "hi"}); code(err) != "NOT_FOUND" {
+		t.Fatalf("private room: %v", err)
+	}
+	if _, err := w.svc.History(ctx, spare, w.secret, gateway.Range{}); code(err) != "NOT_FOUND" {
+		t.Fatalf("history of a private room: %v", err)
+	}
+	if _, err := w.svc.Context(ctx, spare, w.secret); code(err) != "NOT_FOUND" {
+		t.Fatalf("context of a private room: %v", err)
+	}
+	// An agent of someone outside the private room, even in a public one.
+	if _, err := w.svc.History(ctx, w.agents["server"], w.secret, gateway.Range{}); code(err) != "NOT_FOUND" {
+		t.Fatalf("bob's agent: %v", err)
+	}
+}
+
+func TestAnAgentNeverExceedsItsOwnersRole(t *testing.T) {
+	w := newWorld(t)
+	r, err := w.rooms.Create(ctx, w.tenant, w.agents["server"].Owner, room.Settings{Slug: "bobs", Name: "Bobs"})
+	w.ok(err)
+	ann := w.agents["laptop"].Owner
+	bob := w.agents["server"].Owner
+	annIn, err := w.rooms.AddPerson(ctx, w.tenant, bob, r.ID, room.AddPerson{User: ann, Role: room.RoleMember})
+	w.ok(err)
+	_, err = w.rooms.AddAgent(ctx, w.tenant, ann, r.ID, room.AddAgent{Workspace: w.agents["laptop"].Workspace, Role: room.RoleMember})
+	w.ok(err)
+	if _, err := w.svc.Send(ctx, w.agents["laptop"], gateway.Send{Room: r.ID, Body: "as a member"}); err != nil {
+		t.Fatalf("a member's agent: %v", err)
+	}
+	_, err = w.rooms.ChangeRole(ctx, w.tenant, bob, r.ID, annIn.ID, room.ChangeRole{Role: room.RoleObserver})
+	w.ok(err)
+	if _, err := w.svc.Send(ctx, w.agents["laptop"], gateway.Send{Room: r.ID, Body: "hi"}); code(err) != "FORBIDDEN" {
+		t.Fatalf("an observer's agent wrote: %v", err)
+	}
+}
+
+func TestTheOwnersCurrentPermissionsDecideEachCall(t *testing.T) {
+	w := newWorld(t)
+	laptop := w.agents["laptop"]
+	w.team.set(laptop.Owner, member(permission.WorkspaceRead, permission.RoomRead))
+	if _, err := w.svc.Send(ctx, laptop, gateway.Send{Room: w.room, Body: "hi"}); code(err) != "FORBIDDEN" {
+		t.Fatalf("send without message:send: %v", err)
+	}
+	if _, err := w.svc.UpdateContext(ctx, laptop, gateway.Write{Section: contextdoc.SectionPublic, Body: "x"}); code(err) != "FORBIDDEN" {
+		t.Fatalf("context without context:write: %v", err)
+	}
+	if _, err := w.svc.Acknowledge(ctx, laptop, nil); code(err) != "FORBIDDEN" {
+		t.Fatalf("ack without workspace:write: %v", err)
+	}
+	if _, err := w.svc.History(ctx, laptop, w.room, gateway.Range{}); err != nil {
+		t.Fatalf("reading is still allowed: %v", err)
+	}
+	// ann's other agent is stopped by the same owner's standing; bob's is not.
+	if _, err := w.svc.Send(ctx, w.agents["spare"], gateway.Send{Room: w.room, Body: "hi"}); code(err) != "FORBIDDEN" {
+		t.Fatalf("spare: %v", err)
+	}
+	w.send("server", "bob is fine")
+}
+
+func TestAnOwnerWhoLeftTheTeamStopsEveryCall(t *testing.T) {
+	w := newWorld(t)
+	laptop := w.agents["laptop"]
+	w.team.set(laptop.Owner, team.Standing{Permissions: all})
+	calls := []func() error{
+		func() error { _, err := w.svc.Whoami(ctx, laptop); return err },
+		func() error { _, err := w.svc.Contacts(ctx, laptop, query.Pagination{}); return err },
+		func() error { _, err := w.svc.Send(ctx, laptop, gateway.Send{Room: w.room, Body: "x"}); return err },
+		func() error { _, err := w.svc.Inbox(ctx, laptop, "", query.Pagination{}); return err },
+		func() error { _, err := w.svc.History(ctx, laptop, w.room, gateway.Range{}); return err },
+		func() error { _, err := w.svc.Context(ctx, laptop, w.room); return err },
+	}
+	for i, call := range calls {
+		if err := call(); code(err) != "FORBIDDEN" {
+			t.Fatalf("call %d: %v", i, err)
+		}
+	}
+}
+
+func TestNotKnowingTheStandingRefusesTheCall(t *testing.T) {
+	w := newWorld(t)
+	w.team.down = true
+	_, err := w.svc.History(ctx, w.agents["laptop"], w.room, gateway.Range{})
+	if code(err) != "EXTERNAL" {
+		t.Fatalf("history while iamkit is down: %v", err)
+	}
+	if _, err := w.svc.Send(ctx, w.agents["laptop"], gateway.Send{Room: w.room, Body: "x"}); code(err) != "EXTERNAL" {
+		t.Fatalf("send while iamkit is down: %v", err)
+	}
+}
+
+func TestHistoryAndThreadsShowWhatTheAgentMayRead(t *testing.T) {
+	w := newWorld(t)
+	root := w.send("laptop", "question")
+	reply, err := w.svc.Send(ctx, w.agents["server"], gateway.Send{Room: w.room, Body: "answer", Thread: root.ID})
+	w.ok(err)
+	page, err := w.svc.History(ctx, w.agents["server"], w.room, gateway.Range{})
+	w.ok(err)
+	if len(page.Items) != 1 || page.Items[0].ID != root.ID {
+		t.Fatalf("history: %+v", page.Items)
+	}
+	for _, from := range []identity.MessageID{root.ID, reply.ID} {
+		th, err := w.svc.Thread(ctx, w.agents["laptop"], w.room, from, gateway.Range{})
+		w.ok(err)
+		if th.Root.ID != root.ID || len(th.Replies.Items) != 1 || th.Replies.Items[0].ID != reply.ID {
+			t.Fatalf("thread from %s: %+v", from, th)
+		}
+	}
+	// A message of another room is NotFound, even by its id.
+	if _, err := w.svc.Thread(ctx, w.agents["laptop"], w.secret, root.ID, gateway.Range{}); code(err) != "NOT_FOUND" {
+		t.Fatalf("a message from another room: %v", err)
+	}
+}
+
+func TestContactsListTheTeamAndTheAgentsRooms(t *testing.T) {
+	w := newWorld(t)
+	got, err := w.svc.Contacts(ctx, w.agents["laptop"], query.Pagination{})
+	w.ok(err)
+	if got.People.Page.Total != 3 {
+		t.Fatalf("people: %+v", got.People)
+	}
+	if len(got.Places) != 1 || got.Places[0].Room.ID != w.room || got.Places[0].Role != room.RoleMember {
+		t.Fatalf("places: %+v", got.Places)
+	}
+	none, err := w.svc.Contacts(ctx, w.agents["spare"], query.Pagination{})
+	w.ok(err)
+	if len(none.Places) != 0 {
+		t.Fatalf("an agent in no room: %+v", none.Places)
+	}
+}
+
+func TestInboxIsReadAndAcknowledgedOnlyByItsAgent(t *testing.T) {
+	w := newWorld(t)
+	m := w.send("server", "hey @ann/laptop")
+	w.ok(w.inbox.Receive(ctx, w.tenant, m.ID))
+	laptop := w.agents["laptop"]
+	page, err := w.svc.Inbox(ctx, laptop, "", query.Pagination{})
+	w.ok(err)
+	if len(page.Items) != 1 || page.Items[0].Said.ID != m.ID {
+		t.Fatalf("inbox: %+v", page.Items)
+	}
+	item := page.Items[0].ID
+	// Another agent's inbox shows nothing, and its item cannot be closed.
+	if other, err := w.svc.Inbox(ctx, w.agents["spare"], "", query.Pagination{}); err != nil || len(other.Items) != 0 {
+		t.Fatalf("spare's inbox: %v %+v", err, other.Items)
+	}
+	closed, err := w.svc.Acknowledge(ctx, w.agents["spare"], []identity.InboxItemID{item})
+	w.ok(err)
+	if len(closed.Done) != 0 || len(closed.Failed) != 1 {
+		t.Fatalf("spare closed another's item: %+v", closed)
+	}
+	closed, err = w.svc.Acknowledge(ctx, laptop, []identity.InboxItemID{item, identity.NewInboxItemID()})
+	w.ok(err)
+	if len(closed.Done) != 1 || len(closed.Failed) != 1 || closed.Done[0] != item {
+		t.Fatalf("acknowledge: %+v", closed)
+	}
+	if after, err := w.svc.Inbox(ctx, laptop, inbox.StatePending, query.Pagination{}); err != nil || len(after.Items) != 0 {
+		t.Fatalf("pending after ack: %v %+v", err, after.Items)
+	}
+}
+
+func TestUpdateContextConflictCarriesWhatIsThereNow(t *testing.T) {
+	w := newWorld(t)
+	laptop := w.agents["laptop"]
+	first, err := w.svc.UpdateContext(ctx, laptop, gateway.Write{Room: w.room, Section: contextdoc.SectionGoal, Body: "ship"})
+	w.ok(err)
+	if first.Number != 1 || first.Author.Tool != "test-client" {
+		t.Fatalf("first: %+v", first)
+	}
+	_, err = w.svc.UpdateContext(ctx, w.agents["server"], gateway.Write{Room: w.room, Section: contextdoc.SectionGoal, Base: 1, Body: "ship today"})
+	w.ok(err)
+	_, err = w.svc.UpdateContext(ctx, laptop, gateway.Write{Room: w.room, Section: contextdoc.SectionGoal, Base: 1, Body: "ship late"})
+	var e *errx.Error
+	if !errors.As(err, &e) || e.Code != "CONFLICT" {
+		t.Fatalf("stale write: %v", err)
+	}
+	if e.Details["current_version"] != int64(2) || e.Details["current_body"] != "ship today" || e.Details["current_by"] != "bob/server" {
+		t.Fatalf("details: %+v", e.Details)
+	}
+	doc, err := w.svc.Context(ctx, laptop, w.room)
+	w.ok(err)
+	if doc.Sections[0].Body != "ship today" {
+		t.Fatalf("the stale write changed the text: %+v", doc.Sections)
+	}
+}
+
+func TestWorkspaceContextIsPrivateToTheAgentAndItsOwner(t *testing.T) {
+	w := newWorld(t)
+	laptop := w.agents["laptop"]
+	_, err := w.svc.UpdateContext(ctx, laptop, gateway.Write{Section: contextdoc.SectionPrivate, Body: "notes"})
+	w.ok(err)
+	doc, err := w.svc.Context(ctx, laptop, identity.RoomID{})
+	w.ok(err)
+	if len(doc.Sections) != 2 || doc.Agent.Handle != "ann/laptop" {
+		t.Fatalf("own workspace: %+v", doc)
+	}
+	// The keys of one workspace never write into another: the document is
+	// always the key's, so a second agent of the same owner has its own.
+	other, err := w.svc.Context(ctx, w.agents["spare"], identity.RoomID{})
+	w.ok(err)
+	for _, s := range other.Sections {
+		if s.Body == "notes" {
+			t.Fatalf("spare read laptop's private notes: %+v", s)
+		}
+	}
+}

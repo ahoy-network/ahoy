@@ -1,0 +1,397 @@
+package gatewaymcp_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/contextdoc/adapters/contextdocmem"
+	"github.com/ahoy-network/ahoy/server/internal/contextdoc/contextdocsvc"
+	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
+	"github.com/ahoy-network/ahoy/server/internal/gateway/adapters/gatewaymcp"
+	"github.com/ahoy-network/ahoy/server/internal/gateway/gatewaysvc"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/inbox/adapters/inboxmem"
+	"github.com/ahoy-network/ahoy/server/internal/inbox/inboxsvc"
+	"github.com/ahoy-network/ahoy/server/internal/message/adapters/messagemem"
+	"github.com/ahoy-network/ahoy/server/internal/message/messagesvc"
+	"github.com/ahoy-network/ahoy/server/internal/permission"
+	"github.com/ahoy-network/ahoy/server/internal/person"
+	"github.com/ahoy-network/ahoy/server/internal/person/adapters/personmem"
+	"github.com/ahoy-network/ahoy/server/internal/person/personsvc"
+	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
+	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/room/adapters/roommem"
+	"github.com/ahoy-network/ahoy/server/internal/room/roomsvc"
+	"github.com/ahoy-network/ahoy/server/internal/team"
+	"github.com/ahoy-network/ahoy/server/internal/txn"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
+	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacemem"
+	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacesvc"
+	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
+	"github.com/ahoy-network/ahoy/server/internal/workspacekey/adapters/workspacekeymem"
+	"github.com/ahoy-network/ahoy/server/internal/workspacekey/workspacekeysvc"
+	"github.com/gofiber/fiber/v3"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+var ctx = context.Background()
+
+// slowTeam answers that everyone holds every permission, after a delay.
+type slowTeam struct {
+	delay time.Duration
+	left  atomic.Bool
+}
+
+func (t *slowTeam) Standing(ctx context.Context, _ identity.TenantID, _ identity.UserID) (team.Standing, error) {
+	select {
+	case <-time.After(t.delay):
+	case <-ctx.Done():
+		return team.Standing{}, ctx.Err()
+	}
+	if t.left.Load() {
+		return team.Standing{}, nil
+	}
+	return team.Standing{Active: true, Permissions: permission.All()}, nil
+}
+
+func (t *slowTeam) Active(context.Context, identity.TenantID) ([]identity.UserID, error) {
+	return nil, errors.New("not used")
+}
+
+type rig struct {
+	t      *testing.T
+	url    string
+	keys   *workspacekeysvc.Service
+	team   *slowTeam
+	tenant identity.TenantID
+	owner  identity.UserID
+	other  identity.UserID
+	ws     workspace.Workspace
+	room   room.Room
+	secret room.Room
+}
+
+func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
+	t.Helper()
+	ok := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := &rig{t: t, team: &slowTeam{delay: delay}, tenant: identity.NewTenantID(), owner: identity.NewUserID(), other: identity.NewUserID()}
+	quiet, plans := &eventtest.Recorder{}, platformoss.UnlimitedPlans{}
+	people := personmem.New()
+	for h, u := range map[string]identity.UserID{"ann": r.owner, "bob": r.other} {
+		_, err := people.Create(ctx, person.Person{Tenant: r.tenant, User: u, Handle: h, Name: "Name " + h})
+		ok(err)
+	}
+	workspaces := workspacesvc.New(workspacemem.New(), plans, txn.Inline{}, quiet)
+	peopleSvc := personsvc.New(people, txn.Inline{}, quiet)
+	rooms := roomsvc.New(roomsvc.Deps{Repository: roommem.New(), People: peopleSvc, Workspaces: workspaces, Plans: plans, Tx: txn.Inline{}, Events: quiet})
+	var err error
+	made, err := rooms.Create(ctx, r.tenant, r.owner, room.Settings{Slug: "launch", Name: "Launch"})
+	ok(err)
+	r.room = made.Room
+	hidden, err := rooms.Create(ctx, r.tenant, r.other, room.Settings{Slug: "secret", Name: "Secret", Visibility: room.VisibilityPrivate})
+	ok(err)
+	r.secret = hidden.Room
+	r.ws, err = workspaces.Create(ctx, r.tenant, r.owner, workspace.Create{Handle: "laptop", Name: "Laptop"})
+	ok(err)
+	_, err = rooms.AddAgent(ctx, r.tenant, r.owner, r.room.ID, room.AddAgent{Workspace: r.ws.ID})
+	ok(err)
+	messages := messagesvc.New(messagesvc.Deps{Repository: messagemem.New(), Rooms: rooms, Tx: txn.Inline{}, Events: quiet})
+	items := inboxsvc.New(inboxsvc.Deps{Repository: inboxmem.New(), Messages: messages, Rooms: rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
+	docs := contextdocsvc.New(contextdocsvc.Deps{Repository: contextdocmem.New(), Rooms: rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
+	r.keys = workspacekeysvc.New(workspacekeysvc.Deps{Repository: workspacekeymem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
+	svc := gatewaysvc.New(gatewaysvc.Deps{
+		Team: r.team, Workspaces: workspaces, People: peopleSvc, Rooms: rooms, Messages: messages, Posting: messages,
+		Inbox: items, InboxCommands: items, Contexts: docs, Writing: docs,
+	})
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	mod := gatewaymcp.New(gatewaymcp.Deps{Keys: r.keys, Commands: svc, Queries: svc, Log: log})
+	app := fiber.New(fiber.Config{WriteTimeout: writeTimeout})
+	app.All("/mcp", mod.Handle())
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	ok(err)
+	go func() { _ = app.Listener(ln, fiber.ListenConfig{DisableStartupMessage: true}) }()
+	t.Cleanup(func() { _ = app.ShutdownWithTimeout(5 * time.Second) })
+	r.url = "http://" + ln.Addr().String() + "/mcp"
+	return r
+}
+
+func (r *rig) newKey() workspacekey.Issued {
+	r.t.Helper()
+	k, err := r.keys.Create(ctx, r.tenant, r.owner, r.ws.ID, workspacekey.Create{Name: "test"})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return k
+}
+
+type bearer struct {
+	secret string
+	next   http.RoundTripper
+}
+
+func (b bearer) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	if b.secret != "" {
+		req.Header.Set("Authorization", "Bearer "+b.secret)
+	}
+	return b.next.RoundTrip(req)
+}
+
+func (r *rig) connect(secret, client string) (*mcp.ClientSession, error) {
+	c := mcp.NewClient(&mcp.Implementation{Name: client, Version: "1"}, nil)
+	return c.Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint:   r.url,
+		HTTPClient: &http.Client{Transport: bearer{secret, http.DefaultTransport}},
+		MaxRetries: -1,
+	}, nil)
+}
+
+func (r *rig) session(client string) *mcp.ClientSession {
+	r.t.Helper()
+	s, err := r.connect(r.newKey().Secret, client)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+// call runs a tool and returns its structured result, or the error text.
+func call(t *testing.T, s *mcp.ClientSession, name string, args map[string]any) (map[string]any, string) {
+	t.Helper()
+	res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	if res.IsError {
+		return nil, res.Content[0].(*mcp.TextContent).Text
+	}
+	var out map[string]any
+	raw, _ := json.Marshal(res.StructuredContent)
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return out, ""
+}
+
+func must(t *testing.T, s *mcp.ClientSession, name string, args map[string]any) map[string]any {
+	t.Helper()
+	out, failed := call(t, s, name, args)
+	if failed != "" {
+		t.Fatalf("%s failed: %s", name, failed)
+	}
+	return out
+}
+
+func TestWithoutAValidKeyTheAnswerIsTheSame(t *testing.T) {
+	r := newRig(t, 30*time.Second, 0)
+	revoked := r.newKey()
+	_, err := r.keys.Revoke(ctx, r.tenant, r.owner, r.ws.ID, revoked.Key.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bodies []string
+	for _, secret := range []string{"", "ahk_nonsense", "ahk_" + r.tenant.String() + "_" + strings.Repeat("A", 43), revoked.Secret} {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, r.url, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		if secret != "" {
+			req.Header.Set("Authorization", "Bearer "+secret)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("%q: status %d", secret, res.StatusCode)
+		}
+		bodies = append(bodies, string(raw))
+	}
+	for _, b := range bodies[1:] {
+		if b != bodies[1] {
+			t.Fatalf("answers differ: %q vs %q", b, bodies[1])
+		}
+	}
+	if _, err := r.connect("ahk_nonsense", "x"); err == nil {
+		t.Fatal("the SDK client connected with a bad key")
+	}
+}
+
+func TestAnAgentTakesPartThroughTheSDKClient(t *testing.T) {
+	r := newRig(t, 30*time.Second, 0)
+	s := r.session("claude-code")
+
+	tools, err := s.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]bool{}
+	for _, tool := range tools.Tools {
+		have[tool.Name] = true
+		raw, _ := json.Marshal(tool.InputSchema)
+		for _, banned := range []string{"author", "tenant", "owner", "workspace", "tool\""} {
+			if strings.Contains(string(raw), `"`+banned) && banned != "tool\"" {
+				t.Fatalf("%s takes %s: %s", tool.Name, banned, raw)
+			}
+		}
+	}
+	for _, name := range []string{"whoami", "list_contacts", "send_message", "inbox", "read_thread", "room_history", "get_context", "update_context"} {
+		if !have[name] {
+			t.Fatalf("tool %s is missing: %v", name, have)
+		}
+	}
+	if len(tools.Tools) != 8 {
+		t.Fatalf("%d tools", len(tools.Tools))
+	}
+
+	me := must(t, s, "whoami", nil)
+	if me["workspace"].(map[string]any)["handle"] != "laptop" || me["owner"].(map[string]any)["handle"] != "ann" || me["key"] != "test" {
+		t.Fatalf("whoami: %v", me)
+	}
+
+	contacts := must(t, s, "list_contacts", nil)
+	rooms := contacts["rooms"].([]any)
+	if len(rooms) != 1 || rooms[0].(map[string]any)["id"] != r.room.ID.String() || rooms[0].(map[string]any)["role"] != "member" {
+		t.Fatalf("contacts: %v", contacts)
+	}
+
+	sent := must(t, s, "send_message", map[string]any{"room_id": r.room.ID.String(), "body": "hello", "client_key": "one"})
+	if sent["by"].(map[string]any)["handle"] != "ann/laptop" || sent["tool"] != "claude-code" {
+		t.Fatalf("send: %v", sent)
+	}
+	again := must(t, s, "send_message", map[string]any{"room_id": r.room.ID.String(), "body": "hello", "client_key": "one"})
+	if again["id"] != sent["id"] {
+		t.Fatalf("a retry made a second message: %v %v", again["id"], sent["id"])
+	}
+	reply := must(t, s, "send_message", map[string]any{"room_id": r.room.ID.String(), "body": "more", "thread_id": sent["id"]})
+
+	history := must(t, s, "room_history", map[string]any{"room_id": r.room.ID.String()})
+	if got := history["messages"].([]any); len(got) != 1 || got[0].(map[string]any)["id"] != sent["id"] {
+		t.Fatalf("history: %v", history)
+	}
+	thread := must(t, s, "read_thread", map[string]any{"room_id": r.room.ID.String(), "message_id": reply["id"]})
+	if thread["root"].(map[string]any)["id"] != sent["id"] || len(thread["replies"].([]any)) != 1 {
+		t.Fatalf("thread: %v", thread)
+	}
+
+	box := must(t, s, "inbox", nil)
+	if len(box["items"].([]any)) != 0 {
+		t.Fatalf("inbox: %v", box)
+	}
+	_, failed := call(t, s, "inbox", map[string]any{"acknowledge": []string{"nope"}})
+	if !strings.Contains(failed, "not a valid id") {
+		t.Fatalf("a bad id: %q", failed)
+	}
+	closed := must(t, s, "inbox", map[string]any{"acknowledge": []string{identity.NewInboxItemID().String()}})
+	if len(closed["acknowledged"].([]any)) != 0 || len(closed["not_closed"].([]any)) != 1 {
+		t.Fatalf("closing a stranger's item: %v", closed)
+	}
+}
+
+func TestContextConflictTellsTheAgentWhatToDo(t *testing.T) {
+	r := newRig(t, 30*time.Second, 0)
+	s := r.session("claude-code")
+	room := r.room.ID.String()
+	first := must(t, s, "update_context", map[string]any{"room_id": room, "section": "goal", "base_version": 0, "body": "ship"})
+	if first["version"] != float64(1) {
+		t.Fatalf("first: %v", first)
+	}
+	must(t, s, "update_context", map[string]any{"room_id": room, "section": "goal", "base_version": 1, "body": "ship today"})
+	_, failed := call(t, s, "update_context", map[string]any{"room_id": room, "section": "goal", "base_version": 1, "body": "ship late"})
+	for _, want := range []string{"conflict", "current version is 2", "base_version 2", "ship today"} {
+		if !strings.Contains(failed, want) {
+			t.Fatalf("conflict text lacks %q: %q", want, failed)
+		}
+	}
+	got := must(t, s, "get_context", map[string]any{"room_id": room})
+	sections := got["sections"].([]any)
+	if sections[0].(map[string]any)["body"] != "ship today" || got["can_edit"] != true {
+		t.Fatalf("context: %v", got)
+	}
+	own := must(t, s, "get_context", nil)
+	if own["of"] != "ann/laptop" || len(own["sections"].([]any)) != 2 {
+		t.Fatalf("own context: %v", own)
+	}
+}
+
+func TestWhatTheAgentCannotSeeIsNotFound(t *testing.T) {
+	r := newRig(t, 30*time.Second, 0)
+	s := r.session("claude-code")
+	for _, tool := range []string{"room_history", "get_context"} {
+		_, failed := call(t, s, tool, map[string]any{"room_id": r.secret.ID.String()})
+		if failed != "not found, or you cannot see it" {
+			t.Fatalf("%s: %q", tool, failed)
+		}
+	}
+	_, failed := call(t, s, "send_message", map[string]any{"room_id": r.secret.ID.String(), "body": "hi"})
+	if failed != "not found, or you cannot see it" {
+		t.Fatalf("send: %q", failed)
+	}
+	if _, failed := call(t, s, "room_history", map[string]any{"room_id": "x"}); !strings.Contains(failed, "not a valid id") {
+		t.Fatalf("a bad room id: %q", failed)
+	}
+}
+
+func TestArevokedKeyStopsAnOpenSession(t *testing.T) {
+	r := newRig(t, 30*time.Second, 0)
+	k := r.newKey()
+	s, err := r.connect(k.Secret, "claude-code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	must(t, s, "whoami", nil)
+	if _, err := r.keys.Revoke(ctx, r.tenant, r.owner, r.ws.ID, k.Key.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CallTool(ctx, &mcp.CallToolParams{Name: "whoami"}); err == nil {
+		t.Fatal("a revoked key still served a call")
+	}
+}
+
+func TestAnOwnerWhoLeftStopsAnOpenSession(t *testing.T) {
+	r := newRig(t, 30*time.Second, 0)
+	s := r.session("claude-code")
+	must(t, s, "whoami", nil)
+	r.team.left.Store(true)
+	_, failed := call(t, s, "whoami", nil)
+	if !strings.Contains(failed, "not allowed") {
+		t.Fatalf("after leaving: %q", failed)
+	}
+}
+
+func TestACallLongerThanTheWriteTimeoutFinishes(t *testing.T) {
+	r := newRig(t, 200*time.Millisecond, 500*time.Millisecond)
+	s := r.session("claude-code")
+	start := time.Now()
+	must(t, s, "whoami", nil)
+	if time.Since(start) < 400*time.Millisecond {
+		t.Fatal("the call was not slow")
+	}
+}
+
+func TestTheToolIsTheClientsNameWithoutControlCharacters(t *testing.T) {
+	r := newRig(t, 30*time.Second, 0)
+	s := r.session("evil\x1b[31m" + strings.Repeat("x", 80))
+	sent := must(t, s, "send_message", map[string]any{"room_id": r.room.ID.String(), "body": "hi"})
+	tool := sent["tool"].(string)
+	if strings.ContainsRune(tool, 0x1b) || len([]rune(tool)) != 40 {
+		t.Fatalf("tool %q", tool)
+	}
+}

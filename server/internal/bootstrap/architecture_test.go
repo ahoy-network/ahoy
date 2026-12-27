@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -537,6 +538,58 @@ func lockViolations(files []goFile) []string {
 	return out
 }
 
+// agentInputPrefix is where the inputs of the tools an agent calls are declared.
+const agentInputPrefix = "gateway/adapters/gatewaymcp/"
+
+// whoFields are the names that say who acts. A tool takes none of them: the
+// agent is whoever the key speaks for.
+var whoFields = map[string]bool{
+	"author": true, "by": true, "actor": true, "participant": true, "tool": true,
+	"tenant": true, "tenant_id": true, "owner": true, "owner_id": true,
+	"user": true, "user_id": true, "workspace": true, "workspace_id": true,
+}
+
+// agentInputViolations: no struct called ...Input in the MCP adapter declares
+// a field that says who acts, by its name or its JSON name.
+func agentInputViolations(files []goFile) []string {
+	var out []string
+	for _, f := range files {
+		if !strings.HasPrefix(f.rel, agentInputPrefix) {
+			continue
+		}
+		ast.Inspect(f.file, func(n ast.Node) bool {
+			spec, ok := n.(*ast.TypeSpec)
+			if !ok || !strings.HasSuffix(spec.Name.Name, "Input") {
+				return true
+			}
+			st, ok := spec.Type.(*ast.StructType)
+			if !ok {
+				return true
+			}
+			for _, field := range st.Fields.List {
+				names := []string{}
+				for _, id := range field.Names {
+					names = append(names, strings.ToLower(id.Name))
+				}
+				if field.Tag != nil {
+					tag, _ := strconv.Unquote(field.Tag.Value)
+					if name, _, _ := strings.Cut(reflect.StructTag(tag).Get("json"), ","); name != "" {
+						names = append(names, strings.ToLower(name))
+					}
+				}
+				for _, name := range names {
+					if whoFields[name] {
+						out = append(out, f.fset.Position(field.Pos()).String()+": tool input "+spec.Name.Name+" declares "+name+"; the agent is who the key says")
+					}
+				}
+			}
+			return true
+		})
+	}
+	sort.Strings(out)
+	return out
+}
+
 func report(t *testing.T, violations []string) {
 	t.Helper()
 	for _, v := range violations {
@@ -553,6 +606,7 @@ func TestRepositoriesJoinTheTransaction(t *testing.T) {
 }
 func TestRepositoriesAreTenantScoped(t *testing.T) { report(t, tenantViolations(sources(t, false))) }
 func TestChangesTakeTheLock(t *testing.T)          { report(t, lockViolations(sources(t, false))) }
+func TestToolsTakeNoAuthor(t *testing.T)           { report(t, agentInputViolations(sources(t, false))) }
 func TestServicesExportNoConstants(t *testing.T) {
 	report(t, serviceConstViolations(sources(t, false)))
 }
@@ -726,4 +780,23 @@ func find(errs []*Error) *Error { f := func() error { return nil }; _ = f; retur
 		"errx/bad.go": `package errx; func Wrapf(err error) *Error { if err == nil { return nil }; return &Error{} }`,
 	})
 	expectViolations(t, typedNilViolations(files), "errx/bad.go: Wrapf returns nil as *Error")
+}
+
+func TestAgentInputRuleCatchesViolations(t *testing.T) {
+	files := parseFixtures(t, map[string]string{
+		"gateway/adapters/gatewaymcp/ok.go": `package gatewaymcp
+type sendInput struct { RoomID string ` + "`json:\"room_id\"`" + `; Body string }
+type sendOutput struct { Author string; Tenant string }`,
+		"gateway/adapters/gatewaymcp/bad.go": `package gatewaymcp
+type whoInput struct { Author string }
+type tenantInput struct { T string ` + "`json:\"tenant_id,omitempty\"`" + ` }
+type toolInput struct { Name string ` + "`json:\"tool\"`" + ` }`,
+		"widget/w.go": `package widget
+type makeInput struct { Owner string }`,
+	})
+	expectViolations(t, agentInputViolations(files),
+		"gateway/adapters/gatewaymcp/bad.go: tool input whoInput declares author",
+		"gateway/adapters/gatewaymcp/bad.go: tool input tenantInput declares tenant_id",
+		"gateway/adapters/gatewaymcp/bad.go: tool input toolInput declares tool",
+	)
 }

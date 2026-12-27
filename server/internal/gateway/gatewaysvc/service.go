@@ -1,0 +1,290 @@
+// Package gatewaysvc implements gateway.Commands and gateway.Queries.
+package gatewaysvc
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/gateway"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/inbox"
+	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/permission"
+	"github.com/ahoy-network/ahoy/server/internal/person"
+	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/team"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
+)
+
+// Deps are the ports of the other domains the gateway speaks through.
+type Deps struct {
+	Team          team.Queries
+	Workspaces    workspace.Queries
+	People        person.Queries
+	Rooms         room.Queries
+	Messages      message.Queries
+	Posting       message.Commands
+	Inbox         inbox.AgentQueries
+	InboxCommands inbox.AgentCommands
+	Contexts      contextdoc.Queries
+	Writing       contextdoc.Commands
+}
+
+// Service orchestrates what an agent does.
+type Service struct {
+	team          team.Queries
+	workspaces    workspace.Queries
+	people        person.Queries
+	rooms         room.Queries
+	messages      message.Queries
+	posting       message.Commands
+	inbox         inbox.AgentQueries
+	inboxCommands inbox.AgentCommands
+	contexts      contextdoc.Queries
+	writing       contextdoc.Commands
+}
+
+var (
+	_ gateway.Commands = (*Service)(nil)
+	_ gateway.Queries  = (*Service)(nil)
+)
+
+// New builds the service.
+func New(d Deps) *Service {
+	return &Service{
+		team: d.Team, workspaces: d.Workspaces, people: d.People, rooms: d.Rooms, messages: d.Messages,
+		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, contexts: d.Contexts, writing: d.Writing,
+	}
+}
+
+// standing returns the owner's place in the team now, or refuses the call:
+// not knowing is not the same as not being in the team, and neither lets the
+// agent through.
+func (s *Service) standing(ctx context.Context, a gateway.Agent) (team.Standing, error) {
+	st, err := s.team.Standing(ctx, a.Tenant, a.Owner)
+	if err != nil {
+		refused := errx.External("the permissions of this agent's owner cannot be checked right now; try again later")
+		refused.Err = err
+		return team.Standing{}, refused
+	}
+	return st, nil
+}
+
+// require refuses unless the owner is in the team now and holds p.
+func (s *Service) require(ctx context.Context, a gateway.Agent, p permission.Permission) error {
+	st, err := s.standing(ctx, a)
+	if err != nil {
+		return err
+	}
+	if !st.Has(p) {
+		return errx.Forbidden("the owner of this agent is not allowed to do this now")
+	}
+	return nil
+}
+
+// Whoami returns the agent's workspace, its owner and what the owner may do now.
+func (s *Service) Whoami(ctx context.Context, a gateway.Agent) (gateway.Identity, error) {
+	st, err := s.standing(ctx, a)
+	if err != nil {
+		return gateway.Identity{}, err
+	}
+	if !st.Has(permission.WorkspaceRead) {
+		return gateway.Identity{}, errx.Forbidden("the owner of this agent is not allowed to do this now")
+	}
+	w, err := s.workspace(ctx, a)
+	if err != nil {
+		return gateway.Identity{}, err
+	}
+	owner, err := s.people.Get(ctx, a.Tenant, a.Owner)
+	if err != nil {
+		return gateway.Identity{}, err
+	}
+	return gateway.Identity{Workspace: w, Owner: owner, Key: a.KeyName, Permissions: st.Permissions}, nil
+}
+
+func (s *Service) workspace(ctx context.Context, a gateway.Agent) (workspace.Workspace, error) {
+	found, err := s.workspaces.GetMany(ctx, a.Tenant, []identity.WorkspaceID{a.Workspace})
+	if err != nil {
+		return workspace.Workspace{}, err
+	}
+	if len(found) == 0 || found[0].Owner != a.Owner {
+		return workspace.Workspace{}, errx.NotFound("workspace not found")
+	}
+	return found[0], nil
+}
+
+// Contacts returns the team and the rooms the agent is in.
+func (s *Service) Contacts(ctx context.Context, a gateway.Agent, page query.Pagination) (gateway.Contacts, error) {
+	if err := s.require(ctx, a, permission.RoomRead); err != nil {
+		return gateway.Contacts{}, err
+	}
+	people, err := s.people.List(ctx, a.Tenant, page)
+	if err != nil {
+		return gateway.Contacts{}, err
+	}
+	joined, err := s.rooms.JoinedAgent(ctx, a.Tenant, a.Owner, a.Workspace)
+	if err != nil {
+		return gateway.Contacts{}, err
+	}
+	ids := make([]identity.RoomID, len(joined))
+	for i, m := range joined {
+		ids[i] = m.Room
+	}
+	rooms, err := s.rooms.GetMany(ctx, a.Tenant, ids)
+	if err != nil {
+		return gateway.Contacts{}, err
+	}
+	byID := map[identity.RoomID]room.Room{}
+	for _, r := range rooms {
+		byID[r.ID] = r
+	}
+	out := gateway.Contacts{People: people, Places: []gateway.Place{}}
+	for _, m := range joined {
+		r, ok := byID[m.Room]
+		if !ok {
+			continue
+		}
+		place := gateway.Place{Room: r, Role: m.EffectiveRole()}
+		if r.Kind == room.KindDM {
+			if place.With, err = s.others(ctx, a, r.ID); err != nil {
+				return gateway.Contacts{}, err
+			}
+		}
+		out.Places = append(out.Places, place)
+	}
+	slices.SortFunc(out.Places, func(x, y gateway.Place) int {
+		return cmp.Or(-strings.Compare(string(x.Room.Kind), string(y.Room.Kind)), strings.Compare(x.Room.Slug, y.Room.Slug))
+	})
+	return out, nil
+}
+
+func (s *Service) others(ctx context.Context, a gateway.Agent, in identity.RoomID) ([]room.Profile, error) {
+	all, err := s.rooms.Everyone(ctx, a.Tenant, in)
+	if err != nil {
+		return nil, err
+	}
+	me := a.Participant()
+	return slices.DeleteFunc(all, func(p room.Profile) bool { return p.Participant() == me }), nil
+}
+
+// Send posts as the agent.
+func (s *Service) Send(ctx context.Context, a gateway.Agent, input gateway.Send) (message.View, error) {
+	if err := s.require(ctx, a, permission.MessageSend); err != nil {
+		return message.View{}, err
+	}
+	return s.posting.Post(ctx, a.Tenant, a.Participant(), input.Room, message.Post{
+		Body: input.Body, Thread: input.Thread, ClientKey: input.ClientKey, Tool: a.Tool,
+	})
+}
+
+// Inbox returns what was sent to the agent.
+func (s *Service) Inbox(ctx context.Context, a gateway.Agent, state inbox.State, page query.Pagination) (query.Paginated[inbox.View], error) {
+	if err := s.require(ctx, a, permission.WorkspaceRead); err != nil {
+		return query.Paginated[inbox.View]{}, err
+	}
+	if state == "" {
+		state = inbox.StatePending
+	}
+	return s.inbox.ListForAgent(ctx, a.Tenant, a.Owner, a.Workspace, state, page)
+}
+
+// Acknowledge closes inbox items, reporting the ones it could not.
+func (s *Service) Acknowledge(ctx context.Context, a gateway.Agent, items []identity.InboxItemID) (gateway.Closed, error) {
+	if err := s.require(ctx, a, permission.WorkspaceWrite); err != nil {
+		return gateway.Closed{}, err
+	}
+	out := gateway.Closed{Done: []identity.InboxItemID{}, Failed: []gateway.Failure{}}
+	for _, id := range items {
+		_, err := s.inboxCommands.Acknowledge(ctx, a.Tenant, a.Owner, a.Workspace, id)
+		var e *errx.Error
+		switch {
+		case err == nil:
+			out.Done = append(out.Done, id)
+		case errx.As(err, &e) && (e.Type == errx.TypeNotFound || e.Type == errx.TypeConflict):
+			out.Failed = append(out.Failed, gateway.Failure{Item: id, Reason: e.Message})
+		default:
+			return out, err
+		}
+	}
+	return out, nil
+}
+
+// History returns the messages of a room.
+func (s *Service) History(ctx context.Context, a gateway.Agent, in identity.RoomID, r gateway.Range) (message.Page, error) {
+	if err := s.require(ctx, a, permission.RoomRead); err != nil {
+		return message.Page{}, err
+	}
+	return s.messages.List(ctx, a.Tenant, a.Participant(), in, message.Range{Before: r.Before, Limit: r.Limit})
+}
+
+// Thread returns a message with its replies; for a reply, the thread it is in.
+func (s *Service) Thread(ctx context.Context, a gateway.Agent, in identity.RoomID, id identity.MessageID, r gateway.Range) (gateway.Thread, error) {
+	if err := s.require(ctx, a, permission.RoomRead); err != nil {
+		return gateway.Thread{}, err
+	}
+	root, err := s.messages.Get(ctx, a.Tenant, a.Participant(), in, id)
+	if err != nil {
+		return gateway.Thread{}, err
+	}
+	if !root.Thread.IsZero() {
+		if root, err = s.messages.Get(ctx, a.Tenant, a.Participant(), in, root.Thread); err != nil {
+			return gateway.Thread{}, err
+		}
+	}
+	replies, err := s.messages.List(ctx, a.Tenant, a.Participant(), in, message.Range{Thread: root.ID, Before: r.Before, Limit: r.Limit})
+	if err != nil {
+		return gateway.Thread{}, err
+	}
+	return gateway.Thread{Root: root, Replies: replies}, nil
+}
+
+func (s *Service) doc(a gateway.Agent, in identity.RoomID) contextdoc.Doc {
+	if in.IsZero() {
+		return contextdoc.OfWorkspace(a.Tenant, a.Workspace)
+	}
+	return contextdoc.OfRoom(a.Tenant, in)
+}
+
+// Context returns the document of a room or of the agent's workspace.
+func (s *Service) Context(ctx context.Context, a gateway.Agent, in identity.RoomID) (contextdoc.Document, error) {
+	need := permission.RoomRead
+	if in.IsZero() {
+		need = permission.WorkspaceRead
+	}
+	if err := s.require(ctx, a, need); err != nil {
+		return contextdoc.Document{}, err
+	}
+	return s.contexts.Get(ctx, s.doc(a, in), a.Participant())
+}
+
+// UpdateContext writes a section. When it moved on, the Conflict carries what
+// is there now so the agent can merge and send again.
+func (s *Service) UpdateContext(ctx context.Context, a gateway.Agent, input gateway.Write) (contextdoc.View, error) {
+	if err := s.require(ctx, a, permission.ContextWrite); err != nil {
+		return contextdoc.View{}, err
+	}
+	doc, who := s.doc(a, input.Room), a.Participant()
+	saved, err := s.writing.Save(ctx, doc, who, input.Section, contextdoc.Save{Base: input.Base, Body: input.Body, Tool: a.Tool})
+	var e *errx.Error
+	if err == nil || !errx.As(err, &e) || e.Type != errx.TypeConflict {
+		return saved, err
+	}
+	current, readErr := s.contexts.Get(ctx, doc, who)
+	if readErr != nil {
+		return contextdoc.View{}, err
+	}
+	for _, v := range current.Sections {
+		if v.Section == input.Section {
+			return contextdoc.View{}, e.
+				WithDetail("current_version", v.Number).
+				WithDetail("current_body", v.Body).
+				WithDetail("current_by", v.By.Handle)
+		}
+	}
+	return contextdoc.View{}, err
+}

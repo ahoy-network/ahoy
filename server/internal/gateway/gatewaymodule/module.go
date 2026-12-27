@@ -1,0 +1,53 @@
+// Package gatewaymodule assembles the gateway domain.
+package gatewaymodule
+
+import (
+	"log/slog"
+
+	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
+	"github.com/ahoy-network/ahoy/server/internal/gateway"
+	"github.com/ahoy-network/ahoy/server/internal/gateway/adapters/gatewaymcp"
+	"github.com/ahoy-network/ahoy/server/internal/gateway/gatewaysvc"
+	"github.com/ahoy-network/ahoy/server/internal/inbox"
+	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/person"
+	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/team"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
+	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
+)
+
+// Deps are the ports of the domains the gateway speaks through.
+type Deps struct {
+	Team          team.Queries
+	Keys          workspacekey.Commands
+	Workspaces    workspace.Queries
+	People        person.Queries
+	Rooms         room.Queries
+	Messages      message.Queries
+	Posting       message.Commands
+	Inbox         inbox.AgentQueries
+	InboxCommands inbox.AgentCommands
+	Contexts      contextdoc.Queries
+	Writing       contextdoc.Commands
+	Log           *slog.Logger
+}
+
+// Module is the assembled domain.
+type Module struct {
+	Commands gateway.Commands
+	Queries  gateway.Queries
+	MCP      *gatewaymcp.Handler
+}
+
+// New wires the module.
+func New(d Deps) Module {
+	svc := gatewaysvc.New(gatewaysvc.Deps{
+		Team: d.Team, Workspaces: d.Workspaces, People: d.People, Rooms: d.Rooms, Messages: d.Messages, Posting: d.Posting,
+		Inbox: d.Inbox, InboxCommands: d.InboxCommands, Contexts: d.Contexts, Writing: d.Writing,
+	})
+	return Module{
+		Commands: svc, Queries: svc,
+		MCP: gatewaymcp.New(gatewaymcp.Deps{Keys: d.Keys, Commands: svc, Queries: svc, Log: d.Log}),
+	}
+}

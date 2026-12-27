@@ -23,6 +23,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/event/eventpg"
+	"github.com/ahoy-network/ahoy/server/internal/gateway/gatewaymodule"
 	"github.com/ahoy-network/ahoy/server/internal/iam"
 	"github.com/ahoy-network/ahoy/server/internal/iam/adapters/iamkitprov"
 	"github.com/ahoy-network/ahoy/server/internal/iam/iammodule"
@@ -312,12 +313,17 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries, Workspaces: wsMod.Queries,
 	})
 	keyMod := workspacekeymodule.New(workspacekeymodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries})
+	gatewayMod := gatewaymodule.New(gatewaymodule.Deps{
+		Team: directory, Keys: keyMod.Commands, Workspaces: wsMod.Queries, People: personMod.Queries, Rooms: roomMod.Queries,
+		Messages: messageMod.Queries, Posting: messageMod.Commands, Inbox: inboxMod.Agent.Queries, InboxCommands: inboxMod.Agent.Commands,
+		Contexts: contextMod.Queries, Writing: contextMod.Commands, Log: log,
+	})
 	liveMod := livemodule.New(livemodule.Deps{Pool: pool, Rooms: roomMod.Queries, Log: log})
 	auditMod := auditmodule.New(auditmodule.Deps{Pool: pool})
 	subscribe(bus, personMod.Commands, auditMod.Commands, roomMod.Commands, inboxMod.Commands, liveMod.Commands)
 
 	app := server.New(server.Deps{
-		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version,
+		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version, Agents: gatewayMod.MCP.Handle(),
 		Domains: []server.Registrar{wsMod.HTTP, personMod.HTTP, roomMod.HTTP, messageMod.HTTP, inboxMod.HTTP, contextMod.HTTP, keyMod.HTTP, liveMod.HTTP},
 		Public:  []server.PublicRegistrar{teamhttp.New(directory)},
 	})
