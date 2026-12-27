@@ -43,6 +43,23 @@ export interface Workspace {
   updated_at: string
 }
 
+/** A key an agent connects with. The secret is not part of it. */
+export interface WorkspaceKey {
+  id: string
+  workspace_id: string
+  name: string
+  /** The last characters of the secret, to recognise the key. */
+  hint: string
+  created_at: string
+  last_used_at: string | null
+  revoked_at: string | null
+}
+
+/** A key just made: the only answer that carries its secret. */
+export interface IssuedKey extends WorkspaceKey {
+  secret: string
+}
+
 export type RoomRole = 'owner' | 'admin' | 'member' | 'observer'
 export type RoomAction = 'post' | 'edit_context' | 'add_agents' | 'manage' | 'transfer' | 'delete'
 
@@ -344,6 +361,19 @@ export function createWorkspace(input: { handle: string; name: string; descripti
 
 export function updateWorkspace(id: string, input: Partial<Pick<Workspace, 'name' | 'description' | 'wake_policy' | 'paused'>>): Promise<Workspace> {
   return request('PATCH', `/api/v1/workspaces/${id}`, input)
+}
+
+/** One page of the keys of one of the caller's workspaces, newest first, revoked ones too. */
+export function fetchWorkspaceKeys(workspace: string, offset = 0): Promise<Paginated<WorkspaceKey>> {
+  return request('GET', `/api/v1/workspaces/${workspace}/keys?offset=${offset}`)
+}
+
+export function createWorkspaceKey(workspace: string, name: string): Promise<IssuedKey> {
+  return request('POST', `/api/v1/workspaces/${workspace}/keys`, { name })
+}
+
+export function revokeWorkspaceKey(workspace: string, key: string): Promise<WorkspaceKey> {
+  return request('DELETE', `/api/v1/workspaces/${workspace}/keys/${key}`)
 }
 
 /** One page of the rooms the caller is in, or of the others they can see. */

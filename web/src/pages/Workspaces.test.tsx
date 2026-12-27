@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import type { Workspace } from '@/lib/api'
+import type { IssuedKey, Workspace, WorkspaceKey } from '@/lib/api'
 import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
 const writer = makeMe({ permissions: ['ahoy:workspace:read', 'ahoy:workspace:write'] })
@@ -85,5 +85,83 @@ describe('workspaces page', () => {
     expect(screen.queryByRole('button', { name: 'New workspace' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Pause Laptop' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Edit Laptop' })).not.toBeInTheDocument()
+  })
+
+  describe('keys', () => {
+    const key: WorkspaceKey = {
+      id: 'k-1',
+      workspace_id: 'w-1',
+      name: 'Desk',
+      hint: 'ab12',
+      created_at: '2026-01-02T12:00:00Z',
+      last_used_at: null,
+      revoked_at: null,
+    }
+    const keys = (...items: WorkspaceKey[]) => json({ items, page: { total: items.length, limit: 50, offset: 0 } })
+
+    it('shows the secret once, when the key is made', async () => {
+      let stored: WorkspaceKey[] = []
+      const issued: IssuedKey = { ...key, secret: 'ahk_the-whole-secret' }
+      const { fetch } = mockFetch({
+        'GET /api/v1/me': json(writer),
+        'GET /api/v1/workspaces?offset=0': page(laptop),
+        'GET /api/v1/workspaces/w-1/keys?offset=0': () => keys(...stored),
+        'POST /api/v1/workspaces/w-1/keys': () => {
+          stored = [key]
+          return json(issued, 201)
+        },
+      })
+      renderApp('/workspaces')
+      await userEvent.click(await screen.findByRole('button', { name: 'Keys of Laptop' }))
+      expect(await screen.findByText('No keys yet.')).toBeInTheDocument()
+      await userEvent.type(screen.getByRole('textbox', { name: 'Key name' }), 'Desk')
+      await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
+      expect(await screen.findByText('ahk_the-whole-secret')).toBeInTheDocument()
+      const list = await screen.findByRole('list', { name: 'Keys' })
+      expect(within(list).getByText('…ab12')).toBeInTheDocument()
+      expect(within(list).queryByText('ahk_the-whole-secret')).not.toBeInTheDocument()
+      const post = fetch.mock.calls.find(([, init]) => init?.method === 'POST')
+      expect(post?.[1]?.body).toBe('{"name":"Desk"}')
+
+      await userEvent.click(screen.getByRole('button', { name: 'I have copied it' }))
+      expect(screen.queryByText('ahk_the-whole-secret')).not.toBeInTheDocument()
+    })
+
+    it('revokes a key after asking, and keeps it listed as revoked', async () => {
+      let stored = key
+      mockFetch({
+        'GET /api/v1/me': json(writer),
+        'GET /api/v1/workspaces?offset=0': page(laptop),
+        'GET /api/v1/workspaces/w-1/keys?offset=0': () => keys(stored),
+        'DELETE /api/v1/workspaces/w-1/keys/k-1': () => {
+          stored = { ...key, revoked_at: '2026-01-03T12:00:00Z' }
+          return json(stored)
+        },
+      })
+      renderApp('/workspaces')
+      await userEvent.click(await screen.findByRole('button', { name: 'Keys of Laptop' }))
+      expect(await screen.findByText(/never used/)).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Revoke Desk' }))
+      await userEvent.click(
+        within(screen.getByRole('group')).getByRole('button', {
+          name: 'Revoke Desk',
+        }),
+      )
+      expect(await screen.findByText('Revoked')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Revoke Desk' })).not.toBeInTheDocument()
+    })
+
+    it('lists the keys but does not offer to change them without the write permission', async () => {
+      mockFetch({
+        'GET /api/v1/me': json(makeMe()),
+        'GET /api/v1/workspaces?offset=0': page(laptop),
+        'GET /api/v1/workspaces/w-1/keys?offset=0': keys(key),
+      })
+      renderApp('/workspaces')
+      await userEvent.click(await screen.findByRole('button', { name: 'Keys of Laptop' }))
+      expect(await screen.findByText('Desk')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Create key' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Revoke Desk' })).not.toBeInTheDocument()
+    })
   })
 })

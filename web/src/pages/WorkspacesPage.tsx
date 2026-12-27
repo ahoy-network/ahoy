@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
+import { WorkspaceKeys } from '@/components/WorkspaceKeys'
 import { createWorkspace, fetchWorkspaces, updateWorkspace, type WakePolicy, type Workspace } from '@/lib/api'
 import { usePaged } from '@/lib/paged'
 import { Permission } from '@/lib/permissions'
@@ -64,6 +65,7 @@ function Entry({ workspace: w, canWrite, onEdit }: { workspace: Workspace; canWr
     onSuccess: () => client.invalidateQueries({ queryKey: ['workspaces'] }),
   })
   const verb = w.paused ? 'Resume' : 'Pause'
+  const [keys, showKeys] = useState(false)
 
   return (
     <>
@@ -83,6 +85,15 @@ function Entry({ workspace: w, canWrite, onEdit }: { workspace: Workspace; canWr
             Context
           </Link>
         </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={`Keys of ${w.name}`}
+          aria-expanded={keys}
+          onClick={() => showKeys(!keys)}
+        >
+          Keys
+        </Button>
         {canWrite && (
           <>
             <Button
@@ -100,6 +111,7 @@ function Entry({ workspace: w, canWrite, onEdit }: { workspace: Workspace; canWr
           </>
         )}
       </div>
+      {keys && <WorkspaceKeys workspace={w} canWrite={canWrite} />}
     </>
   )
 }
