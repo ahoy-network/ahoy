@@ -52,6 +52,11 @@ type IAM struct {
 	ManagementKeyFile string // JSON file with {"management_key": "..."}; wins over ManagementKey
 	AutoProvision     bool   // run the idempotent bootstrap at startup
 
+	// ServiceAccountSecret (or its file, which wins) is the account the server
+	// acts with. When neither is set, bootstrap creates one.
+	ServiceAccountSecret     string
+	ServiceAccountSecretFile string
+
 	ProjectName      string
 	EnvironmentName  string
 	OrganizationName string
@@ -143,6 +148,9 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		ResourceID:        get("AHOY_IAMKIT_RESOURCE_ID", ""),
 		ClientID:          get("AHOY_IAMKIT_CLIENT_ID", ""),
 		Audience:          get("AHOY_IAMKIT_AUDIENCE", "ahoy-api"),
+
+		ServiceAccountSecret:     get("AHOY_IAMKIT_SERVICE_ACCOUNT_SECRET", ""),
+		ServiceAccountSecretFile: get("AHOY_IAMKIT_SERVICE_ACCOUNT_SECRET_FILE", ""),
 	}
 	c.IAM.Issuer = strings.TrimRight(get("AHOY_IAMKIT_ISSUER", c.IAM.PublicURL), "/")
 	if problems != nil {
@@ -180,12 +188,22 @@ func (c Config) ValidateServer() error {
 // ValidateDatabase checks what `migrate` needs.
 func (c Config) ValidateDatabase() error { return joinProblems(c.problemsDatabase()) }
 
-// ValidateProvision checks what `bootstrap` needs.
+// ValidateProvision checks what `bootstrap` needs. The session secret seals the
+// service account's, so without it an account created earlier would be lost.
 func (c Config) ValidateProvision() error {
 	if c.IAM.ManagementKey == "" && c.IAM.ManagementKeyFile == "" {
 		return errx.Validation("invalid configuration: AHOY_IAMKIT_MANAGEMENT_KEY or AHOY_IAMKIT_MANAGEMENT_KEY_FILE is required")
 	}
+	if !c.HasServiceAccount() && len(c.SessionSecret) < secretbox.MinSecretLen {
+		return errx.Validation("invalid configuration: AHOY_SESSION_SECRET, the same one the server uses, or AHOY_IAMKIT_SERVICE_ACCOUNT_SECRET is required")
+	}
 	return nil
+}
+
+// HasServiceAccount reports whether the configuration brings the account the
+// server acts with.
+func (c Config) HasServiceAccount() bool {
+	return c.IAM.ServiceAccountSecret != "" || c.IAM.ServiceAccountSecretFile != ""
 }
 
 func (c Config) problemsDatabase() []string {

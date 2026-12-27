@@ -35,9 +35,11 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/config"
 	"github.com/ahoy-network/ahoy/server/internal/database"
 	"github.com/ahoy-network/ahoy/server/internal/iam"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
@@ -329,6 +331,7 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 		t.Fatalf("incomplete result: %+v", first)
 	}
 	assertCatalog(t, iamURL, mgmtKey, first)
+	assertServiceAccount(t, cfg, pool, first)
 
 	// ── Full app, browser login ────────────────────────────────────────
 	app, err := bootstrap.New(ctx, cfg, log)
@@ -550,6 +553,52 @@ func eventually(t *testing.T, what string, ok func() bool) {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)
 		}
+	}
+}
+
+// assertServiceAccount checks that the account bootstrap creates can read the
+// team, and that losing its secret replaces it and ends the old one.
+func assertServiceAccount(t *testing.T, cfg config.Config, pool *pgxpool.Pool, r iam.Result) {
+	t.Helper()
+	ctx, log := context.Background(), slog.New(slog.NewTextHandler(io.Discard, nil))
+	if r.ServiceAccount.ID == "" || r.ServiceAccount.Secret == "" {
+		t.Fatalf("no service account: %+v", r)
+	}
+	tenant, err := bootstrap.Tenant(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := identity.ParseUserID(r.OwnerUserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads := func(r iam.Result) {
+		t.Helper()
+		dir, err := bootstrap.Team(cfg, r, tenant.ID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := dir.Standing(ctx, tenant.ID, owner); err != nil || !got.Active || len(got.Permissions) != len(permission.All()) {
+			t.Fatalf("the owner's place in the team: %+v %v", got, err)
+		}
+		if got, err := dir.Standing(ctx, tenant.ID, identity.NewUserID()); err != nil || got.Active {
+			t.Fatalf("a stranger's place in the team: %+v %v", got, err)
+		}
+	}
+	reads(r)
+
+	other := cfg
+	other.SessionSecret = strings.Repeat("n", 40)
+	replaced, err := bootstrap.Provision(ctx, other, pool, log)
+	if err != nil {
+		t.Fatalf("provision with another session secret: %v", err)
+	}
+	if replaced.ServiceAccount.ID == r.ServiceAccount.ID {
+		t.Fatal("an account whose secret is lost should be replaced")
+	}
+	reads(replaced)
+	if _, err := authclient.New(cfg.IAM.URL).MachineToken(ctx, r.ServiceAccount.Secret); err == nil {
+		t.Fatal("the replaced account still signs in")
 	}
 }
 

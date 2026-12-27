@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"sort"
+	"time"
 
 	"github.com/Abraxas-365/iamkit/sdk/apierror"
 	"github.com/Abraxas-365/iamkit/sdk/iamclient"
@@ -28,9 +29,15 @@ func New(url, managementKey string, opts ...iamclient.Option) *Provisioner {
 	return &Provisioner{client: iamclient.New(url, managementKey, opts...)}
 }
 
-func conflict(err error) bool {
+func conflict(err error) bool { return status(err) == http.StatusConflict }
+func notFound(err error) bool { return status(err) == http.StatusNotFound }
+
+func status(err error) int {
 	var ae *apierror.Error
-	return errors.As(err, &ae) && ae.HTTPStatus == http.StatusConflict
+	if errors.As(err, &ae) {
+		return ae.HTTPStatus
+	}
+	return 0
 }
 
 func step(err error, what string) error {
@@ -41,7 +48,7 @@ func step(err error, what string) error {
 }
 
 // Ensure converges iamkit to spec and returns the identifiers.
-func (p *Provisioner) Ensure(ctx context.Context, spec iam.Spec) (iam.Result, error) {
+func (p *Provisioner) Ensure(ctx context.Context, spec iam.Spec, stored iam.Result) (iam.Result, error) {
 	var res iam.Result
 	var err error
 
@@ -77,7 +84,62 @@ func (p *Provisioner) Ensure(ctx context.Context, spec iam.Spec) (iam.Result, er
 			return res, err
 		}
 	}
+	// Last: its secret is returned once, so no later step may fail.
+	res.ServiceAccount = stored.ServiceAccount
+	if spec.ServiceAccount != nil {
+		if res.ServiceAccount, err = serviceAccount(ctx, env, *spec.ServiceAccount, stored.ServiceAccount); err != nil {
+			return res, err
+		}
+	}
 	return res, nil
+}
+
+// RevokeServiceAccount ends an account; one already revoked is a no-op.
+func (p *Provisioner) RevokeServiceAccount(ctx context.Context, environment, id string) error {
+	return step(p.client.Environment(environment).RevokeServiceAccount(ctx, id), "revoke service account")
+}
+
+// iamPrefix is the prefix of the resource that stands for iamkit's own API.
+const iamPrefix = "iam"
+
+// serviceAccount returns the stored account while it still serves, or a new
+// one. It belongs to an application of its own, so that the one people sign in
+// to is never bound to iamkit's API.
+func serviceAccount(ctx context.Context, env iamclient.Environment, spec iam.ServiceAccountSpec, stored iam.ServiceAccount) (iam.ServiceAccount, error) {
+	if stored.ID != "" && stored.Secret != "" {
+		have, err := env.ServiceAccount(ctx, stored.ID)
+		if err != nil && !notFound(err) {
+			return iam.ServiceAccount{}, step(err, "read service account")
+		}
+		live := have.RevokedAt == nil && have.ExpiresAt != nil && have.ExpiresAt.After(time.Now())
+		if err == nil && live && sameSet(have.Permissions, spec.Permissions) {
+			return stored, nil
+		}
+	}
+	list, err := env.Resources(ctx)
+	if err != nil {
+		return iam.ServiceAccount{}, step(err, "list resources")
+	}
+	resource := ""
+	for _, r := range list {
+		if r.Prefix == iamPrefix {
+			resource = r.ID
+		}
+	}
+	if resource == "" {
+		return iam.ServiceAccount{}, errx.External("iamkit: the environment has no IAM resource")
+	}
+	app, err := application(ctx, env, iam.Spec{Application: spec.Name, RedirectURIs: []string{}})
+	if err != nil {
+		return iam.ServiceAccount{}, err
+	}
+	if err := env.BindResource(ctx, app, resource); err != nil && !conflict(err) {
+		return iam.ServiceAccount{}, step(err, "bind the server's application to the IAM resource")
+	}
+	key, err := env.CreateServiceAccount(ctx, iamclient.ServiceAccount{
+		Name: spec.Name, ApplicationID: app, ResourceID: resource, Permissions: spec.Permissions, ExpiresIn: "never",
+	})
+	return iam.ServiceAccount{ID: key.ID, Secret: key.Secret}, step(err, "create service account")
 }
 
 func (p *Provisioner) project(ctx context.Context, name string) (string, error) {

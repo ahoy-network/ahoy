@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -116,8 +117,20 @@ func TestSubsetValidators(t *testing.T) {
 	}
 	m := map[string]string{"AHOY_DATABASE_URL": "postgres://x", "AHOY_IAMKIT_MANAGEMENT_KEY_FILE": "/run/key.json"}
 	c, _ = config.FromLookup(lookup(m))
-	if c.ValidateDatabase() != nil || c.ValidateProvision() != nil {
-		t.Fatal("subsets should pass")
+	if err := c.ValidateProvision(); err == nil || !strings.Contains(err.Error(), "AHOY_SESSION_SECRET") {
+		t.Fatalf("a key to seal the service account with is required: %v", err)
+	}
+	for k, v := range map[string]string{
+		"AHOY_SESSION_SECRET":                     strings.Repeat("s", 32),
+		"AHOY_IAMKIT_SERVICE_ACCOUNT_SECRET":      "ik_svc_x",
+		"AHOY_IAMKIT_SERVICE_ACCOUNT_SECRET_FILE": "/run/svc",
+	} {
+		with := maps.Clone(m)
+		with[k] = v
+		c, _ = config.FromLookup(lookup(with))
+		if c.ValidateDatabase() != nil || c.ValidateProvision() != nil {
+			t.Errorf("subsets should pass with %s", k)
+		}
 	}
 }
 

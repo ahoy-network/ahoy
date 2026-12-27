@@ -11,21 +11,43 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/iam"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/secretbox"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Repository implements iam.Repository.
-type Repository struct{ pool *pgxpool.Pool }
+type Repository struct {
+	pool *pgxpool.Pool
+	box  *secretbox.Box
+}
 
 var _ iam.Repository = (*Repository)(nil)
 
-// New returns a Repository.
-func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
+// New returns a Repository. Without a box it stores no secret and reads none.
+func New(pool *pgxpool.Pool, box *secretbox.Box) *Repository {
+	return &Repository{pool: pool, box: box}
+}
+
+type row struct {
+	iam.Result
+	Sealed string `json:"service_account_secret,omitempty"`
+}
 
 // Save upserts the result of a tenant.
 func (r *Repository) Save(ctx context.Context, tenant identity.TenantID, result iam.Result) error {
-	raw, err := json.Marshal(result)
+	stored := row{Result: result}
+	if secret := result.ServiceAccount.Secret; secret != "" {
+		if r.box == nil {
+			return errx.Internal("no key to seal the service account secret with")
+		}
+		sealed, err := r.box.SealString([]byte(secret))
+		if err != nil {
+			return errx.Wrap(err, "seal service account secret", errx.TypeInternal)
+		}
+		stored.Sealed = sealed
+	}
+	raw, err := json.Marshal(stored)
 	if err != nil {
 		return errx.Wrap(err, "encode provisioning result", errx.TypeInternal)
 	}
@@ -45,9 +67,15 @@ func (r *Repository) Find(ctx context.Context, tenant identity.TenantID) (iam.Re
 	if err != nil {
 		return iam.Result{}, errx.Wrap(err, "find provisioning result", errx.TypeInternal)
 	}
-	var out iam.Result
+	var out row
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return iam.Result{}, errx.Wrap(err, "decode provisioning result", errx.TypeInternal)
 	}
-	return out, nil
+	if out.Sealed != "" && r.box != nil {
+		// Sealed with another key is the same as lost: bootstrap makes a new one.
+		if secret, err := r.box.OpenString(out.Sealed); err == nil {
+			out.ServiceAccount.Secret = string(secret)
+		}
+	}
+	return out.Result, nil
 }

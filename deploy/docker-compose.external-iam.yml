@@ -6,8 +6,8 @@
 #   IAMKIT_PUBLIC_URL=https://iam.example.com
 #
 # Provision it first from the host with `ahoy-server bootstrap`
-# (AHOY_IAMKIT_MANAGEMENT_KEY, AHOY_DATABASE_URL): the management key never
-# enters a container.
+# (AHOY_IAMKIT_MANAGEMENT_KEY, AHOY_DATABASE_URL and the AHOY_SESSION_SECRET of
+# deploy/.env): the management key never enters a container.
 
 services:
   iamkit:
@@ -29,3 +29,4 @@ services:
   ahoy-server:
     environment:
       AHOY_IAMKIT_URL: ${IAMKIT_PUBLIC_URL:?}
+      AHOY_IAMKIT_SERVICE_ACCOUNT_SECRET: ${AHOY_IAMKIT_SERVICE_ACCOUNT_SECRET:-}

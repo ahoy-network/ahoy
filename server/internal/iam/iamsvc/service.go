@@ -32,13 +32,24 @@ func (s *Service) Provision(ctx context.Context, tenant identity.TenantID, spec 
 	if len(spec.RedirectURIs) == 0 {
 		return iam.Result{}, errx.Validation("at least one redirect URI is required")
 	}
-	result, err := s.provisioner.Ensure(ctx, spec)
+	stored, err := s.repo.Find(ctx, tenant)
+	var ex *errx.Error
+	if err != nil && (!errx.As(err, &ex) || ex.Type != errx.TypeNotFound) {
+		return iam.Result{}, err
+	}
+	result, err := s.provisioner.Ensure(ctx, spec, stored)
 	if err != nil {
 		return iam.Result{}, err
 	}
 	result.Grants = spec.Grants()
 	if err := s.repo.Save(ctx, tenant, result); err != nil {
 		return iam.Result{}, err
+	}
+	// Only once the new secret is safe, and only the account Ahoy created.
+	if old := stored.ServiceAccount.ID; old != "" && old != result.ServiceAccount.ID && stored.EnvironmentID == result.EnvironmentID {
+		if err := s.provisioner.RevokeServiceAccount(ctx, stored.EnvironmentID, old); err != nil {
+			s.log.Warn("replaced service account is still valid; revoke it in iamkit", "account", old, "err", err)
+		}
 	}
 	s.log.Info("identity provider provisioned", "environment", result.EnvironmentID,
 		"application", result.ApplicationID, "resource", result.ResourceID)

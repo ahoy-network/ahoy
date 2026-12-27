@@ -91,6 +91,8 @@ Two checks, both required: the team permission from the token (the route's guard
 - `fiberauth` in the SDK is Fiber v2 — do not use it; `authhttp` has its own Fiber v3 middleware.
 - Provisioning (`ahoy-server bootstrap`) must stay idempotent: find by name → create → converge. Running twice changes nothing (e2e asserts it).
 - The registered catalog is stored with the provisioning result. The server refuses to start when it differs from `internal/permission`, so a permission change needs a `bootstrap` run.
+- A token says what was true when it was issued. Who is in the team *now* comes from `team.Queries`, which asks iamkit with Ahoy's service account. Its error means "unknown": refuse, never read it as "not in the team".
+- `bootstrap` creates that account unless the configuration brings one, and only ever revokes an account it created.
 
 ## Open core
 

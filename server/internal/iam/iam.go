@@ -32,6 +32,24 @@ type Spec struct {
 	OwnerEmail    string
 	OwnerPassword string
 	OwnerName     string
+
+	// ServiceAccount is the account the server acts with. Nil leaves accounts
+	// alone: the server gets one from its configuration.
+	ServiceAccount *ServiceAccountSpec
+}
+
+// ServiceAccountSpec is an account with permissions on the identity provider's
+// own API.
+type ServiceAccountSpec struct {
+	Name        string
+	Permissions []string
+}
+
+// ServiceAccount is a provisioned account. Secret is empty when it was lost,
+// e.g. because the session secret that sealed it changed.
+type ServiceAccount struct {
+	ID     string `json:"id,omitempty"`
+	Secret string `json:"-"`
 }
 
 // Result holds the identifiers Ahoy needs at runtime.
@@ -45,6 +63,7 @@ type Result struct {
 	Audience       string            `json:"audience"`
 	Roles          map[string]string `json:"roles"`
 	OwnerUserID    string            `json:"owner_user_id,omitempty"`
+	ServiceAccount ServiceAccount    `json:"service_account"`
 
 	// Grants is the catalog that was registered (see Spec.Grants).
 	Grants map[string][]string `json:"grants"`

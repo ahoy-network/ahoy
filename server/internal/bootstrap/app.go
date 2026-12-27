@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,6 +37,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room/roommodule"
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
 	"github.com/ahoy-network/ahoy/server/internal/server"
+	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamiamkit"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacemodule"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -84,9 +86,10 @@ func Tenant(cfg config.Config) (platform.Tenant, error) {
 }
 
 // Spec is what Ahoy needs registered in iamkit, derived from config and the
-// permission catalog.
+// permission catalog. It asks for a service account when the configuration
+// brings none.
 func Spec(cfg config.Config) iam.Spec {
-	return iam.Spec{
+	spec := iam.Spec{
 		Project: cfg.IAM.ProjectName, Environment: cfg.IAM.EnvironmentName, Organization: cfg.IAM.OrganizationName,
 		Application: "Ahoy", Audience: cfg.IAM.Audience, ResourceName: "Ahoy API",
 		RedirectURIs:           []string{cfg.RedirectURI()},
@@ -96,6 +99,49 @@ func Spec(cfg config.Config) iam.Spec {
 		Roles:                  permission.Roles(),
 		OwnerEmail:             cfg.IAM.OwnerEmail, OwnerPassword: cfg.IAM.OwnerPassword, OwnerName: "Owner",
 	}
+	if !cfg.HasServiceAccount() {
+		spec.ServiceAccount = &iam.ServiceAccountSpec{Name: "Ahoy server", Permissions: teamiamkit.Permissions()}
+	}
+	return spec
+}
+
+// serviceAccountSecret prefers the configured account to the provisioned one.
+// Empty means there is none.
+func serviceAccountSecret(cfg config.Config, r iam.Result) (string, error) {
+	if cfg.IAM.ServiceAccountSecretFile != "" {
+		raw, err := os.ReadFile(cfg.IAM.ServiceAccountSecretFile)
+		if err != nil {
+			return "", errx.Wrap(err, "read service account secret file", errx.TypeValidation)
+		}
+		return strings.TrimSpace(string(raw)), nil
+	}
+	if cfg.IAM.ServiceAccountSecret != "" {
+		return cfg.IAM.ServiceAccountSecret, nil
+	}
+	return r.ServiceAccount.Secret, nil
+}
+
+// Team returns the directory of who is in the team, as iamkit knows it.
+func Team(cfg config.Config, r iam.Result, tenant identity.TenantID, hc *http.Client) (*teamiamkit.Directory, error) {
+	secret, err := serviceAccountSecret(cfg, r)
+	if err != nil {
+		return nil, err
+	}
+	b := iamBoundaries(cfg, r)
+	return teamiamkit.New(teamiamkit.Options{
+		URL: b.URL, Secret: secret, Environment: b.EnvironmentID, Organization: b.OrganizationID,
+		Resource: b.ResourceID, Tenant: tenant, Roles: r.Roles, HTTP: hc,
+	}), nil
+}
+
+// provisioning wires the iam module. A nil box, without a valid session
+// secret, leaves the service account's secret unread.
+func provisioning(cfg config.Config, pool *pgxpool.Pool, p iam.Provisioner, log *slog.Logger) iammodule.Module {
+	box, err := secretbox.New(cfg.SessionSecret)
+	if err != nil {
+		box = nil
+	}
+	return iammodule.New(iammodule.Deps{Pool: pool, Box: box, Provisioner: p, Log: log})
 }
 
 // managementKey reads the key from the file (JSON as written by
@@ -130,7 +176,7 @@ func Provision(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, log *
 	if err != nil {
 		return iam.Result{}, err
 	}
-	mod := iammodule.New(iammodule.Deps{Pool: pool, Provisioner: iamkitprov.New(cfg.IAM.URL, key), Log: log})
+	mod := provisioning(cfg, pool, iamkitprov.New(cfg.IAM.URL, key), log)
 	return mod.Commands.Provision(ctx, tenant.ID, Spec(cfg))
 }
 
@@ -142,7 +188,7 @@ func Provisioned(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, log
 	if err != nil {
 		return iam.Result{}, err
 	}
-	result, err := iammodule.New(iammodule.Deps{Pool: pool, Log: log}).Queries.Provisioned(ctx, tenant.ID)
+	result, err := provisioning(cfg, pool, nil, log).Queries.Provisioned(ctx, tenant.ID)
 	if err != nil {
 		return iam.Result{}, err
 	}

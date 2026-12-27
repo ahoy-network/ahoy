@@ -19,7 +19,11 @@ What starts: Postgres (two databases: `ahoy`, `iamkit`), [iamkit](https://github
 
 ### Using an existing iamkit
 
-Set `AHOY_EXTERNAL_IAM=1` and `IAMKIT_PUBLIC_URL=https://…` in `deploy/.env`; `make up` then starts no iamkit of its own. Provision that iamkit once, and again whenever Ahoy's permission catalog changes, by running `ahoy-server bootstrap` from the host with `AHOY_IAMKIT_MANAGEMENT_KEY` and `AHOY_DATABASE_URL` set. The management key never enters a container.
+Set `AHOY_EXTERNAL_IAM=1` and `IAMKIT_PUBLIC_URL=https://…` in `deploy/.env`; `make up` then starts no iamkit of its own. Provision that iamkit once, and again whenever Ahoy's permission catalog changes, by running `ahoy-server bootstrap` from the host with `AHOY_IAMKIT_MANAGEMENT_KEY`, `AHOY_DATABASE_URL` and the server's own `AHOY_SESSION_SECRET` set. The management key never enters a container.
+
+### The service account
+
+`ahoy-server` asks iamkit who is in the team, and with which role, as a service account; it never gets the management key. `bootstrap` creates the account and stores its secret encrypted with `AHOY_SESSION_SECRET`; after changing that secret, run it again and it replaces the account. To use an account of your own, set `AHOY_IAMKIT_SERVICE_ACCOUNT_SECRET` (or `…_FILE`): it needs `iam:members:read`, `iam:members:write` and `iam:roles:read`, and `bootstrap` then creates none.
 
 ### Replacing the management key
 

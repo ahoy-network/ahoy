@@ -23,10 +23,13 @@ type Queries interface {
 // idempotent: it finds by name, creates what is missing and converges what
 // differs.
 type Provisioner interface {
-	Ensure(ctx context.Context, spec Spec) (Result, error)
+	// Ensure keeps the service account of stored, the result of the previous
+	// run, while it still serves; otherwise it creates another one.
+	Ensure(ctx context.Context, spec Spec, stored Result) (Result, error)
+	RevokeServiceAccount(ctx context.Context, environment, id string) error
 }
 
-// Repository stores the provisioning result per tenant.
+// Repository stores the provisioning result per tenant, its secret sealed.
 type Repository interface {
 	Save(ctx context.Context, tenant identity.TenantID, result Result) error
 	Find(ctx context.Context, tenant identity.TenantID) (Result, error)
