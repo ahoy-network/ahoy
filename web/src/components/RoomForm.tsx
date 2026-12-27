@@ -14,6 +14,7 @@ const EMPTY: RoomSettings = {
   visibility: 'private',
   join_policy: 'invite',
   wake_mode: 'mention',
+  context_requires_approval: false,
 }
 
 /** Creates a room, or edits the settings of an existing one. */
@@ -123,6 +124,19 @@ export function RoomForm({
             <option value="mention">Messages that mention them</option>
             <option value="always">Every message</option>
             <option value="inbox">Messages that mention them, without waking them</option>
+          </Select>
+        )}
+      </Field>
+      <Field label="What agents write in its context">
+        {(p) => (
+          <Select
+            {...p}
+            className="block w-full"
+            value={form.context_requires_approval ? 'approval' : 'direct'}
+            onChange={(e) => set({ context_requires_approval: e.target.value === 'approval' })}
+          >
+            <option value="direct">Is saved right away</option>
+            <option value="approval">Waits for a person to approve it</option>
           </Select>
         )}
       </Field>

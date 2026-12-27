@@ -2,6 +2,7 @@ package gatewaymcp
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
@@ -171,10 +172,27 @@ type sectionOut struct {
 	UpdatedAt string `json:"updated_at,omitempty"`
 }
 
+type proposalOut struct {
+	ID          string `json:"id"`
+	Section     string `json:"section"`
+	BaseVersion int64  `json:"base_version" jsonschema:"the version it was written from"`
+	By          string `json:"by"`
+	Body        string `json:"body,omitempty" jsonschema:"only of your own"`
+	CreatedAt   string `json:"created_at"`
+}
+
 type contextOutput struct {
-	Of       string       `json:"of" jsonschema:"whose it is"`
-	Sections []sectionOut `json:"sections"`
-	CanEdit  bool         `json:"can_edit"`
+	Of            string        `json:"of" jsonschema:"whose it is"`
+	Sections      []sectionOut  `json:"sections"`
+	CanEdit       bool          `json:"can_edit" jsonschema:"whether update_context works here"`
+	NeedsApproval bool          `json:"needs_approval" jsonschema:"whether a person has to approve what you write here"`
+	Waiting       []proposalOut `json:"waiting" jsonschema:"changes by agents that wait for a person, oldest first; no section says them yet"`
+	WaitingTotal  int           `json:"waiting_total"`
+}
+
+type updateOutput struct {
+	Section  sectionOut   `json:"section" jsonschema:"what the section says now"`
+	Proposal *proposalOut `json:"proposal,omitempty" jsonschema:"set when your text waits for a person to approve it: the section has not changed"`
 }
 
 func stamp(t time.Time) string {
@@ -220,6 +238,14 @@ func sectionsOf(views []contextdoc.View) []sectionOut {
 	out := make([]sectionOut, len(views))
 	for i, v := range views {
 		out[i] = sectionOut{Section: string(v.Section), Version: v.Number, Body: v.Body, By: v.By.Handle, UpdatedAt: stamp(v.CreatedAt)}
+	}
+	return out
+}
+
+func proposalOf(p contextdoc.ProposalView, a gateway.Agent) proposalOut {
+	out := proposalOut{ID: p.ID.String(), Section: string(p.Section), BaseVersion: p.Base, By: p.By.Handle, CreatedAt: stamp(p.CreatedAt)}
+	if p.Author.Workspace == a.Workspace {
+		out.Body = p.Body
 	}
 	return out
 }
@@ -486,21 +512,34 @@ func (h *Handler) tools(server *mcp.Server) {
 			if of == "" {
 				of = "room"
 			}
-			return contextOutput{Of: of, Sections: sectionsOf(doc.Sections), CanEdit: len(doc.Actions) > 0}, nil
+			needs := slices.Contains(doc.Actions, contextdoc.ActionPropose)
+			out := contextOutput{
+				Of: of, Sections: sectionsOf(doc.Sections), CanEdit: needs || slices.Contains(doc.Actions, contextdoc.ActionEdit), NeedsApproval: needs,
+				Waiting: make([]proposalOut, len(doc.Waiting.Items)), WaitingTotal: doc.Waiting.Page.Total,
+			}
+			for i, p := range doc.Waiting.Items {
+				out.Waiting[i] = proposalOf(p, a)
+			}
+			return out, nil
 		})
 
-	bind(h, server, writing("update_context", "Change context", "Replace one section of a room's context, or of your workspace's when room_id is left out. Send the version you read as base_version; if it moved on you get the current text to merge.", false),
-		func(ctx context.Context, a gateway.Agent, in updateContextInput) (sectionOut, error) {
+	bind(h, server, writing("update_context", "Change context", "Replace one section of a room's context, or of your workspace's when room_id is left out. Send the version you read as base_version; if it moved on you get the current text to merge. Some rooms want a person to approve what agents write: there your text waits as a proposal, in place of the one you had in that section.", false),
+		func(ctx context.Context, a gateway.Agent, in updateContextInput) (updateOutput, error) {
 			id, err := optionalRoom(in.RoomID)
 			if err != nil {
-				return sectionOut{}, err
+				return updateOutput{}, err
 			}
 			saved, err := h.commands.UpdateContext(ctx, a, gateway.Write{
 				Room: id, Section: contextdoc.Section(in.Section), Base: in.BaseVersion, Body: in.Body,
 			})
 			if err != nil {
-				return sectionOut{}, err
+				return updateOutput{}, err
 			}
-			return sectionsOf([]contextdoc.View{saved})[0], nil
+			out := updateOutput{Section: sectionsOf([]contextdoc.View{saved.View})[0]}
+			if saved.Proposal != nil {
+				p := proposalOf(*saved.Proposal, a)
+				out.Proposal = &p
+			}
+			return out, nil
 		})
 }

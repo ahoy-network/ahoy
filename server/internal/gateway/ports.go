@@ -47,8 +47,9 @@ type Commands interface {
 	// reported, and the others are closed anyway.
 	Acknowledge(ctx context.Context, agent Agent, items []identity.InboxItemID) (Closed, error)
 	// UpdateContext returns Conflict, with the current version and text in its
-	// details, when Base is not the current version.
-	UpdateContext(ctx context.Context, agent Agent, input Write) (contextdoc.View, error)
+	// details, when Base is not the current version. In a room that requires
+	// approval it leaves a proposal and the section stays as it is.
+	UpdateContext(ctx context.Context, agent Agent, input Write) (contextdoc.Saved, error)
 }
 
 // Queries are what an agent reads. What it cannot see is NotFound.
@@ -66,5 +67,5 @@ type Queries interface {
 	Thread(ctx context.Context, agent Agent, in identity.RoomID, id identity.MessageID, r Range) (Thread, error)
 	// Context returns what the agent reads of a room, or of its own workspace
 	// when the room is zero.
-	Context(ctx context.Context, agent Agent, in identity.RoomID) (contextdoc.Document, error)
+	Context(ctx context.Context, agent Agent, in identity.RoomID) (Context, error)
 }

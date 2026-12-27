@@ -4,6 +4,7 @@ export const contextKeys = {
   all: ['context'] as const,
   document: (of: ContextOf) => ['context', of.kind, of.id] as const,
   versions: (of: ContextOf, section: ContextSection) => ['context', of.kind, of.id, 'versions', section] as const,
+  proposals: (of: ContextOf) => ['context', of.kind, of.id, 'proposals'] as const,
   /** Apart from the rest: the text of a version never changes. */
   version: (of: ContextOf, section: ContextSection, version: number) =>
     ['context-version', of.kind, of.id, section, version] as const,

@@ -20,6 +20,7 @@ const launch: Room = {
   visibility: 'private',
   join_policy: 'invite',
   wake_mode: 'mention',
+  context_requires_approval: false,
   agents_paused: false,
   role: 'owner',
   actions: ['post', 'edit_context', 'add_agents', 'manage', 'transfer', 'delete'],
@@ -103,6 +104,7 @@ describe('rooms page', () => {
       visibility: 'team',
       join_policy: 'open',
       wake_mode: 'mention',
+      context_requires_approval: false,
     })
   })
 
@@ -179,8 +181,12 @@ describe('room page', () => {
     fetch.mockClear()
     await userEvent.click(screen.getByRole('button', { name: 'Edit settings' }))
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'What reaches its agents' }), 'always')
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'What agents write in its context' }),
+      'Waits for a person to approve it',
+    )
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect(sent(fetch, 'PATCH')).toMatchObject({ slug: 'launch', wake_mode: 'always' })
+    expect(sent(fetch, 'PATCH')).toMatchObject({ slug: 'launch', wake_mode: 'always', context_requires_approval: true })
   })
 
   it('offers agents only the roles they can have, and says when the owner caps them', async () => {

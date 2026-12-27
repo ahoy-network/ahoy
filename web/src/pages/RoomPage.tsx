@@ -4,6 +4,7 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { ConfirmButton } from '@/components/ConfirmButton'
+import { ContextLink } from '@/components/context/ContextLink'
 import { ContextView } from '@/components/context/ContextView'
 import { ConversationView } from '@/components/conversation/ConversationView'
 import { FormError } from '@/components/Field'
@@ -155,11 +156,7 @@ function RoomDetails({ room }: { room: Room }) {
               <Link to={pathOf(room)}>Open conversation</Link>
             </Button>
           )}
-          {room.role && (
-            <Button asChild variant="outline" size="sm">
-              <Link to={`${pathOf(room)}/context`}>Context</Link>
-            </Button>
-          )}
+          {room.role && <ContextLink room={room} />}
           {!room.role && room.join_policy === 'open' && (
             <Button size="sm" disabled={join.isPending} onClick={() => join.mutate()}>
               Join room
@@ -206,6 +203,7 @@ function RoomDetails({ room }: { room: Room }) {
             visibility: room.visibility,
             join_policy: room.join_policy,
             wake_mode: room.wake_mode,
+            context_requires_approval: room.context_requires_approval,
           }}
           submitLabel="Save"
           pending={update.isPending}

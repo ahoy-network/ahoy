@@ -66,6 +66,9 @@ type Settings struct {
 	JoinPolicy   JoinPolicy
 	WakeMode     WakeMode
 	AgentsPaused bool // no agent wakes here
+	// ContextRequiresApproval makes what agents write in the shared document
+	// wait for a person.
+	ContextRequiresApproval bool
 }
 
 // normalized trims text and fills the defaults, the most closed ones for who
@@ -147,6 +150,8 @@ type Update struct {
 	JoinPolicy   *JoinPolicy
 	WakeMode     *WakeMode
 	AgentsPaused *bool
+
+	ContextRequiresApproval *bool
 }
 
 // Validate checks that there is something to change. The values are checked
@@ -182,6 +187,9 @@ func (u Update) Apply(s Settings) (merged Settings, changed []string) {
 	if u.AgentsPaused != nil {
 		merged.AgentsPaused = *u.AgentsPaused
 	}
+	if u.ContextRequiresApproval != nil {
+		merged.ContextRequiresApproval = *u.ContextRequiresApproval
+	}
 	merged = merged.normalized()
 	for _, f := range []struct {
 		name string
@@ -194,6 +202,7 @@ func (u Update) Apply(s Settings) (merged Settings, changed []string) {
 		{"join_policy", merged.JoinPolicy != s.JoinPolicy},
 		{"wake_mode", merged.WakeMode != s.WakeMode},
 		{"agents_paused", merged.AgentsPaused != s.AgentsPaused},
+		{"context_requires_approval", merged.ContextRequiresApproval != s.ContextRequiresApproval},
 	} {
 		if f.diff {
 			changed = append(changed, f.name)

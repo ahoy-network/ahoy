@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import type { ContextSection, ContextVersion, Room } from '@/lib/api'
+import type { ContextDocument, ContextProposal, ContextSection, ContextVersion, Room } from '@/lib/api'
 import { FakeEventSource } from '@/test/eventSource'
 import { json, makeMe, renderApp } from '@/test/utils'
 
@@ -17,6 +17,7 @@ const launch: Room = {
   visibility: 'private',
   join_policy: 'invite',
   wake_mode: 'mention',
+  context_requires_approval: false,
   agents_paused: false,
   role: 'member',
   actions: ['post', 'edit_context', 'add_agents'],
@@ -29,7 +30,8 @@ const launch: Room = {
 /** The server's side of a context: it keeps every version and refuses an old base. */
 class FakeContext {
   readonly versions = new Map<ContextSection, ContextVersion[]>()
-  actions: 'edit'[] = ['edit']
+  actions: ContextDocument['actions'] = ['edit', 'decide']
+  proposals: ContextProposal[] = []
 
   constructor(...sections: ContextSection[]) {
     for (const s of sections) this.versions.set(s, [])
@@ -50,6 +52,29 @@ class FakeContext {
     return next
   }
 
+  propose(section: ContextSection, body: string): void {
+    this.proposals.push({
+      id: `p-${this.proposals.length + 1}`,
+      section,
+      base_version: this.current(section).version,
+      body,
+      author: { kind: 'agent', user_id: 'bob', workspace_id: 'w-2', handle: 'bob/laptop', name: 'Laptop' },
+      created_at: AT,
+    })
+  }
+
+  private decide(id: string, what: string, base?: number): Response {
+    const p = this.proposals.find((p) => p.id === id)!
+    if (what === 'approve' && base !== this.current(p.section).version) {
+      return json({ error: { code: 'CONFLICT', message: 'it has changed' } }, 409)
+    }
+    this.proposals = this.proposals.filter((other) => other !== p)
+    if (what === 'reject') return new Response(null, { status: 204 })
+    const version = this.write(p.section, p.body)
+    Object.assign(version, { author: p.author, approved_by: { handle: 'ann', name: 'Ann' } })
+    return json(version)
+  }
+
   current(section: ContextSection): ContextVersion {
     return this.versions.get(section)?.at(-1) ?? { section, version: 0, body: '' }
   }
@@ -57,6 +82,10 @@ class FakeContext {
   answer(method: string, rest: string, sent?: { base_version: number; body?: string; version?: number }): Response {
     if (!rest) return json({ sections: [...this.versions.keys()].map((s) => this.current(s)), actions: this.actions })
     const [name = '', what, number] = rest.slice(1).split('/')
+    if (name === 'proposals') {
+      if (method === 'POST') return this.decide(what!, number!, sent?.base_version)
+      return json({ items: this.proposals, page: { total: this.proposals.length, limit: 20, offset: 0 } })
+    }
     const section = name as ContextSection
     const all = this.versions.get(section)!
     if (method === 'GET' && number) return json(all[Number(number) - 1])
@@ -100,6 +129,7 @@ function serve({ room = launch, permissions = [...READ, 'ahoy:context:write'], r
 
 const section = (name: string) => screen.findByRole('region', { name })
 const goal = () => section('Goal')
+const waiting = () => section('Waiting for approval')
 const press = async (name: string | RegExp) => userEvent.click(await screen.findByRole('button', { name }))
 const editor = () => screen.findByRole('textbox', { name: 'Goal' })
 const linesOf = (list: HTMLElement) => within(list).getAllByRole('listitem').map((li) => li.textContent)
@@ -224,17 +254,65 @@ describe('context of a room', () => {
   })
 
   it.each([
-    ['the server does not allow it', { actions: [] as 'edit'[], permissions: [...READ, 'ahoy:context:write'] }],
-    ['the team permission is missing', { actions: ['edit' as const], permissions: READ }],
+    ['the server does not allow it', { actions: [], permissions: [...READ, 'ahoy:context:write'] }],
+    ['the team permission is missing', { actions: ['edit' as const, 'decide' as const], permissions: READ }],
   ])('only reads when %s', async (_, { actions, permissions }) => {
     const { doc } = serve({ permissions })
     doc.actions = actions
     doc.write('goal', 'one')
     doc.write('goal', 'two')
+    doc.propose('goal', 'three')
     renderApp('/rooms/r-1/context')
+    expect(within(await waiting()).getByText('Laptop')).toBeInTheDocument()
     await press('History of Goal')
     await screen.findByRole('button', { name: 'Compare version 1' })
-    expect(screen.queryByRole('button', { name: /^(Edit|Bring back)/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^(Edit|Bring back|Approve|Reject)/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('what agents propose', () => {
+  it('is counted from the room, shown against the section, and approved', async () => {
+    const { doc, sent } = serve()
+    doc.write('goal', 'one\ntwo')
+    doc.propose('goal', 'one\nthree')
+    renderApp('/rooms/r-1')
+    await userEvent.click(await screen.findByRole('link', { name: 'Context 1 to approve' }))
+    expect(within(await waiting()).getByText('Laptop')).toBeInTheDocument()
+    expect(linesOf(screen.getByRole('list', { name: 'What it changes in Goal' }))).toEqual(['one', '−two', '+three'])
+    expect(await goal()).toHaveTextContent('two')
+
+    await press('Approve Goal')
+    await waitFor(async () => expect(await goal()).toHaveTextContent('Approved by Ann'))
+    expect(await goal()).toHaveTextContent('three')
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Waiting for approval' })).not.toBeInTheDocument())
+    expect(sent).toEqual([{ key: 'POST /api/v1/rooms/r-1/context/proposals/p-1/approve', body: { base_version: 1 } }])
+  })
+
+  it('is compared again when the section moved on before approving', async () => {
+    const { doc } = serve()
+    doc.propose('goal', 'mine')
+    renderApp('/rooms/r-1/context')
+    await waiting()
+    doc.write('goal', 'theirs')
+    await press('Approve Goal')
+    expect(await screen.findByText('it has changed')).toBeInTheDocument()
+    expect(await screen.findByText(/The section has changed since this was written/)).toBeInTheDocument()
+    expect(linesOf(screen.getByRole('list', { name: 'What it changes in Goal' }))).toEqual(['−theirs', '+mine'])
+    expect(doc.current('goal').body).toBe('theirs')
+    await press('Approve Goal')
+    await waitFor(() => expect(doc.current('goal')).toMatchObject({ version: 2, body: 'mine' }))
+  })
+
+  it('is thrown away only after asking', async () => {
+    const { doc, sent } = serve()
+    doc.propose('goal', 'mine')
+    renderApp('/rooms/r-1/context')
+    await press('Reject')
+    expect(sent).toHaveLength(0)
+    await press('Reject')
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Waiting for approval' })).not.toBeInTheDocument())
+    expect(sent).toEqual([{ key: 'POST /api/v1/rooms/r-1/context/proposals/p-1/reject', body: undefined }])
+    expect(doc.current('goal').version).toBe(0)
   })
 })
 

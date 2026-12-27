@@ -1,8 +1,9 @@
-import { Bot, FileText, Settings2, X } from 'lucide-react'
+import { Bot, Settings2, X } from 'lucide-react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
+import { ContextLink } from '@/components/context/ContextLink'
 import { Composer } from '@/components/conversation/Composer'
 import { MessageItem } from '@/components/conversation/MessageItem'
 import { Timeline } from '@/components/conversation/Timeline'
@@ -89,12 +90,7 @@ function Header({ room }: { room: Room }) {
       </div>
       {room.kind === 'room' && (
         <div className="flex shrink-0 gap-2">
-          <Button asChild variant="outline" size="sm">
-            <Link to={`${pathOf(room)}/context`}>
-              <FileText aria-hidden />
-              Context
-            </Link>
-          </Button>
+          <ContextLink room={room} />
           <Button asChild variant="outline" size="sm">
             <Link to={`${pathOf(room)}/details`}>
               <Settings2 aria-hidden />

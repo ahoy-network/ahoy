@@ -1,14 +1,15 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { Diff } from '@/components/context/Diff'
 import { History } from '@/components/context/History'
+import { useRefresh } from '@/components/context/hooks'
 import { SignedBy } from '@/components/context/SignedBy'
 import { FormError } from '@/components/Field'
 import { Button } from '@/components/ui/button'
-import { ApiError, saveContext, type ContextDocument, type ContextOf, type ContextVersion } from '@/lib/api'
-import { clean, contextKeys, draftKey, SECTIONS, type ContextDraft } from '@/lib/context'
+import { ApiError, saveContext, type ContextOf, type ContextVersion } from '@/lib/api'
+import { clean, draftKey, SECTIONS, type ContextDraft } from '@/lib/context'
 import { piecesOf } from '@/lib/mentions'
 import { nameOf } from '@/lib/rooms'
 import { useLive } from '@/live/context'
@@ -17,7 +18,7 @@ const MAX = 20_000 // characters, as the server counts them
 
 /** A section of a context, with its editor and its history. */
 export function Section({ of, current, canEdit }: { of: ContextOf; current: ContextVersion; canEdit: boolean }) {
-  const client = useQueryClient()
+  const refresh = useRefresh(of)
   const { contextDrafts: drafts } = useLive()
   const key = draftKey(of, current.section)
   const [draft, setDraft] = useState(() => drafts.get(key))
@@ -28,19 +29,6 @@ export function Section({ of, current, canEdit }: { of: ContextOf; current: Cont
     if (next) drafts.set(key, next)
     else drafts.delete(key)
     setDraft(next)
-  }
-  const refresh = (now?: ContextVersion) => {
-    if (now) {
-      client.setQueryData<ContextDocument>(
-        contextKeys.document(of),
-        (doc) =>
-          doc && {
-            ...doc,
-            sections: doc.sections.map((s) => (s.section === now.section && s.version < now.version ? now : s)),
-          },
-      )
-    }
-    void client.invalidateQueries({ queryKey: contextKeys.all })
   }
 
   return (

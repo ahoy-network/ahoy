@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { useAuth } from '@/auth/context'
+import { Proposals } from '@/components/context/Proposals'
 import { Section } from '@/components/context/Section'
 import { Button } from '@/components/ui/button'
 import { ApiError, fetchContext, type ContextDocument, type ContextOf } from '@/lib/api'
@@ -25,9 +26,11 @@ export function ContextView({
   // What is on screen stays there while the server cannot be reached.
   if (doc.data && !gone) {
     const canEdit = can(Permission.ContextWrite) && doc.data.actions.includes('edit')
+    const canDecide = can(Permission.ContextWrite) && doc.data.actions.includes('decide')
     return (
       <div className="max-w-3xl space-y-6">
         {heading(doc.data)}
+        {of.kind === 'rooms' && <Proposals of={of} sections={doc.data.sections} canDecide={canDecide} />}
         {doc.data.sections.map((s) => (
           <Section key={`${of.id}/${s.section}`} of={of} current={s} canEdit={canEdit} />
         ))}

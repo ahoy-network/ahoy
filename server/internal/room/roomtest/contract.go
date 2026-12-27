@@ -111,6 +111,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) room.Reposit
 		repo, r, _ := setup(t)
 		r.Settings = room.Settings{
 			Slug: "ship", Name: "Ship", Visibility: room.VisibilityTeam, JoinPolicy: room.JoinOpen, WakeMode: room.WakeInbox, AgentsPaused: true,
+			ContextRequiresApproval: true,
 		}
 		r.UpdatedAt = at.Add(time.Hour)
 		ok(t, repo.Update(ctx, r))

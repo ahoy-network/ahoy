@@ -65,6 +65,8 @@ type Room struct {
 	With         []Member      `json:"with,omitempty"` // of a direct message: everyone else in it
 	CreatedAt    time.Time     `json:"created_at"`
 	UpdatedAt    time.Time     `json:"updated_at"`
+
+	ContextRequiresApproval bool `json:"context_requires_approval"`
 }
 
 // Member is the wire representation of a person or an agent in a room.
@@ -88,6 +90,8 @@ type CreateRequest struct {
 	Visibility string `json:"visibility"`
 	JoinPolicy string `json:"join_policy"`
 	WakeMode   string `json:"wake_mode"`
+
+	ContextRequiresApproval bool `json:"context_requires_approval"`
 }
 
 // UpdateRequest is the body of PATCH /rooms/:id. Absent fields do not change.
@@ -99,6 +103,8 @@ type UpdateRequest struct {
 	JoinPolicy   *room.JoinPolicy `json:"join_policy"`
 	WakeMode     *room.WakeMode   `json:"wake_mode"`
 	AgentsPaused *bool            `json:"agents_paused"`
+
+	ContextRequiresApproval *bool `json:"context_requires_approval"`
 }
 
 // TransferRequest is the body of POST /rooms/:id/transfer.
@@ -130,6 +136,7 @@ func toWire(v room.View) Room {
 		ID: v.ID.String(), Kind: string(v.Kind), Slug: v.Slug, Name: v.Name, Topic: v.Topic,
 		Visibility: string(v.Visibility), JoinPolicy: string(v.JoinPolicy), WakeMode: string(v.WakeMode), AgentsPaused: v.AgentsPaused,
 		Role: string(v.Role), Actions: v.Allowed(v.Role), People: v.People, Agents: v.Agents, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
+		ContextRequiresApproval: v.ContextRequiresApproval,
 	}
 	for _, p := range v.With {
 		out.With = append(out.With, memberToWire(p))
@@ -253,6 +260,7 @@ func (h *Handler) create(c fiber.Ctx) error {
 	v, err := h.commands.Create(c.Context(), p.Tenant, p.User, room.Settings{
 		Slug: body.Slug, Name: body.Name, Topic: body.Topic,
 		Visibility: room.Visibility(body.Visibility), JoinPolicy: room.JoinPolicy(body.JoinPolicy), WakeMode: room.WakeMode(body.WakeMode),
+		ContextRequiresApproval: body.ContextRequiresApproval,
 	})
 	if err != nil {
 		return err

@@ -14,8 +14,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Repository stores documents in the context_sections and context_versions
-// tables.
+// Repository stores documents in the context_sections, context_versions and
+// context_proposals tables.
 type Repository struct{ pool *pgxpool.Pool }
 
 var _ contextdoc.Repository = (*Repository)(nil)
@@ -29,7 +29,7 @@ const ofDoc = ` s.tenant_id = $1 AND (s.room_id = $2 OR s.workspace_id = $3)`
 
 func (r *Repository) all(ctx context.Context, what string, doc contextdoc.Doc, body, rest string, args ...any) ([]contextdoc.Version, error) {
 	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT s.section, v.version, `+body+`,
-		v.author_tenant_id, v.author_user_id, v.author_workspace_id, v.author_tool, v.reverted_from, v.created_at
+		v.author_tenant_id, v.author_user_id, v.author_workspace_id, v.author_tool, v.reverted_from, v.approved_by, v.created_at
 		FROM context_sections s JOIN context_versions v ON v.section_id = s.id WHERE`+ofDoc+rest,
 		append([]any{doc.Tenant, doc.Room, doc.Workspace}, args...)...)
 	if err != nil {
@@ -38,7 +38,7 @@ func (r *Repository) all(ctx context.Context, what string, doc contextdoc.Doc, b
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (contextdoc.Version, error) {
 		var v contextdoc.Version
 		err := row.Scan(&v.Section, &v.Number, &v.Body,
-			&v.Author.Tenant, &v.Author.User, &v.Author.Workspace, &v.Author.Tool, &v.RevertedFrom, &v.CreatedAt)
+			&v.Author.Tenant, &v.Author.User, &v.Author.Workspace, &v.Author.Tool, &v.RevertedFrom, &v.ApprovedBy, &v.CreatedAt)
 		return v, err
 	})
 	return out, errx.Wrap(err, what, errx.TypeInternal)
@@ -80,10 +80,10 @@ func (r *Repository) Add(ctx context.Context, doc contextdoc.Doc, v contextdoc.V
 			UPDATE context_sections s SET version = $5 WHERE`+ofDoc+` AND s.section = $4 AND s.version = $5 - 1 RETURNING s.id
 		)
 		INSERT INTO context_versions (section_id, tenant_id, version, body, author_tenant_id, author_user_id, author_workspace_id,
-			author_tool, reverted_from, created_at)
-		SELECT s.id, $1, $5, $6, $7, $8, $9, $10, $11, $12 FROM s`,
+			author_tool, reverted_from, approved_by, created_at)
+		SELECT s.id, $1, $5, $6, $7, $8, $9, $10, $11, $12, $13 FROM s`,
 		doc.Tenant, doc.Room, doc.Workspace, string(v.Section), v.Number, v.Body,
-		v.Author.Tenant, v.Author.User, v.Author.Workspace, v.Author.Tool, v.RevertedFrom, v.CreatedAt)
+		v.Author.Tenant, v.Author.User, v.Author.Workspace, v.Author.Tool, v.RevertedFrom, v.ApprovedBy, v.CreatedAt)
 	if err != nil {
 		return errx.Wrap(err, "insert context version", errx.TypeInternal)
 	}

@@ -18,11 +18,12 @@ type key struct {
 	section contextdoc.Section
 }
 
-// Repository keeps versions in memory. It does not know which rooms and
-// workspaces exist.
+// Repository keeps versions and proposals in memory. It does not know which
+// rooms and workspaces exist.
 type Repository struct {
-	mu       sync.Mutex
-	versions map[key][]contextdoc.Version // from the oldest
+	mu        sync.Mutex
+	versions  map[key][]contextdoc.Version // from the oldest
+	proposals []proposal
 }
 
 var _ contextdoc.Repository = (*Repository)(nil)

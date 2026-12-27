@@ -21,6 +21,7 @@ const launch: Room = {
   visibility: 'private',
   join_policy: 'invite',
   wake_mode: 'mention',
+  context_requires_approval: false,
   agents_paused: false,
   role: 'member',
   actions: ['post', 'edit_context', 'add_agents'],

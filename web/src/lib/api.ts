@@ -92,6 +92,8 @@ export interface RoomSettings {
   join_policy: 'invite' | 'open'
   /** What reaches the agents: what mentions them, everything, or that without waking them. */
   wake_mode: 'mention' | 'always' | 'inbox'
+  /** What agents write in its context waits for a person. */
+  context_requires_approval: boolean
 }
 
 /** A room as the caller sees it. */
@@ -217,6 +219,8 @@ export interface ContextEntry {
   author?: Message['author']
   /** The version whose text it brought back. */
   reverted_from?: number
+  /** Who let in what an agent proposed. */
+  approved_by?: { handle: string; name: string }
   created_at?: string
 }
 
@@ -229,7 +233,18 @@ export interface ContextDocument {
   /** Of a workspace. */
   agent?: { handle: string; name: string }
   sections: ContextVersion[]
-  actions: 'edit'[]
+  actions: ('edit' | 'propose' | 'decide')[]
+}
+
+/** What an agent wants a section to say, waiting for a person. */
+export interface ContextProposal {
+  id: string
+  section: ContextSection
+  /** The version it was written from. */
+  base_version: number
+  body: string
+  author: Message['author']
+  created_at: string
 }
 
 /** An invitation to a room that still works. */
@@ -598,6 +613,20 @@ export async function fetchContextVersions(
 
 export function fetchContextVersion(of: ContextOf, section: ContextSection, version: number): Promise<ContextVersion> {
   return request('GET', `${contextPath(of)}/${section}/versions/${version}`)
+}
+
+/** One page of what waits for a person, oldest first. */
+export function fetchContextProposals(of: ContextOf, offset = 0): Promise<Paginated<ContextProposal>> {
+  return request('GET', `${contextPath(of)}/proposals?limit=20&offset=${offset}`)
+}
+
+/** Refused with a conflict when base is no longer the current version. */
+export function approveContextProposal(of: ContextOf, id: string, base: number): Promise<ContextVersion> {
+  return request('POST', `${contextPath(of)}/proposals/${encodeURIComponent(id)}/approve`, { base_version: base })
+}
+
+export function rejectContextProposal(of: ContextOf, id: string): Promise<void> {
+  return request('POST', `${contextPath(of)}/proposals/${encodeURIComponent(id)}/reject`)
 }
 
 function contextPath({ kind, id }: ContextOf): string {

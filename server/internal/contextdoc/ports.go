@@ -3,6 +3,7 @@ package contextdoc
 import (
 	"context"
 
+	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 )
@@ -11,9 +12,15 @@ import (
 // section they cannot read, is NotFound. A Base that is no longer the current
 // version is a Conflict, unless the section already says the same.
 type Commands interface {
-	Save(ctx context.Context, doc Doc, who room.Participant, section Section, input Save) (View, error)
+	// Save writes the section or, for an agent in a room that requires approval,
+	// leaves a proposal in place of the one it had there.
+	Save(ctx context.Context, doc Doc, who room.Participant, section Section, input Save) (Saved, error)
 	// Revert adds a version with the text of an earlier one.
 	Revert(ctx context.Context, doc Doc, who room.Participant, section Section, input Revert) (View, error)
+	// Approve makes a proposal the current version and returns it. Only a person
+	// decides; one already decided otherwise is a Conflict.
+	Approve(ctx context.Context, doc Doc, who room.Participant, id identity.ContextProposalID, input Approve) (View, error)
+	Reject(ctx context.Context, doc Doc, who room.Participant, id identity.ContextProposalID) error
 }
 
 // Queries read documents as who sees them.
@@ -22,9 +29,11 @@ type Queries interface {
 	// Versions returns them from the newest, without their text.
 	Versions(ctx context.Context, doc Doc, who room.Participant, section Section, page query.Pagination) (query.Paginated[View], error)
 	Version(ctx context.Context, doc Doc, who room.Participant, section Section, number int64) (View, error)
+	// Proposals returns the ones that wait for a person, from the oldest.
+	Proposals(ctx context.Context, doc Doc, who room.Participant, filter ProposalFilter, page query.Pagination) (query.Paginated[ProposalView], error)
 }
 
-// Repository persists versions.
+// Repository persists versions and proposals.
 type Repository interface {
 	// Lock returns the current version, number 0 when there is none, and holds
 	// the section until the transaction ends. NotFound when the room or
@@ -38,4 +47,13 @@ type Repository interface {
 	Find(ctx context.Context, doc Doc, section Section, number int64) (Version, error)
 	// List returns versions from the newest, without their text.
 	List(ctx context.Context, doc Doc, section Section, page query.Pagination) (query.Paginated[Version], error)
+
+	// AddProposal stores one in a section that was locked before; Conflict when
+	// its agent has another pending there.
+	AddProposal(ctx context.Context, doc Doc, p Proposal) error
+	// UpdateProposal stores what was decided. The text does not change.
+	UpdateProposal(ctx context.Context, doc Doc, p Proposal) error
+	FindProposal(ctx context.Context, doc Doc, id identity.ContextProposalID) (Proposal, error)
+	// Proposals returns the pending ones, from the oldest.
+	Proposals(ctx context.Context, doc Doc, filter ProposalFilter, page query.Pagination) (query.Paginated[Proposal], error)
 }

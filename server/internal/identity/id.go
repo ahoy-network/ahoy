@@ -117,6 +117,8 @@ type (
 	workspaceKeyTag struct{}
 	machineTag      struct{}
 	agentSessionTag struct{}
+
+	contextProposalTag struct{}
 )
 
 func tagName[T any]() string {
@@ -150,6 +152,8 @@ func tagName[T any]() string {
 		return "machine_id"
 	case agentSessionTag:
 		return "agent_session_id"
+	case contextProposalTag:
+		return "context_proposal_id"
 	default:
 		return "id"
 	}
@@ -196,6 +200,17 @@ type InboxItemID = ID[inboxItemTag]
 
 // InvitationID identifies an invitation to a room.
 type InvitationID = ID[invitationTag]
+
+// ContextProposalID identifies a change to a context that waits for a person.
+type ContextProposalID = ID[contextProposalTag]
+
+// NewContextProposalID returns a new id.
+func NewContextProposalID() ContextProposalID { return NewID[contextProposalTag]() }
+
+// ParseContextProposalID reads an id.
+func ParseContextProposalID(raw string) (ContextProposalID, error) {
+	return ParseID[contextProposalTag](raw)
+}
 
 func NewTenantID() TenantID                                  { return NewID[tenantTag]() }
 func ParseTenantID(raw string) (TenantID, error)             { return ParseID[tenantTag](raw) }

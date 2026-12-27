@@ -108,6 +108,12 @@ func subscribe(bus *event.Bus, people person.Commands, trail audit.Commands, roo
 		}
 		return notices.Announce(ctx, n)
 	})
+	event.Subscribe(bus, contextdoc.EventProposed, 1, "live.context_proposed", func(ctx context.Context, e event.Event, p contextdoc.Proposed) error {
+		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicContext, Room: p.Room})
+	})
+	event.Subscribe(bus, contextdoc.EventProposalDecided, 1, "live.context_proposal_decided", func(ctx context.Context, e event.Event, p contextdoc.ProposalDecided) error {
+		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicContext, Room: p.Room})
+	})
 
 	said := func(ctx context.Context, e event.Event, in identity.RoomID, rev int64) error {
 		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicMessages, Room: in, Rev: rev})

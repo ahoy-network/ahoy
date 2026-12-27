@@ -319,22 +319,30 @@ func (s *Service) doc(a gateway.Agent, in identity.RoomID) contextdoc.Doc {
 }
 
 // Context returns the document of a room or of the agent's workspace.
-func (s *Service) Context(ctx context.Context, a gateway.Agent, in identity.RoomID) (contextdoc.Document, error) {
+func (s *Service) Context(ctx context.Context, a gateway.Agent, in identity.RoomID) (gateway.Context, error) {
 	need := permission.RoomRead
 	if in.IsZero() {
 		need = permission.WorkspaceRead
 	}
 	if err := s.require(ctx, a, need); err != nil {
-		return contextdoc.Document{}, err
+		return gateway.Context{}, err
 	}
-	return s.contexts.Get(ctx, s.doc(a, in), a.Participant())
+	found, err := s.contexts.Get(ctx, s.doc(a, in), a.Participant())
+	if err != nil || in.IsZero() {
+		return gateway.Context{Document: found}, err
+	}
+	waiting, err := s.contexts.Proposals(ctx, s.doc(a, in), a.Participant(), contextdoc.ProposalFilter{}, query.Pagination{Limit: query.MaxLimit})
+	if err != nil {
+		return gateway.Context{}, err
+	}
+	return gateway.Context{Document: found, Waiting: waiting}, nil
 }
 
 // UpdateContext writes a section. When it moved on, the Conflict carries what
 // is there now so the agent can merge and send again.
-func (s *Service) UpdateContext(ctx context.Context, a gateway.Agent, input gateway.Write) (contextdoc.View, error) {
+func (s *Service) UpdateContext(ctx context.Context, a gateway.Agent, input gateway.Write) (contextdoc.Saved, error) {
 	if err := s.require(ctx, a, permission.ContextWrite); err != nil {
-		return contextdoc.View{}, err
+		return contextdoc.Saved{}, err
 	}
 	doc, who := s.doc(a, input.Room), a.Participant()
 	saved, err := s.writing.Save(ctx, doc, who, input.Section, contextdoc.Save{Base: input.Base, Body: input.Body, Tool: a.Tool})
@@ -344,15 +352,15 @@ func (s *Service) UpdateContext(ctx context.Context, a gateway.Agent, input gate
 	}
 	current, readErr := s.contexts.Get(ctx, doc, who)
 	if readErr != nil {
-		return contextdoc.View{}, err
+		return contextdoc.Saved{}, err
 	}
 	for _, v := range current.Sections {
 		if v.Section == input.Section {
-			return contextdoc.View{}, e.
+			return contextdoc.Saved{}, e.
 				WithDetail("current_version", v.Number).
 				WithDetail("current_body", v.Body).
 				WithDetail("current_by", v.By.Handle)
 		}
 	}
-	return contextdoc.View{}, err
+	return contextdoc.Saved{}, err
 }

@@ -73,21 +73,27 @@ type Version struct {
 	Number       int64
 	Body         string
 	Author       Author
-	RevertedFrom int64 // the version whose text it brought back; zero when written
+	RevertedFrom int64           // the version whose text it brought back; zero when written
+	ApprovedBy   identity.UserID // who accepted what an agent proposed; zero when nobody had to
 	CreatedAt    time.Time
 }
 
-// View is a version with its author's name.
+// View is a version with the names of its author and of who approved it.
 type View struct {
 	Version
-	By room.Named
+	By       room.Named
+	Approver room.Named
 }
 
 // Action is something a participant may do with a document.
 type Action string
 
-// ActionEdit is to write in it, or bring back an earlier version.
-const ActionEdit Action = "edit"
+// Actions.
+const (
+	ActionEdit    Action = "edit"    // write in it, or bring back an earlier version
+	ActionPropose Action = "propose" // write what a person has to approve
+	ActionDecide  Action = "decide"  // approve or reject what agents propose
+)
 
 // Document is what one participant sees: the current version of each section
 // they may read.
@@ -104,6 +110,8 @@ type Access struct {
 	Tenant   identity.TenantID
 	Readable []Section
 	Edit     bool
+	Propose  bool // instead of Edit
+	Decide   bool
 }
 
 // Reads reports whether the participant may read the section.
@@ -111,10 +119,17 @@ func (a Access) Reads(s Section) bool { return slices.Contains(a.Readable, s) }
 
 // Actions returns what the participant may do.
 func (a Access) Actions() []Action {
+	out := []Action{}
 	if a.Edit {
-		return []Action{ActionEdit}
+		out = append(out, ActionEdit)
 	}
-	return []Action{}
+	if a.Propose {
+		out = append(out, ActionPropose)
+	}
+	if a.Decide {
+		out = append(out, ActionDecide)
+	}
+	return out
 }
 
 // Save is the input to write a section.

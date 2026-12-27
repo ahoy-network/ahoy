@@ -83,7 +83,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo contex
 			same(t, "opened, not written", len(current), 0)
 
 			first, next, third := write(section, 1, "one", person), write(section, 2, "", agent), write(section, 3, "one", person)
-			third.RevertedFrom = 1
+			next.ApprovedBy, third.RevertedFrom = person.User, 1
 			for _, v := range []contextdoc.Version{first, next, third} {
 				_, err := repo.Lock(ctx, doc, section)
 				ok(t, err)
@@ -139,4 +139,77 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo contex
 			}
 		})
 	}
+	t.Run("proposals", func(t *testing.T) { proposals(t, newRepo) })
+}
+
+func proposals(t *testing.T, newRepo func(t *testing.T) (contextdoc.Repository, func(contextdoc.Doc))) {
+	ctx, tenant := context.Background(), identity.NewTenantID()
+	repo, addDoc := newRepo(t)
+	doc, neighbour := contextdoc.OfRoom(tenant, identity.NewRoomID()), contextdoc.OfRoom(tenant, identity.NewRoomID())
+	stranger := doc
+	stranger.Tenant = identity.NewTenantID()
+	addDoc(doc)
+	addDoc(neighbour)
+	goal, status := contextdoc.SectionGoal, contextdoc.SectionStatus
+	laptop, server := identity.NewWorkspaceID(), identity.NewWorkspaceID()
+	propose := func(minute int, section contextdoc.Section, by identity.WorkspaceID) contextdoc.Proposal {
+		return contextdoc.Proposal{
+			ID: identity.NewContextProposalID(), Section: section, Base: 3, Body: "text", State: contextdoc.ProposalPending,
+			Author:    contextdoc.Author{Tenant: tenant, Tool: "claude", Participant: room.Participant{User: identity.NewUserID(), Workspace: by}},
+			CreatedAt: at.Add(time.Duration(minute) * time.Minute),
+		}
+	}
+	inUTC := func(all ...contextdoc.Proposal) []contextdoc.Proposal {
+		out := []contextdoc.Proposal{}
+		for _, p := range all {
+			p.CreatedAt = p.CreatedAt.UTC()
+			if p.DecidedAt != nil {
+				decided := p.DecidedAt.UTC()
+				p.DecidedAt = &decided
+			}
+			out = append(out, p)
+		}
+		return out
+	}
+	list := func(doc contextdoc.Doc, filter contextdoc.ProposalFilter, page query.Pagination, total int) []contextdoc.Proposal {
+		t.Helper()
+		found, err := repo.Proposals(ctx, doc, filter, page)
+		ok(t, err)
+		same(t, "total", found.Page.Total, total)
+		return inUTC(found.Items...)
+	}
+
+	for _, section := range []contextdoc.Section{goal, status} {
+		_, err := repo.Lock(ctx, doc, section)
+		ok(t, err)
+	}
+	late, early, aside := propose(3, goal, laptop), propose(1, goal, server), propose(2, status, laptop)
+	for _, p := range []contextdoc.Proposal{late, early, aside} {
+		ok(t, repo.AddProposal(ctx, doc, p))
+	}
+	is(t, repo.AddProposal(ctx, doc, propose(4, goal, laptop)), errx.TypeConflict)
+
+	same(t, "oldest first", list(doc, contextdoc.ProposalFilter{}, query.Pagination{}, 3), []contextdoc.Proposal{early, aside, late})
+	same(t, "a page", list(doc, contextdoc.ProposalFilter{}, query.Pagination{Limit: 1, Offset: 1}, 3), []contextdoc.Proposal{aside})
+	same(t, "of a section", list(doc, contextdoc.ProposalFilter{Section: goal}, query.Pagination{}, 2), []contextdoc.Proposal{early, late})
+	same(t, "of an agent there", list(doc, contextdoc.ProposalFilter{Section: goal, Workspace: laptop}, query.Pagination{}, 1), []contextdoc.Proposal{late})
+
+	decided := at.Add(time.Hour)
+	done := late
+	done.State, done.Version, done.DecidedBy, done.DecidedAt = contextdoc.ProposalApproved, 4, identity.NewUserID(), &decided
+	ok(t, repo.UpdateProposal(ctx, doc, done))
+	found, err := repo.FindProposal(ctx, doc, late.ID)
+	ok(t, err)
+	same(t, "decided", inUTC(found), inUTC(done))
+	same(t, "no longer waiting", list(doc, contextdoc.ProposalFilter{}, query.Pagination{}, 2), []contextdoc.Proposal{early, aside})
+	ok(t, repo.AddProposal(ctx, doc, propose(5, goal, laptop)))
+
+	for _, unrelated := range []contextdoc.Doc{neighbour, stranger} {
+		same(t, "elsewhere", list(unrelated, contextdoc.ProposalFilter{}, query.Pagination{}, 0), []contextdoc.Proposal{})
+		_, err := repo.FindProposal(ctx, unrelated, early.ID)
+		is(t, err, errx.TypeNotFound)
+		is(t, repo.UpdateProposal(ctx, unrelated, early), errx.TypeNotFound)
+	}
+	_, err = repo.FindProposal(ctx, doc, identity.NewContextProposalID())
+	is(t, err, errx.TypeNotFound)
 }

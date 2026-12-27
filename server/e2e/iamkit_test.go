@@ -609,10 +609,34 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 	if len(box.Items) != 0 || len(box.Acknowledged) != 1 || box.Acknowledged[0] != mention {
 		t.Fatalf("closed by the agent: %+v", box)
 	}
-	var section struct{ Version int }
-	tool("update_context", map[string]any{"room_id": room.ID, "section": "goal", "base_version": 0, "body": "ship"}, &section)
-	if section.Version != 1 {
-		t.Fatalf("context: %+v", section)
+	var saved struct {
+		Section  struct{ Version int }
+		Proposal struct{ ID string }
+	}
+	tool("update_context", map[string]any{"room_id": room.ID, "section": "goal", "base_version": 0, "body": "ship"}, &saved)
+	if saved.Section.Version != 1 || saved.Proposal.ID != "" {
+		t.Fatalf("context: %+v", saved)
+	}
+
+	// Where the room asks for it, a person approves what the agent writes.
+	if res := ahoy("PATCH", "/api/v1/rooms/"+room.ID, origin, `{"context_requires_approval":true}`, session); res.StatusCode != 200 {
+		t.Fatalf("require approval: %d", res.StatusCode)
+	}
+	tool("update_context", map[string]any{"room_id": room.ID, "section": "goal", "base_version": 1, "body": "ship today"}, &saved)
+	if saved.Section.Version != 1 || saved.Proposal.ID == "" {
+		t.Fatalf("proposal: %+v", saved)
+	}
+	approved := ahoy("POST", "/api/v1/rooms/"+room.ID+"/context/proposals/"+saved.Proposal.ID+"/approve", origin, `{"base_version":1}`, session)
+	var version struct {
+		Version    int
+		Body       string
+		Author     struct{ Handle string }
+		ApprovedBy struct{ Handle string } `json:"approved_by"`
+	}
+	_ = json.NewDecoder(approved.Body).Decode(&version)
+	if approved.StatusCode != 200 || version.Version != 2 || version.Body != "ship today" ||
+		version.Author.Handle != "owner/e2e" || version.ApprovedBy.Handle != "owner" {
+		t.Fatalf("approve: %d %+v", approved.StatusCode, version)
 	}
 	if res := ahoy("DELETE", keys+"/"+key.ID, origin, "", session); res.StatusCode != 200 {
 		t.Fatalf("revoke key: %d", res.StatusCode)

@@ -167,6 +167,12 @@ func TestRoomLifecycle(t *testing.T) {
 		t.Errorf("wake settings: %v", got)
 	}
 	a.must(400, "ann", "PATCH", path, `{"wake_mode":"never"}`)
+	if r["context_requires_approval"] != false {
+		t.Errorf("context default: %v", r)
+	}
+	if got := a.must(200, "ann", "PATCH", path, `{"context_requires_approval":true}`); got["context_requires_approval"] != true || got["wake_mode"] != "always" {
+		t.Errorf("context setting: %v", got)
+	}
 
 	bot := a.must(201, "ann", "POST", path+"/members", fmt.Sprintf(`{"workspace_id":%q,"role":"observer"}`, a.bot))
 	if bot["kind"] != "agent" || bot["handle"] != "ann/laptop" || bot["workspace_id"] != a.bot.String() || bot["effective_role"] != "observer" {

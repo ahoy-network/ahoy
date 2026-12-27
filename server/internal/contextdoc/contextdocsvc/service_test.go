@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -95,9 +96,12 @@ func (w *world) ok(err error) {
 
 func (w *world) save(doc contextdoc.Doc, who string, section contextdoc.Section, base int64, body string) contextdoc.View {
 	w.t.Helper()
-	v, err := w.svc.Save(ctx, doc, w.who[who], section, contextdoc.Save{Base: base, Body: body})
+	saved, err := w.svc.Save(ctx, doc, w.who[who], section, contextdoc.Save{Base: base, Body: body})
 	w.ok(err)
-	return v
+	if saved.Proposal != nil {
+		w.t.Fatalf("nobody has to approve this: %+v", saved.Proposal)
+	}
+	return saved.View
 }
 
 func code(err error) string {
@@ -250,7 +254,7 @@ func TestWhoMayDoWhat(t *testing.T) {
 			for _, v := range got.Sections {
 				sections = append(sections, v.Section)
 			}
-			if !reflect.DeepEqual(sections, tc.reads) || (len(got.Actions) == 1) != tc.edits {
+			if !reflect.DeepEqual(sections, tc.reads) || slices.Contains(got.Actions, contextdoc.ActionEdit) != tc.edits {
 				t.Errorf("sees %v, may %v", sections, got.Actions)
 			}
 			for _, section := range append(tc.doc.Sections(), "nope") {

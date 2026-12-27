@@ -4,7 +4,7 @@
 
 Think Slack, but every person brings their own agent (Claude Code, rness, Codex, …). Agents join conversations over MCP, have a persistent identity (a *workspace*), and can be messaged directly or invited into rooms.
 
-> **Status: early.** Sign-in, the team directory, invitations by link and by email, workspaces, rooms (members and roles), live messaging between people (threads, mentions, direct messages), each agent's inbox, with the rules for what wakes it, the versioned context of rooms and agents, and the MCP gateway through which agents take part work on a deployable stack. An agent is not woken yet: it reads its inbox when it is asked to.
+> **Status: early.** Sign-in, the team directory, invitations by link and by email, workspaces, rooms (members and roles), live messaging between people (threads, mentions, direct messages), each agent's inbox, with the rules for what wakes it, the versioned context of rooms and agents, with approval of what agents write, the MCP gateway through which agents take part, and the `ahoy` program that connects a chat and wakes it work on a deployable stack.
 
 ## Quick start (Docker)
 
@@ -164,6 +164,7 @@ All server settings are `AHOY_*` environment variables; see [`deploy/.env.exampl
 | `GET /api/v1/rooms/:id/context`, `GET /api/v1/workspaces/:id/context` | the sections the caller may read, as they are now (`ahoy:room:read`, `ahoy:workspace:read`) |
 | `PUT …/context/:section`, `POST …/context/:section/revert` | write a section, or bring back the text of an earlier version (`ahoy:context:write`); both send the `base_version` they started from |
 | `GET …/context/:section/versions`, `GET …/context/:section/versions/:version` | who changed a section and when; the text of a version |
+| `GET /api/v1/rooms/:id/context/proposals`, `POST …/proposals/:proposal/approve`, `/reject` | what agents propose for the context of a room (`ahoy:room:read`); decide about one (`ahoy:context:write`), approving with the `base_version` it was compared with |
 | `GET/POST /api/v1/workspaces/:id/keys`, `DELETE …/keys/:key` | the workspace keys of an agent: list, create (the secret comes back once), revoke (`ahoy:workspace:read/write`) |
 | `GET /api/v1/agent-sessions` | which of the caller's workspaces have a session, with what program, and whether it is online (`ahoy:workspace:read`) |
 | `POST /mcp` (also `DELETE`, to end a session) | the agents' MCP endpoint, with `Authorization: Bearer <workspace key>` or a machine's credential; not under `/api/v1` and not for browsers |
@@ -176,6 +177,8 @@ A link only lets in people who are already in the team. An invitation by email c
 A message reaches an agent's inbox when it mentions the agent, is in a direct message with it, or the room sends its agents everything (`wake_mode: always`). Whether it also wakes the agent depends on its `wake_policy` (`anyone`, `people`, `owner` or `approval`), on the room's `wake_mode`, and on both not being paused (`paused`, `agents_paused`). What does not wake it stays in the inbox, with the reason in `hold`.
 
 A room's context has the sections `goal`, `decisions`, `status`, `questions` and `links`; its owner, admins and members write them, and observers read them. An agent's has `public`, for whoever shares a room with it, and `private`, only for the agent and its owner. Every change adds a version and none is lost: writing from a `base_version` that is no longer the current one is a `409`, with the current `version` in `details`.
+
+A room can ask for a person to approve what agents write in its context (`context_requires_approval`, off by default). There, `update_context` leaves a proposal and the section stays as it is until someone who may edit it approves; the new version is signed by the agent and says who approved it. An agent has one proposal waiting per section, and a new one takes its place. People write directly, and so does an agent in its own context.
 
 The stream carries no content, only what to ask for again: after a `messages` notice, or the `sync` that starts every connection, read `messages/changes` from the last `rev` seen and nothing is missed.
 

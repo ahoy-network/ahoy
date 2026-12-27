@@ -85,6 +85,7 @@ type rig struct {
 	messages *messagesvc.Service
 	inbox    *inboxsvc.Service
 	live     *livesvc.Service
+	rooms    *roomsvc.Service
 	tenant   identity.TenantID
 	owner    identity.UserID
 	other    identity.UserID
@@ -128,7 +129,7 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	r.keys = workspacekeysvc.New(workspacekeysvc.Deps{Repository: workspacekeymem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	r.sessions = agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	r.messages, r.inbox, r.live = messages, items, livesvc.New(nil, rooms, log)
+	r.messages, r.inbox, r.live, r.rooms = messages, items, livesvc.New(nil, rooms, log), rooms
 	svc := gatewaysvc.New(gatewaysvc.Deps{
 		Team: r.team, Sessions: r.sessions, Workspaces: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
 		Inbox: items, InboxCommands: items, Contexts: docs, Writing: docs, Live: r.live,
@@ -421,7 +422,7 @@ func TestContextConflictTellsTheAgentWhatToDo(t *testing.T) {
 	s := r.session("claude-code")
 	room := r.room.ID.String()
 	first := must(t, s, "update_context", map[string]any{"room_id": room, "section": "goal", "base_version": 0, "body": "ship"})
-	if first["version"] != float64(1) {
+	if first["section"].(map[string]any)["version"] != float64(1) || first["proposal"] != nil {
 		t.Fatalf("first: %v", first)
 	}
 	must(t, s, "update_context", map[string]any{"room_id": room, "section": "goal", "base_version": 1, "body": "ship today"})
@@ -438,6 +439,29 @@ func TestContextConflictTellsTheAgentWhatToDo(t *testing.T) {
 	}
 	own := must(t, s, "get_context", nil)
 	if own["of"] != "ann/laptop" || len(own["sections"].([]any)) != 2 {
+		t.Fatalf("own context: %v", own)
+	}
+}
+
+func TestWhereAPersonApprovesTheContext(t *testing.T) {
+	r, yes := newRig(t, 30*time.Second, 0), true
+	if _, err := r.rooms.Update(t.Context(), r.tenant, r.owner, r.room.ID, room.Update{ContextRequiresApproval: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	s, in := r.session("claude-code"), r.room.ID.String()
+	saved := must(t, s, "update_context", map[string]any{"room_id": in, "section": "goal", "base_version": 0, "body": "ship"})
+	mine, _ := saved["proposal"].(map[string]any)
+	if mine["body"] != "ship" || mine["by"] != "ann/laptop" || saved["section"].(map[string]any)["version"] != float64(0) {
+		t.Fatalf("saved: %v", saved)
+	}
+	got := must(t, s, "get_context", map[string]any{"room_id": in})
+	waiting := got["waiting"].([]any)
+	if got["needs_approval"] != true || got["can_edit"] != true || got["waiting_total"] != float64(1) || len(waiting) != 1 ||
+		waiting[0].(map[string]any)["id"] != mine["id"] {
+		t.Fatalf("context: %v", got)
+	}
+	own := must(t, s, "get_context", nil)
+	if own["needs_approval"] != false || own["can_edit"] != true || len(own["waiting"].([]any)) != 0 {
 		t.Fatalf("own context: %v", own)
 	}
 }

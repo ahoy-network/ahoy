@@ -32,6 +32,11 @@ func New(commands contextdoc.Commands, queries contextdoc.Queries) *Handler {
 func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	h.mount(r, guard, "/rooms/:id/context", permission.RoomRead, ofRoom)
 	h.mount(r, guard, "/workspaces/:id/context", permission.WorkspaceRead, ofWorkspace)
+
+	const proposals = "/rooms/:id/context/proposals"
+	r.Get(proposals, guard(permission.RoomRead), h.proposals)
+	r.Post(proposals+"/:proposal/approve", guard(permission.ContextWrite), h.approve)
+	r.Post(proposals+"/:proposal/reject", guard(permission.ContextWrite), h.reject)
 }
 
 func (h *Handler) mount(r fiber.Router, guard httpx.Guard, path string, read permission.Permission, doc document) {
@@ -42,7 +47,7 @@ func (h *Handler) mount(r fiber.Router, guard httpx.Guard, path string, read per
 	r.Get(path+"/:section/versions/:version", guard(read), h.version(doc))
 }
 
-// Named is the wire representation of whose the document is.
+// Named is the wire representation of whose the document is, or of a person.
 type Named struct {
 	Handle string `json:"handle"`
 	Name   string `json:"name"`
@@ -66,6 +71,7 @@ type Version struct {
 	Body         *string            `json:"body,omitempty"` // absent in the history
 	Author       *Author            `json:"author,omitempty"`
 	RevertedFrom int64              `json:"reverted_from,omitempty"` // the version it brought back
+	ApprovedBy   *Named             `json:"approved_by,omitempty"`   // who accepted what the agent proposed
 	CreatedAt    *time.Time         `json:"created_at,omitempty"`
 }
 
@@ -96,11 +102,18 @@ func describe(v contextdoc.View) Version {
 	}
 	at := v.CreatedAt
 	out.CreatedAt = &at
-	out.Author = &Author{
-		Kind: string(room.KindPerson), UserID: v.Author.User.String(), Handle: v.By.Handle, Name: v.By.Name, Tool: v.Author.Tool,
+	author := authorOf(v.Author, v.By)
+	out.Author = &author
+	if !v.ApprovedBy.IsZero() {
+		out.ApprovedBy = &Named{Handle: v.Approver.Handle, Name: v.Approver.Name}
 	}
-	if !v.Author.Workspace.IsZero() {
-		out.Author.Kind, out.Author.WorkspaceID = string(room.KindAgent), v.Author.Workspace.String()
+	return out
+}
+
+func authorOf(a contextdoc.Author, by room.Named) Author {
+	out := Author{Kind: string(room.KindPerson), UserID: a.User.String(), Handle: by.Handle, Name: by.Name, Tool: a.Tool}
+	if !a.Workspace.IsZero() {
+		out.Kind, out.WorkspaceID = string(room.KindAgent), a.Workspace.String()
 	}
 	return out
 }
@@ -184,11 +197,11 @@ func (h *Handler) save(d document) fiber.Handler {
 		if err := bind(c, &body); err != nil {
 			return err
 		}
-		v, err := h.commands.Save(c.Context(), at.doc, at.who, at.section, contextdoc.Save{Base: body.BaseVersion, Body: body.Body})
+		saved, err := h.commands.Save(c.Context(), at.doc, at.who, at.section, contextdoc.Save{Base: body.BaseVersion, Body: body.Body})
 		if err != nil {
 			return err
 		}
-		return c.JSON(toWire(v))
+		return c.JSON(toWire(saved.View))
 	}
 }
 

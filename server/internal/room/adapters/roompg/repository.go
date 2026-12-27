@@ -25,7 +25,7 @@ func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
 const (
 	roomColumns = `r.id, r.tenant_id, r.kind, coalesce(r.dm_key, ''), r.slug, r.name, r.topic, r.visibility, r.join_policy,
-		r.wake_mode, r.agents_paused, r.created_at, r.updated_at`
+		r.wake_mode, r.agents_paused, r.context_requires_approval, r.created_at, r.updated_at`
 
 	// me is the viewer's membership: $1 is the tenant and $2 the viewer.
 	viewFrom = ` FROM rooms r LEFT JOIN room_members me ON me.room_id = r.id AND me.kind = 'person' AND me.user_id = $2
@@ -44,7 +44,7 @@ const (
 func roomFields(r *room.Room) []any {
 	return []any{
 		&r.ID, &r.Tenant, &r.Kind, &r.DMKey, &r.Slug, &r.Name, &r.Topic, &r.Visibility, &r.JoinPolicy,
-		&r.WakeMode, &r.AgentsPaused, &r.CreatedAt, &r.UpdatedAt,
+		&r.WakeMode, &r.AgentsPaused, &r.ContextRequiresApproval, &r.CreatedAt, &r.UpdatedAt,
 	}
 }
 
@@ -105,10 +105,11 @@ func slugError(err error, slug, what string) error {
 // Create implements room.Repository.
 func (r *Repository) Create(ctx context.Context, x room.Room) error {
 	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO rooms
-		(id, tenant_id, kind, dm_key, slug, name, topic, visibility, join_policy, wake_mode, agents_paused, created_at, updated_at)
-		VALUES ($1,$2,$3,nullif($4, ''),$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		(id, tenant_id, kind, dm_key, slug, name, topic, visibility, join_policy, wake_mode, agents_paused, context_requires_approval,
+			created_at, updated_at)
+		VALUES ($1,$2,$3,nullif($4, ''),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
 		x.ID, x.Tenant, string(x.Kind), x.DMKey, x.Slug, x.Name, x.Topic, string(x.Visibility), string(x.JoinPolicy),
-		string(x.WakeMode), x.AgentsPaused, x.CreatedAt, x.UpdatedAt)
+		string(x.WakeMode), x.AgentsPaused, x.ContextRequiresApproval, x.CreatedAt, x.UpdatedAt)
 	if violates(err, "rooms_dm_key") {
 		return errx.Conflict("the direct message already exists")
 	}
@@ -118,9 +119,11 @@ func (r *Repository) Create(ctx context.Context, x room.Room) error {
 // Update implements room.Repository.
 func (r *Repository) Update(ctx context.Context, x room.Room) error {
 	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE rooms
-		SET slug = $3, name = $4, topic = $5, visibility = $6, join_policy = $7, wake_mode = $8, agents_paused = $9, updated_at = $10
+		SET slug = $3, name = $4, topic = $5, visibility = $6, join_policy = $7, wake_mode = $8, agents_paused = $9, updated_at = $10,
+			context_requires_approval = $11
 		WHERE tenant_id = $1 AND id = $2`,
-		x.Tenant, x.ID, x.Slug, x.Name, x.Topic, string(x.Visibility), string(x.JoinPolicy), string(x.WakeMode), x.AgentsPaused, x.UpdatedAt)
+		x.Tenant, x.ID, x.Slug, x.Name, x.Topic, string(x.Visibility), string(x.JoinPolicy), string(x.WakeMode), x.AgentsPaused, x.UpdatedAt,
+		x.ContextRequiresApproval)
 	if err != nil {
 		return slugError(err, x.Slug, "update room")
 	}

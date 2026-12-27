@@ -39,12 +39,30 @@ func (s *stub) note(doc contextdoc.Doc, who room.Participant, section contextdoc
 	s.doc, s.who, s.section, s.asked = doc, who, section, asked
 }
 
-func (s *stub) Save(_ context.Context, doc contextdoc.Doc, who room.Participant, section contextdoc.Section, in contextdoc.Save) (contextdoc.View, error) {
+func (s *stub) Save(_ context.Context, doc contextdoc.Doc, who room.Participant, section contextdoc.Section, in contextdoc.Save) (contextdoc.Saved, error) {
 	s.note(doc, who, section, in)
 	if in.Base == 1 {
-		return contextdoc.View{}, errx.Conflict("this section has changed").WithDetail("version", int64(2))
+		return contextdoc.Saved{}, errx.Conflict("this section has changed").WithDetail("version", int64(2))
 	}
+	return contextdoc.Saved{View: s.view}, nil
+}
+
+func (s *stub) Approve(_ context.Context, doc contextdoc.Doc, who room.Participant, id identity.ContextProposalID, in contextdoc.Approve) (contextdoc.View, error) {
+	s.note(doc, who, "", []any{id, in})
 	return s.view, nil
+}
+
+func (s *stub) Reject(_ context.Context, doc contextdoc.Doc, who room.Participant, id identity.ContextProposalID) error {
+	s.note(doc, who, "", id)
+	return nil
+}
+
+func (s *stub) Proposals(_ context.Context, doc contextdoc.Doc, who room.Participant, _ contextdoc.ProposalFilter, page query.Pagination) (query.Paginated[contextdoc.ProposalView], error) {
+	s.note(doc, who, "", page)
+	p := contextdoc.ProposalView{By: s.view.By, Proposal: contextdoc.Proposal{
+		Section: contextdoc.SectionGoal, Base: 3, Body: "text", Author: s.view.Author, CreatedAt: s.view.CreatedAt,
+	}}
+	return query.Paginated[contextdoc.ProposalView]{Items: []contextdoc.ProposalView{p}, Page: query.Page{Total: 1}}, nil
 }
 
 func (s *stub) Revert(_ context.Context, doc contextdoc.Doc, who room.Participant, section contextdoc.Section, in contextdoc.Revert) (contextdoc.View, error) {
@@ -182,6 +200,52 @@ func TestWireFormat(t *testing.T) {
 	}
 	if _, body = call(t, s, permission.RoomRead, "GET", path+"/goal/versions/3", ""); !reflect.DeepEqual(body, full) {
 		t.Errorf("version:\n got %v\nwant %v", body, full)
+	}
+}
+
+func TestProposals(t *testing.T) {
+	in, id := identity.NewRoomID(), identity.NewContextProposalID()
+	path := "/rooms/" + in.String() + "/context/proposals"
+	for _, tc := range []struct {
+		method, path, send string
+		needs              permission.Permission
+		asked              any
+		want               int
+	}{
+		{"GET", "?limit=5", "", permission.RoomRead, query.Pagination{Limit: 5}, 200},
+		{"POST", "/" + id.String() + "/approve", `{"base_version":3}`, permission.ContextWrite, []any{id, contextdoc.Approve{Base: 3}}, 200},
+		{"POST", "/" + id.String() + "/reject", "", permission.ContextWrite, id, 204},
+	} {
+		s := newStub()
+		status, body := call(t, s, tc.needs, tc.method, path+tc.path, tc.send)
+		if status != tc.want || s.doc != contextdoc.OfRoom(s.tenant, in) || s.who != (room.Participant{User: s.user}) || !reflect.DeepEqual(s.asked, tc.asked) {
+			t.Errorf("%s %s: %d %v, asked %+v", tc.method, tc.path, status, body, s)
+		}
+		if status, _ := call(t, newStub(), permission.MessageSend, tc.method, path+tc.path, tc.send); status != 403 {
+			t.Errorf("%s %s without permission: %d", tc.method, tc.path, status)
+		}
+		if tc.method == "POST" {
+			bad := strings.Replace(tc.path, id.String(), "nope", 1)
+			if status, _ := call(t, newStub(), tc.needs, tc.method, path+bad, tc.send); status != 404 {
+				t.Errorf("%s with a malformed id: %d", bad, status)
+			}
+		}
+	}
+
+	s := newStub()
+	_, body := call(t, s, permission.RoomRead, "GET", path, "")
+	want := map[string]any{
+		"id": identity.ContextProposalID{}.String(), "section": "goal", "base_version": 3.0, "body": "text", "created_at": at,
+		"author": s.wire()["author"],
+	}
+	if got := body["items"].([]any)[0]; !reflect.DeepEqual(got, want) {
+		t.Errorf("proposal:\n got %v\nwant %v", got, want)
+	}
+
+	s.view.ApprovedBy, s.view.Approver = identity.NewUserID(), room.Named{Handle: "ann", Name: "Ann"}
+	_, body = call(t, s, permission.ContextWrite, "POST", path+"/"+id.String()+"/approve", `{"base_version":3}`)
+	if !reflect.DeepEqual(body["approved_by"], map[string]any{"handle": "ann", "name": "Ann"}) {
+		t.Errorf("approved: %v", body)
 	}
 }
 

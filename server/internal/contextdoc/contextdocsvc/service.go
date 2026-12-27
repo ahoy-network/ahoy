@@ -60,8 +60,11 @@ func (s *Service) access(ctx context.Context, doc contextdoc.Doc, who room.Parti
 	if a.Room.Kind == room.KindDM {
 		return contextdoc.Access{}, errx.NotFound("a direct message has no context")
 	}
+	can, person := a.Can(room.ActionEditContext), who.Workspace.IsZero()
+	propose := can && !person && a.Room.ContextRequiresApproval
 	return contextdoc.Access{
-		Label: a.Room.Label(), Tenant: a.Member.MemberTenant, Readable: doc.Sections(), Edit: a.Can(room.ActionEditContext),
+		Label: a.Room.Label(), Tenant: a.Member.MemberTenant, Readable: doc.Sections(),
+		Edit: can && !propose, Propose: propose, Decide: can && person,
 	}, nil
 }
 
@@ -103,27 +106,34 @@ func (s *Service) readable(ctx context.Context, doc contextdoc.Doc, who room.Par
 	return a, err
 }
 
-func (s *Service) editable(ctx context.Context, doc contextdoc.Doc, who room.Participant, section contextdoc.Section) (contextdoc.Access, error) {
+// writable lets through whoever may write in the section or propose to.
+func (s *Service) writable(ctx context.Context, doc contextdoc.Doc, who room.Participant, section contextdoc.Section) (contextdoc.Access, error) {
 	a, err := s.readable(ctx, doc, who, section)
-	if err == nil && !a.Edit {
+	if err == nil && !a.Edit && !a.Propose {
 		err = errx.Forbidden("you may read this context, but not change it")
 	}
 	return a, err
 }
 
-// Save writes a section.
-func (s *Service) Save(ctx context.Context, doc contextdoc.Doc, who room.Participant, section contextdoc.Section, input contextdoc.Save) (contextdoc.View, error) {
+func moved(current contextdoc.Version) error {
+	return errx.Conflict("this section has changed since you read it").WithDetail("version", current.Number)
+}
+
+// Save writes a section, or proposes to.
+func (s *Service) Save(ctx context.Context, doc contextdoc.Doc, who room.Participant, section contextdoc.Section, input contextdoc.Save) (contextdoc.Saved, error) {
 	if err := input.Validate(); err != nil {
-		return contextdoc.View{}, err
+		return contextdoc.Saved{}, err
 	}
-	a, err := s.editable(ctx, doc, who, section)
+	a, err := s.writable(ctx, doc, who, section)
 	if err != nil {
-		return contextdoc.View{}, err
+		return contextdoc.Saved{}, err
 	}
-	return s.write(ctx, doc, a, input.Base, contextdoc.Version{
-		Section: section, Body: contextdoc.Clean(input.Body),
-		Author: contextdoc.Author{Tenant: a.Tenant, Participant: who, Tool: input.Tool},
-	})
+	body, author := contextdoc.Clean(input.Body), contextdoc.Author{Tenant: a.Tenant, Participant: who, Tool: input.Tool}
+	if a.Propose {
+		return s.propose(ctx, doc, a, contextdoc.Proposal{Section: section, Base: input.Base, Body: body, Author: author})
+	}
+	v, err := s.write(ctx, doc, a, input.Base, contextdoc.Version{Section: section, Body: body, Author: author})
+	return contextdoc.Saved{View: v}, err
 }
 
 // Revert adds a version with the text of an earlier one.
@@ -131,9 +141,12 @@ func (s *Service) Revert(ctx context.Context, doc contextdoc.Doc, who room.Parti
 	if err := input.Validate(); err != nil {
 		return contextdoc.View{}, err
 	}
-	a, err := s.editable(ctx, doc, who, section)
+	a, err := s.writable(ctx, doc, who, section)
 	if err != nil {
 		return contextdoc.View{}, err
+	}
+	if !a.Edit {
+		return contextdoc.View{}, errx.Forbidden("a person has to approve what agents write here: propose the earlier text instead")
 	}
 	old, err := s.repo.Find(ctx, doc, section, input.Version)
 	if err != nil {
@@ -159,7 +172,7 @@ func (s *Service) write(ctx context.Context, doc contextdoc.Doc, a contextdoc.Ac
 			return nil
 		}
 		if current.Number != base {
-			return errx.Conflict("this section has changed since you read it").WithDetail("version", current.Number)
+			return moved(current)
 		}
 		next.Number, next.CreatedAt = current.Number+1, s.now()
 		if err := s.repo.Add(ctx, doc, next); err != nil {
@@ -253,6 +266,9 @@ func (s *Service) views(ctx context.Context, tenant identity.TenantID, versions 
 		if v.Number != 0 {
 			who = append(who, v.Author.Participant)
 		}
+		if !v.ApprovedBy.IsZero() {
+			who = append(who, room.Participant{User: v.ApprovedBy})
+		}
 	}
 	names, err := s.rooms.Names(ctx, tenant, who)
 	if err != nil {
@@ -261,6 +277,9 @@ func (s *Service) views(ctx context.Context, tenant identity.TenantID, versions 
 	out := make([]contextdoc.View, len(versions))
 	for i, v := range versions {
 		out[i] = contextdoc.View{Version: v, By: names[v.Author.Participant]}
+		if !v.ApprovedBy.IsZero() {
+			out[i].Approver = names[room.Participant{User: v.ApprovedBy}]
+		}
 	}
 	return out, nil
 }

@@ -77,6 +77,9 @@ Two checks, both required: the team permission from the token (the route's guard
 - A version never changes and none is deleted: reverting adds one with the earlier text. Only deleting the room or the workspace takes them away.
 - Every write says the version it started from. Another current version is a `Conflict`, decided under the section's lock; the same text as the current one changes nothing and publishes nothing.
 - Who reads a room's context is whoever reads the room; `edit_context` says who writes it. An agent's `private` section exists only for the agent and its owner: to anyone else it is `NotFound`, and the document does not list it.
+- In a room with `ContextRequiresApproval`, `Save` by an agent leaves a `Proposal` and writes nothing, and an agent cannot revert. The setting is read on each write, so turning it off leaves what was waiting. An agent's own context never asks.
+- A proposal's text never changes. An agent has one pending per section: the next one replaces it, and the same one again is the same proposal.
+- Only a person who may edit decides (`Decide`). Approving sends the version they compared it with; another current version is a `Conflict`. The version it adds is signed by the agent, with the person in `ApprovedBy`. Deciding the same again changes nothing; deciding the opposite is a `Conflict`.
 - In the web, a draft keeps its base and outlives the page. When the section moves on, the writer sees the difference and decides; nothing is merged or overwritten on its own.
 
 ## Gateway (`/mcp`)

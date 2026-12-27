@@ -93,8 +93,17 @@ func eventSamples() []event.Event {
 		Section: contextdoc.SectionGoal, Number: 3, RevertedFrom: 1,
 		Author: contextdoc.Author{Tenant: tenant, Participant: room.Participant{User: bob}}, CreatedAt: at,
 	}
+	proposal := contextdoc.Proposal{
+		ID:      must(identity.ParseContextProposalID("dddddddd-dddd-4ddd-8ddd-dddddddddddd")),
+		Section: contextdoc.SectionGoal, Base: 3, State: contextdoc.ProposalPending, CreatedAt: at,
+		Author: contextdoc.Author{Tenant: tenant, Participant: room.Participant{User: bob, Workspace: laptop.ID}},
+	}
+	approved := proposal
+	approved.State, approved.Version, approved.DecidedBy, approved.DecidedAt = contextdoc.ProposalApproved, 4, user, &at
 	return []event.Event{
 		contextdoc.NewChanged(contextdoc.OfRoom(tenant, launch.ID), goal, contextdoc.Access{Label: launch.Label()}),
+		contextdoc.NewProposed(contextdoc.OfRoom(tenant, launch.ID), proposal, contextdoc.Access{Label: launch.Label()}),
+		contextdoc.NewProposalDecided(contextdoc.OfRoom(tenant, launch.ID), approved, contextdoc.Access{Label: launch.Label(), Tenant: tenant}),
 		inbox.NewReceived(item, event.Actor{Tenant: tenant, User: bob}),
 		inbox.NewDecided(item, inbox.ActionApprove),
 		inbox.NewReopened(item, event.Actor{Tenant: tenant, User: bob}),
