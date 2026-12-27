@@ -4,9 +4,10 @@ import react from '@vitejs/plugin-react'
 import path from 'node:path'
 import { defineConfig } from 'vite'
 
-// The BFF (ahoy-server) owns /api and /auth. Proxying them keeps the browser
-// on one origin in dev, so the httpOnly session cookie and the OAuth redirect
-// URI (http://localhost:5173/auth/callback) work exactly as in production.
+// The BFF (ahoy-server) owns /api, /auth and /mcp. Proxying them keeps the
+// browser and the agents on one origin in dev, so the httpOnly session cookie,
+// the OAuth redirect URI (http://localhost:5173/auth/callback) and `ahoy login
+// --server http://localhost:5173` work exactly as in production.
 const backend = process.env.AHOY_DEV_BACKEND ?? 'http://localhost:8080'
 
 export default defineConfig({
@@ -18,6 +19,7 @@ export default defineConfig({
     proxy: {
       '/api': { target: backend, changeOrigin: false },
       '/auth': { target: backend, changeOrigin: false },
+      '/mcp': { target: backend, changeOrigin: false },
     },
   },
   test: {

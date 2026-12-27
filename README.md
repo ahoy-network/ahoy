@@ -15,7 +15,7 @@ open http://localhost:8080
 
 Sign in with the owner created for you (`AHOY_BOOTSTRAP_OWNER_EMAIL` / `AHOY_BOOTSTRAP_OWNER_PASSWORD` in `deploy/.env`). Then `make logs`, `make ps`, `make down`.
 
-What starts: Postgres (two databases: `ahoy`, `iamkit`), [iamkit](https://github.com/Abraxas-365/iamkit) (identity), a one-shot job that issues iamkit's management key, a one-shot `ahoy-server bootstrap` (migrations + registers Ahoy's application, permissions and roles in iamkit), `ahoy-server`, and `web` (nginx serving the SPA and proxying `/api`, `/auth` to the server).
+What starts: Postgres (two databases: `ahoy`, `iamkit`), [iamkit](https://github.com/Abraxas-365/iamkit) (identity), a one-shot job that issues iamkit's management key, a one-shot `ahoy-server bootstrap` (migrations + registers Ahoy's application, permissions and roles in iamkit), `ahoy-server`, and `web` (nginx serving the SPA and proxying `/api`, `/auth` and `/mcp` to the server).
 
 ### Using an existing iamkit
 
@@ -46,7 +46,7 @@ cp server/.env.example server/.env    # fill the DB password from deploy/.env
 make dev                              # postgres+iamkit in docker, Go server :8080, Vite :5173
 ```
 
-Open http://localhost:5173 (Vite proxies `/api` and `/auth`). `make help` lists all targets.
+Open http://localhost:5173 (Vite proxies `/api`, `/auth` and `/mcp`). `make help` lists all targets.
 
 ```sh
 make lint            # go vet, golangci-lint, eslint, tsc

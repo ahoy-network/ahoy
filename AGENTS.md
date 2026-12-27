@@ -148,7 +148,7 @@ Anything a hosted/commercial edition would replace sits behind a port in `intern
 - Lists use `usePaged` + `PagedList`; forms use `Field` + `FormError`; anything hard to undo uses `ConfirmButton`.
 - shadcn/ui components live in `src/components/ui` (hand-maintained copies in the "new-york" style; add more with `npx shadcn@latest add <name>`).
 - Tests: Vitest + React Testing Library; mock `fetch` with `mockFetch` from `src/test/utils.tsx`, a conversation with `FakeRoom` and the stream with `FakeEventSource`. Lint runs with `--max-warnings 0`.
-- Dev server proxies `/api` and `/auth` to `:8080`, so the browser stays on one origin (`http://localhost:5173`).
+- Dev server proxies `/api`, `/auth` and `/mcp` to `:8080`, so the browser and `ahoy` use one origin (`http://localhost:5173`). A new path of the server goes there and in `nginx.conf.template`.
 
 ## e2e (real iamkit)
 
