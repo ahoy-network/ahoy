@@ -69,6 +69,8 @@ type relay struct {
 
 	entered atomic.Bool // a workspace, since the server was last told the state
 
+	doing atomic.Pointer[string] // what the thread of Codex is doing; nil when unknown
+
 	mu     sync.Mutex
 	hello  []byte // the agent's initialize
 	at     place
@@ -127,7 +129,12 @@ func (c *CLI) mcp(ctx context.Context, args []string) error {
 			r.beat(calls)
 		}
 	}()
-	go r.keepTelling(calls, doing)
+	if codex != "" {
+		go r.keepFollowing(calls)
+		go r.keepTelling(calls, r.codexState)
+	} else {
+		go r.keepTelling(calls, stateIn(doing))
+	}
 	var waking sync.WaitGroup
 	waking.Go(func() { r.keepShowing(calls, session) })
 	switch {

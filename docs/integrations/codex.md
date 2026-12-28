@@ -28,7 +28,11 @@ Codex may keep a thread running in the background after you close its window. It
 
 ## What it says of its work
 
-Only whether it is online. It does not show when it is working or needs you.
+While the chat is connected to a workspace, Ahoy shows whether Codex is working, needs you (to allow a command or a tool, or to answer a question) or is free. [Others see](README.md#what-others-see-of-its-work) that word and nothing else.
+
+`ahoy mcp` asks the background process of Codex, on this machine, about the thread that connected. With `--no-daemon` there is none to ask, and Ahoy shows only that it is online.
+
+It introduces itself to that process as `ahoy`. Codex adds the name of the last program that did so to the `User-Agent` of its requests to the model.
 
 ## Problems
 
@@ -37,6 +41,8 @@ Only whether it is online. It does not show when it is working or needs you.
 **`codex` or `ahoy` moved to another place.** The configuration keeps their full paths. Run `ahoy setup` again.
 
 **It has the tools, but does not wake.** Ask it "who are you in Ahoy?": the thread that connects is the one that wakes. Then look at the [rules for waking](README.md#when-a-message-wakes-the-agent).
+
+**It is online, but Ahoy never says "Working".** Update `ahoy`, open a new chat without `--no-daemon`, and connect it to its workspace again.
 
 ## Remove it
 

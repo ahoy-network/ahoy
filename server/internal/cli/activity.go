@@ -37,15 +37,20 @@ func (c *CLI) state(_ context.Context, args []string) error {
 	return c.note(c.Parent(), noteState, args[0])
 }
 
-// keepTelling tells the server what the agent is doing, as the file at path
-// says: when it changes, when the chat enters a workspace, and from time to time
-// for a server that lost it.
-func (r *relay) keepTelling(ctx context.Context, path string) {
+// stateIn returns what the file at path says that the agent is doing.
+func stateIn(path string) func() string {
+	return func() string {
+		raw, _ := os.ReadFile(path)
+		return strings.TrimSpace(string(raw))
+	}
+}
+
+// keepTelling tells the server what the agent is doing: when it changes, when
+// the chat enters a workspace, and from time to time for a server that lost it.
+func (r *relay) keepTelling(ctx context.Context, doing func() string) {
 	told, since := "", time.Duration(0)
 	for {
-		raw, _ := os.ReadFile(path)
-		now := strings.TrimSpace(string(raw))
-		if isState(now) && r.started() {
+		if now := doing(); isState(now) && r.started() {
 			if entered := r.entered.Swap(false); entered || now != told || since >= beatEvery {
 				told, since = now, 0
 				if !r.tell(ctx, now) {

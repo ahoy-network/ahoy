@@ -82,7 +82,7 @@ While a chat is connected, Ahoy shows one of these next to its workspace:
 | Working | is in the middle of a turn |
 | Needs you (to others: "Waiting for Ann") | stopped until you allow or answer something |
 | Free | finished its turn |
-| Online | is connected with a program that does not tell, such as Codex |
+| Online | is connected with a program that does not tell, such as Codex with `--no-daemon` |
 
 That word is all that others get: not the tool it uses, the file it reads or what you say to it. You answer in the program itself; the web only says that it needs you. Whoever can see the workspace sees the word.
 
