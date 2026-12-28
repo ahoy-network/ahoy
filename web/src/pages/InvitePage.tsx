@@ -1,13 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Anchor } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { Field, FormError } from '@/components/Field'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { WelcomePage } from '@/components/WelcomePage'
 import { acceptInvitation, ApiError, loginUrl, previewInvitation, redeemInvitation } from '@/lib/api'
 import { forgetInvite, keepInvite, readInvite, type Invite } from '@/lib/invite'
 import { pathOf } from '@/lib/rooms'
@@ -24,44 +23,36 @@ export function InvitePage() {
   }, [hash])
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted p-6">
-      <Card className="w-full max-w-sm">
-        <CardHeader className="items-center text-center">
-          <Anchor className="size-8" aria-hidden />
-          <CardTitle className="text-2xl">You’re invited to Ahoy</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {!invite ? (
-            <>
-              <p role="alert">This link is incomplete. Ask for the whole link and open it again.</p>
-              <Button asChild variant="outline" className="w-full">
-                <Link to="/">Go to Ahoy</Link>
-              </Button>
-            </>
-          ) : auth.status === 'loading' ? (
-            <p role="status" className="text-muted-foreground">
-              Loading…
-            </p>
-          ) : auth.status === 'error' ? (
-            <>
-              <FormError error={auth.error} />
-              <Button variant="outline" className="w-full" onClick={auth.retry}>
-                Try again
-              </Button>
-            </>
-          ) : auth.status === 'authenticated' ? (
-            <Enter key={invite.token} invite={invite} />
-          ) : invite.kind === 'email' ? (
-            <Accept key={invite.token} token={invite.token} />
-          ) : (
-            <>
-              <p className="text-sm text-muted-foreground">This link is for people of the team. Sign in to enter the room.</p>
-              <SignIn />
-            </>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+    <WelcomePage title="You’re invited to Ahoy">
+      {!invite ? (
+        <>
+          <p role="alert">This link is incomplete. Ask for the whole link and open it again.</p>
+          <Button asChild variant="outline" className="w-full">
+            <Link to="/">Go to Ahoy</Link>
+          </Button>
+        </>
+      ) : auth.status === 'loading' ? (
+        <p role="status" className="text-muted-foreground">
+          Loading…
+        </p>
+      ) : auth.status === 'error' ? (
+        <>
+          <FormError error={auth.error} />
+          <Button variant="outline" className="w-full" onClick={auth.retry}>
+            Try again
+          </Button>
+        </>
+      ) : auth.status === 'authenticated' ? (
+        <Enter key={invite.token} invite={invite} />
+      ) : invite.kind === 'email' ? (
+        <Accept key={invite.token} token={invite.token} />
+      ) : (
+        <>
+          <p className="text-sm text-muted-foreground">This link is for people of the team. Sign in to enter the room.</p>
+          <SignIn />
+        </>
+      )}
+    </WelcomePage>
   )
 }
 

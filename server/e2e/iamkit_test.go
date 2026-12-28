@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/Abraxas-365/iamkit/sdk/authclient"
+	"github.com/Abraxas-365/iamkit/sdk/iamclient"
 	"github.com/ahoy-network/ahoy/server/internal/bootstrap"
 	"github.com/ahoy-network/ahoy/server/internal/cli"
 	"github.com/ahoy-network/ahoy/server/internal/config"
@@ -277,6 +278,56 @@ func (b *browser) signInAt(address, email, password string) page {
 	return b.do("POST", hosted+"password", url.Values{"ticket": {ticket}, "email": {email}, "password": {password}})
 }
 
+// assertSignIn checks that people sign in with email and password and nothing
+// else, on pages that look like Ahoy, and that provisioning again leaves the
+// identity provider as it was.
+func assertSignIn(t *testing.T, cfg config.Config, pool *pgxpool.Pool, authorizeURL, iamURL, key string, r iam.Result) {
+	t.Helper()
+	ctx := context.Background()
+	b := newBrowser(t)
+	login := b.do("GET", b.do("GET", authorizeURL, nil).Location, nil)
+	ticket := login.field("ticket")
+	if login.Status != 200 || ticket == "" || strings.Contains(login.Body, "passkey") ||
+		!strings.Contains(login.Body, "Ahoy") || !strings.Contains(login.Body, "#2068cb") {
+		t.Fatalf("sign-in page: %d %s", login.Status, login.Body)
+	}
+	form := url.Values{"ticket": {ticket}, "email": {ownerEmail}}
+	password := b.do("POST", iamURL+"/hosted/login/identify", form)
+	if password.Status != 200 || !strings.Contains(password.Body, `action="/hosted/login/password"`) ||
+		strings.Contains(password.Body, "/hosted/login/code") || strings.Contains(password.Body, "/hosted/login/reset") {
+		t.Fatalf("password page: %d %s", password.Status, password.Body)
+	}
+	// Hiding the button is not enough: iamkit refuses the method.
+	if code := b.do("POST", iamURL+"/hosted/login/code", form); code.Status < 400 {
+		t.Fatalf("an emailed code is still a way in: %d %s", code.Status, code.Body)
+	}
+
+	env := iamclient.New(iamURL, key).Environment(r.EnvironmentID)
+	settings := func() string {
+		t.Helper()
+		policy, err := env.SignInPolicy(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		look, err := env.LoginSettings(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if policy.UpdatedAt == "" || look.UpdatedAt == "" {
+			t.Fatalf("sign-in was not provisioned: %+v %+v", policy, look)
+		}
+		raw, _ := json.Marshal([]any{policy, look})
+		return string(raw)
+	}
+	before := settings()
+	if _, err := bootstrap.Provision(ctx, cfg, pool, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
+		t.Fatal(err)
+	}
+	if after := settings(); after != before {
+		t.Fatalf("provisioning again wrote the sign-in settings:\n%s\n%s", before, after)
+	}
+}
+
 // approveDevice opens the page a program shows, checks the code in it and
 // signs in to approve it.
 func (b *browser) approveDevice(address, email, password string) {
@@ -410,6 +461,7 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 	if !strings.HasPrefix(authorizeURL, iamURL+"/oauth/authorize?") || !strings.Contains(authorizeURL, "code_challenge_method=S256") {
 		t.Fatalf("authorize URL: %s", authorizeURL)
 	}
+	assertSignIn(t, cfg, pool, authorizeURL, iamURL, mgmtKey, first)
 	loginCookie := cookie(loginRes, "ahoy_login")
 
 	redirect := newBrowser(t).hostedLogin(authorizeURL, ownerEmail, ownerPassword)

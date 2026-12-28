@@ -79,6 +79,12 @@ func (p *Provisioner) Ensure(ctx context.Context, spec iam.Spec, stored iam.Resu
 	if res.ClientID, err = oauthClient(ctx, env, res, spec); err != nil {
 		return res, err
 	}
+	if err := signIn(ctx, env); err != nil {
+		return res, err
+	}
+	if err := brand(ctx, env, spec.Brand); err != nil {
+		return res, err
+	}
 	if spec.OwnerEmail != "" {
 		if res.OwnerUserID, err = owner(ctx, env, res, spec); err != nil {
 			return res, err

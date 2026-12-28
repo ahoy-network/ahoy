@@ -28,6 +28,8 @@ type Spec struct {
 	Permissions []permission.Described
 	Roles       []permission.Role
 
+	Brand Brand
+
 	// Owner is an optional first owner (dev/demo); empty email skips it.
 	OwnerEmail    string
 	OwnerPassword string

@@ -103,6 +103,7 @@ func Spec(cfg config.Config) iam.Spec {
 		AllowedOrigins:         cfg.AllowedOrigins(),
 		Permissions:            permission.Catalog(),
 		Roles:                  permission.Roles(),
+		Brand:                  iam.NewBrand(cfg.PublicURL),
 		OwnerEmail:             cfg.IAM.OwnerEmail, OwnerPassword: cfg.IAM.OwnerPassword, OwnerName: "Owner",
 	}
 	if !cfg.HasServiceAccount() {
