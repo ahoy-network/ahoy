@@ -19,7 +19,7 @@ var at = time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC)
 func sample(tenant identity.TenantID, handle string) person.Person {
 	return person.Person{
 		Tenant: tenant, User: identity.NewUserID(), Organization: identity.NewOrganizationID(), Handle: handle,
-		Name: "Name " + handle, Email: handle + "@acme.test", CreatedAt: at, LastSeenAt: at,
+		Profile: person.Profile{Name: "Name " + handle}, Email: handle + "@acme.test", CreatedAt: at, LastSeenAt: at,
 	}
 }
 
@@ -55,8 +55,10 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) person.Repos
 		repo := newRepo(t)
 		ann := sample(tenant, "ann")
 		create(t, repo, ann, true)
-		if got, err := repo.Find(ctx, tenant, ann.User); err != nil || !same(got, ann) {
-			t.Fatalf("find: %+v %v", got, err)
+		for name, find := range map[string]func(context.Context, identity.TenantID, identity.UserID) (person.Person, error){"find": repo.Find, "lock": repo.Lock} {
+			if got, err := find(ctx, tenant, ann.User); err != nil || !same(got, ann) {
+				t.Fatalf("%s: %+v %v", name, got, err)
+			}
 		}
 		if _, err := repo.Find(ctx, other, ann.User); code(err) != errx.TypeNotFound {
 			t.Fatalf("another tenant must get NotFound, got %v", err)
@@ -99,13 +101,13 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) person.Repos
 		}
 	})
 
-	t.Run("update profile keeps the handle and ignores older sign-ins", func(t *testing.T) {
+	t.Run("refresh keeps the handle and ignores older sign-ins", func(t *testing.T) {
 		repo := newRepo(t)
 		ann := sample(tenant, "ann")
 		create(t, repo, ann, true)
 		next := ann
 		next.Handle, next.Name, next.Email, next.LastSeenAt = "ignored", "Ann B", "b@acme.test", at.Add(time.Hour)
-		if err := repo.UpdateProfile(ctx, next); err != nil {
+		if err := repo.Refresh(ctx, next); err != nil {
 			t.Fatal(err)
 		}
 		want := next
@@ -113,11 +115,41 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) person.Repos
 		if got, _ := repo.Find(ctx, tenant, ann.User); !same(got, want) {
 			t.Fatalf("updated: %+v", got)
 		}
-		if err := repo.UpdateProfile(ctx, ann); err != nil { // an older sign-in, delivered late
+		if err := repo.Refresh(ctx, ann); err != nil { // an older sign-in, delivered late
 			t.Fatal(err)
 		}
 		if got, _ := repo.Find(ctx, tenant, ann.User); !same(got, want) {
 			t.Fatalf("a late event must not go back in time: %+v", got)
+		}
+	})
+
+	t.Run("a profile outlives sign-ins", func(t *testing.T) {
+		repo := newRepo(t)
+		ann := sample(tenant, "ann")
+		create(t, repo, ann, true)
+		next := ann
+		next.Handle, next.Email, next.NameChosen = "ignored", "ignored@acme.test", true
+		next.Profile = person.Profile{Name: "Ann B", Title: "CFO", Status: "Closing", Location: "Lima", Timezone: "America/Lima", About: "Two\nlines"}
+		if err := repo.UpdateProfile(ctx, next); err != nil {
+			t.Fatal(err)
+		}
+		want := ann
+		want.Profile, want.NameChosen = next.Profile, true
+		if got, _ := repo.Find(ctx, tenant, ann.User); !same(got, want) {
+			t.Fatalf("updated: %+v", got)
+		}
+		again := ann // the next sign-in, with what iamkit knows
+		again.Email, again.LastSeenAt = "new@acme.test", at.Add(time.Hour)
+		if err := repo.Refresh(ctx, again); err != nil {
+			t.Fatal(err)
+		}
+		want.Email, want.LastSeenAt = again.Email, again.LastSeenAt
+		if got, _ := repo.Find(ctx, tenant, ann.User); !same(got, want) {
+			t.Fatalf("a chosen name must stay: %+v", got)
+		}
+		next.Tenant = other
+		if err := repo.UpdateProfile(ctx, next); code(err) != errx.TypeNotFound {
+			t.Fatalf("another tenant: want NotFound, got %v", err)
 		}
 	})
 

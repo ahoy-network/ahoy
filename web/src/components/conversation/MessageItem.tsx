@@ -69,7 +69,7 @@ export const MessageItem = memo(function MessageItem({
           {clock.format(at)}
         </time>
       ) : (
-        <Avatar user={author.user_id} name={nameOf(author)} kind={author.kind} />
+        <Avatar user={author.user_id} agent={author.workspace_id} name={nameOf(author)} kind={author.kind} />
       )}
       <div className="min-w-0 flex-1">
         {!follows && (

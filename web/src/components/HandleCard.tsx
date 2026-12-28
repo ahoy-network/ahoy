@@ -1,24 +1,15 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { ApiError, changeHandle, fetchMyPerson, type Person } from '@/lib/api'
-
-const MY_PERSON_KEY = ['people', 'me'] as const
-
-const isMissing = (err: unknown) => err instanceof ApiError && err.status === 404
+import { changeHandle, type Person } from '@/lib/api'
+import { isMissing, myPersonKey, useMyPerson } from '@/lib/people'
 
 /** Shows and changes the caller's handle. */
 export function HandleCard() {
-  const person = useQuery({
-    queryKey: MY_PERSON_KEY,
-    queryFn: fetchMyPerson,
-    // The entry is created moments after the first sign-in.
-    retry: (failures, err) => isMissing(err) && failures < 3,
-    retryDelay: 500,
-  })
+  const person = useMyPerson()
 
   return (
     <Card>
@@ -47,7 +38,7 @@ function HandleForm({ person }: { person: Person }) {
   const save = useMutation({
     mutationFn: changeHandle,
     onSuccess: async (updated) => {
-      client.setQueryData(MY_PERSON_KEY, updated)
+      client.setQueryData(myPersonKey, updated)
       setHandle(updated.handle)
       await client.invalidateQueries({ queryKey: ['people', 'list'] })
     },

@@ -68,6 +68,9 @@ func write(w *bufio.Writer, s live.Signals) {
 	if s.Activity {
 		httpx.WriteEvent(w, "activity", struct{}{})
 	}
+	if s.People {
+		httpx.WriteEvent(w, "people", struct{}{})
+	}
 	for room, rev := range s.Messages {
 		httpx.WriteEvent(w, "messages", Messages{RoomID: room.String(), Rev: rev})
 	}

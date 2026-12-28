@@ -46,7 +46,7 @@ func newRig(t *testing.T) *rig {
 	r := &rig{t: t, idp: authfake.NewProvider()}
 	log, quiet := slog.New(slog.NewTextHandler(io.Discard, nil)), &eventtest.Recorder{}
 	people := personmem.New()
-	if _, err := people.Create(context.Background(), person.Person{Tenant: tenant.ID, User: ann, Handle: "ann", Name: "Ann", Email: "ann@acme.test"}); err != nil {
+	if _, err := people.Create(context.Background(), person.Person{Tenant: tenant.ID, User: ann, Handle: "ann", Profile: person.Profile{Name: "Ann"}, Email: "ann@acme.test"}); err != nil {
 		t.Fatal(err)
 	}
 	signIns := authsvc.New(r.idp, authfake.Verifier{P: r.idp}, authfake.NewRepository(), platformmodule.New(tenant).Tenants, txn.Inline{}, quiet,

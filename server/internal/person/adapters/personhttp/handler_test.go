@@ -100,3 +100,21 @@ func TestMe(t *testing.T) {
 		t.Fatalf("not in the directory: %d", status)
 	}
 }
+
+func TestProfile(t *testing.T) {
+	app := newApp(t, ann, authfake.Allow())
+	in := `{"name":"Ann B","title":"CFO","status":"Closing","location":"Lima","timezone":"America/Lima","about":"Numbers"}`
+	status, body := do(t, app, "PUT", "/api/v1/people/me/profile", in)
+	if status != 200 || body["name"] != "Ann B" || body["title"] != "CFO" || body["status"] != "Closing" || body["location"] != "Lima" ||
+		body["timezone"] != "America/Lima" || body["about"] != "Numbers" || body["handle"] != "ann" {
+		t.Fatalf("profile: %d %v", status, body)
+	}
+	if _, again := do(t, app, "GET", "/api/v1/people/me", ""); again["title"] != "CFO" {
+		t.Fatalf("it is kept: %v", again)
+	}
+	for _, body := range []string{`{`, `{"name":""}`, `{"name":"Ann","timezone":"Nowhere"}`} {
+		if status, out := do(t, app, "PUT", "/api/v1/people/me/profile", body); status != 400 {
+			t.Errorf("%s: got %d %v", body, status, out)
+		}
+	}
+}

@@ -125,6 +125,7 @@ function serve({ room = launch, permissions = [...READ, 'ahoy:context:write'], r
         return json({ items: [], page: { more: false, rev: 0, seq: 0 } })
       }
       if (path === '/api/v1/unread') return json({ items: [] })
+      if (path === '/api/v1/people/me') return json({ error: { code: 'NOT_FOUND', message: 'person not found' } }, 404)
       return json({ items: [], page: { total: 0, limit: 50, offset: 0 } })
     }),
   )

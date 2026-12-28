@@ -24,6 +24,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/person"
+	"github.com/ahoy-network/ahoy/server/internal/picture"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
@@ -115,6 +116,8 @@ func eventSamples() []event.Event {
 		auth.NewSignedOut(session, at),
 		person.NewJoined(ann),
 		person.NewHandleChanged(ann, "annie", at),
+		person.NewProfileChanged(ann, []string{"title", "status"}, at),
+		picture.NewChanged(tenant, user, picture.OfAgent(ws), false, at),
 		workspace.NewCreated(laptop),
 		workspace.NewUpdated(laptop, []string{"name"}),
 		workspace.NewDeleted(laptop),

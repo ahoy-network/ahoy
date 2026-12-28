@@ -47,7 +47,7 @@ func newWorld(t *testing.T) *world {
 	people := personmem.New()
 	for _, h := range []string{"owner", "admin", "member", "observer", "outsider"} {
 		w.who[h] = room.Participant{User: identity.NewUserID()}
-		_, err := people.Create(ctx, person.Person{Tenant: w.tenant, User: w.who[h].User, Handle: h, Name: "Name " + h})
+		_, err := people.Create(ctx, person.Person{Tenant: w.tenant, User: w.who[h].User, Handle: h, Profile: person.Profile{Name: "Name " + h}})
 		w.ok(err)
 	}
 	quiet, plans := &eventtest.Recorder{}, platformoss.UnlimitedPlans{}

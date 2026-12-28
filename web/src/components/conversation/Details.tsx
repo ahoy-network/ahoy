@@ -19,6 +19,7 @@ import {
   type Status,
 } from '@/lib/agents'
 import { contextKeys } from '@/lib/context'
+import { whereabouts } from '@/lib/people'
 import { Permission } from '@/lib/permissions'
 import { headcount, nameOf, pathOf, roomKeys, titleOf } from '@/lib/rooms'
 import type { Subject } from '@/lib/subject'
@@ -190,6 +191,7 @@ function AgentRow({
     <div className={cn('flex min-h-9 items-center gap-2.5 py-1', off && 'opacity-60')}>
       <Avatar
         user={member.user_id}
+        agent={member.workspace_id}
         name={nameOf(member)}
         kind="agent"
         size={small ? 24 : 28}
@@ -232,6 +234,7 @@ function AgentDetails({ subject }: { subject: Extract<Subject, { kind: 'agent' }
         lead={
           <Avatar
             user={member.user_id}
+            agent={member.workspace_id}
             name={nameOf(member)}
             kind="agent"
             size={48}
@@ -279,6 +282,7 @@ function PersonDetails({ subject }: { subject: Extract<Subject, { kind: 'person'
   const { member, person } = subject
   const agents = useTeamAgents()
   const people = useEveryone()
+  const where = person ? whereabouts(person) : ''
   const theirs = agents.data?.filter((a) => a.owner_id === member.user_id) ?? []
   const name = nameOf(member)
 
@@ -287,8 +291,17 @@ function PersonDetails({ subject }: { subject: Extract<Subject, { kind: 'person'
       <Top
         lead={<Avatar user={member.user_id} name={name} size={64} />}
         title={name}
+        badge={person?.title && <p className="text-[13px] text-muted-foreground">{person.title}</p>}
         status={person ? { text: `Seen ${ago(person.last_seen_at)}` } : undefined}
-      />
+      >
+        {person?.status && <p className="break-words">{person.status}</p>}
+        {where && <p className="text-[13px] text-muted-foreground">{where}</p>}
+      </Top>
+      {person?.about && (
+        <Part title="About">
+          <p className="break-words whitespace-pre-wrap">{person.about}</p>
+        </Part>
+      )}
       <Part title={`${firstName(name)}’s agents`}>
         {theirs.length === 0 ? (
           <p className="text-sm text-muted-foreground">None that you can see.</p>

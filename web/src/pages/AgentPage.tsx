@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
+import { Avatar } from '@/components/Avatar'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { ContextView } from '@/components/context/ContextView'
 import { OwnAgentHeader } from '@/components/conversation/Header'
@@ -10,6 +11,7 @@ import { ConversationView } from '@/components/conversation/ConversationView'
 import { FormError } from '@/components/Field'
 import { InboxList } from '@/components/InboxList'
 import { Page } from '@/components/Page'
+import { PictureField } from '@/components/PictureField'
 import { Row, Rows, Switch } from '@/components/Rows'
 import { Tabs } from '@/components/Tabs'
 import { Button } from '@/components/ui/button'
@@ -176,6 +178,13 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
         <WorkspaceForm workspace={w} onDone={() => setEditing(false)} onCancel={() => setEditing(false)} />
       ) : (
         <Rows label="Settings">
+          <Row title="Image" hint="Shown next to its name.">
+            {canWrite && (
+              <PictureField kind="agent" id={w.id} label="Image">
+                <Avatar user={w.owner_id} agent={w.id} name={name} kind="agent" size={36} />
+              </PictureField>
+            )}
+          </Row>
           <Row title="Name and description" hint={w.description ? `${name} · ${w.description}` : name}>
             {canWrite && (
               <Button variant="outline" size="sm" onClick={() => setEditing(true)}>

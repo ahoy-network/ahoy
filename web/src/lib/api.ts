@@ -12,12 +12,31 @@ export interface Me {
 }
 
 /** Someone who signed in to the team at least once. */
-export interface Person {
+export interface Person extends Profile {
   id: string
   handle: string
-  name: string
   email: string
   last_seen_at: string
+}
+
+/** What a person says of themselves. All but the name may be empty. */
+export interface Profile {
+  name: string
+  /** What they do. */
+  title: string
+  /** What they are up to. */
+  status: string
+  location: string
+  /** An IANA name, like America/Lima. */
+  timezone: string
+  about: string
+}
+
+/** A picture there is. Another content is another version. */
+export interface PictureInfo {
+  kind: 'person' | 'agent' | 'team'
+  id: string
+  version: string
 }
 
 export interface Paginated<T> {
@@ -366,9 +385,9 @@ async function exchange<T>(method: string, path: string, body: unknown, signal: 
     credentials: 'same-origin',
     headers: {
       Accept: 'application/json',
-      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(body === undefined ? {} : { 'Content-Type': body instanceof Blob ? body.type : 'application/json' }),
     },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
   })
   if (!res.ok) {
     let parsed: ErrorBody = {}
@@ -423,6 +442,19 @@ export function fetchMyPerson(): Promise<Person> {
 export function changeHandle(handle: string): Promise<Person> {
   return request('PATCH', '/api/v1/people/me', { handle })
 }
+
+export function changeProfile(profile: Profile): Promise<Person> {
+  return request('PUT', '/api/v1/people/me/profile', profile)
+}
+
+/** The pictures the caller may see: of the people, of the agents they find and of the team. */
+export async function fetchPictures(): Promise<PictureInfo[]> {
+  return (await request<{ items: PictureInfo[] }>('GET', '/api/v1/pictures')).items
+}
+
+export const setPicture = (path: string, image: Blob): Promise<PictureInfo> => request('PUT', path, image)
+
+export const removePicture = (path: string): Promise<void> => request('DELETE', path)
 
 /** One page of the caller's own workspaces, newest first. */
 export function fetchWorkspaces(offset = 0): Promise<Paginated<Workspace>> {

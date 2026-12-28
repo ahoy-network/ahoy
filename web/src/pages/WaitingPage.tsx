@@ -66,7 +66,7 @@ export function WaitingPage() {
             <ul className="divide-y rounded-lg border">
               {needy.map((a) => (
                 <li key={a.id} className="flex items-center gap-3 px-4 py-3">
-                  <Avatar user={a.owner_id} name={a.name || a.handle} kind="agent" size={28} presence="waiting" />
+                  <Avatar user={a.owner_id} agent={a.id} name={a.name || a.handle} kind="agent" size={28} presence="waiting" />
                   <p className="min-w-0 text-sm">
                     <Link to={`/agents/${a.id}`} className="font-semibold hover:underline">
                       {a.name || a.handle}
@@ -122,7 +122,7 @@ function Ask({ item, onDecided }: { item: InboxItem; onDecided: (note: string) =
         </Link>
       </p>
       <div className="flex items-center gap-2.5">
-        <Avatar user={message.author.user_id} name={author} kind={message.author.kind} size={28} />
+        <Avatar user={message.author.user_id} agent={message.author.workspace_id} name={author} kind={message.author.kind} size={28} />
         <p className="text-sm">
           <b className="font-semibold">{author}</b> wants to write to <b className="font-semibold">{agent.name}</b>
           {' in '}
@@ -179,7 +179,7 @@ function Proposal({ proposal, onDecided }: { proposal: WaitingProposal; onDecide
         </Link>
       </p>
       <div className="flex items-center gap-2.5">
-        <Avatar user={proposal.author.user_id} name={author} kind={proposal.author.kind} size={28} />
+        <Avatar user={proposal.author.user_id} agent={proposal.author.workspace_id} name={author} kind={proposal.author.kind} size={28} />
         <p className="text-sm">
           <b className="font-semibold">{author}</b> wants to change <b className="font-semibold">{title}</b>
         </p>

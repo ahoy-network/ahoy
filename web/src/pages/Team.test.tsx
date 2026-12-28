@@ -12,6 +12,11 @@ const ann: Person = {
   name: 'Ann',
   email: 'ann@acme.test',
   last_seen_at: '2026-01-02T12:00:00Z',
+  title: '',
+  status: '',
+  location: '',
+  timezone: '',
+  about: '',
 }
 const bob: Person = { ...ann, id: 'u-2', handle: 'bob', name: 'Bob Stone', last_seen_at: '2026-01-02T09:00:00Z' }
 const cy: Person = { ...ann, id: 'u-3', handle: 'cy', name: '', last_seen_at: '2026-01-01T12:00:00Z' }
@@ -137,7 +142,7 @@ describe('team page', () => {
     renderApp('/team')
     expect(await screen.findByRole('alert')).toHaveTextContent('Not allowed')
     expect(screen.queryByRole('link', { name: 'People' })).not.toBeInTheDocument()
-    expect(calls.filter((c) => c.includes('/people') || c.includes('/team/'))).toEqual([])
+    expect(calls.filter((c) => c.endsWith('/people') || c.includes('/people?') || c.includes('/team/'))).toEqual([])
   })
 
   it('sends the old address of the people here', async () => {

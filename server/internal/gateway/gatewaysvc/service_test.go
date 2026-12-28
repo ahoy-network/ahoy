@@ -103,7 +103,7 @@ func newWorld(t *testing.T) *world {
 	people, users := personmem.New(), map[string]identity.UserID{}
 	for _, h := range []string{"ann", "bob", "eve"} {
 		users[h] = identity.NewUserID()
-		_, err := people.Create(ctx, person.Person{Tenant: w.tenant, User: users[h], Handle: h, Name: "Name " + h})
+		_, err := people.Create(ctx, person.Person{Tenant: w.tenant, User: users[h], Handle: h, Profile: person.Profile{Name: "Name " + h}})
 		w.ok(err)
 		w.team.set(users[h], member(all...))
 	}

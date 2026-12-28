@@ -2,6 +2,7 @@ import { useAuth } from '@/auth/context'
 import { AgentsCard } from '@/components/AgentsCard'
 import { HandleCard } from '@/components/HandleCard'
 import { MachinesCard } from '@/components/MachinesCard'
+import { ProfileCard } from '@/components/ProfileCard'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Permission } from '@/lib/permissions'
@@ -22,13 +23,14 @@ export function MePage() {
   return (
     <div className="space-y-6">
       <h2 className="text-base font-semibold">Me</h2>
+      <ProfileCard />
+      <HandleCard />
       <Card>
         <CardHeader>
           <CardTitle>Account</CardTitle>
         </CardHeader>
         <CardContent>
           <dl>
-            <Row label="Name">{me.user.name || '—'}</Row>
             <Row label="Email">{me.user.email}</Row>
             <Row label="User ID">
               <code>{me.user.id}</code>
@@ -36,7 +38,6 @@ export function MePage() {
           </dl>
         </CardContent>
       </Card>
-      <HandleCard />
       {can(Permission.WorkspaceRead) && <AgentsCard />}
       <MachinesCard />
       <Card>

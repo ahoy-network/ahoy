@@ -4,10 +4,11 @@ import { useState, type ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
-import { Avatar } from '@/components/Avatar'
+import { Avatar, ServerLogo } from '@/components/Avatar'
 import { fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type Unread } from '@/lib/api'
 import { firstName, presenceOf, useTeamAgents, type Presence } from '@/lib/agents'
 import { usePalette } from '@/lib/palette'
+import { useMyName } from '@/lib/people'
 import { Permission } from '@/lib/permissions'
 import { nameOf, othersIn, ownAgentIn, ownerOf, pathOf, roomKeys, titleOf, unreadKey } from '@/lib/rooms'
 import { currentTheme, toggleTheme } from '@/lib/theme'
@@ -44,6 +45,7 @@ export function Sidebar({ full = false }: { full?: boolean }) {
   }
   const search = usePalette()
   const server = me?.tenant.name || 'Ahoy'
+  const name = useMyName()
 
   return (
     <aside
@@ -53,12 +55,7 @@ export function Sidebar({ full = false }: { full?: boolean }) {
       )}
     >
       <div className="flex h-8 items-center gap-2 pl-1.5">
-        <span
-          aria-hidden
-          className="grid size-5 shrink-0 place-items-center rounded-[5px] bg-primary text-[11px] leading-none font-semibold text-primary-foreground"
-        >
-          {[...server][0]?.toUpperCase()}
-        </span>
+        <ServerLogo id={me?.tenant.id} name={server} />
         <b className="min-w-0 flex-1 truncate font-semibold">{server}</b>
         <ThemeButton />
       </div>
@@ -115,7 +112,7 @@ export function Sidebar({ full = false }: { full?: boolean }) {
               <Entry
                 key={a.id}
                 to={`/agents/${a.id}`}
-                lead={<Avatar user={a.owner_id} name={a.name || a.handle} kind="agent" size={18} />}
+                lead={<Avatar user={a.owner_id} agent={a.id} name={a.name || a.handle} kind="agent" size={18} />}
                 label={a.name || a.handle}
                 unread={withAgent.get(a.id) && pending.get(withAgent.get(a.id)!.id)}
                 doing={presenceOf(a)}
@@ -126,8 +123,8 @@ export function Sidebar({ full = false }: { full?: boolean }) {
         )}
       </nav>
       <div className="-mx-2 flex items-center gap-1 border-t p-2">
-        <Avatar user={user} name={me?.user.name || me?.user.email || '?'} size={24} className="ml-1.5" />
-        <span className="ml-1 min-w-0 flex-1 truncate text-[13px] font-medium">{me?.user.name || me?.user.email}</span>
+        <Avatar user={user} name={name} size={24} className="ml-1.5" />
+        <span className="ml-1 min-w-0 flex-1 truncate text-[13px] font-medium">{name}</span>
         <Link to="/me" aria-label="Settings" title="Settings" className={tool}>
           <Settings className="size-4" aria-hidden />
         </Link>
@@ -243,7 +240,7 @@ function DirectEntry({ dm, unread }: { dm: Room; unread?: Unread }) {
   const others = othersIn(dm)
   const [first] = others
   const lead = first ? (
-    <Avatar user={first.user_id} name={nameOf(first)} kind={first.kind} size={18} />
+    <Avatar user={first.user_id} agent={first.workspace_id} name={nameOf(first)} kind={first.kind} size={18} />
   ) : (
     <Avatar user="" name="?" size={18} />
   )

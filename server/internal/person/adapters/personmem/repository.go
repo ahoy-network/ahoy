@@ -65,6 +65,11 @@ func (r *Repository) Find(_ context.Context, tenant identity.TenantID, user iden
 	return person.Person{}, errx.NotFound("person not found")
 }
 
+// Lock implements person.Repository. In memory there is nothing to hold.
+func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, user identity.UserID) (person.Person, error) {
+	return r.Find(ctx, tenant, user)
+}
+
 // FindByHandle implements person.Repository.
 func (r *Repository) FindByHandle(_ context.Context, tenant identity.TenantID, handle string) (person.Person, error) {
 	r.mu.Lock()
@@ -109,14 +114,29 @@ func (r *Repository) List(_ context.Context, tenant identity.TenantID, page quer
 	return out, nil
 }
 
+// Refresh implements person.Repository.
+func (r *Repository) Refresh(_ context.Context, p person.Person) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if i := r.find(p.Tenant, p.User); i >= 0 && !r.rows[i].LastSeenAt.After(p.LastSeenAt) {
+		x := &r.rows[i]
+		x.Organization, x.Email, x.LastSeenAt = p.Organization, p.Email, p.LastSeenAt
+		if !x.NameChosen {
+			x.Name = p.Name
+		}
+	}
+	return nil
+}
+
 // UpdateProfile implements person.Repository.
 func (r *Repository) UpdateProfile(_ context.Context, p person.Person) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if i := r.find(p.Tenant, p.User); i >= 0 && !r.rows[i].LastSeenAt.After(p.LastSeenAt) {
-		p.Handle, p.CreatedAt = r.rows[i].Handle, r.rows[i].CreatedAt
-		r.rows[i] = p
+	i := r.find(p.Tenant, p.User)
+	if i < 0 {
+		return errx.NotFound("person not found")
 	}
+	r.rows[i].Profile, r.rows[i].NameChosen = p.Profile, p.NameChosen
 	return nil
 }
 

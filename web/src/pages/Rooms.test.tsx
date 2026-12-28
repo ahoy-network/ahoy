@@ -49,7 +49,8 @@ const bot: RoomMember = {
   name: 'Laptop',
   effective_role: 'observer',
 }
-const person = (id: string, handle: string): Person => ({ id, handle, name: '', email: '', last_seen_at: '2026-01-02T12:00:00Z' })
+const blank = { title: '', status: '', location: '', timezone: '', about: '' }
+const person = (id: string, handle: string): Person => ({ id, handle, name: '', email: '', last_seen_at: '2026-01-02T12:00:00Z', ...blank })
 
 const room = (me = writer, r: Room = launch, members = [ann, bob, bot]) => ({
   'GET /api/v1/me': json(me),

@@ -2,8 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { useAuth } from '@/auth/context'
+import { ServerLogo } from '@/components/Avatar'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { FormError } from '@/components/Field'
+import { PictureField } from '@/components/PictureField'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
@@ -16,11 +18,17 @@ export function AdminPage() {
   return (
     <div className="space-y-6">
       <h2 className="text-base font-semibold">Admin</h2>
-      {can(Permission.RoomAdmin) ? (
-        <Ownerless />
-      ) : (
-        <p className="text-muted-foreground">Nothing to administer in {me?.tenant.name} with your role.</p>
+      {me && can(Permission.AdminAccess) && (
+        <section aria-labelledby="server-logo" className="space-y-3">
+          <h3 id="server-logo" className="font-semibold">
+            Logo of {me.tenant.name}
+          </h3>
+          <PictureField kind="team" id={me.tenant.id} label="Logo">
+            <ServerLogo id={me.tenant.id} name={me.tenant.name} size={56} />
+          </PictureField>
+        </section>
       )}
+      {can(Permission.RoomAdmin) && <Ownerless />}
     </div>
   )
 }

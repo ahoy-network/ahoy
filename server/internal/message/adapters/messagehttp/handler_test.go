@@ -44,7 +44,7 @@ func newAPI(t *testing.T) *api {
 	a := &api{t: t, users: map[string]identity.UserID{"ann": identity.NewUserID(), "bob": identity.NewUserID(), "eve": identity.NewUserID()}}
 	people := personmem.New()
 	for h, id := range a.users {
-		if _, err := people.Create(t.Context(), person.Person{Tenant: tenant, User: id, Handle: h, Name: strings.ToUpper(h)}); err != nil {
+		if _, err := people.Create(t.Context(), person.Person{Tenant: tenant, User: id, Handle: h, Profile: person.Profile{Name: strings.ToUpper(h)}}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -29,6 +29,8 @@ export interface Speakers {
   /** The caller's name. */
   name: string
   agent: string
+  /** The agent's workspace. */
+  workspace: string
   /** Whether it is in the middle of something: a tool of a session that broke never ends. */
   busy: boolean
 }
@@ -116,7 +118,7 @@ function By({
       {follows ? (
         <span className="flex h-5 w-8 shrink-0 justify-end whitespace-nowrap">{time('text-[11px] text-transparent group-hover:text-faint')}</span>
       ) : (
-        <Avatar user={who.me} name={agent ? who.agent : who.name} kind={agent ? 'agent' : 'person'} />
+        <Avatar user={who.me} agent={who.workspace} name={agent ? who.agent : who.name} kind={agent ? 'agent' : 'person'} />
       )}
       <div className="min-w-0 flex-1 space-y-1">
         {!follows && (

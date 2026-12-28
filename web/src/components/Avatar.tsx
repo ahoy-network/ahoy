@@ -1,5 +1,8 @@
+import { useState, type ReactNode } from 'react'
+
 import type { Presence } from '@/lib/agents'
 import { hueOf, initials } from '@/lib/identity'
+import { usePicture } from '@/lib/pictures'
 import { cn } from '@/lib/utils'
 
 const DOT: Record<Presence, string> = {
@@ -15,6 +18,8 @@ interface Props {
   /** The person, or the agent's owner. */
   user: string
   name: string
+  /** The agent's workspace, for its picture. */
+  agent?: string
   kind?: 'person' | 'agent' | 'room'
   size?: number
   presence?: Presence
@@ -22,10 +27,11 @@ interface Props {
 }
 
 /**
- * A round face for a person, an outlined square for an agent. It is
- * decoration: the name next to it says who, and a word says how it is.
+ * A round face for a person, an outlined square for an agent, with their
+ * picture or their initials. It is decoration: the name next to it says who, and a word says how it is.
  */
-export function Avatar({ user, name, kind = 'person', size = 32, presence, className }: Props) {
+export function Avatar({ user, name, agent, kind = 'person', size = 32, presence, className }: Props) {
+  const picture = usePicture(kind === 'agent' ? 'agent' : 'person', kind === 'agent' ? agent : kind === 'person' ? user : undefined)
   const dot = presence && presence !== 'offline'
   const side = Math.max(7, Math.round(size * 0.28))
   return (
@@ -45,13 +51,49 @@ export function Avatar({ user, name, kind = 'person', size = 32, presence, class
         ['--who' as string]: hueOf(user),
       }}
     >
-      {kind === 'room' ? '#' : kind === 'agent' ? (initials(name)[0] ?? '?') : initials(name)}
+      <Picture src={picture} className={kind === 'person' ? 'rounded-full' : 'rounded-[22%]'}>
+        {kind === 'room' ? '#' : kind === 'agent' ? (initials(name)[0] ?? '?') : initials(name)}
+      </Picture>
       {dot && (
         <i
           className={cn('absolute -right-[2px] -bottom-[2px] rounded-full shadow-[0_0_0_2px_var(--ring)]', DOT[presence])}
           style={{ width: side, height: side }}
         />
       )}
+    </span>
+  )
+}
+
+/** An image that fills its place, or its children while there is none that loads. */
+function Picture({ src, className, children }: { src?: string; className?: string; children: ReactNode }) {
+  const [failed, setFailed] = useState<string>()
+  if (!src || failed === src) return children
+  return (
+    <img
+      src={src}
+      alt=""
+      draggable={false}
+      className={cn('absolute inset-0 size-full object-cover', className)}
+      onError={() => setFailed(src)}
+    />
+  )
+}
+
+/** The server's logo, or its initial. */
+export function ServerLogo({ id, name, size = 20 }: { id?: string; name: string; size?: number }) {
+  const picture = usePicture('team', id)
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        'relative grid shrink-0 place-items-center rounded-[25%] leading-none font-semibold',
+        !picture && 'bg-primary text-primary-foreground',
+      )}
+      style={{ width: size, height: size, fontSize: size * 0.55 }}
+    >
+      <Picture src={picture} className="rounded-[25%]">
+        {[...name][0]?.toUpperCase()}
+      </Picture>
     </span>
   )
 }

@@ -11,6 +11,7 @@ import { contextKeys, type ContextDraft } from '@/lib/context'
 import { Conversation } from '@/lib/conversation'
 import { inboxKeys } from '@/lib/inbox'
 import { Permission } from '@/lib/permissions'
+import { picturesKey } from '@/lib/pictures'
 import { unreadKey } from '@/lib/rooms'
 
 class Hub {
@@ -23,6 +24,7 @@ class Hub {
   private readonly refreshContext: () => void
   private readonly refreshAgents: () => void
   private readonly refreshActivity: () => void
+  private readonly refreshPeople: () => void
 
   constructor(client: QueryClient) {
     this.client = client
@@ -37,6 +39,9 @@ class Hub {
       ]),
     )
     this.refreshActivity = coalesce(() => client.invalidateQueries({ queryKey: teamAgentsKey }))
+    this.refreshPeople = coalesce(() =>
+      Promise.all([client.invalidateQueries({ queryKey: ['people'] }), client.invalidateQueries({ queryKey: picturesKey })]),
+    )
   }
 
   readonly conversation = (room: string): Conversation => {
@@ -56,6 +61,7 @@ class Hub {
         this.refreshInbox()
         this.refreshContext()
         this.refreshAgents()
+        this.refreshPeople()
         for (const c of this.conversations.values()) c.hear()
       },
       rooms: () => {
@@ -68,6 +74,10 @@ class Hub {
       context: this.refreshContext,
       agents: this.refreshAgents,
       activity: this.refreshActivity,
+      people: () => {
+        this.refreshPeople()
+        this.refreshRooms() // a direct message is called like its people
+      },
       messages: (room, rev) => {
         this.refreshUnread()
         this.conversations.get(room)?.hear(rev)

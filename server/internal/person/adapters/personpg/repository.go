@@ -23,19 +23,22 @@ var _ person.Repository = (*Repository)(nil)
 // New returns a Repository over pool.
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
-const columns = `tenant_id, user_id, organization_id, handle, name, email, created_at, last_seen_at`
+const columns = `tenant_id, user_id, organization_id, handle, name, email, created_at, last_seen_at,
+	name_chosen, title, status, location, timezone, about`
 
 func scan(row pgx.Row) (person.Person, error) {
 	var p person.Person
-	err := row.Scan(&p.Tenant, &p.User, &p.Organization, &p.Handle, &p.Name, &p.Email, &p.CreatedAt, &p.LastSeenAt)
+	err := row.Scan(&p.Tenant, &p.User, &p.Organization, &p.Handle, &p.Name, &p.Email, &p.CreatedAt, &p.LastSeenAt,
+		&p.NameChosen, &p.Title, &p.Status, &p.Location, &p.Timezone, &p.About)
 	return p, err
 }
 
 // Create implements person.Repository. ON CONFLICT rather than catching the
 // error: a failed statement would abort the caller's transaction.
 func (r *Repository) Create(ctx context.Context, p person.Person) (bool, error) {
-	tag, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO people (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
-		p.Tenant, p.User, p.Organization, p.Handle, p.Name, p.Email, p.CreatedAt, p.LastSeenAt)
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO people (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT DO NOTHING`,
+		p.Tenant, p.User, p.Organization, p.Handle, p.Name, p.Email, p.CreatedAt, p.LastSeenAt,
+		p.NameChosen, p.Title, p.Status, p.Location, p.Timezone, p.About)
 	if err != nil {
 		return false, errx.Wrap(err, "insert person", errx.TypeInternal)
 	}
@@ -45,6 +48,11 @@ func (r *Repository) Create(ctx context.Context, p person.Person) (bool, error) 
 // Find implements person.Repository.
 func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, user identity.UserID) (person.Person, error) {
 	return r.one(ctx, `user_id = $2`, tenant, user)
+}
+
+// Lock implements person.Repository.
+func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, user identity.UserID) (person.Person, error) {
+	return r.one(ctx, `user_id = $2 FOR UPDATE`, tenant, user)
 }
 
 // FindByHandle implements person.Repository.
@@ -109,12 +117,28 @@ func (r *Repository) List(ctx context.Context, tenant identity.TenantID, page qu
 	return out, errx.Wrap(rows.Err(), "list people", errx.TypeInternal)
 }
 
-// UpdateProfile implements person.Repository.
-func (r *Repository) UpdateProfile(ctx context.Context, p person.Person) error {
-	_, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE people SET organization_id = $3, name = $4, email = $5, last_seen_at = $6
+// Refresh implements person.Repository.
+func (r *Repository) Refresh(ctx context.Context, p person.Person) error {
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE people
+		SET organization_id = $3, name = CASE WHEN name_chosen THEN name ELSE $4 END, email = $5, last_seen_at = $6
 		WHERE tenant_id = $1 AND user_id = $2 AND last_seen_at <= $6`,
 		p.Tenant, p.User, p.Organization, p.Name, p.Email, p.LastSeenAt)
 	return errx.Wrap(err, "update person", errx.TypeInternal)
+}
+
+// UpdateProfile implements person.Repository.
+func (r *Repository) UpdateProfile(ctx context.Context, p person.Person) error {
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE people
+		SET name = $3, name_chosen = $4, title = $5, status = $6, location = $7, timezone = $8, about = $9
+		WHERE tenant_id = $1 AND user_id = $2`,
+		p.Tenant, p.User, p.Name, p.NameChosen, p.Title, p.Status, p.Location, p.Timezone, p.About)
+	if err != nil {
+		return errx.Wrap(err, "update profile", errx.TypeInternal)
+	}
+	if tag.RowsAffected() == 0 {
+		return errx.NotFound("person not found")
+	}
+	return nil
 }
 
 // UpdateHandle implements person.Repository.

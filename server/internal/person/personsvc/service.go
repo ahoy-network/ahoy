@@ -55,7 +55,7 @@ func (s *Service) RecordSignIn(ctx context.Context, input person.SignIn) error {
 		for attempt := 1; attempt <= numberedHandles+1; attempt++ {
 			// Look again after each collision: it may have been this same
 			// person, added meanwhile by another sign-in.
-			known, err := s.repo.Find(ctx, input.Tenant, input.User)
+			known, err := s.repo.Lock(ctx, input.Tenant, input.User)
 			if err == nil {
 				return s.refresh(ctx, known, input)
 			}
@@ -64,7 +64,7 @@ func (s *Service) RecordSignIn(ctx context.Context, input person.SignIn) error {
 			}
 			p := person.Person{
 				Tenant: input.Tenant, User: input.User, Organization: input.Organization, Handle: handle(input, attempt),
-				Name: strings.TrimSpace(input.Name), Email: strings.TrimSpace(input.Email), CreatedAt: input.At, LastSeenAt: input.At,
+				Profile: person.Profile{Name: strings.TrimSpace(input.Name)}, Email: strings.TrimSpace(input.Email), CreatedAt: input.At, LastSeenAt: input.At,
 			}
 			created, err := s.repo.Create(ctx, p)
 			if err != nil {
@@ -86,7 +86,7 @@ func (s *Service) refresh(ctx context.Context, p person.Person, input person.Sig
 	if email := strings.TrimSpace(input.Email); email != "" {
 		p.Email = email
 	}
-	return s.repo.UpdateProfile(ctx, p)
+	return s.repo.Refresh(ctx, p)
 }
 
 // handle is the candidate for an attempt: ann, ann-2, ..., ann-1f0c9a2b.
@@ -113,7 +113,7 @@ func (s *Service) ChangeHandle(ctx context.Context, tenant identity.TenantID, us
 	var p person.Person
 	err := s.tx.Do(ctx, func(ctx context.Context) error {
 		var err error
-		if p, err = s.repo.Find(ctx, tenant, user); err != nil {
+		if p, err = s.repo.Lock(ctx, tenant, user); err != nil {
 			return err
 		}
 		if p.Handle == input.Handle {
@@ -125,6 +125,33 @@ func (s *Service) ChangeHandle(ctx context.Context, tenant identity.TenantID, us
 		from := p.Handle
 		p.Handle = input.Handle
 		return s.events.Publish(ctx, person.NewHandleChanged(p, from, s.now()))
+	})
+	if err != nil {
+		return person.Person{}, err
+	}
+	return p, nil
+}
+
+// ChangeProfile replaces the caller's profile.
+func (s *Service) ChangeProfile(ctx context.Context, tenant identity.TenantID, user identity.UserID, input person.Profile) (person.Person, error) {
+	if err := input.Validate(); err != nil {
+		return person.Person{}, err
+	}
+	var p person.Person
+	err := s.tx.Do(ctx, func(ctx context.Context) error {
+		current, err := s.repo.Lock(ctx, tenant, user)
+		if err != nil {
+			return err
+		}
+		merged, changed := current.With(input)
+		p = merged
+		if len(changed) == 0 {
+			return nil
+		}
+		if err := s.repo.UpdateProfile(ctx, p); err != nil {
+			return err
+		}
+		return s.events.Publish(ctx, person.NewProfileChanged(p, changed, s.now()))
 	})
 	if err != nil {
 		return person.Person{}, err

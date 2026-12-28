@@ -1,6 +1,6 @@
 // Package person is the team directory: who can be mentioned and invited. The
-// identity provider owns names and emails, refreshed on every sign-in; the
-// handle is Ahoy's and belongs to the person.
+// identity provider owns the email and gives the name a person starts with; the
+// handle and the profile are Ahoy's and belong to the person.
 package person
 
 import (
@@ -31,7 +31,8 @@ type Person struct {
 	User         identity.UserID
 	Organization identity.OrganizationID
 	Handle       string
-	Name         string // may be empty
+	Profile             // the name may be empty when iamkit does not tell it
+	NameChosen   bool   // the person wrote the name, so signing in keeps it
 	Email        string // may be empty
 	CreatedAt    time.Time
 	LastSeenAt   time.Time // last sign-in

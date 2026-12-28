@@ -35,6 +35,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/message/messagemodule"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/person/personmodule"
+	"github.com/ahoy-network/ahoy/server/internal/picture/picturemodule"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
 	"github.com/ahoy-network/ahoy/server/internal/platform/platformmodule"
 	"github.com/ahoy-network/ahoy/server/internal/room/roommodule"
@@ -302,6 +303,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	})
 	wsMod := workspacemodule.New(workspacemodule.Deps{Pool: pool, Tx: tx, Events: events, Plans: plat.Plans})
 	personMod := personmodule.New(personmodule.Deps{Pool: pool, Tx: tx, Events: events})
+	pictureMod := picturemodule.New(picturemodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries})
 	directory, err := Team(cfg, result, tenant.ID, hc)
 	if err != nil {
 		return nil, err
@@ -328,11 +330,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Contexts: contextMod.Queries, Writing: contextMod.Commands, Live: liveMod.Queries, Notices: liveMod.Commands, Watching: viewMod.Queries, Showing: viewMod.Commands, Log: log,
 	})
 	auditMod := auditmodule.New(auditmodule.Deps{Pool: pool})
-	subscribe(bus, personMod.Commands, auditMod.Commands, roomMod.Commands, inboxMod.Commands, sessionMod.Commands, keyMod.Commands, contextMod.Commands, liveMod.Commands, wsMod.Queries)
+	subscribe(bus, personMod.Commands, auditMod.Commands, roomMod.Commands, inboxMod.Commands, sessionMod.Commands, keyMod.Commands, contextMod.Commands, liveMod.Commands, wsMod.Queries, pictureMod.Commands)
 
 	app := server.New(server.Deps{
 		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version, Agents: gatewayMod.MCP.Handle(),
-		Domains: []server.Registrar{wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries), personMod.HTTP, roomMod.HTTP, messageMod.HTTP, inboxMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, sessionMod.HTTP, liveMod.HTTP, viewMod.HTTP},
+		Domains: []server.Registrar{wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries), personMod.HTTP, pictureMod.HTTP, roomMod.HTTP, messageMod.HTTP, inboxMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, sessionMod.HTTP, liveMod.HTTP, viewMod.HTTP},
 		Public:  []server.PublicRegistrar{teamhttp.New(directory), machineMod.HTTP},
 	})
 	ok = true

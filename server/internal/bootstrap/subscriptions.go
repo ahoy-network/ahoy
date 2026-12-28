@@ -14,6 +14,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/person"
+	"github.com/ahoy-network/ahoy/server/internal/picture"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
@@ -24,7 +25,7 @@ import (
 func subscribe(
 	bus *event.Bus, people person.Commands, trail audit.Commands, rooms room.Commands, inboxes inbox.Commands,
 	sessions agentsession.Commands, keys workspacekey.Commands, contexts contextdoc.Commands, notices live.Commands,
-	workspaces workspace.Queries,
+	workspaces workspace.Queries, pictures picture.Commands,
 ) {
 	event.SubscribeAll(bus, "audit.record", func(ctx context.Context, e event.Event) error {
 		return trail.Record(ctx, audit.Entry{
@@ -91,6 +92,9 @@ func subscribe(
 	event.Subscribe(bus, workspace.EventDeleted, 1, "contextdoc.workspace_deleted", func(ctx context.Context, e event.Event, p workspace.Deleted) error {
 		return contexts.ForgetWorkspace(ctx, e.Tenant, p.Workspace)
 	})
+	event.Subscribe(bus, workspace.EventDeleted, 1, "picture.workspace_deleted", func(ctx context.Context, e event.Event, p workspace.Deleted) error {
+		return pictures.ForgetAgent(ctx, e.Tenant, p.Workspace)
+	})
 	// What was made for the workspace while it was being deleted is undone as
 	// soon as it is told.
 	gone := func(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID) (bool, error) {
@@ -119,6 +123,24 @@ func subscribe(
 		return rooms.ForgetAgent(ctx, e.Tenant, p.User, p.Workspace)
 	})
 
+	event.Subscribe(bus, picture.EventChanged, 1, "picture.changed_for_deleted", func(ctx context.Context, e event.Event, p picture.Changed) error {
+		if p.Kind != picture.KindAgent || p.Removed {
+			return nil
+		}
+		if deleted, err := gone(ctx, e.Tenant, p.Workspace); err != nil || !deleted {
+			return err
+		}
+		return pictures.ForgetAgent(ctx, e.Tenant, p.Workspace)
+	})
+	looks := func(ctx context.Context, e event.Event) error {
+		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicPeople})
+	}
+	event.Subscribe(bus, person.EventProfileChanged, 1, "live.person_profile_changed", func(ctx context.Context, e event.Event, _ person.ProfileChanged) error {
+		return looks(ctx, e)
+	})
+	event.Subscribe(bus, picture.EventChanged, 1, "live.picture_changed", func(ctx context.Context, e event.Event, _ picture.Changed) error {
+		return looks(ctx, e)
+	})
 	moved := func(ctx context.Context, e event.Event, owner identity.UserID) error {
 		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicAgents, Users: []identity.UserID{owner}})
 	}

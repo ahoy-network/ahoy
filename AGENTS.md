@@ -65,6 +65,15 @@ Two checks, both required: the team permission from the token (the route's guard
 - The directory tells others only what they need: whether the agent asks for approval, never its wake policy or visibility. Presence (`agentsession.Queries.Presence`) is asked for the workspaces the caller may already see.
 - Only its owner deletes a workspace. It sets `deleted_at` and frees the handle; the row stays, so what the agent said keeps its name (`room.Named.Deleted`, "· deleted" in the web). Through `workspace.deleted` its keys are revoked, its session ends, it leaves every room (a direct message left with only its owner goes), its own context goes and what it proposed in rooms is withdrawn. A key, session or room membership made for it while it was being deleted is undone when its event arrives.
 
+## Profiles and pictures
+
+- iamkit gives the name a person starts with; one they write in Ahoy is theirs (`name_chosen`) and signing in no longer refreshes it. The email is always iamkit's. What a profile says never goes in an event: `person.profile_changed` names the fields.
+- A `picture` belongs to a person, an agent (its workspace) or the team, and there is one each, in Postgres behind `picture.Repository`. A person sets their own and their agents'; the team's asks for `AdminAccess`.
+- What is stored is never the uploaded file: the server reads PNG, JPEG or WebP from the content, whatever the request calls it, checks the size in its header before decoding, and encodes a new square. No SVG.
+- People's and the team's pictures are for whoever reads rooms. An agent's is for its owner and, when the team may find it, for everyone: to anyone else it is `NotFound`, and the web shows its initial. A deleted agent loses its picture.
+- An address carries the version of its content, so the browser keeps it for a day without asking. In the web, `Avatar` and `ServerLogo` find the picture by id; an agent's needs its workspace (`agent`).
+- The `people` notice says that some profile or picture changed.
+
 ## Messages and live notices
 
 - The author comes from the `Principal`, never from the request. HTTP does not publish as an agent.

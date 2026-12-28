@@ -117,3 +117,32 @@ func TestChangeHandle(t *testing.T) {
 		}
 	}
 }
+
+func TestChangeProfileKeepsAChosenName(t *testing.T) {
+	svc, rec := newService()
+	in := signIn("ann@acme.test")
+	if err := svc.RecordSignIn(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the same again changes nothing
+		if _, err := svc.ChangeProfile(ctx, tenant, in.User, person.Profile{Name: "Ann Bell", Title: " CFO "}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := rec.Types(); !slices.Equal(got, []string{person.EventJoined, person.EventProfileChanged}) {
+		t.Fatalf("events: %v", got)
+	}
+	in.At, in.Name = at.Add(time.Hour), "Ann From Iamkit"
+	if err := svc.RecordSignIn(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := svc.Get(ctx, tenant, in.User); p.Name != "Ann Bell" || p.Title != "CFO" || !p.LastSeenAt.Equal(in.At) {
+		t.Fatalf("signing in: %+v", p)
+	}
+	if _, err := svc.ChangeProfile(ctx, tenant, in.User, person.Profile{}); errType(err) != errx.TypeValidation {
+		t.Fatalf("want validation, got %v", err)
+	}
+	if _, err := svc.ChangeProfile(ctx, tenant, identity.NewUserID(), person.Profile{Name: "Zoe"}); errType(err) != errx.TypeNotFound {
+		t.Fatalf("want not found, got %v", err)
+	}
+}

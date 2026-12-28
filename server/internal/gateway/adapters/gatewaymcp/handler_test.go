@@ -108,7 +108,7 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	quiet, plans := &eventtest.Recorder{}, platformoss.UnlimitedPlans{}
 	people := personmem.New()
 	for h, u := range map[string]identity.UserID{"ann": r.owner, "bob": r.other} {
-		_, err := people.Create(ctx, person.Person{Tenant: r.tenant, User: u, Handle: h, Name: "Name " + h})
+		_, err := people.Create(ctx, person.Person{Tenant: r.tenant, User: u, Handle: h, Profile: person.Profile{Name: "Name " + h}})
 		ok(err)
 	}
 	workspaces := workspacesvc.New(workspacemem.New(), plans, txn.Inline{}, quiet)

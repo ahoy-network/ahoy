@@ -57,7 +57,7 @@ func newWorld(t *testing.T, plans platform.Plans, handles ...string) *world {
 	for _, h := range handles {
 		w.users[h] = identity.NewUserID()
 		members = append(members, w.users[h])
-		if _, err := people.Create(ctx, person.Person{Tenant: w.tenant, User: w.users[h], Handle: h, Name: "Name " + h}); err != nil {
+		if _, err := people.Create(ctx, person.Person{Tenant: w.tenant, User: w.users[h], Handle: h, Profile: person.Profile{Name: "Name " + h}}); err != nil {
 			t.Fatal(err)
 		}
 	}

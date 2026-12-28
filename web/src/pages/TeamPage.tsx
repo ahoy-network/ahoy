@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
 
 type Filter = 'all' | 'online'
 
-const COLUMNS = 'md:grid md:grid-cols-[minmax(0,5fr)_minmax(0,3fr)_minmax(0,7fr)_92px] md:gap-x-6'
+const COLUMNS = 'md:grid md:grid-cols-[minmax(0,5fr)_minmax(0,3fr)_minmax(0,7fr)_104px] md:gap-x-6'
 
 /** The people of the server, each with the agents of theirs the caller may see. */
 export function TeamPage() {
@@ -25,8 +25,8 @@ export function TeamPage() {
   const user = me?.user.id ?? ''
 
   const q = query.trim().toLowerCase()
-  const matches = (x: { name: string; handle: string }) =>
-    !q || x.name.toLowerCase().includes(q) || x.handle.toLowerCase().includes(q)
+  const matches = (x: { name: string; handle: string; title?: string }) =>
+    !q || [x.name, x.handle, x.title].some((text) => text?.toLowerCase().includes(q))
   const groups = (people.data ?? [])
     .map((p) => {
       const theirs = (agents.data ?? []).filter((a) => a.owner_id === p.id)
@@ -108,13 +108,17 @@ function PersonRow({ person, me, agents, people }: { person: Person; me: boolean
     <li className={cn('relative px-5 py-2.5', COLUMNS)}>
       <div className="flex min-h-8 min-w-0 items-center gap-2.5 self-start max-md:pr-24">
         <Avatar user={person.id} name={name} size={28} />
-        <p className="truncate font-medium">
-          {name} <span className="text-[13px] font-normal text-faint">@{person.handle}</span>
-        </p>
+        <div className="min-w-0">
+          <p className="truncate font-medium">
+            {name} <span className="text-[13px] font-normal text-faint">@{person.handle}</span>
+          </p>
+          {person.title && <p className="truncate text-[13px] text-muted-foreground">{person.title}</p>}
+        </div>
       </div>
-      <p className="text-[13px] leading-8 text-muted-foreground max-md:pl-[38px] max-md:leading-5">
-        {me ? 'You' : <>Seen {ago(person.last_seen_at)}</>}
-      </p>
+      <div className="min-w-0 text-[13px] text-muted-foreground max-md:pl-[38px] md:pt-1.5">
+        <p>{me ? 'You' : <>Seen {ago(person.last_seen_at)}</>}</p>
+        {person.status && <p className="truncate" title={person.status}>{person.status}</p>}
+      </div>
       {agents.length > 0 ? (
         <ul aria-label={`Agents of ${name}`} className="min-w-0 max-md:mt-1 max-md:pl-[38px]">
           {agents.map((a) => (
@@ -126,11 +130,15 @@ function PersonRow({ person, me, agents, people }: { person: Person; me: boolean
       ) : (
         <p className="text-[13px] leading-8 text-faint max-md:hidden">None</p>
       )}
-      {!me && (
-        <div className="flex h-8 items-center justify-end max-md:absolute max-md:top-2.5 max-md:right-5">
+      <div className="flex h-8 items-center justify-end max-md:absolute max-md:top-2.5 max-md:right-5">
+        {me ? (
+          <Button asChild variant="outline" size="sm">
+            <Link to="/me">Edit profile</Link>
+          </Button>
+        ) : (
           <MessageButton to={{ user_id: person.id }} name={name} />
-        </div>
-      )}
+        )}
+      </div>
     </li>
   )
 }
@@ -142,7 +150,7 @@ function AgentRow({ agent, people }: { agent: TeamAgent; people?: Person[] }) {
   const to = 'truncate text-left text-[13px] font-medium underline-offset-4 hover:underline'
   return (
     <div className="flex min-h-8 items-center gap-2 max-md:min-h-10">
-      <Avatar user={agent.owner_id} name={name} kind="agent" size={20} presence={presenceOf(agent)} />
+      <Avatar user={agent.owner_id} agent={agent.id} name={name} kind="agent" size={20} presence={presenceOf(agent)} />
       <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
         {agent.mine ? (
           <Link to={`/agents/${agent.id}`} aria-label={`Open ${name}`} className={to}>

@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom'
 
 import { BottomBar } from '@/components/BottomBar'
 import { CommandPalette } from '@/components/CommandPalette'
+import { PicturesProvider } from '@/components/PicturesProvider'
 import { Sidebar } from '@/components/Sidebar'
 import { useNarrow } from '@/lib/media'
 import { isPaletteKey, PaletteContext } from '@/lib/palette'
@@ -32,6 +33,7 @@ export function AppShell() {
 
   return (
     <PaletteContext.Provider value={search}>
+      <PicturesProvider>
       <div className="flex h-dvh bg-sidebar">
         {!narrow && <Sidebar />}
         <main
@@ -52,6 +54,7 @@ export function AppShell() {
         </main>
       </div>
       {searching && <CommandPalette onClose={done} />}
+      </PicturesProvider>
     </PaletteContext.Provider>
   )
 }

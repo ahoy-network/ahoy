@@ -18,6 +18,7 @@ import { Permission } from '@/lib/permissions'
 import { handlesOf, nameOf, othersIn, ownerIn, titleOf } from '@/lib/rooms'
 import { canLook, useSession } from '@/lib/session'
 import { useSubject, type Subject } from '@/lib/subject'
+import { useMyName } from '@/lib/people'
 import { cn } from '@/lib/utils'
 import { useLive } from '@/live/context'
 
@@ -47,6 +48,7 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
   const session = useSession(canLook(own) ? own.id : undefined)
   const shown = session.status === 'shown' && canLook(own)
   const me = useAuth().me?.user
+  const myName = useMyName()
 
   useEffect(() => {
     conversation.start(room.role)
@@ -86,7 +88,7 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
             )
           }
           session={shown ? session : undefined}
-          who={shown ? { me: me?.id ?? '', name: me?.name || 'You', agent: titleOf(room), busy: isBusy(own.session?.state) } : undefined}
+          who={shown ? { me: me?.id ?? '', name: myName, agent: titleOf(room), workspace: own.id, busy: isBusy(own.session?.state) } : undefined}
         />
         {canPost ? (
           <Composer conversation={conversation} label={`Message ${title}`} hint={
@@ -144,6 +146,7 @@ function Lead({ subject, size }: { subject: Subject; size: number }) {
     return (
       <Avatar
         user={subject.member.user_id}
+        agent={subject.member.workspace_id}
         name={nameOf(subject.member)}
         kind="agent"
         size={size}
@@ -157,7 +160,8 @@ function Lead({ subject, size }: { subject: Subject; size: number }) {
 /** The line under a direct message's name. */
 function statusOf(room: Room, subject: Subject): Status | undefined {
   if (subject.kind === 'person') {
-    return subject.person && { text: `Seen ${ago(subject.person.last_seen_at)}` }
+    const p = subject.person
+    return p && { text: [p.title, p.status || `Seen ${ago(p.last_seen_at)}`].filter(Boolean).join(' · ') }
   }
   if (subject.kind === 'agent') {
     return subject.agent ? agentStatus(subject.agent, subject.owner) : { text: `@${subject.member.handle}` }
@@ -212,7 +216,7 @@ function Intro({ room, subject }: { room: Room; subject: Subject }) {
           <ul aria-label="Who is here" className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5">
             {readers.map((m) => (
               <li key={m.id} className="inline-flex items-center gap-1.5 text-[13px]">
-                <Avatar user={m.user_id} name={nameOf(m)} kind={m.kind} size={18} />
+                <Avatar user={m.user_id} agent={m.workspace_id} name={nameOf(m)} kind={m.kind} size={18} />
                 {nameOf(m)}
               </li>
             ))}
