@@ -322,7 +322,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	gatewayMod := gatewaymodule.New(gatewaymodule.Deps{
 		Team: directory, Sessions: sessionMod.Commands, Presence: sessionMod.Queries, Keys: keyMod.Commands, Machines: machineMod.Commands, Workspaces: wsMod.Queries, Creating: wsMod.Commands, People: personMod.Queries, Rooms: roomMod.Queries,
 		DMs: roomMod.Agents, Messages: messageMod.Queries, Posting: messageMod.Commands, Inbox: inboxMod.Agent.Queries, InboxCommands: inboxMod.Agent.Commands,
-		Contexts: contextMod.Queries, Writing: contextMod.Commands, Live: liveMod.Queries, Log: log,
+		Contexts: contextMod.Queries, Writing: contextMod.Commands, Live: liveMod.Queries, Notices: liveMod.Commands, Log: log,
 	})
 	auditMod := auditmodule.New(auditmodule.Deps{Pool: pool})
 	subscribe(bus, personMod.Commands, auditMod.Commands, roomMod.Commands, inboxMod.Commands, sessionMod.Commands, keyMod.Commands, contextMod.Commands, liveMod.Commands, wsMod.Queries)

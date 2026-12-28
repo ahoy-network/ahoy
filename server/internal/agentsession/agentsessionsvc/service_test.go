@@ -296,3 +296,63 @@ func TestPresenceOfSomeWorkspacesWhoeverOwnsThem(t *testing.T) {
 		t.Fatalf("another tenant: %+v %v", got, err)
 	}
 }
+
+func (f *fixture) report(ref agentsession.Ref, state agentsession.State) bool {
+	f.t.Helper()
+	at, changed, err := f.svc.Report(ctx, f.tenant, ref, state)
+	if err != nil || at.State != state {
+		f.t.Fatalf("report %q: %+v %v", state, at, err)
+	}
+	return changed
+}
+
+func TestASessionTellsWhatItsAgentIsDoing(t *testing.T) {
+	f := newFixture(t)
+	chat := f.chat()
+	if _, _, err := f.svc.Report(ctx, f.tenant, chat, agentsession.StateWorking); code(err) != errx.TypeNotFound {
+		t.Fatalf("in no workspace: %v", err)
+	}
+	f.attach(chat, f.backend)
+	if s := f.list()[0].State; s != agentsession.StateUnknown {
+		t.Fatalf("before it tells: %q", s)
+	}
+	if !f.report(chat, agentsession.StateWorking) || f.report(chat, agentsession.StateWorking) || !f.report(chat, agentsession.StateWaiting) {
+		t.Fatal("only a change is a change")
+	}
+	if s := f.list()[0].State; s != agentsession.StateWaiting {
+		t.Fatalf("kept %q", s)
+	}
+	for _, bad := range []agentsession.State{agentsession.StateUnknown, "dancing"} {
+		if _, _, err := f.svc.Report(ctx, f.tenant, chat, bad); code(err) != errx.TypeValidation {
+			t.Fatalf("%q: %v", bad, err)
+		}
+	}
+	if got := f.said(); len(got) != 1 {
+		t.Fatalf("what an agent does is no event: %v", got)
+	}
+}
+
+func TestReportingKeepsASessionAlive(t *testing.T) {
+	f := newFixture(t)
+	chat := f.chat()
+	f.attach(chat, f.backend)
+	f.report(chat, agentsession.StateWorking)
+	f.now = f.now.Add(time.Minute)
+	f.report(chat, agentsession.StateWorking)
+	f.now = f.now.Add(time.Minute)
+	if !f.list()[0].Online {
+		t.Fatal("offline a minute after it reported")
+	}
+}
+
+func TestASessionThatComesBackHasToTellAgain(t *testing.T) {
+	f := newFixture(t)
+	chat := f.chat()
+	f.attach(chat, f.backend)
+	f.report(chat, agentsession.StateWorking)
+	f.now = f.now.Add(time.Hour)
+	f.at(chat)
+	if got := f.list()[0]; !got.Online || got.State != agentsession.StateUnknown {
+		t.Fatalf("back with what it did an hour ago: %+v", got)
+	}
+}

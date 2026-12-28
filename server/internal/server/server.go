@@ -93,6 +93,7 @@ func New(d Deps) *fiber.App {
 	if d.Agents != nil {
 		app.All("/mcp", d.Agents)
 		app.All("/mcp/wake", d.Agents)
+		app.All("/mcp/activity", d.Agents)
 	}
 
 	api := app.Group("/api/v1", d.Auth.Authenticate())

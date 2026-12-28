@@ -1,6 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { deleteWorkspace, fetchEveryone, fetchTeamAgents, type Person, type TeamAgent } from '@/lib/api'
+import {
+  deleteWorkspace,
+  fetchEveryone,
+  fetchTeamAgents,
+  type AgentState,
+  type Person,
+  type TeamAgent,
+} from '@/lib/api'
 
 // Under the keys that changes to workspaces and people already refresh.
 export const teamAgentsKey = ['workspaces', 'team'] as const
@@ -37,13 +44,15 @@ export function useEveryone(enabled = true) {
   return useQuery({ queryKey: everyoneKey, queryFn: fetchEveryone, enabled })
 }
 
-export type Presence = 'online' | 'key' | 'paused' | 'offline'
+export type Presence = 'online' | 'working' | 'waiting' | 'key' | 'paused' | 'offline'
 
 /** The one word that decides how an agent's avatar and status look. */
 export function presenceOf(agent: TeamAgent): Presence {
   if (agent.paused) return 'paused'
   if (!agent.session?.online) return 'offline'
-  return agent.session.via === 'key' ? 'key' : 'online'
+  const { state, via } = agent.session
+  if (state === 'working' || state === 'waiting') return state
+  return via === 'key' ? 'key' : 'online'
 }
 
 // In the language of the sentences around it.
@@ -80,6 +89,19 @@ export function ownerName(agent: Pick<TeamAgent, 'mine' | 'owner_id'>, people: P
 
 export const firstName = (name: string) => name.split(' ')[0] ?? name
 
+function doing(state: AgentState, mine: boolean, owner: string): string {
+  switch (state) {
+    case 'working':
+      return 'Working'
+    case 'waiting':
+      return mine ? 'Needs you' : `Waiting for ${owner}`
+    case 'idle':
+      return 'Free'
+    default:
+      return 'Online'
+  }
+}
+
 export interface Status {
   text: string
   tone?: 'online' | 'attention'
@@ -91,7 +113,12 @@ export function agentStatus(agent: TeamAgent, owner: string, now = Date.now()): 
   let status: Status
   if (agent.paused) status = { text: `Paused by ${owner}`, tone: 'attention' }
   else if (s?.online && s.via === 'key') status = { text: `With a key · ${ago(s.last_seen_at, now)}` }
-  else if (s?.online) status = { text: s.tool ? `Online · ${s.tool}` : 'Online', tone: 'online' }
+  else if (s?.online) {
+    status = {
+      text: [doing(s.state, agent.mine, owner), s.tool].filter(Boolean).join(' · '),
+      tone: s.state === 'waiting' ? 'attention' : 'online',
+    }
+  }
   else if (s) status = { text: `Offline · ${ago(s.last_seen_at, now)}` }
   else status = { text: 'Never connected' }
   if (agent.needs_approval) status.text += agent.mine ? ' · asks for your permission' : ` · ${owner} decides what reaches it`

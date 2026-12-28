@@ -24,14 +24,14 @@ var _ agentsession.Repository = (*Repository)(nil)
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
 const (
-	columns = `tenant_id, workspace_id, owner_id, session_id, machine_id, key_id, tool, attached_at, expires_at`
+	columns = `tenant_id, workspace_id, owner_id, session_id, machine_id, key_id, tool, state, attached_at, expires_at`
 	// isRef takes the tenant, the session, the machine and the key.
 	isRef = `tenant_id = $1 AND session_id = $2 AND machine_id IS NOT DISTINCT FROM $3 AND key_id IS NOT DISTINCT FROM $4`
 )
 
 func scan(row pgx.CollectableRow) (agentsession.Session, error) {
 	var s agentsession.Session
-	err := row.Scan(&s.Tenant, &s.Workspace, &s.Owner, &s.ID, &s.Credential.Machine, &s.Credential.Key, &s.Tool, &s.AttachedAt, &s.ExpiresAt)
+	err := row.Scan(&s.Tenant, &s.Workspace, &s.Owner, &s.ID, &s.Credential.Machine, &s.Credential.Key, &s.Tool, &s.State, &s.AttachedAt, &s.ExpiresAt)
 	return s, err
 }
 
@@ -84,8 +84,8 @@ func (r *Repository) FindMany(ctx context.Context, tenant identity.TenantID, wor
 
 // Add implements agentsession.Repository.
 func (r *Repository) Add(ctx context.Context, s agentsession.Session) error {
-	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO agent_sessions (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		s.Tenant, s.Workspace, s.Owner, s.ID, s.Credential.Machine, s.Credential.Key, s.Tool, s.AttachedAt, s.ExpiresAt)
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO agent_sessions (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		s.Tenant, s.Workspace, s.Owner, s.ID, s.Credential.Machine, s.Credential.Key, s.Tool, s.State, s.AttachedAt, s.ExpiresAt)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return errx.Conflict("the workspace or the session is taken")
@@ -108,4 +108,11 @@ func (r *Repository) Renew(ctx context.Context, tenant identity.TenantID, ref ag
 	_, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE agent_sessions SET expires_at = $5 WHERE `+isRef+` AND expires_at < $5`,
 		tenant, ref.ID, ref.Credential.Machine, ref.Credential.Key, until)
 	return errx.Wrap(err, "renew agent session", errx.TypeInternal)
+}
+
+// SetState implements agentsession.Repository.
+func (r *Repository) SetState(ctx context.Context, tenant identity.TenantID, ref agentsession.Ref, state agentsession.State) error {
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE agent_sessions SET state = $5 WHERE `+isRef,
+		tenant, ref.ID, ref.Credential.Machine, ref.Credential.Key, state)
+	return errx.Wrap(err, "set the state of an agent session", errx.TypeInternal)
 }

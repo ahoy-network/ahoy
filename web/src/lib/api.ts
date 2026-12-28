@@ -57,6 +57,9 @@ export interface AgentSession {
   via: 'machine' | 'key'
 }
 
+/** What an agent is doing: in a turn, waiting for its owner, or done. Empty when offline or its program does not tell. */
+export type AgentState = 'working' | 'waiting' | 'idle' | ''
+
 /** An agent of the team, as anyone in it sees it. */
 export interface TeamAgent {
   id: string
@@ -71,7 +74,7 @@ export interface TeamAgent {
   /** Only of the caller's own. */
   visibility?: Workspace['visibility']
   wake_policy?: WakePolicy
-  session: Pick<AgentSession, 'online' | 'last_seen_at' | 'via' | 'tool'> | null
+  session: (Pick<AgentSession, 'online' | 'last_seen_at' | 'via' | 'tool'> & { state: AgentState }) | null
 }
 
 /** What became of a message in one agent's inbox, as its author sees it. */

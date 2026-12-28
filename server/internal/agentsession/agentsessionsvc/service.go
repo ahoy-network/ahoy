@@ -117,6 +117,12 @@ func (s *Service) renew(ctx context.Context, x *agentsession.Session, now time.T
 	if !returned {
 		return nil
 	}
+	if x.State != agentsession.StateUnknown { // it told that before it went silent
+		x.State = agentsession.StateUnknown
+		if err := s.repo.SetState(ctx, x.Tenant, x.Ref, x.State); err != nil {
+			return err
+		}
+	}
 	return s.events.Publish(ctx, agentsession.NewReturned(*x, now))
 }
 
@@ -145,6 +151,33 @@ func (s *Service) Active(ctx context.Context, tenant identity.TenantID, ref agen
 		return agentsession.Session{}, err
 	}
 	return x, nil
+}
+
+// Report notes what the agent of a session is doing.
+func (s *Service) Report(ctx context.Context, tenant identity.TenantID, ref agentsession.Ref, state agentsession.State) (agentsession.Session, bool, error) {
+	if err := ref.Validate(); err != nil {
+		return agentsession.Session{}, false, err
+	}
+	if err := state.Validate(); err != nil {
+		return agentsession.Session{}, false, err
+	}
+	x, err := s.Active(ctx, tenant, ref)
+	if err != nil || x.State == state {
+		return x, false, err
+	}
+	changed := false
+	err = s.held(ctx, tenant, ref, func(ctx context.Context, held agentsession.Session) error {
+		x, changed = held, held.State != state
+		if !changed {
+			return nil
+		}
+		x.State = state
+		return s.repo.SetState(ctx, tenant, ref, state)
+	})
+	if err != nil {
+		return agentsession.Session{}, false, err
+	}
+	return x, changed, nil
 }
 
 // held runs fn with the session as it is under the lock of its owner.

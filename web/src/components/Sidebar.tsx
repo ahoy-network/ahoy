@@ -6,7 +6,7 @@ import { Link, NavLink } from 'react-router-dom'
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
 import { fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type Unread } from '@/lib/api'
-import { firstName, presenceOf, useTeamAgents } from '@/lib/agents'
+import { firstName, presenceOf, useTeamAgents, type Presence } from '@/lib/agents'
 import { usePalette } from '@/lib/palette'
 import { Permission } from '@/lib/permissions'
 import { nameOf, othersIn, ownAgentIn, ownerOf, pathOf, roomKeys, titleOf, unreadKey } from '@/lib/rooms'
@@ -92,6 +92,7 @@ export function Sidebar({ full = false }: { full?: boolean }) {
                 lead={<Avatar user={a.owner_id} name={a.name || a.handle} kind="agent" size={24} presence={presenceOf(a)} />}
                 label={a.name || a.handle}
                 unread={withAgent.get(a.id) && pending.get(withAgent.get(a.id)!.id)}
+                doing={presenceOf(a)}
                 direct
               />
             ))}
@@ -212,17 +213,26 @@ interface EntryProps {
   unread?: Unread
   /** Everything said there is meant for the caller, so every message counts. */
   direct?: boolean
+  /** What an agent of the caller is doing. */
+  doing?: Presence
 }
 
-function Entry({ to, lead, label, unread, direct }: EntryProps) {
+function Entry({ to, lead, label, unread, direct, doing }: EntryProps) {
   const count = direct ? unread?.messages : unread?.mentions
   return (
     <NavLink to={to} className={({ isActive }) => row(isActive, unread && 'font-semibold text-foreground')}>
       {lead}
       <span className="min-w-0 truncate">{label}</span>{' '}
+      {doing === 'waiting' && <span className="ml-auto shrink-0 text-xs font-semibold text-attention">needs you</span>}
+      {doing === 'working' && <span className="ml-auto shrink-0 text-xs font-normal text-faint">working</span>}{' '}
       {unread && !count && <span className="sr-only">unread</span>}
       {!!count && (
-        <span className="ml-auto grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground tabular-nums">
+        <span
+          className={cn(
+            'grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground tabular-nums',
+            doing !== 'waiting' && doing !== 'working' && 'ml-auto',
+          )}
+        >
           {count > 99 ? '99+' : count}{' '}
           <span className="sr-only">{direct ? 'unread' : 'mentions'}</span>
         </span>

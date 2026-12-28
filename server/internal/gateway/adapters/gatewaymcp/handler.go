@@ -73,11 +73,14 @@ func New(d Deps) *Handler {
 	})
 	calls := withoutStandaloneStream(h.detachOnDelete(stream))
 	h.http = auth.RequireBearerToken(h.verify, &auth.RequireBearerTokenOptions{AllowMissingExpiration: true})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == wakePath {
+		switch r.URL.Path {
+		case wakePath:
 			h.wake(w, r)
-			return
+		case activityPath:
+			h.activity(w, r)
+		default:
+			calls.ServeHTTP(w, r)
 		}
-		calls.ServeHTTP(w, r)
 	}))
 	return h
 }
@@ -96,7 +99,7 @@ func withoutStandaloneStream(next http.Handler) http.Handler {
 	})
 }
 
-// Handle serves /mcp and /mcp/wake.
+// Handle serves /mcp, /mcp/wake and /mcp/activity.
 func (h *Handler) Handle() fiber.Handler { return adaptor.HTTPHandler(h.http) }
 
 // verify turns a credential into who is behind it, on every request: a revoked

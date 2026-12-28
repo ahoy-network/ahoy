@@ -1,12 +1,25 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { useAuth } from '@/auth/context'
-import { countWaiting, countWaitingProposals } from '@/lib/api'
+import { presenceOf, useTeamAgents } from '@/lib/agents'
+import { countWaiting, countWaitingProposals, type TeamAgent } from '@/lib/api'
 import { contextKeys } from '@/lib/context'
 import { inboxKeys } from '@/lib/inbox'
 import { Permission } from '@/lib/permissions'
 
-/** How many things wait for the caller's decision: messages to their agents and proposals for a context. */
+/** The caller's agents that stopped until the caller allows or answers something in their program. */
+export function useNeedy(): { needy: TeamAgent[]; settled: boolean; error: Error | null } {
+  const { can } = useAuth()
+  const asks = can(Permission.RoomRead)
+  const agents = useTeamAgents(asks)
+  return {
+    needy: agents.data?.filter((a) => a.mine && presenceOf(a) === 'waiting') ?? [],
+    settled: !asks || agents.isSuccess,
+    error: agents.error,
+  }
+}
+
+/** How many things wait for the caller: messages to their agents, proposals for a context and agents that stopped. */
 export function useWaitingCount(): number {
   const { can } = useAuth()
   const messages = useQuery({
@@ -15,5 +28,5 @@ export function useWaitingCount(): number {
     enabled: can(Permission.WorkspaceRead),
   })
   const proposals = useQuery({ queryKey: contextKeys.waitingCount, queryFn: countWaitingProposals })
-  return (messages.data ?? 0) + (proposals.data ?? 0)
+  return (messages.data ?? 0) + (proposals.data ?? 0) + useNeedy().needy.length
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
@@ -42,6 +43,10 @@ type Commands interface {
 	// Woken notes that the agent of the session was told of those items, so
 	// they do not wake it again. A session in no workspace changes nothing.
 	Woken(ctx context.Context, c Connection, items []identity.InboxItemID) error
+	// Report notes what the agent of the session is doing, and tells whoever
+	// may see the workspace that it changed. A session in no workspace changes
+	// nothing.
+	Report(ctx context.Context, c Connection, state agentsession.State) error
 	// Deliver notes that the agent read those items by itself.
 	Deliver(ctx context.Context, agent Agent, items []identity.InboxItemID) error
 	// Send opens the direct message with who it is for when there is none.

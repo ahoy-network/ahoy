@@ -104,7 +104,11 @@ func startMCP(t *testing.T, m *machine) *chat {
 	m.In, c.in = io.Pipe()
 	c.out, out = io.Pipe()
 	m.Out = out
-	m.Wait = func(ctx context.Context, _ time.Duration) error {
+	m.Wait = func(ctx context.Context, d time.Duration) error {
+		if d != 30*time.Second { // only the heartbeat goes on
+			<-ctx.Done()
+			return ctx.Err()
+		}
 		select {
 		case <-c.beat:
 			return nil

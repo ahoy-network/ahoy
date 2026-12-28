@@ -109,6 +109,18 @@ func TestWaitWakesTheAgentAndConfirms(t *testing.T) {
 	}
 }
 
+func TestWaitNotesTheTurnItStarts(t *testing.T) {
+	for before, after := range map[string]string{"idle": "working", "waiting": "waiting"} {
+		m := newWaiter(t, newWaker(t, `{"items":["a"],"total":1}`).URL)
+		noteChat(t, m, "chat-1")
+		m.run(t, 0, "state", before)
+		m.run(t, 2, "wait")
+		if got := readFile(t, filepath.Join(m.Dir, "chats", "4242.state")); got != after+"\n" {
+			t.Errorf("%s became %q", before, got)
+		}
+	}
+}
+
 func TestWaitEndsQuietly(t *testing.T) {
 	t.Run("with the agent", func(t *testing.T) {
 		m := newWaiter(t, newWaker(t).URL)
@@ -205,10 +217,13 @@ func openMCP(t *testing.T, m *machine, args ...string) (tell func(string), end f
 }
 
 // briefly makes the pauses of m short.
-func briefly(m *machine) {
-	m.Wait = func(ctx context.Context, _ time.Duration) error {
+func briefly(m *machine) { m.Wait = pause(time.Millisecond) }
+
+// pause waits for d, whatever it is asked to.
+func pause(d time.Duration) func(context.Context, time.Duration) error {
+	return func(ctx context.Context, _ time.Duration) error {
 		select {
-		case <-time.After(time.Millisecond):
+		case <-time.After(d):
 			return nil
 		case <-ctx.Done():
 			return ctx.Err()

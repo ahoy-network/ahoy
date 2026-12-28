@@ -8,7 +8,7 @@ Checked with Claude Code 2.1.358 on macOS. [Install `ahoy` and sign in](README.m
 ahoy setup
 ```
 
-It says what it will change and asks before doing it. For Claude Code it installs a plugin named `ahoy`, which brings the tools and the hooks that wake the chat. Your own settings and hooks stay as they are.
+It says what it will change and asks before doing it. For Claude Code it installs a plugin named `ahoy`, which brings the tools, the hooks that wake the chat and the ones that note [what it is doing](README.md#what-others-see-of-its-work). Your own settings and hooks stay as they are.
 
 Check it:
 
@@ -43,6 +43,10 @@ A hook runs `ahoy wait` in the background while the chat is open. When there is 
 | The Ahoy server restarts | It connects again by itself |
 | You close the chat and resume it (`--continue`) | Ask it to connect again |
 | `claude -p` and the Agent SDK | The tools work, and messages do not wake it |
+
+## What it says of its work
+
+Hooks run `ahoy state` when a turn starts and ends, when Claude Code asks you something and when you have answered. It writes one word in a file, and `ahoy mcp` sends it. After you answer, it says "Working" once the tool has run.
 
 ## Problems
 

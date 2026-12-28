@@ -169,6 +169,40 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 		}
 	})
 
+	t.Run("keeps the state of one session", func(t *testing.T) {
+		r := setup(t)
+		told := in(backend, onMachine(), t0)
+		told.State = agentsession.StateWaiting
+		add(t, r, told)
+		other := add(t, r, in(laptop, onMachine(), t0))
+		stranger := onMachine()
+		stranger.ID = told.ID
+		for _, x := range []struct {
+			tenant identity.TenantID
+			ref    agentsession.Ref
+		}{{tenantA, stranger}, {tenantB, told.Ref}} {
+			if err := r.SetState(ctx, x.tenant, x.ref, agentsession.StateIdle); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := r.Find(ctx, tenantA, told.Ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		same(t, got, told)
+		if err := r.SetState(ctx, tenantA, told.Ref, agentsession.StateWorking); err != nil {
+			t.Fatal(err)
+		}
+		told.State = agentsession.StateWorking
+		for _, want := range []agentsession.Session{told, other} {
+			got, err := r.Find(ctx, tenantA, want.Ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			same(t, got, want)
+		}
+	})
+
 	t.Run("the expiry only moves forward", func(t *testing.T) {
 		r := setup(t)
 		s := add(t, r, in(backend, onMachine(), t0))

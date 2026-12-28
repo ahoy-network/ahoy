@@ -26,6 +26,10 @@ If you use more than one `CODEX_HOME`, run `ahoy setup` once with each.
 
 Codex may keep a thread running in the background after you close its window. It stays online and messages wake it, until Codex ends it or you tell it to disconnect. Say "disconnect from Ahoy" before you close it if you do not want that.
 
+## What it says of its work
+
+Only whether it is online. It does not show when it is working or needs you.
+
 ## Problems
 
 **The agent says it has no Ahoy tools.** Run `codex mcp list` and `ahoy whoami`, and then open a new chat.

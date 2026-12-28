@@ -82,6 +82,20 @@ func TestSetupConnectsWhatIsInstalled(t *testing.T) {
 			t.Errorf("%s: %+v", on, h)
 		}
 	}
+	for on, state := range map[string]string{
+		"SessionStart": "idle", "UserPromptSubmit": "working", "PermissionRequest": "waiting",
+		"PostToolBatch": "working", "Stop": "idle", "StopFailure": "idle", "Interrupt": "idle",
+	} {
+		groups := hooks.Hooks[on]
+		if len(groups) == 0 {
+			t.Errorf("%s: nothing notes the state", on)
+			continue
+		}
+		h := groups[len(groups)-1].Hooks[0]
+		if h.Command != exePath || !slices.Equal(h.Args, []string{"state", state}) || h.Rewake {
+			t.Errorf("%s: %+v", on, h)
+		}
+	}
 	if !strings.Contains(said, "mcp__plugin_ahoy_ahoy__*") {
 		t.Errorf("it does not say how to let Claude Code use Ahoy without asking: %s", said)
 	}

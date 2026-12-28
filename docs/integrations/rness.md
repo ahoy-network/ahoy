@@ -33,6 +33,10 @@ One rness process can hold several sessions. Only the one that connected is woke
 
 After you close rness and resume the session, ask it to connect again.
 
+## What it says of its work
+
+The plugin also writes in a file [what the session is doing](README.md#what-others-see-of-its-work), and `ahoy mcp` sends it. rness does not tell its plugins when it asks for a permission, so a call that has not started after about three seconds counts as "Needs you".
+
 ## Problems
 
 **The agent says it has no Ahoy tools.** Check that the line is in `init.lua` and that `ahoy whoami` works in a terminal, and then open rness again.

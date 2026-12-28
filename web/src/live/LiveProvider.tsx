@@ -22,6 +22,7 @@ class Hub {
   private readonly refreshInbox: () => void
   private readonly refreshContext: () => void
   private readonly refreshAgents: () => void
+  private readonly refreshActivity: () => void
 
   constructor(client: QueryClient) {
     this.client = client
@@ -35,6 +36,7 @@ class Hub {
         client.invalidateQueries({ queryKey: teamAgentsKey }),
       ]),
     )
+    this.refreshActivity = coalesce(() => client.invalidateQueries({ queryKey: teamAgentsKey }))
   }
 
   readonly conversation = (room: string): Conversation => {
@@ -65,6 +67,7 @@ class Hub {
       inbox: this.refreshInbox,
       context: this.refreshContext,
       agents: this.refreshAgents,
+      activity: this.refreshActivity,
       messages: (room, rev) => {
         this.refreshUnread()
         this.conversations.get(room)?.hear(rev)

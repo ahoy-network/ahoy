@@ -1,0 +1,75 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+)
+
+// What an agent may be doing.
+const (
+	doingWork = "working"
+	doingWait = "waiting" // for its owner
+	doingIdle = "idle"
+)
+
+const (
+	// lookState is how often the relay looks at what the agent is doing.
+	lookState = time.Second
+	// noteTimeout is how many seconds Claude Code lets a hook take to note it.
+	noteTimeout = 5
+)
+
+func isState(s string) bool { return s == doingWork || s == doingWait || s == doingIdle }
+
+// state notes what the agent that started it is doing, for its `ahoy mcp` to
+// tell the server. It runs in the way of the agent, so it only writes the note.
+// Claude Code reads the exit code of a bad command line as "do not go on", and
+// what it prints as something said to the agent: this one gives neither.
+func (c *CLI) state(_ context.Context, args []string) error {
+	if len(args) != 1 || !isState(args[0]) {
+		return fmt.Errorf("say one of %s, %s or %s", doingWork, doingWait, doingIdle)
+	}
+	return c.note(c.Parent(), noteState, args[0])
+}
+
+// keepTelling tells the server what the agent is doing, as the file at path
+// says: when it changes, when the chat enters a workspace, and from time to time
+// for a server that lost it.
+func (r *relay) keepTelling(ctx context.Context, path string) {
+	told, since := "", time.Duration(0)
+	for {
+		raw, _ := os.ReadFile(path)
+		now := strings.TrimSpace(string(raw))
+		if isState(now) && r.started() {
+			if entered := r.entered.Swap(false); entered || now != told || since >= beatEvery {
+				told, since = now, 0
+				if !r.tell(ctx, now) {
+					since = beatEvery - tryAgain
+				}
+			}
+		}
+		if r.cli.Wait(ctx, lookState) != nil {
+			return
+		}
+		since += lookState
+	}
+}
+
+// tell reports whether the server answered, also when it refused: one that does
+// not know of this would refuse again.
+func (r *relay) tell(ctx context.Context, state string) bool {
+	have, err := r.cli.load()
+	if err != nil {
+		return true
+	}
+	server := r.cli.api(have.Server, have.Secret)
+	server.chat = r.chat
+	err = server.call(ctx, http.MethodPost, "/mcp/activity", map[string]string{"state": state}, nil)
+	var refused *apiError
+	return err == nil || errors.As(err, &refused) && refused.Status < http.StatusInternalServerError
+}

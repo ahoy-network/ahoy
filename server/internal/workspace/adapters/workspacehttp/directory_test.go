@@ -48,10 +48,11 @@ func TestTheDirectoryTellsWhoIsThereAndOnlyWhatTheCallerMayKnow(t *testing.T) {
 	seen := create(bob, "seen", workspace.VisibilityTeam, workspace.WakeApproval)
 	create(bob, "secret", workspace.VisibilityPrivate, workspace.WakeAnyone)
 	quietOne := create(bob, "quiet", workspace.VisibilityPublic, workspace.WakePeople)
-	if _, err := sessions.Attach(ctx, tenant, bob, agentsession.Attach{
-		Ref:       agentsession.Ref{ID: identity.NewAgentSessionID(), Credential: agentsession.Credential{Machine: identity.NewMachineID()}},
-		Workspace: seen.ID, Tool: "claude-code",
-	}); err != nil {
+	chat := agentsession.Ref{ID: identity.NewAgentSessionID(), Credential: agentsession.Credential{Machine: identity.NewMachineID()}}
+	if _, err := sessions.Attach(ctx, tenant, bob, agentsession.Attach{Ref: chat, Workspace: seen.ID, Tool: "claude-code"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := sessions.Report(ctx, tenant, chat, agentsession.StateWaiting); err != nil {
 		t.Fatal(err)
 	}
 
@@ -113,7 +114,7 @@ func TestTheDirectoryTellsWhoIsThereAndOnlyWhatTheCallerMayKnow(t *testing.T) {
 	if got["quiet"]["needs_approval"] != false || got["quiet"]["session"] != nil || got["quiet"]["id"] != quietOne.ID.String() {
 		t.Fatalf("one nobody speaks as: %v", got["quiet"])
 	}
-	if p := s["session"].(map[string]any); p["online"] != true || p["via"] != "machine" || p["tool"] != "claude-code" || p["last_seen_at"] != now.Format(time.RFC3339) {
+	if p := s["session"].(map[string]any); p["online"] != true || p["state"] != "waiting" || p["via"] != "machine" || p["tool"] != "claude-code" || p["last_seen_at"] != now.Format(time.RFC3339) {
 		t.Fatalf("presence: %v", p)
 	}
 	if strings.Contains(raw, `"secret"`) {
@@ -126,5 +127,11 @@ func TestTheDirectoryTellsWhoIsThereAndOnlyWhatTheCallerMayKnow(t *testing.T) {
 	page, _ := get("alice", "/api/v1/team/agents?limit=2&offset=2")
 	if len(page["items"].([]any)) != 1 || page["page"].(map[string]any)["total"] != float64(3) {
 		t.Fatalf("second page: %v", page)
+	}
+
+	now = now.Add(time.Hour)
+	body, raw = get("alice", "/api/v1/team/agents")
+	if p := byHandle(body)["seen"]["session"].(map[string]any); p["online"] != false || p["state"] != "" {
+		t.Fatalf("an offline one does nothing: %s", raw)
 	}
 }

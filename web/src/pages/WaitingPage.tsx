@@ -23,8 +23,9 @@ import { inboxKeys } from '@/lib/inbox'
 import { usePaged } from '@/lib/paged'
 import { Permission } from '@/lib/permissions'
 import { nameOf } from '@/lib/rooms'
+import { useNeedy } from '@/lib/waiting'
 
-/** What needs the caller's decision: messages to their agents, and what agents propose for a context. */
+/** What needs the caller: agents that stopped, messages to them, and what agents propose for a context. */
 export function WaitingPage() {
   const { can } = useAuth()
   const [notes, setNotes] = useState<string[]>([])
@@ -38,7 +39,8 @@ export function WaitingPage() {
   const proposals = usePaged(contextKeys.waiting, fetchWaitingProposals)
   const total = (q: typeof messages | typeof proposals) => q.data?.pages.at(-1)?.page.total ?? 0
   const settled = (!asks || messages.isSuccess) && proposals.isSuccess
-  const none = settled && (!asks || total(messages) === 0) && total(proposals) === 0
+  const { needy, settled: looked, error } = useNeedy()
+  const none = settled && looked && needy.length === 0 && (!asks || total(messages) === 0) && total(proposals) === 0
 
   return (
     <div className="max-w-3xl space-y-8">
@@ -58,6 +60,25 @@ export function WaitingPage() {
           <p className="font-semibold">All caught up</p>
           <p className="text-sm text-muted-foreground">Nothing is waiting for your decision.</p>
         </div>
+      )}
+      {needy.length === 0 && <FormError error={error} />}
+      {needy.length > 0 && (
+        <section aria-label="Agents" className="space-y-3">
+          <h2 className="text-xs font-semibold tracking-[.04em] text-faint uppercase">Your agents</h2>
+          <ul className="divide-y rounded-xl border">
+            {needy.map((a) => (
+              <li key={a.id} className="flex items-center gap-3 px-4 py-3">
+                <Avatar user={a.owner_id} name={a.name || a.handle} kind="agent" size={28} presence="waiting" />
+                <p className="min-w-0 text-sm">
+                  <Link to={`/agents/${a.id}`} className="font-semibold hover:underline">
+                    {a.name || a.handle}
+                  </Link>{' '}
+                  needs you. Answer it{a.session?.tool ? ` in ${a.session.tool}` : ' in its own program'}.
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {asks && (total(messages) > 0 || messages.isError) && (
         <section aria-label="Messages" className="space-y-3">

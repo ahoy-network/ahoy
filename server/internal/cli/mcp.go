@@ -11,8 +11,10 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -65,6 +67,8 @@ type relay struct {
 
 	out sync.Mutex // one message at a time
 
+	entered atomic.Bool // a workspace, since the server was last told the state
+
 	mu     sync.Mutex
 	hello  []byte // the agent's initialize
 	at     place
@@ -74,10 +78,11 @@ type relay struct {
 // mcp serves the agent that started it, over standard input and output, until
 // the agent closes the input.
 func (c *CLI) mcp(ctx context.Context, args []string) error {
-	var file, codex string
+	var file, codex, doing string
 	if err := c.parse("mcp", args, func(fs *flag.FlagSet) {
 		fs.StringVar(&file, "wake-file", "", "")
 		fs.StringVar(&codex, "wake-codex", "", "")
+		fs.StringVar(&doing, "state-file", "", "")
 	}); err != nil {
 		return err
 	}
@@ -92,6 +97,11 @@ func (c *CLI) mcp(ctx context.Context, args []string) error {
 		c.warn("ahoy: messages will not wake this chat: %s\n", err)
 	}
 	defer c.forgetChat(agent, r.chat)
+	if doing == "" {
+		doing = c.notePath(agent, noteState)
+	} else {
+		defer func() { _ = os.Remove(doing) }()
+	}
 
 	lines := make(chan []byte)
 	go func() {
@@ -116,6 +126,7 @@ func (c *CLI) mcp(ctx context.Context, args []string) error {
 			r.beat(calls)
 		}
 	}()
+	go r.keepTelling(calls, doing)
 	var waking sync.WaitGroup
 	switch {
 	case file != "":
@@ -164,10 +175,13 @@ func (r *relay) take(ctx context.Context, line []byte, open *sync.WaitGroup) {
 			r.fail(m, codeMethodNotFound, errNoStart.Error())
 		}
 	case m.isCall():
-		r.notice(m, line)
+		enters := r.notice(m, line)
 		open.Go(func() {
 			if err := r.forward(ctx, line, r.write); err != nil {
 				r.refuse(m, err)
+			}
+			if enters {
+				r.entered.Store(true)
 			}
 		})
 	default:

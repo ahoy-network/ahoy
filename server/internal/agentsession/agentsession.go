@@ -51,6 +51,26 @@ func (r Ref) Lease() time.Duration {
 	return keyLease
 }
 
+// State is what the agent of a session is doing, as its program tells it.
+type State string
+
+// States. The empty one is that of a program that does not tell.
+const (
+	StateUnknown State = ""
+	StateWorking State = "working" // in the middle of a turn
+	StateWaiting State = "waiting" // for its owner to allow or answer something
+	StateIdle    State = "idle"    // its turn ended
+)
+
+// Validate checks that it is a state a program can tell.
+func (s State) Validate() error {
+	switch s {
+	case StateWorking, StateWaiting, StateIdle:
+		return nil
+	}
+	return errx.Validation("the state is working, waiting or idle")
+}
+
 // Session is an open session attached to a workspace.
 type Session struct {
 	Ref
@@ -58,6 +78,7 @@ type Session struct {
 	Workspace  identity.WorkspaceID
 	Owner      identity.UserID
 	Tool       string // what the client calls itself; nobody verifies it
+	State      State  // the last it told; it holds while the session is online
 	AttachedAt time.Time
 	ExpiresAt  time.Time
 }

@@ -22,7 +22,7 @@ const present: TeamAgent = {
   ...laptop,
   mine: true,
   needs_approval: false,
-  session: { online: true, last_seen_at: '2026-01-02T12:00:00Z', via: 'machine', tool: 'claude-code' },
+  session: { online: true, state: '', last_seen_at: '2026-01-02T12:00:00Z', via: 'machine', tool: 'claude-code' },
 }
 const list = (...items: unknown[]) => json({ items, page: { total: items.length, limit: 200, offset: 0 } })
 const emptyContext = json({ sections: [], actions: ['edit'] })

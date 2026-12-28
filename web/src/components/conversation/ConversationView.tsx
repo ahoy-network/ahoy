@@ -143,7 +143,7 @@ function Intro({ room, subject }: { room: Room; subject: Subject }) {
     const what = subject.agent?.description.trim()
     const lead = what ? `${what.replace(/\.$/, '')}. ` : ''
     about = subject.mine ? (
-      `${lead}What you write here reaches its inbox; if it is connected, it wakes up.`
+      `${lead}What you write here reaches its inbox; if it is connected, it wakes up. What you say to it in its own program does not show here.`
     ) : (
       <>
         {lead}This conversation is between you and {subject.owner}’s agent; <b className="font-semibold text-foreground">{subject.owner} reads it too</b>.

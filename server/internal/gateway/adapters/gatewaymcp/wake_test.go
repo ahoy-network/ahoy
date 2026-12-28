@@ -17,7 +17,13 @@ import (
 // wake asks /mcp/wake from a chat.
 func (r *rig) wake(method, secret, chat, body string) (int, string) {
 	r.t.Helper()
-	req, err := http.NewRequestWithContext(ctx, method, r.url+"/wake", strings.NewReader(body))
+	return r.beside("/wake", method, secret, chat, body)
+}
+
+// beside asks one of the paths under /mcp from a chat.
+func (r *rig) beside(path, method, secret, chat, body string) (int, string) {
+	r.t.Helper()
+	req, err := http.NewRequestWithContext(ctx, method, r.url+path, strings.NewReader(body))
 	if err != nil {
 		r.t.Fatal(err)
 	}

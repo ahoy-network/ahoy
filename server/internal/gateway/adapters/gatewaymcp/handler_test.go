@@ -132,7 +132,7 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	r.messages, r.inbox, r.live, r.rooms = messages, items, livesvc.New(nil, rooms, log), rooms
 	svc := gatewaysvc.New(gatewaysvc.Deps{
 		Team: r.team, Sessions: r.sessions, Presence: r.sessions, Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
-		Inbox: items, InboxCommands: items, Contexts: docs, Writing: docs, Live: r.live,
+		Inbox: items, InboxCommands: items, Contexts: docs, Writing: docs, Live: r.live, Notices: silent{},
 	})
 	machines := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
 	r.machines = machines
@@ -140,6 +140,7 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	app := fiber.New(fiber.Config{WriteTimeout: writeTimeout})
 	app.All("/mcp", mod.Handle())
 	app.All("/mcp/wake", mod.Handle())
+	app.All("/mcp/activity", mod.Handle())
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	ok(err)
 	go func() { _ = app.Listener(ln, fiber.ListenConfig{DisableStartupMessage: true}) }()

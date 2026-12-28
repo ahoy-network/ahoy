@@ -16,6 +16,9 @@ type Commands interface {
 	// Active returns the session and notes that it is alive. NotFound when it is
 	// in no workspace, as after another one took its place.
 	Active(ctx context.Context, tenant identity.TenantID, ref Ref) (Session, error)
+	// Report notes what the agent of the session is doing and that it is alive,
+	// and tells whether that is a change. NotFound when it is in no workspace.
+	Report(ctx context.Context, tenant identity.TenantID, ref Ref, state State) (session Session, changed bool, err error)
 	// Detach takes the session out of its workspace. NotFound when it is in none.
 	Detach(ctx context.Context, tenant identity.TenantID, ref Ref, reason Reason) (Session, error)
 	// EndCredential takes out every session of the owner opened with a
@@ -54,4 +57,6 @@ type Repository interface {
 	Remove(ctx context.Context, session Session) error
 	// Renew moves the expiry forward, never back.
 	Renew(ctx context.Context, tenant identity.TenantID, ref Ref, until time.Time) error
+	// SetState replaces the state; a session that is not there changes nothing.
+	SetState(ctx context.Context, tenant identity.TenantID, ref Ref, state State) error
 }

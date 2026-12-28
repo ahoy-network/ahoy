@@ -30,8 +30,11 @@ func (d *Directory) Register(r fiber.Router, guard httpx.Guard) {
 }
 
 // Presence is the wire representation of the session that speaks as an agent.
+// State is what the agent is doing: "working", "waiting" for its owner, "idle",
+// or empty when it is offline or its program does not tell.
 type Presence struct {
 	Online     bool      `json:"online"`
+	State      string    `json:"state"`
 	LastSeenAt time.Time `json:"last_seen_at"`
 	Via        string    `json:"via"`
 	Tool       string    `json:"tool"`
@@ -90,6 +93,9 @@ func (d *Directory) list(c fiber.Ctx) error {
 		}
 		if s, ok := byWorkspace[w.ID]; ok {
 			a.Session = &Presence{Online: s.Online, LastSeenAt: s.LastSeen(), Via: s.Via(), Tool: s.Tool}
+			if s.Online {
+				a.Session.State = string(s.State)
+			}
 		}
 		out.Items = append(out.Items, a)
 	}

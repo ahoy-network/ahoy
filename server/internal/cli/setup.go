@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -114,7 +115,30 @@ func (c *CLI) setUpClaude(ctx context.Context, program, exe string) (string, err
 	// A waiter ends when it wakes the agent, and the turn it starts may end in
 	// three ways. Claude Code says so of two of them; for the third, a person who
 	// interrupts it, another waiter starts with the turn.
-	hooks := map[string]any{"SessionStart": wait, "UserPromptSubmit": wait, "Stop": wait, "StopFailure": wait}
+	hooks := map[string][]any{"SessionStart": wait, "UserPromptSubmit": wait, "Stop": wait, "StopFailure": wait}
+	// PermissionRequest covers questions and plans too. Naming ExitPlanMode in a
+	// matcher would take the sidebar of /plan away. A compaction starts a session
+	// in the middle of a turn, so it says nothing of the state.
+	for _, on := range []struct{ event, matcher, state string }{
+		{"SessionStart", "startup|resume|clear", doingIdle},
+		{"UserPromptSubmit", "", doingWork},
+		{"PermissionRequest", "", doingWait},
+		{"Notification", "permission_prompt", doingWait},
+		{"Elicitation", "", doingWait},
+		{"ElicitationResult", "", doingWork},
+		{"PostToolBatch", "", doingWork},
+		{"Stop", "", doingIdle},
+		{"StopFailure", "", doingIdle},
+		{"Interrupt", "", doingIdle},
+	} {
+		group := map[string]any{"hooks": []any{map[string]any{
+			"type": "command", "command": exe, "args": []string{"state", on.state}, "timeout": noteTimeout,
+		}}}
+		if on.matcher != "" {
+			group["matcher"] = on.matcher
+		}
+		hooks[on.event] = append(slices.Clone(hooks[on.event]), group)
+	}
 	for path, content := range map[string]any{
 		".claude-plugin/marketplace.json": map[string]any{
 			"name": "ahoy", "description": about, "owner": map[string]any{"name": "Ahoy"},

@@ -89,6 +89,7 @@ type world struct {
 	messages *messagesvc.Service
 	inbox    *inboxsvc.Service
 	live     *livesvc.Service
+	told     *notices
 	tenant   identity.TenantID
 	room     identity.RoomID
 	secret   identity.RoomID // private, ann and bob only
@@ -141,12 +142,12 @@ func newWorld(t *testing.T) *world {
 	docs := contextdocsvc.New(contextdocsvc.Deps{
 		Repository: contextdocmem.New(), Rooms: w.rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet,
 	})
-	w.live = newLive(w.rooms)
+	w.live, w.told = newLive(w.rooms), &notices{}
 	sessions := agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	w.svc = gatewaysvc.New(gatewaysvc.Deps{
 		Team: w.team, Sessions: sessions, Presence: sessions,
 		Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: w.rooms, DMs: w.rooms, Messages: w.messages, Posting: w.messages,
-		Inbox: w.inbox, InboxCommands: w.inbox, Contexts: docs, Writing: docs, Live: w.live,
+		Inbox: w.inbox, InboxCommands: w.inbox, Contexts: docs, Writing: docs, Live: w.live, Notices: w.told,
 	})
 	return w
 }

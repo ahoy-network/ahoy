@@ -305,6 +305,25 @@ describe('sidebar', () => {
     const dms = screen.getByRole('region', { name: 'Direct messages' })
     expect(within(dms).queryByRole('link', { name: /Desk/ })).not.toBeInTheDocument()
   })
+
+  it('says which of my agents work or need me, as soon as it changes', async () => {
+    const session = { online: true, last_seen_at: launch.created_at, via: 'machine' as const, tool: 'claude-code' }
+    const agents = [agent({ id: 'w-1', name: 'Desk', mine: true, owner_id: 'u-1', session: { ...session, state: 'working' } })]
+    serve({ agents })
+    renderApp('/team')
+    const mine = await screen.findByRole('region', { name: 'Your agents' })
+    expect(await within(mine).findByRole('link', { name: 'Desk working' })).toBeInTheDocument()
+
+    agents[0] = { ...agents[0]!, session: { ...session, state: 'waiting' } }
+    act(() => FakeEventSource.last.say('activity'))
+    expect(await within(mine).findByRole('link', { name: 'Desk needs you' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('link', { name: 'Waiting for you 1' }))
+    expect(await screen.findByText(/needs you\. Answer it in claude-code\./)).toBeInTheDocument()
+
+    agents[0] = { ...agents[0]!, session: { ...session, state: 'idle' } }
+    act(() => FakeEventSource.last.say('activity'))
+    expect(await within(mine).findByRole('link', { name: 'Desk' })).toBeInTheDocument()
+  })
 })
 
 describe('direct messages', () => {
@@ -414,7 +433,7 @@ describe('direct messages', () => {
 })
 
 describe('with an agent', () => {
-  const online = { online: true, last_seen_at: new Date().toISOString(), via: 'machine' as const, tool: 'claude-code' }
+  const online = { online: true, state: '' as const, last_seen_at: new Date().toISOString(), via: 'machine' as const, tool: 'claude-code' }
   const fromMe = { author: { kind: 'person' as const, user_id: 'u-1', handle: 'ann', name: 'Ann' } }
   const laptop = { workspace_id: 'w-2', handle: 'bob/laptop', name: 'Laptop' }
 
@@ -461,7 +480,7 @@ describe('details', () => {
   const panel = () => screen.findByRole('complementary', { name: 'Details' })
 
   it('of a room list each person with their agents, and close', async () => {
-    serve({ agents: [agent({ session: { online: true, last_seen_at: launch.created_at, via: 'machine', tool: 'claude' } })] })
+    serve({ agents: [agent({ session: { online: true, state: '', last_seen_at: launch.created_at, via: 'machine', tool: 'claude' } })] })
     renderApp('/rooms/r-1')
     await userEvent.click(await screen.findByRole('link', { name: 'Details' }))
     const members = within(await panel()).getByRole('region', { name: 'Members' })

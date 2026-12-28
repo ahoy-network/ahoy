@@ -34,11 +34,12 @@ type waking struct {
 
 // A chat is known on this machine by the process of its agent, the parent of
 // both `ahoy mcp` and `ahoy wait`: agents change the id of a session while it
-// is open. Its notes hold the name the server knows the chat by, and which
-// waiter is the current one.
+// is open. Its notes hold the name the server knows the chat by, which
+// waiter is the current one, and what the agent is doing.
 const (
 	noteChat   = "chat"
 	noteWaiter = "wait"
+	noteState  = "state"
 )
 
 func (c *CLI) notePath(agent int, kind string) string {
@@ -68,6 +69,7 @@ func (c *CLI) forgetChat(agent int, chat string) {
 	}
 	_ = os.Remove(c.notePath(agent, noteChat))
 	_ = os.Remove(c.notePath(agent, noteWaiter))
+	_ = os.Remove(c.notePath(agent, noteState))
 }
 
 // wait ends when there is something to wake the agent that started it for, and
@@ -96,6 +98,11 @@ func (c *CLI) wait(ctx context.Context, args []string) error {
 				c.warn("%s\n", wakeText(found.Total))
 				// If this is lost the agent is told twice, never not at all.
 				_ = server.call(context.WithoutCancel(ctx), http.MethodPost, "/mcp/wake", map[string]any{"items": found.Items}, nil)
+				// No hook of Claude Code says that this turn starts. One that waits
+				// for its owner goes on waiting.
+				if c.noted(agent, noteState) != doingWait {
+					_ = c.note(agent, noteState, doingWork)
+				}
 				return errWake
 			}
 		}
@@ -180,11 +187,12 @@ func (r *relay) wakeCodex(program string) func(context.Context, string) error {
 	}
 }
 
-// notice keeps the thread of Codex that attaches to a workspace: the threads of
-// its subagents may call through the same relay.
-func (r *relay) notice(m rpc, line []byte) {
+// notice reports whether a message attaches the chat to a workspace, and keeps
+// the thread of Codex that does: the threads of its subagents may call through
+// the same relay.
+func (r *relay) notice(m rpc, line []byte) bool {
 	if m.Method != "tools/call" {
-		return
+		return false
 	}
 	var call struct {
 		Params struct {
@@ -194,12 +202,15 @@ func (r *relay) notice(m rpc, line []byte) {
 			} `json:"_meta"`
 		} `json:"params"`
 	}
-	if json.Unmarshal(line, &call) != nil || call.Params.Name != "attach_workspace" || uuid.Validate(call.Params.Meta.Thread) != nil {
-		return
+	if json.Unmarshal(line, &call) != nil || call.Params.Name != "attach_workspace" {
+		return false
 	}
-	r.mu.Lock()
-	r.thread = call.Params.Meta.Thread
-	r.mu.Unlock()
+	if uuid.Validate(call.Params.Meta.Thread) == nil {
+		r.mu.Lock()
+		r.thread = call.Params.Meta.Thread
+		r.mu.Unlock()
+	}
+	return true
 }
 
 // wakeText tells the agent how much there is. What was said it reads itself,

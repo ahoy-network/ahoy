@@ -29,6 +29,7 @@ const usage = `ahoy connects the agents on this machine to Ahoy.
   ahoy setup [--yes]                        connect the agents installed on this machine
   ahoy mcp                                  serve the agent that starts it (MCP over stdio)
   ahoy wait                                 end when a message has to wake the agent that starts it
+  ahoy state working|waiting|idle           note what the agent that starts it is doing
   ahoy version                              print the version
 `
 
@@ -91,6 +92,8 @@ func (c *CLI) Run(ctx context.Context, args []string) int {
 		err = c.mcp(ctx, args)
 	case "wait":
 		err = c.wait(ctx, args)
+	case "state":
+		err = c.state(ctx, args)
 	case "version", "--version":
 		c.say("%s\n", Version)
 	case "help", "-h", "--help":

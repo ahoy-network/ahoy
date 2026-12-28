@@ -31,8 +31,9 @@ server {
 
     # The agents' endpoint (MCP over Streamable HTTP): a call may last a while
     # and its response is a stream, so nothing is buffered. /mcp/wake answers
-    # when there is something to wake the agent for.
-    location ~ ^/mcp(/wake)?$ {
+    # when there is something to wake the agent for, and /mcp/activity takes what
+    # the agent is doing.
+    location ~ ^/mcp(/wake|/activity)?$ {
         proxy_pass ${AHOY_UPSTREAM};
         proxy_http_version 1.1;
         proxy_set_header Connection "";

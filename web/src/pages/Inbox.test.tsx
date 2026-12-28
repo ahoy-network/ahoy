@@ -29,7 +29,7 @@ const asked: InboxItem = {
 const page = (items: unknown[]) => json({ items, page: { total: items.length, limit: 50, offset: 0 } })
 
 /** The inbox as the server keeps it. */
-function serve(items: InboxItem[], me = writer) {
+function serve(items: InboxItem[], me = writer, agents = page([])) {
   const inbox = { items }
   const of = (state: string) => () => page(inbox.items.filter((i) => i.state === state))
   const mock = mockFetch({
@@ -38,6 +38,7 @@ function serve(items: InboxItem[], me = writer) {
     'GET /api/v1/inbox?state=awaiting_approval&limit=1': of('awaiting_approval'),
     'GET /api/v1/inbox?state=awaiting_approval&offset=0': of('awaiting_approval'),
     'GET /api/v1/inbox?state=pending&offset=0': of('pending'),
+    'GET /api/v1/team/agents?limit=200&offset=0': agents,
     'GET /api/v1/context/proposals?limit=1': page([]),
     'GET /api/v1/context/proposals?offset=0': page([]),
     'GET /api/v1/inbox?state=pending&workspace_id=w-1&offset=0': of('pending'),
@@ -87,6 +88,13 @@ describe('inbox page', () => {
     await userEvent.click(within(card).getByRole('button', { name: 'Approve' }))
     expect(await screen.findByText('You approved Bob’s message to Laptop.')).toBeInTheDocument()
     expect(await screen.findByText('All caught up')).toBeInTheDocument()
+  })
+
+  it('does not say that nothing waits when it could not look at the agents', async () => {
+    serve([], writer, json({ error: { code: 'INTERNAL', message: 'the agents could not be read' } }, 500))
+    renderApp('/waiting')
+    expect(await screen.findByText('the agents could not be read')).toBeInTheDocument()
+    expect(screen.queryByText('All caught up')).not.toBeInTheDocument()
   })
 
   it('does not approve a text that changed while it was read, and shows the new one', async () => {

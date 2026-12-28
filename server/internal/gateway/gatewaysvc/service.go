@@ -40,6 +40,7 @@ type Deps struct {
 	Contexts      contextdoc.Queries
 	Writing       contextdoc.Commands
 	Live          live.Queries
+	Notices       live.Commands
 }
 
 // Service orchestrates what an agent does.
@@ -59,6 +60,7 @@ type Service struct {
 	contexts      contextdoc.Queries
 	writing       contextdoc.Commands
 	live          live.Queries
+	notices       live.Commands
 }
 
 var (
@@ -70,7 +72,7 @@ var (
 func New(d Deps) *Service {
 	return &Service{
 		team: d.Team, sessions: d.Sessions, presence: d.Presence, workspaces: d.Workspaces, creating: d.Creating, people: d.People, rooms: d.Rooms, dms: d.DMs, messages: d.Messages,
-		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, contexts: d.Contexts, writing: d.Writing, live: d.Live,
+		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, contexts: d.Contexts, writing: d.Writing, live: d.Live, notices: d.Notices,
 	}
 }
 

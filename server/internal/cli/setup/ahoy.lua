@@ -11,6 +11,9 @@ if not state then
   state = { wake = chats .. "/" .. name .. ".wake" }
   _G.__ahoy = state
 end
+state.file = state.file or (state.wake:gsub("%.wake$", ".state"))
+state.turns = state.turns or {} -- the sessions in the middle of a turn
+state.held = state.held or {} -- the calls that have not started to run
 
 local connected = false
 for _, name in ipairs(rness.mcp.servers()) do
@@ -20,7 +23,7 @@ if not connected then
   rness.mcp.connect({
     name = "ahoy",
     command = ahoy,
-    args = { "mcp", "--wake-file", state.wake },
+    args = { "mcp", "--wake-file", state.wake, "--state-file", state.file },
     background = true,
   })
 end
@@ -31,7 +34,7 @@ rness.hook.on("tool_result", { match = "mcp__ahoy__(attach|detach)_workspace" },
   if ev.tool == "mcp__ahoy__attach_workspace" then
     state.session = ev.session
   elseif state.session == ev.session then
-    state.session = nil
+    state.session, state.held = nil, {}
   end
 end)
 
@@ -45,5 +48,53 @@ rness.timer.every(1, function()
     os.remove(state.wake)
   elseif not tostring(err):find("session is busy", 1, true) then
     rness.log.warn("ahoy: the session could not be woken: " .. tostring(err))
+  end
+end)
+
+-- What the session is doing goes in another file. rness does not say when it
+-- asks the person for permission, but it asks between pre_tool and tool_execute,
+-- where a call spends no time otherwise. The tools that ask something wait while
+-- they run.
+local asks = { AskUser = true, exit_plan_mode = true }
+
+local function ours(ev)
+  if ev.session == state.session then return true end
+  for _, id in ipairs(ev.lineage or {}) do
+    if id == state.session then return true end
+  end
+  return false
+end
+
+rness.hook.on("turn_start", function(ev) state.turns[ev.session] = true end)
+rness.hook.on("turn_end", function(ev)
+  state.turns[ev.session] = nil
+  if ev.session == state.session then state.held = {} end
+end)
+rness.hook.on("pre_tool", function(ev, next)
+  if state.session and ours(ev) then
+    state.held[ev.call] = { looks = 0, asks = asks[ev.tool] }
+  end
+  return next()
+end)
+rness.hook.on("tool_execute", function(ev, next)
+  local call = state.held[ev.call]
+  if call and not call.asks then state.held[ev.call] = nil end
+  return next()
+end)
+rness.hook.on("tool_result", function(ev) state.held[ev.call] = nil end)
+
+rness.timer.every(1, function()
+  if not state.session then
+    state.doing = nil
+    return
+  end
+  local doing = state.turns[state.session] and "working" or "idle"
+  for _, call in pairs(state.held) do
+    call.looks = call.looks + 1
+    if call.asks or call.looks > 2 then doing = "waiting" end
+  end
+  if doing ~= state.doing then
+    rness.fs.write(state.file, doing)
+    state.doing = doing
   end
 end)

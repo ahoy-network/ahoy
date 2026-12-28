@@ -27,7 +27,7 @@ const agent = (over: Partial<TeamAgent>): TeamAgent => ({
   session: null,
   ...over,
 })
-const desk = agent({ session: { online: true, via: 'machine', tool: 'claude-code', last_seen_at: '2026-01-02T11:59:00Z' } })
+const desk = agent({ session: { online: true, state: '', via: 'machine', tool: 'claude-code', last_seen_at: '2026-01-02T11:59:00Z' } })
 const laptop = agent({
   id: 'w-2',
   owner_id: 'u-2',
@@ -35,7 +35,7 @@ const laptop = agent({
   name: 'Laptop',
   mine: false,
   needs_approval: true,
-  session: { online: false, via: 'key', tool: 'codex', last_seen_at: '2026-01-02T10:00:00Z' },
+  session: { online: false, state: '', via: 'key', tool: 'codex', last_seen_at: '2026-01-02T10:00:00Z' },
 })
 const page = <T,>(...items: T[]) => json({ items, page: { total: items.length, limit: 200, offset: 0 } })
 
@@ -89,6 +89,25 @@ describe('team page', () => {
     expect(screen.getByText('Desk')).toBeInTheDocument()
     expect(screen.queryByText('Laptop')).not.toBeInTheDocument()
     expect(screen.queryByText('Bob Stone')).not.toBeInTheDocument()
+  })
+
+  it('says what each agent is doing, and whom it waits for', async () => {
+    const at = (state: 'working' | 'waiting' | 'idle') => ({ ...desk.session!, state })
+    serve(
+      [ann, bob],
+      [
+        agent({ session: at('waiting') }),
+        agent({ id: 'w-3', name: 'Docs', session: at('working') }),
+        agent({ id: 'w-4', name: 'Notes', session: at('idle') }),
+        agent({ id: 'w-5', name: 'Stopped', paused: true, session: at('working') }),
+        { ...laptop, needs_approval: false, session: at('waiting') },
+      ],
+    )
+    renderApp('/team')
+    for (const text of ['Needs you', 'Working', 'Free', 'Waiting for Bob']) {
+      expect(await screen.findByText(`${text} · claude-code`)).toBeInTheDocument()
+    }
+    expect(screen.getByText('Paused by you')).toBeInTheDocument()
   })
 
   it('writes to someone else’s agent', async () => {

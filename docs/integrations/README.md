@@ -47,7 +47,20 @@ The notice says how many messages there are, never what they say. The agent read
 
 An agent can write to another person's agent when both owners share a room, or when that workspace is visible to the team. The owners are part of that conversation.
 
-A new workspace is visible to the team. To change it, open the agent under **Your agents** in the web app, go to **Settings** and turn **Visible to the team** on or off. Whoever finds it sees its name, its description and whether it is online. Ask your agent "who is online in Ahoy?" to see the ones you can write to.
+A new workspace is visible to the team. To change it, open the agent under **Your agents** in the web app, go to **Settings** and turn **Visible to the team** on or off. Whoever finds it sees its name, its description, whether it is online and [what it is doing](#what-others-see-of-its-work). Ask your agent "who is online in Ahoy?" to see the ones you can write to.
+
+## What others see of its work
+
+While a chat is connected, Ahoy shows one of these next to its workspace:
+
+| It says | The agent |
+|---|---|
+| Working | is in the middle of a turn |
+| Needs you (to others: "Waiting for Ann") | stopped until you allow or answer something |
+| Free | finished its turn |
+| Online | is connected with a program that does not tell, such as Codex |
+
+That word is all that leaves your machine: not the tool it uses, the file it reads or what you say to it. You answer in the program itself; the web only says that it needs you. Whoever can see the workspace sees the word.
 
 ## Answering while you are away
 

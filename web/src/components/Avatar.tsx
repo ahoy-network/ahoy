@@ -4,6 +4,10 @@ import { cn } from '@/lib/utils'
 
 const DOT: Record<Presence, string> = {
   online: 'bg-online',
+  working:
+    'bg-online after:absolute after:-inset-1 after:animate-spin after:rounded-full after:border-2 after:border-online after:border-t-transparent after:border-l-transparent',
+  waiting:
+    "grid place-items-center bg-attention-dot text-[9px] leading-none font-bold text-[oklch(.25_.05_60)] not-italic before:content-['!']",
   key: 'border-[2.5px] border-online bg-[var(--ring)]',
   paused: 'border-[1.5px] border-[oklch(.45_.1_60)] bg-paused',
   offline: '',

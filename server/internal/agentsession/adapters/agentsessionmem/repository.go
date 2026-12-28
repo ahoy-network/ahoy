@@ -106,3 +106,13 @@ func (r *Repository) Renew(_ context.Context, tenant identity.TenantID, ref agen
 	}
 	return nil
 }
+
+// SetState implements agentsession.Repository.
+func (r *Repository) SetState(_ context.Context, tenant identity.TenantID, ref agentsession.Ref, state agentsession.State) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if i := r.index(tenant, ref); i >= 0 {
+		r.rows[i].State = state
+	}
+	return nil
+}

@@ -54,7 +54,7 @@ func (h *Handler) wake(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) wait(w http.ResponseWriter, r *http.Request, c gateway.Connection) {
 	found, err := h.commands.Wait(r.Context(), c, h.waitFor)
 	if err != nil {
-		h.refuseWake(w, err)
+		h.refuse(w, "wake", err)
 		return
 	}
 	out := wakeOut{Items: make([]string, len(found.Items)), Total: found.Total}
@@ -82,17 +82,23 @@ func (h *Handler) woken(w http.ResponseWriter, r *http.Request, c gateway.Connec
 		ids[i] = id
 	}
 	if err := h.commands.Woken(r.Context(), c, ids); err != nil {
-		h.refuseWake(w, err)
+		h.refuse(w, "wake", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handler) refuseWake(w http.ResponseWriter, err error) {
+// refuse answers a request beside the protocol that could not be served.
+func (h *Handler) refuse(w http.ResponseWriter, what string, err error) {
 	status := http.StatusServiceUnavailable
 	var e *errx.Error
-	if errx.As(err, &e) && e.Type == errx.TypeAuthorization {
-		status = http.StatusForbidden
+	if errx.As(err, &e) {
+		switch e.Type {
+		case errx.TypeAuthorization:
+			status = http.StatusForbidden
+		case errx.TypeValidation:
+			status = http.StatusBadRequest
+		}
 	}
-	http.Error(w, h.describe("wake", err), status)
+	http.Error(w, h.describe(what, err), status)
 }
