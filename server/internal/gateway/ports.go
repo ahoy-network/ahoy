@@ -2,11 +2,13 @@ package gateway
 
 import (
 	"context"
+	"io"
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/message"
@@ -61,7 +63,11 @@ type Commands interface {
 	// answer of an agent whose owner reviews them waits for the owner.
 	Send(ctx context.Context, agent Agent, input Send) (Sent, error)
 	// Prepare leaves the owner the answer they asked the agent for.
-	Prepare(ctx context.Context, agent Agent, id identity.DraftID, body string) error
+	Prepare(ctx context.Context, agent Agent, id identity.DraftID, body string, files []identity.FileID) error
+	// StartFile announces a file the agent will send, and AppendFile adds the
+	// next part. Whether its owner has to approve it is decided when it is sent.
+	StartFile(ctx context.Context, agent Agent, input file.Upload) (file.File, error)
+	AppendFile(ctx context.Context, agent Agent, id identity.FileID, input file.Part) (file.File, error)
 	// Acknowledge closes the items one by one: one that is not the agent's is
 	// reported, and the others are closed anyway.
 	Acknowledge(ctx context.Context, agent Agent, items []identity.InboxItemID) (Closed, error)
@@ -82,6 +88,9 @@ type Queries interface {
 	Inbox(ctx context.Context, agent Agent, state inbox.State, page query.Pagination) (query.Paginated[inbox.View], error)
 	// Asked returns what the owner asked the agent to prepare, from the newest.
 	Asked(ctx context.Context, agent Agent, page query.Pagination) (query.Paginated[draft.View], error)
+	// File returns a file of a message the agent may read, or of one its owner
+	// asked it about, to read it from there on.
+	File(ctx context.Context, agent Agent, id identity.FileID, from int64) (file.Info, io.ReadSeekCloser, error)
 	// History returns the last messages before a position, oldest first.
 	History(ctx context.Context, agent Agent, in identity.RoomID, r Range) (message.Page, error)
 	// Thread returns a message, or the root of the thread it is in, with replies.

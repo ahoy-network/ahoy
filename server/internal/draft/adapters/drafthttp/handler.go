@@ -6,6 +6,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/httpx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
@@ -30,6 +31,7 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Get("/drafts", guard(permission.RoomRead), h.list)
 	r.Post("/rooms/:id/messages/:message/draft", guard(permission.MessageSend), h.ask)
 	r.Post("/drafts/:id/send", guard(permission.MessageSend), h.send)
+	r.Get("/drafts/:id/files/:file", guard(permission.RoomRead), h.file)
 	r.Delete("/drafts/:id", guard(permission.MessageSend), h.drop)
 }
 
@@ -49,7 +51,7 @@ type Room struct {
 	Between string `json:"between,omitempty"` // of a direct message: people, agents, or mixed
 }
 
-// Author is the wire representation of who wrote what it answers.
+// Author is the wire representation of who wrote what it answers, or gets it.
 type Author struct {
 	Kind        string `json:"kind"`    // person or agent
 	UserID      string `json:"user_id"` // the person, or the agent's owner
@@ -61,44 +63,74 @@ type Author struct {
 
 // Message is the wire representation of what it answers.
 type Message struct {
-	ID        string    `json:"id"`
-	Author    Author    `json:"author"`
-	Body      string    `json:"body"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        string      `json:"id"`
+	Author    Author      `json:"author"`
+	Body      string      `json:"body"`
+	Files     []file.Info `json:"files,omitempty"`
+	CreatedAt time.Time   `json:"created_at"`
 }
 
 // Draft is the wire representation of an open draft.
 type Draft struct {
-	ID        string    `json:"id"`
-	Origin    string    `json:"origin"` // asked by the caller, or review of an answer of their agent
-	State     string    `json:"state"`  // asked, ready or sending
-	Body      string    `json:"body"`   // empty while it is asked
-	Agent     Agent     `json:"agent"`
-	Room      Room      `json:"room"`
-	ThreadID  string    `json:"thread_id,omitempty"` // where it goes
-	Message   Message   `json:"message"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID        string      `json:"id"`
+	Origin    string      `json:"origin"` // asked by the caller, review of an answer of their agent, or file it wants to send
+	State     string      `json:"state"`  // asked, ready or sending
+	Body      string      `json:"body"`   // empty while it is asked
+	Files     []file.Info `json:"files,omitempty"`
+	Agent     Agent       `json:"agent"`
+	Room      Room        `json:"room"`
+	ThreadID  string      `json:"thread_id,omitempty"` // where it goes
+	Message   *Message    `json:"message,omitempty"`   // missing when it answers nothing
+	To        []Author    `json:"to,omitempty"`        // of files for a direct message: the others who will have them
+	CreatedAt time.Time   `json:"created_at"`
+	UpdatedAt time.Time   `json:"updated_at"`
 }
 
 func toWire(v draft.View) Draft {
 	out := Draft{
-		ID: v.ID.String(), Origin: string(v.Origin), State: string(v.State), Body: v.Body,
-		Agent: Agent{WorkspaceID: v.Workspace.String(), Handle: v.Agent.Handle, Name: v.Agent.Name},
-		Room:  Room{ID: v.Room.ID.String(), Kind: string(v.Room.Kind), Slug: v.Room.Slug, Name: v.Room.Name, Between: string(v.Room.Between())},
-		Message: Message{
-			ID: v.Said.ID.String(), Body: v.Said.Body, CreatedAt: v.Said.CreatedAt,
-			Author: Author{Kind: string(room.KindPerson), UserID: v.Said.Author.User.String(), Handle: v.By.Handle, Name: v.By.Name, Deleted: v.By.Deleted},
-		},
+		ID: v.ID.String(), Origin: string(v.Origin), State: string(v.State), Body: v.Body, Files: v.Files,
+		Agent:     Agent{WorkspaceID: v.Workspace.String(), Handle: v.Agent.Handle, Name: v.Agent.Name},
+		Room:      Room{ID: v.Room.ID.String(), Kind: string(v.Room.Kind), Slug: v.Room.Slug, Name: v.Room.Name, Between: string(v.Room.Between())},
 		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
 	}
 	if !v.Thread.IsZero() {
 		out.ThreadID = v.Thread.String()
 	}
-	if w := v.Said.Author.Workspace; !w.IsZero() {
-		out.Message.Author.Kind, out.Message.Author.WorkspaceID = string(room.KindAgent), w.String()
+	if !v.Said.ID.IsZero() {
+		out.Message = &Message{ID: v.Said.ID.String(), Body: v.Said.Body, Files: v.Said.Files, CreatedAt: v.Said.CreatedAt, Author: authorOf(v.Said.Author.Participant, v.By)}
+	}
+	for _, p := range v.To {
+		out.To = append(out.To, authorOf(p.Participant(), p.Named))
 	}
 	return out
+}
+
+func authorOf(p room.Participant, n room.Named) Author {
+	out := Author{Kind: string(room.KindPerson), UserID: p.User.String(), Handle: n.Handle, Name: n.Name, Deleted: n.Deleted}
+	if !p.Workspace.IsZero() {
+		out.Kind, out.WorkspaceID = string(room.KindAgent), p.Workspace.String()
+	}
+	return out
+}
+
+func (h *Handler) file(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	id, err := identity.ParseDraftID(c.Params("id"))
+	if err != nil {
+		return errx.NotFound("draft not found")
+	}
+	wanted, err := identity.ParseFileID(c.Params("file"))
+	if err != nil {
+		return file.NotFound()
+	}
+	f, content, err := h.queries.File(c.Context(), p.Tenant, p.User, id, wanted)
+	if err != nil {
+		return err
+	}
+	return httpx.SendFile(c, httpx.File{Name: f.Name, Type: f.Type, Size: f.Size, Content: content})
 }
 
 func (h *Handler) list(c fiber.Ctx) error {

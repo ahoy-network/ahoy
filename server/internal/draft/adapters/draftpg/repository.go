@@ -3,10 +3,12 @@ package draftpg
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/ahoy-network/ahoy/server/internal/database"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/jackc/pgx/v5"
@@ -21,17 +23,35 @@ var _ draft.Repository = (*Repository)(nil)
 // New returns a Repository over pool.
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
-const columns = `id, tenant_id, owner_id, workspace_id, room_id, message_id, thread_root_id, origin, state, body, tool, client_key, sent_id, created_at, updated_at, delivered_at`
+const columns = `id, tenant_id, owner_id, workspace_id, room_id, message_id, thread_root_id, origin, state, body, tool, client_key, sent_id, created_at, updated_at, delivered_at, files`
 
 func scan(row pgx.CollectableRow) (draft.Draft, error) {
 	var d draft.Draft
 	var key *string
+	var files []byte
 	err := row.Scan(&d.ID, &d.Tenant, &d.Owner, &d.Workspace, &d.Room, &d.Message, &d.Thread, &d.Origin, &d.State, &d.Body, &d.Tool,
-		&key, &d.Sent, &d.CreatedAt, &d.UpdatedAt, &d.DeliveredAt)
+		&key, &d.Sent, &d.CreatedAt, &d.UpdatedAt, &d.DeliveredAt, &files)
+	if err != nil {
+		return d, err
+	}
 	if key != nil {
 		d.ClientKey = *key
 	}
-	return d, err
+	if err := json.Unmarshal(files, &d.Files); err != nil {
+		return d, err
+	}
+	if len(d.Files) == 0 {
+		d.Files = nil
+	}
+	return d, nil
+}
+
+// stored is what the column keeps of the files, which is never null.
+func stored(files []file.Info) []file.Info {
+	if files == nil {
+		return []file.Info{}
+	}
+	return files
 }
 
 func (r *Repository) all(ctx context.Context, what, sql string, args ...any) ([]draft.Draft, error) {
@@ -54,17 +74,17 @@ func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, owner i
 // Add implements draft.Repository.
 func (r *Repository) Add(ctx context.Context, d draft.Draft) error {
 	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO drafts (`+columns+`)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,nullif($12,''),$13,$14,$15,$16)`,
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,nullif($12,''),$13,$14,$15,$16,$17)`,
 		d.ID, d.Tenant, d.Owner, d.Workspace, d.Room, d.Message, d.Thread, string(d.Origin), string(d.State), d.Body, d.Tool,
-		d.ClientKey, d.Sent, d.CreatedAt, d.UpdatedAt, d.DeliveredAt)
+		d.ClientKey, d.Sent, d.CreatedAt, d.UpdatedAt, d.DeliveredAt, stored(d.Files))
 	return errx.Wrap(err, "insert draft", errx.TypeInternal)
 }
 
 // Update implements draft.Repository.
 func (r *Repository) Update(ctx context.Context, d draft.Draft) error {
-	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE drafts SET state = $4, body = $5, tool = $6, sent_id = $7, updated_at = $8, delivered_at = $9
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE drafts SET state = $4, body = $5, tool = $6, sent_id = $7, updated_at = $8, delivered_at = $9, files = $10
 		WHERE tenant_id = $1 AND owner_id = $2 AND id = $3`,
-		d.Tenant, d.Owner, d.ID, string(d.State), d.Body, d.Tool, d.Sent, d.UpdatedAt, d.DeliveredAt)
+		d.Tenant, d.Owner, d.ID, string(d.State), d.Body, d.Tool, d.Sent, d.UpdatedAt, d.DeliveredAt, stored(d.Files))
 	if err != nil {
 		return errx.Wrap(err, "update draft", errx.TypeInternal)
 	}

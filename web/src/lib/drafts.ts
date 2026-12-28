@@ -4,6 +4,7 @@ import { useAuth } from '@/auth/context'
 import { askForDraft, dropDraft, fetchEveryDraft, sendDraft, type Draft } from '@/lib/api'
 import { inboxKeys } from '@/lib/inbox'
 import { Permission } from '@/lib/permissions'
+import { nameOf } from '@/lib/rooms'
 import { useLive } from '@/live/context'
 
 const oldestFirst = (drafts: Draft[]) => [...drafts].reverse()
@@ -44,4 +45,10 @@ export function useDraft(draft: Draft) {
     send: useMutation({ mutationFn: (body: string) => sendDraft(draft.id, body), onSuccess: done, onError: settle }),
     drop: useMutation({ mutationFn: () => dropDraft(draft.id), onSuccess: done, onError: settle }),
   }
+}
+
+/** Who will have what the agent sends. */
+export function goesTo({ room, to }: Draft): string {
+  if (room.kind !== 'dm') return `#${room.slug}`
+  return new Intl.ListFormat('en').format((to ?? []).map(nameOf)) || 'a direct message'
 }

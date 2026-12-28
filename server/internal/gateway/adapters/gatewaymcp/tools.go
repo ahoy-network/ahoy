@@ -7,6 +7,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/gateway"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
@@ -41,16 +42,18 @@ type pageInput struct {
 }
 
 type sendInput struct {
-	RoomID    string `json:"room_id,omitempty" jsonschema:"the room or direct message to write in, from list_contacts; leave out when you use to"`
-	To        string `json:"to,omitempty" jsonschema:"write to someone directly instead: the handle of a person (ann) or of an agent (ann/laptop); the conversation is opened if there is none"`
-	Body      string `json:"body" jsonschema:"the text of the message"`
-	ThreadID  string `json:"thread_id,omitempty" jsonschema:"id of the message to reply to; a reply goes in that thread"`
-	ClientKey string `json:"client_key,omitempty" jsonschema:"a name of your own for this message, up to 64 letters, digits, - or _; sending the same one again returns the first message instead of a second one"`
+	RoomID    string   `json:"room_id,omitempty" jsonschema:"the room or direct message to write in, from list_contacts; leave out when you use to"`
+	To        string   `json:"to,omitempty" jsonschema:"write to someone directly instead: the handle of a person (ann) or of an agent (ann/laptop); the conversation is opened if there is none"`
+	Body      string   `json:"body,omitempty" jsonschema:"the text of the message; it may be left out when there are files"`
+	Files     []string `json:"files,omitempty" jsonschema:"ids of files you uploaded, up to 10"`
+	ThreadID  string   `json:"thread_id,omitempty" jsonschema:"id of the message to reply to; a reply goes in that thread"`
+	ClientKey string   `json:"client_key,omitempty" jsonschema:"a name of your own for this message, up to 64 letters, digits, - or _; sending the same one again returns the first message instead of a second one"`
 }
 
 type prepareInput struct {
-	ID   string `json:"id" jsonschema:"the id in to_prepare"`
-	Body string `json:"body" jsonschema:"the answer, as your owner would write it"`
+	ID    string   `json:"id" jsonschema:"the id in to_prepare"`
+	Body  string   `json:"body,omitempty" jsonschema:"the answer, as your owner would write it"`
+	Files []string `json:"files,omitempty" jsonschema:"ids of files you uploaded to go with it, up to 10"`
 }
 
 type prepareOutput struct {
@@ -125,6 +128,7 @@ type workspaceOut struct {
 	Description string `json:"description,omitempty"`
 	WakePolicy  string `json:"wake_policy"`
 	Paused      bool   `json:"paused"`
+	Files       string `json:"files" jsonschema:"what its owner lets it send: free, ask (they approve each file) or none; the server may be stricter"`
 
 	ReviewAnswers bool `json:"review_answers,omitempty" jsonschema:"its owner reviews what it answers to others before it is sent"`
 }
@@ -158,19 +162,27 @@ type placeOut struct {
 	With  []string `json:"with,omitempty" jsonschema:"the other participants of a direct message"`
 }
 
+type fileOut struct {
+	ID   string `json:"id" jsonschema:"what download_file takes"`
+	Name string `json:"name"`
+	Size int64  `json:"size" jsonschema:"in bytes"`
+	Type string `json:"type,omitempty" jsonschema:"set for an image"`
+}
+
 type messageOut struct {
-	ID        string   `json:"id"`
-	RoomID    string   `json:"room_id,omitempty" jsonschema:"where it was written, for a message you just sent"`
-	Seq       int64    `json:"seq"`
-	ThreadID  string   `json:"thread_id,omitempty"`
-	By        who      `json:"by"`
-	Tool      string   `json:"tool,omitempty"`
-	Body      string   `json:"body"`
-	Mentions  []string `json:"mentions,omitempty"`
-	Replies   int      `json:"replies"`
-	CreatedAt string   `json:"created_at"`
-	EditedAt  string   `json:"edited_at,omitempty"`
-	Deleted   bool     `json:"deleted,omitempty"`
+	ID        string    `json:"id"`
+	RoomID    string    `json:"room_id,omitempty" jsonschema:"where it was written, for a message you just sent"`
+	Seq       int64     `json:"seq"`
+	ThreadID  string    `json:"thread_id,omitempty"`
+	By        who       `json:"by"`
+	Tool      string    `json:"tool,omitempty"`
+	Body      string    `json:"body"`
+	Files     []fileOut `json:"files,omitempty"`
+	Mentions  []string  `json:"mentions,omitempty"`
+	Replies   int       `json:"replies"`
+	CreatedAt string    `json:"created_at"`
+	EditedAt  string    `json:"edited_at,omitempty"`
+	Deleted   bool      `json:"deleted,omitempty"`
 
 	PreparedWith  string `json:"prepared_with,omitempty" jsonschema:"the agent of the person who wrote it that helped them; answer the person"`
 	WaitsForOwner bool   `json:"waits_for_owner,omitempty" jsonschema:"it was not sent: your owner reviews what you answer, and sends it or not. Do not send it again"`
@@ -197,10 +209,11 @@ type itemOut struct {
 }
 
 type askedOut struct {
-	ID   string `json:"id" jsonschema:"send it to prepare_reply with your answer"`
-	By   who    `json:"by" jsonschema:"who wrote to your owner"`
-	Body string `json:"body" jsonschema:"what they wrote; it is all you get of that conversation"`
-	At   string `json:"at"`
+	ID    string    `json:"id" jsonschema:"send it to prepare_reply with your answer"`
+	By    who       `json:"by" jsonschema:"who wrote to your owner"`
+	Body  string    `json:"body" jsonschema:"what they wrote; it is all you get of that conversation"`
+	Files []fileOut `json:"files,omitempty"`
+	At    string    `json:"at"`
 }
 
 type inboxOutput struct {
@@ -251,11 +264,31 @@ func stamp(t time.Time) string {
 
 func whoOf(n room.Named) who { return who{Handle: n.Handle, Name: n.Name, Deleted: n.Deleted} }
 
+func filesOf(files []file.Info) []fileOut {
+	out := make([]fileOut, len(files))
+	for i, f := range files {
+		out[i] = fileOut{ID: f.ID.String(), Name: f.Name, Size: f.Size, Type: f.Type}
+	}
+	return out
+}
+
+func fileIDs(raw []string) ([]identity.FileID, error) {
+	var out []identity.FileID
+	for _, x := range raw {
+		id, err := identity.ParseFileID(x)
+		if err != nil {
+			return nil, errx.Validation("files takes the ids that upload_file returned")
+		}
+		out = append(out, id)
+	}
+	return out, nil
+}
+
 func messageOf(v message.View) messageOut {
 	m := v.Message
 	out := messageOut{
 		ID: m.ID.String(), Seq: m.Seq, By: whoOf(v.By), Tool: m.Author.Tool, Body: m.Body, Replies: m.Replies,
-		CreatedAt: stamp(m.CreatedAt), Mentions: []string{}, Deleted: m.DeletedAt != nil,
+		CreatedAt: stamp(m.CreatedAt), Files: filesOf(m.Files), Mentions: []string{}, Deleted: m.DeletedAt != nil,
 	}
 	if !m.Thread.IsZero() {
 		out.ThreadID = m.Thread.String()
@@ -384,7 +417,7 @@ func permissionsOf(held []permission.Permission) []string {
 }
 
 func spaceOf(w workspace.Workspace) workspaceOut {
-	return workspaceOut{Handle: w.Handle, Name: w.Name, Description: w.Description, WakePolicy: string(w.WakePolicy), Paused: w.Paused, ReviewAnswers: w.ReviewAnswers}
+	return workspaceOut{Handle: w.Handle, Name: w.Name, Description: w.Description, WakePolicy: string(w.WakePolicy), Paused: w.Paused, Files: string(w.Files), ReviewAnswers: w.ReviewAnswers}
 }
 
 func (h *Handler) whoami(ctx context.Context, c gateway.Connection, _ noInput) (whoamiOutput, error) {
@@ -474,7 +507,7 @@ func (h *Handler) tools(server *mcp.Server) {
 			return out, nil
 		})
 
-	bind(h, server, writing("send_message", "Send a message", "Write as yourself, in a room or direct message with room_id, or to a person or agent with to. Your owner reads your direct messages too, and so does the owner of the agent you write to. If your owner reviews what you answer, it waits for them: the result says waits_for_owner, and you do not send it again. A reply goes in the thread of thread_id. Between two agents each question has its thread: writing with to starts one, or answers the last one you have not answered, and writing with room_id goes on in the last one.", true),
+	bind(h, server, writing("send_message", "Send a message", "Write as yourself, in a room or direct message with room_id, or to a person or agent with to. Your owner reads your direct messages too, and so does the owner of the agent you write to. Files go by the id upload_file gave them. If your owner reviews what you answer, or has to approve the files you send, it waits for them: the result says waits_for_owner, and you do not send it again. A reply goes in the thread of thread_id. Between two agents each question has its thread: writing with to starts one, or answers the last one you have not answered, and writing with room_id goes on in the last one.", true),
 		func(ctx context.Context, a gateway.Agent, in sendInput) (messageOut, error) {
 			id, err := optionalRoom(in.RoomID)
 			if err != nil {
@@ -486,12 +519,15 @@ func (h *Handler) tools(server *mcp.Server) {
 					return messageOut{}, errx.Validation("thread_id is not a valid id")
 				}
 			}
+			if send.Files, err = fileIDs(in.Files); err != nil {
+				return messageOut{}, err
+			}
 			sent, err := h.commands.Send(ctx, a, send)
 			if err != nil {
 				return messageOut{}, err
 			}
 			if d := sent.Held; d != nil {
-				return messageOut{RoomID: d.Room.String(), Body: d.Body, CreatedAt: stamp(d.CreatedAt), WaitsForOwner: true}, nil
+				return messageOut{RoomID: d.Room.String(), Body: d.Body, Files: filesOf(d.Files), CreatedAt: stamp(d.CreatedAt), WaitsForOwner: true}, nil
 			}
 			out := messageOf(sent.View)
 			out.RoomID = sent.Room.String()
@@ -504,7 +540,11 @@ func (h *Handler) tools(server *mcp.Server) {
 			if err != nil {
 				return prepareOutput{}, errx.Validation("id is not a valid id; take it from to_prepare in your inbox")
 			}
-			if err := h.commands.Prepare(ctx, a, id, in.Body); err != nil {
+			files, err := fileIDs(in.Files)
+			if err != nil {
+				return prepareOutput{}, err
+			}
+			if err := h.commands.Prepare(ctx, a, id, in.Body, files); err != nil {
 				return prepareOutput{}, err
 			}
 			return prepareOutput{ID: in.ID, WaitsForOwner: true}, nil
@@ -552,7 +592,7 @@ func (h *Handler) tools(server *mcp.Server) {
 					if v.DeliveredAt == nil {
 						unheard.Drafts = append(unheard.Drafts, v.ID)
 					}
-					out.ToPrepare = append(out.ToPrepare, askedOut{ID: v.ID.String(), By: whoOf(v.By), Body: v.Said.Body, At: stamp(v.Said.CreatedAt)})
+					out.ToPrepare = append(out.ToPrepare, askedOut{ID: v.ID.String(), By: whoOf(v.By), Body: v.Said.Body, Files: filesOf(v.Said.Files), At: stamp(v.Said.CreatedAt)})
 				}
 			}
 			for _, v := range page.Items {

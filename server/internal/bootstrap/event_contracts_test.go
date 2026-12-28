@@ -20,6 +20,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/event"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/machine"
@@ -74,6 +75,7 @@ func eventSamples() []event.Event {
 		},
 		Tenant: tenant, Workspace: ws, Owner: user, Tool: "claude-code", AttachedAt: at, ExpiresAt: at,
 	}
+	files := []identity.FileID{must(identity.ParseFileID("34343434-3434-4434-8434-343434343434"))}
 	prepared := draft.Draft{
 		ID:     must(identity.ParseDraftID("12121212-1212-4212-8212-121212121212")),
 		Tenant: tenant, Owner: user, Workspace: ws, Room: launch.ID, Message: must(identity.ParseMessageID("88888888-8888-4888-8888-888888888888")),
@@ -85,6 +87,7 @@ func eventSamples() []event.Event {
 		Thread:   must(identity.ParseMessageID("99999999-9999-4999-8999-999999999999")),
 		Author:   message.Author{Tenant: tenant, Participant: agent.Participant()},
 		Mentions: []message.Mention{{Participant: room.Participant{User: bob}, Handle: "bob"}}, CreatedAt: at,
+		Files: []file.Info{{ID: files[0], Name: "plan.pdf", Size: 10}},
 	}
 	item := inbox.Item{
 		ID:     must(identity.ParseInboxItemID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")),
@@ -112,16 +115,17 @@ func eventSamples() []event.Event {
 		contextdoc.NewProposed(contextdoc.OfRoom(tenant, launch.ID), proposal, contextdoc.Access{Label: launch.Label()}),
 		contextdoc.NewProposalDecided(contextdoc.OfRoom(tenant, launch.ID), approved, contextdoc.Access{Label: launch.Label(), Tenant: tenant}),
 		draft.NewAsked(prepared),
-		draft.NewReady(prepared),
-		draft.NewSent(prepared),
-		draft.NewDropped(prepared),
+		draft.NewReady(prepared, files),
+		draft.NewSent(prepared, files),
+		draft.NewDropped(prepared, files),
+		file.NewPolicyChanged(tenant, user, file.DefaultPolicy(), at),
 		inbox.NewReceived(item, event.Actor{Tenant: tenant, User: bob}),
 		inbox.NewDecided(item, inbox.ActionApprove),
 		inbox.NewReopened(item, event.Actor{Tenant: tenant, User: bob}),
 		inbox.NewWithdrawn(item, at),
 		message.NewPosted(said, launch.Label(), 9),
 		message.NewEdited(said, launch.Label(), 10, at),
-		message.NewDeleted(said, launch.Label(), 11, event.Actor{Tenant: tenant, User: bob}, at),
+		message.NewDeleted(said, files, launch.Label(), 11, event.Actor{Tenant: tenant, User: bob}, at),
 		auth.NewSignedIn(session),
 		auth.NewSignedOut(session, at),
 		person.NewJoined(ann),

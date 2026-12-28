@@ -100,6 +100,20 @@ Two checks, both required: the team permission from the token (the route's guard
 - Posting belongs to `message`, so `Send` is two transactions with `sending` between them. The client key of the message is the draft's id: sending again finishes and never repeats.
 - The text goes when the draft is decided. Events and notices never have it.
 
+## Files (`file`)
+
+- A file belongs to `file` and to one message. It is uploaded first, in parts (`Start`, `Append`), and `message.Post` takes it by id (`Claim`): only whoever uploaded it, once. What no message or draft took expires after a day.
+- Its name and size go with the message (`message.files`); its content is in `file.Storage`, never in Postgres. `filedisk` keeps it on the server's disk; a hosted edition brings its own.
+- Whoever can read the message reads the file (`message.Queries.File`); to anyone else it is `NotFound`. `file.Queries.Open` checks nobody: only `message` and `draft` call it, after deciding.
+- Nothing here opens, unpacks or runs a file. `File.Look` reads the header of PNG, JPEG, GIF and WebP to know its type and size. `httpx.SendFile` is the only way out: always an attachment, `nosniff` and sandboxed, with a type only for those images.
+- `file.Policy` is the team's rule: people, agents (`free`, `ask`, `none`), size and space. `SetPolicy` asks for `AdminAccess`. An owner's own rule for an agent (`Workspace.Files`) only makes it stricter (`Policy.ForAgent`). The rule is read when a file is sent and again when it is approved; changing it deletes nothing.
+- With `ask`, `send_message` with files leaves a draft of origin `file` (`draft.Hold`), whatever the owner asked in the chat, and the message is posted when the owner sends it. The approval is for those files: the owner may change the text, never the files. No tool approves.
+- The space counts what is on its way too, decided under the lock of the policy. When it is full nothing is deleted.
+- Deleting the message, the room or the draft deletes its files, through `bootstrap/subscriptions.go`.
+- The content never goes through the model: `ahoy mcp` answers `upload_file` and `download_file` itself and moves the parts over `/mcp/files`. They are the only tools it knows, and it offers them on top of the server's. It refuses its own folder, also through a link, and never writes over a file.
+- The parts of one upload or download are one action of the agent, so iamkit is not asked about each: when an upload is announced and when it is sent, and when a download starts and each minute it lasts. Whether the agent may read the message is decided for every part.
+- In the web, `Attachments` belongs to the `Conversation`, so an upload outlives the page.
+
 ## Inbox
 
 - In a room, a reply in the thread of something an agent said is for that agent (`ReasonReply`), without a mention.
@@ -154,7 +168,7 @@ Two checks, both required: the team permission from the token (the route's guard
 
 - `ahoy` (`server/cmd/ahoy`, `internal/cli`) runs on a person's machine and knows the server only by its HTTP API: it imports nothing else under `internal/`, and nothing there imports it (a test enforces it).
 - `ahoy login` is the device flow, run by the server: the program never sees an iamkit token. When the person approves, Ahoy verifies the token, takes the person and tenant from it, issues a `machine` credential and revokes the iamkit tokens. The input is validated before the code is asked about, because a code is good once.
-- `ahoy mcp` is what an agent starts, one per chat, over stdio. It relays JSON-RPC as it is and knows no tool, so a new tool needs no new program. It names the chat with a random `Ahoy-Session`, pings every 30 seconds, opens another MCP session by itself when the server lost the first, and ends it when the chat closes.
+- `ahoy mcp` is what an agent starts, one per chat, over stdio. It relays JSON-RPC as it is and, except for the two that move files (see Files), knows no tool, so a new tool needs no new program. It names the chat with a random `Ahoy-Session`, pings every 30 seconds, opens another MCP session by itself when the server lost the first, and ends it when the chat closes.
 - `GET /mcp/wake` answers when there is something to wake the agent of a chat for, or empty before `WriteTimeout`; `POST` confirms it. Confirming comes after telling the agent, so a cut repeats a notice and never loses one. The notice says how many messages there are, never what they say.
 - `POST /mcp/activity` takes what the agent of a chat is doing: `working`, `waiting` (for its owner) or `idle`, and nothing else about its work. It is a column of the session, not an event, and its notice (`activity`) goes to the tenant only for a workspace the team sees. A session that comes back from silence starts without one.
 - The agent's program writes that word in a file and `ahoy mcp` sends it: the hooks of Claude Code run `ahoy state`, which must never exit with 2 nor print to stdout, and the rness plugin has its own (`--state-file`). Codex tells nothing. That plugin also writes what the session does this moment (`--rness-session`), only while its owner looks.

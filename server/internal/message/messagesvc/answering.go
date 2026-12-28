@@ -61,7 +61,7 @@ func (s *Service) Answering(ctx context.Context, tenant identity.TenantID, agent
 			return message.Answer{To: m, Thread: thread}, true, nil
 		}
 	}
-	return none, false, nil
+	return message.Answer{Thread: thread}, false, nil
 }
 
 // threadOf returns a message and its last replies.

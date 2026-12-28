@@ -99,11 +99,7 @@ type chat struct {
 
 func startMCP(t *testing.T, m *machine) *chat {
 	t.Helper()
-	c := &chat{beat: make(chan struct{}), done: make(chan int, 1)}
-	var out *io.PipeWriter
-	m.In, c.in = io.Pipe()
-	c.out, out = io.Pipe()
-	m.Out = out
+	c := &chat{beat: make(chan struct{})}
 	m.Wait = func(ctx context.Context, d time.Duration) error {
 		if d != 30*time.Second { // only the heartbeat goes on
 			<-ctx.Done()
@@ -116,11 +112,21 @@ func startMCP(t *testing.T, m *machine) *chat {
 			return ctx.Err()
 		}
 	}
+	c.start(t, m)
+	return c
+}
+
+func (c *chat) start(t *testing.T, m *machine) {
+	t.Helper()
+	c.done = make(chan int, 1)
+	var out *io.PipeWriter
+	m.In, c.in = io.Pipe()
+	c.out, out = io.Pipe()
+	m.Out = out
 	go func() {
 		c.done <- m.Run(t.Context(), []string{"mcp"})
 		_ = out.Close()
 	}()
-	return c
 }
 
 func (c *chat) connect(ctx context.Context) (*mcp.ClientSession, error) {

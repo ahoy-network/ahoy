@@ -17,9 +17,13 @@ RUN CGO_ENABLED=0 go build -trimpath \
 FROM alpine:3.21
 
 RUN apk add --no-cache ca-certificates tzdata \
-    && addgroup -S ahoy && adduser -S ahoy -G ahoy
+    && addgroup -S ahoy && adduser -S ahoy -G ahoy \
+    && install -d -o ahoy -g ahoy /var/lib/ahoy/files
 
 COPY --from=build /ahoy-server /usr/local/bin/ahoy-server
+
+# Mount a volume here: it holds the files people and agents send.
+ENV AHOY_FILES_DIR=/var/lib/ahoy/files
 
 USER ahoy
 EXPOSE 8080

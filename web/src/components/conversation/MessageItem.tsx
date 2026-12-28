@@ -8,6 +8,7 @@ import { AskAgent } from '@/components/conversation/AskAgent'
 import { DraftCard } from '@/components/conversation/DraftCard'
 import { Receipts } from '@/components/conversation/Receipts'
 import { FormError } from '@/components/Field'
+import { FileIcon, Files } from '@/components/Files'
 import { Button } from '@/components/ui/button'
 import { firstName } from '@/lib/agents'
 import { deleteMessage, editMessage, type Draft, type Message } from '@/lib/api'
@@ -127,6 +128,7 @@ export const MessageItem = memo(function MessageItem({
         ) : (
           <Body message={message} me={me} />
         )}
+        {!message.deleted_at && <Files files={message.files} />}
         {ask && !message.deleted_at && (ask === 'show' || asking) && (
           <AskAgent message={message} open={asking} onClose={() => setAsking(false)} />
         )}
@@ -177,6 +179,7 @@ export const MessageItem = memo(function MessageItem({
 
 function Body({ message, me }: { message: Message; me: string }) {
   if (message.deleted_at) return <p className="text-sm text-muted-foreground italic">This message was deleted.</p>
+  if (!message.body && !message.edited_at) return null
   return (
     <p className="leading-[21px] break-words whitespace-pre-wrap">
       {piecesOf(message.body, message.mentions).map((piece, i) => {
@@ -218,6 +221,7 @@ function EditForm({
 }) {
   const [text, setText] = useState(message.body)
   const body = text.trim()
+  const complete = !!body || !!message.files?.length
   const save = useMutation({
     mutationFn: () => editMessage(message.room_id, message.id, body),
     onSuccess: (saved) => {
@@ -227,7 +231,7 @@ function EditForm({
   })
   const submit = () => {
     if (body === message.body) onDone()
-    else if (body && !save.isPending) save.mutate()
+    else if (complete && !save.isPending) save.mutate()
   }
   return (
     <form
@@ -253,7 +257,7 @@ function EditForm({
         }}
       />
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={!body || save.isPending}>
+        <Button type="submit" size="sm" disabled={!complete || save.isPending}>
           Save
         </Button>
         <Button type="button" variant="ghost" size="sm" onClick={onDone}>
@@ -270,6 +274,11 @@ export function OutgoingItem({ conversation, item }: { conversation: Conversatio
   return (
     <li className="mt-2 py-1 pr-5 pl-[62px]">
       <p className={cn('text-sm break-words whitespace-pre-wrap', !item.error && 'text-muted-foreground')}>{item.body}</p>
+      {item.files.map((f) => (
+        <p key={f.id} className="flex items-center gap-2 text-[13px] text-muted-foreground">
+          <FileIcon name={f.name} /> <span className="min-w-0 truncate">{f.name}</span>
+        </p>
+      ))}
       {item.error ? (
         <div className="flex flex-wrap items-center gap-2">
           <p role="alert" className="text-sm text-destructive">

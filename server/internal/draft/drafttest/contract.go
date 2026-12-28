@@ -11,6 +11,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/query"
 )
@@ -65,7 +66,9 @@ func RunRepositoryContract(t *testing.T, newRepo New) {
 		minute++
 		when := at.Add(time.Duration(minute) * time.Minute)
 		d.ID, d.Tenant, d.CreatedAt, d.UpdatedAt = identity.NewDraftID(), tenant, when, when
-		d.Message = addMessage(tenant, d.Room)
+		if d.Origin != draft.OriginFile {
+			d.Message = addMessage(tenant, d.Room)
+		}
 		ok(t, repo.Lock(ctx, tenant, d.Owner))
 		ok(t, repo.Add(ctx, d))
 		got, err := repo.Find(ctx, tenant, d.Owner, d.ID)
@@ -78,6 +81,7 @@ func RunRepositoryContract(t *testing.T, newRepo New) {
 	c := put(draft.Draft{Owner: bob, Workspace: identity.NewWorkspaceID(), Room: first, Origin: draft.OriginAsked, State: draft.StateDropped})
 
 	heard := at.Add(time.Hour)
+	a.Files = []file.Info{{ID: identity.NewFileID(), Name: "b.pdf", Size: 4}}
 	a.State, a.Body, a.Tool, a.Sent, a.UpdatedAt, a.DeliveredAt = draft.StateReady, "written", "codex", identity.NewMessageID(), heard, &heard
 	ok(t, repo.Update(ctx, a))
 	got, err := repo.Find(ctx, tenant, ann, a.ID)
@@ -123,4 +127,7 @@ func RunRepositoryContract(t *testing.T, newRepo New) {
 	page, err := repo.List(ctx, identity.NewTenantID(), draft.Filter{}, query.Pagination{})
 	ok(t, err)
 	same(t, "another tenant", len(page.Items), 0)
+
+	put(draft.Draft{Owner: ann, Workspace: laptop, Room: first, Origin: draft.OriginFile, State: draft.StateReady,
+		Files: []file.Info{{ID: identity.NewFileID(), Name: "a.png", Size: 3, Type: "image/png", Width: 1, Height: 2}}})
 }

@@ -289,7 +289,7 @@ function Thread({
   })
   const owner = members.data?.find((m) => m.kind === 'person' && m.user_id === root?.author.user_id)
   const ownerName = owner && nameOf(owner)
-  const drafts = useDrafts().data?.filter((d) => d.message.id === id)
+  const drafts = useDrafts().data?.filter((d) => d.message?.id === id)
   // Only once the room is followed: what is said from then on is not missed.
   const open = state.status === 'ready' && !state.threads[id]
 

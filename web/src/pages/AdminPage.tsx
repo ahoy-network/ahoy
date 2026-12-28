@@ -5,6 +5,7 @@ import { useAuth } from '@/auth/context'
 import { ServerLogo } from '@/components/Avatar'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { FormError } from '@/components/Field'
+import { FileRules } from '@/components/FileRules'
 import { PictureField } from '@/components/PictureField'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -28,6 +29,7 @@ export function AdminPage() {
           </PictureField>
         </section>
       )}
+      {can(Permission.AdminAccess) && <FileRules />}
       {can(Permission.RoomAdmin) && <Ownerless />}
     </div>
   )

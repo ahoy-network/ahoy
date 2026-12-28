@@ -33,6 +33,7 @@ type Posted struct {
 	User      identity.UserID      `json:"user"`
 	Workspace identity.WorkspaceID `json:"workspace"`
 	Mentions  []Target             `json:"mentions"`
+	Files     []identity.FileID    `json:"files"`
 }
 
 // Edited v1. Mentions are the ones in the new text.
@@ -43,11 +44,12 @@ type Edited struct {
 	Mentions []Target           `json:"mentions"`
 }
 
-// Deleted v1.
+// Deleted v1. Files are the ones it had.
 type Deleted struct {
 	Room    identity.RoomID    `json:"room"`
 	Message identity.MessageID `json:"message"`
 	Rev     int64              `json:"rev"`
+	Files   []identity.FileID  `json:"files"`
 }
 
 // NewPosted is published when m is said in the room called label.
@@ -58,7 +60,7 @@ func NewPosted(m Message, label string, rev int64) event.Event {
 	}
 	return newEvent(EventPosted, m, actor(m), summary, m.CreatedAt, Posted{
 		Room: m.Room, Message: m.ID, Thread: m.Thread, Seq: m.Seq, Rev: rev,
-		User: m.Author.User, Workspace: m.Author.Workspace, Mentions: targets(m),
+		User: m.Author.User, Workspace: m.Author.Workspace, Mentions: targets(m), Files: m.FileIDs(),
 	})
 }
 
@@ -68,9 +70,9 @@ func NewEdited(m Message, label string, rev int64, at time.Time) event.Event {
 		Edited{Room: m.Room, Message: m.ID, Rev: rev, Mentions: targets(m)})
 }
 
-// NewDeleted is published when by deletes m.
-func NewDeleted(m Message, label string, rev int64, by event.Actor, at time.Time) event.Event {
-	return newEvent(EventDeleted, m, by, "Deleted a message in "+label, at, Deleted{Room: m.Room, Message: m.ID, Rev: rev})
+// NewDeleted is published when by deletes m, which had those files.
+func NewDeleted(m Message, files []identity.FileID, label string, rev int64, by event.Actor, at time.Time) event.Event {
+	return newEvent(EventDeleted, m, by, "Deleted a message in "+label, at, Deleted{Room: m.Room, Message: m.ID, Rev: rev, Files: files})
 }
 
 func actor(m Message) event.Actor {

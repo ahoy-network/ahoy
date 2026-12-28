@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/httpx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
@@ -45,6 +46,7 @@ type Workspace struct {
 	Paused        bool      `json:"paused"`
 	ShowSession   bool      `json:"show_session"`
 	ReviewAnswers bool      `json:"review_answers"`
+	Files         string    `json:"files"` // free, ask or none; the team's rule applies when it is stricter
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
 }
@@ -67,12 +69,13 @@ type UpdateRequest struct {
 	Paused        *bool                 `json:"paused"`
 	ShowSession   *bool                 `json:"show_session"`
 	ReviewAnswers *bool                 `json:"review_answers"`
+	Files         *file.AgentRule       `json:"files"`
 }
 
 func toWire(w workspace.Workspace) Workspace {
 	return Workspace{
 		ID: w.ID.String(), OwnerID: w.Owner.String(), Handle: w.Handle, Name: w.Name,
-		Description: w.Description, Visibility: string(w.Visibility), WakePolicy: string(w.WakePolicy), Paused: w.Paused, ShowSession: w.ShowSession, ReviewAnswers: w.ReviewAnswers,
+		Description: w.Description, Visibility: string(w.Visibility), WakePolicy: string(w.WakePolicy), Paused: w.Paused, ShowSession: w.ShowSession, ReviewAnswers: w.ReviewAnswers, Files: string(w.Files),
 		CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 	}
 }

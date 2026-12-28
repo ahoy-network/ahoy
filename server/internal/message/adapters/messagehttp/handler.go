@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/httpx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/message"
@@ -36,6 +37,7 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Post("/rooms/:id/messages", guard(permission.MessageSend), h.post)
 	r.Get("/rooms/:id/messages/changes", guard(permission.RoomRead), h.changes)
 	r.Get("/rooms/:id/messages/:message", guard(permission.RoomRead), h.get)
+	r.Get("/files/:file/content", guard(permission.RoomRead), h.file)
 	r.Patch("/rooms/:id/messages/:message", guard(permission.MessageSend), h.edit)
 	r.Delete("/rooms/:id/messages/:message", guard(permission.MessageSend), h.delete)
 }
@@ -67,6 +69,7 @@ type Message struct {
 	Rev         int64            `json:"rev"`
 	Author      Author           `json:"author"`
 	Body        string           `json:"body"` // empty when deleted
+	Files       []file.Info      `json:"files,omitempty"`
 	Mentions    []Mention        `json:"mentions"`
 	ClientKey   string           `json:"client_key,omitempty"`
 	Replies     int              `json:"replies"`
@@ -111,6 +114,7 @@ type Unread struct {
 // PostRequest is the body of POST /rooms/:id/messages.
 type PostRequest struct {
 	Body      string             `json:"body"`
+	Files     []identity.FileID  `json:"files"` // uploaded before
 	ThreadID  identity.MessageID `json:"thread_id"`
 	ClientKey string             `json:"client_key"`
 }
@@ -127,7 +131,7 @@ type ReadRequest struct {
 
 func toWire(v message.View) Message {
 	out := Message{
-		ID: v.ID.String(), RoomID: v.Room.String(), Seq: v.Seq, Rev: v.Rev, Body: v.Body, Mentions: []Mention{}, ClientKey: v.ClientKey,
+		ID: v.ID.String(), RoomID: v.Room.String(), Seq: v.Seq, Rev: v.Rev, Body: v.Body, Files: v.Files, Mentions: []Mention{}, ClientKey: v.ClientKey,
 		Author:  Author{Kind: string(room.KindPerson), UserID: v.Author.User.String(), Handle: v.By.Handle, Name: v.By.Name, Tool: v.Author.Tool, Deleted: v.By.Deleted},
 		Replies: v.Replies, LastReplyAt: v.LastReplyAt, Actions: v.Actions,
 		CreatedAt: v.CreatedAt, EditedAt: v.EditedAt, DeletedAt: v.DeletedAt, Reviewed: v.Reviewed,
@@ -278,7 +282,7 @@ func (h *Handler) post(c fiber.Ctx) error {
 		return err
 	}
 	v, err := h.commands.Post(c.Context(), at.tenant, at.who, at.room,
-		message.Post{Body: body.Body, Thread: body.ThreadID, ClientKey: body.ClientKey})
+		message.Post{Body: body.Body, Files: body.Files, Thread: body.ThreadID, ClientKey: body.ClientKey})
 	if err != nil {
 		return err
 	}
@@ -311,6 +315,22 @@ func (h *Handler) delete(c fiber.Ctx) error {
 		return err
 	}
 	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func (h *Handler) file(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	id, err := identity.ParseFileID(c.Params("file"))
+	if err != nil {
+		return file.NotFound()
+	}
+	f, content, err := h.queries.File(c.Context(), p.Tenant, room.Participant{User: p.User}, id)
+	if err != nil {
+		return err
+	}
+	return httpx.SendFile(c, httpx.File{Name: f.Name, Type: f.Type, Size: f.Size, Content: content})
 }
 
 func (h *Handler) markRead(c fiber.Ctx) error {

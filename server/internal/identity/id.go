@@ -121,6 +121,7 @@ type (
 
 	contextProposalTag struct{}
 	draftTag           struct{}
+	fileTag            struct{}
 )
 
 func tagName[T any]() string {
@@ -158,6 +159,8 @@ func tagName[T any]() string {
 		return "session_view_id"
 	case contextProposalTag:
 		return "context_proposal_id"
+	case fileTag:
+		return "file_id"
 	case draftTag:
 		return "draft_id"
 	default:
@@ -210,6 +213,9 @@ type InboxItemID = ID[inboxItemTag]
 // DraftID identifies an answer that waits for a person.
 type DraftID = ID[draftTag]
 
+// FileID identifies a file someone sends.
+type FileID = ID[fileTag]
+
 // InvitationID identifies an invitation to a room.
 type InvitationID = ID[invitationTag]
 
@@ -255,6 +261,8 @@ func NewSessionViewID() SessionViewID                        { return NewID[sess
 func ParseSessionViewID(raw string) (SessionViewID, error)   { return ParseID[sessionViewTag](raw) }
 func NewInboxItemID() InboxItemID                            { return NewID[inboxItemTag]() }
 func ParseInboxItemID(raw string) (InboxItemID, error)       { return ParseID[inboxItemTag](raw) }
+func NewFileID() FileID                                      { return NewID[fileTag]() }
+func ParseFileID(raw string) (FileID, error)                 { return ParseID[fileTag](raw) }
 func NewDraftID() DraftID                                    { return NewID[draftTag]() }
 func ParseDraftID(raw string) (DraftID, error)               { return ParseID[draftTag](raw) }
 func NewInvitationID() InvitationID                          { return NewID[invitationTag]() }

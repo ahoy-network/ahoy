@@ -22,6 +22,8 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/draft/draftsvc"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
+	"github.com/ahoy-network/ahoy/server/internal/file/adapters/filemem"
+	"github.com/ahoy-network/ahoy/server/internal/file/filesvc"
 	"github.com/ahoy-network/ahoy/server/internal/gateway/adapters/gatewaymcp"
 	"github.com/ahoy-network/ahoy/server/internal/gateway/gatewaysvc"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
@@ -80,6 +82,7 @@ func (t *slowTeam) Active(context.Context, identity.TenantID) ([]identity.UserID
 
 type rig struct {
 	drafts     *draftsvc.Service
+	files      *filesvc.Service
 	workspaces *workspacesvc.Service
 	t          *testing.T
 	url        string
@@ -129,9 +132,10 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	ok(err)
 	_, err = rooms.AddAgent(ctx, r.tenant, r.owner, r.room.ID, room.AddAgent{Workspace: r.ws.ID})
 	ok(err)
-	messages := messagesvc.New(messagesvc.Deps{Repository: messagemem.New(), Rooms: rooms, Tx: txn.Inline{}, Events: quiet})
+	r.files = filesvc.New(filemem.New(), filemem.NewStorage(), txn.Inline{}, quiet)
+	messages := messagesvc.New(messagesvc.Deps{Repository: messagemem.New(), Rooms: rooms, Files: r.files, Sending: r.files, Tx: txn.Inline{}, Events: quiet})
 	items := inboxsvc.New(inboxsvc.Deps{Repository: inboxmem.New(), Messages: messages, Rooms: rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
-	r.drafts = draftsvc.New(draftsvc.Deps{Repository: draftmem.New(), Messages: messages, Posting: messages, Rooms: rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
+	r.drafts = draftsvc.New(draftsvc.Deps{Repository: draftmem.New(), Messages: messages, Posting: messages, Rooms: rooms, Workspaces: workspaces, Files: r.files, Sending: r.files, Tx: txn.Inline{}, Events: quiet})
 	docs := contextdocsvc.New(contextdocsvc.Deps{Repository: contextdocmem.New(), Rooms: rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	r.keys = workspacekeysvc.New(workspacekeysvc.Deps{Repository: workspacekeymem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	r.sessions = agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
@@ -140,7 +144,7 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	r.workspaces, r.views = workspaces, sessionviewsvc.New(workspaces)
 	svc := gatewaysvc.New(gatewaysvc.Deps{
 		Team: r.team, Sessions: r.sessions, Presence: r.sessions, Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
-		Inbox: items, InboxCommands: items, Drafts: r.drafts, Drafting: r.drafts, Contexts: docs, Writing: docs, Live: r.live, Notices: silent{}, Watching: r.views, Showing: r.views,
+		Inbox: items, InboxCommands: items, Drafts: r.drafts, Drafting: r.drafts, Uploading: r.files, Contexts: docs, Writing: docs, Live: r.live, Notices: silent{}, Watching: r.views, Showing: r.views,
 	})
 	machines := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
 	r.machines = machines
@@ -150,6 +154,8 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	app.All("/mcp/wake", mod.Handle())
 	app.All("/mcp/activity", mod.Handle())
 	app.All("/mcp/session", mod.Handle())
+	app.All("/mcp/files", mod.Handle())
+	app.All("/mcp/files/:id", mod.Handle())
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	ok(err)
 	go func() { _ = app.Listener(ln, fiber.ListenConfig{DisableStartupMessage: true}) }()

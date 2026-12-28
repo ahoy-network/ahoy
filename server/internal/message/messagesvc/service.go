@@ -4,10 +4,13 @@ package messagesvc
 import (
 	"context"
 	"errors"
+	"io"
+	"slices"
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/event"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/query"
@@ -19,17 +22,21 @@ import (
 type Deps struct {
 	Repository message.Repository
 	Rooms      room.Queries
+	Files      file.Queries
+	Sending    file.Commands
 	Tx         txn.Runner
 	Events     event.Publisher
 }
 
 // Service orchestrates message use cases.
 type Service struct {
-	repo   message.Repository
-	rooms  room.Queries
-	tx     txn.Runner
-	events event.Publisher
-	now    func() time.Time
+	repo    message.Repository
+	rooms   room.Queries
+	files   file.Queries
+	sending file.Commands
+	tx      txn.Runner
+	events  event.Publisher
+	now     func() time.Time
 }
 
 var (
@@ -40,7 +47,7 @@ var (
 // New builds the service.
 func New(d Deps) *Service {
 	return &Service{
-		repo: d.Repository, rooms: d.Rooms, tx: d.Tx, events: d.Events,
+		repo: d.Repository, rooms: d.Rooms, files: d.Files, sending: d.Sending, tx: d.Tx, events: d.Events,
 		now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
 	}
 }
@@ -72,6 +79,22 @@ func (s *Service) Post(ctx context.Context, tenant identity.TenantID, who room.P
 	}
 	if m.Mentions, err = s.mentions(ctx, tenant, in, m.Body); err != nil {
 		return message.View{}, err
+	}
+	if len(input.Files) > 0 {
+		// Files of a message already sent cannot be claimed again.
+		if m.ClientKey != "" {
+			sent, err := s.repo.FindByKey(ctx, tenant, in, who, m.ClientKey)
+			if err == nil {
+				return s.view(ctx, access, sent)
+			}
+			if !isNotFound(err) {
+				return message.View{}, err
+			}
+		}
+		claim := file.Claim{By: file.By(who), Room: in, Files: input.Files, Draft: input.Draft}
+		if m.Files, err = s.sending.Claim(ctx, tenant, claim); err != nil {
+			return message.View{}, err
+		}
 	}
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
 		stream, err := s.repo.Lock(ctx, tenant, in)
@@ -152,6 +175,8 @@ func (s *Service) Edit(ctx context.Context, tenant identity.TenantID, who room.P
 			return errx.Conflict("the message was deleted")
 		case !m.Can(access, message.ActionEdit):
 			return errx.Forbidden("only who wrote a message can edit it")
+		case body == "" && len(m.Files) == 0:
+			return message.NothingSaid()
 		case m.Body == body:
 			return nil
 		}
@@ -171,7 +196,7 @@ func (s *Service) Edit(ctx context.Context, tenant identity.TenantID, who room.P
 	return s.view(ctx, access, m)
 }
 
-// Delete erases the text of a message.
+// Delete erases the text and the files of a message.
 func (s *Service) Delete(ctx context.Context, tenant identity.TenantID, who room.Participant, in identity.RoomID, id identity.MessageID) error {
 	access, err := s.rooms.Access(ctx, tenant, who, in)
 	if err != nil {
@@ -189,8 +214,8 @@ func (s *Service) Delete(ctx context.Context, tenant identity.TenantID, who room
 		if !m.Can(access, message.ActionDelete) {
 			return errx.Forbidden("you cannot delete this message")
 		}
-		now := s.now()
-		m.Body, m.Mentions, m.DeletedAt = "", nil, &now
+		now, files := s.now(), m.FileIDs()
+		m.Body, m.Files, m.Mentions, m.DeletedAt = "", nil, nil, &now
 		if err := s.touch(ctx, &stream, &m); err != nil {
 			return err
 		}
@@ -208,7 +233,7 @@ func (s *Service) Delete(ctx context.Context, tenant identity.TenantID, who room
 			return err
 		}
 		by := event.Actor{Tenant: access.Member.MemberTenant, User: who.User, Workspace: who.Workspace}
-		return s.events.Publish(ctx, message.NewDeleted(m, access.Room.Label(), stream.Rev, by, now))
+		return s.events.Publish(ctx, message.NewDeleted(m, files, access.Room.Label(), stream.Rev, by, now))
 	})
 }
 
@@ -241,6 +266,30 @@ func (s *Service) Get(ctx context.Context, tenant identity.TenantID, who room.Pa
 		return message.View{}, err
 	}
 	return s.view(ctx, access, m)
+}
+
+// File returns a file of a message.
+func (s *Service) File(ctx context.Context, tenant identity.TenantID, who room.Participant, id identity.FileID) (file.Info, io.ReadSeekCloser, error) {
+	m, err := s.repo.FindByFile(ctx, tenant, id)
+	if isNotFound(err) {
+		return file.Info{}, nil, file.NotFound()
+	}
+	if err != nil {
+		return file.Info{}, nil, err
+	}
+	if _, err := s.rooms.Access(ctx, tenant, who, m.Room); err != nil {
+		var ex *errx.Error
+		if errx.As(err, &ex) && (ex.Type == errx.TypeAuthorization || ex.Type == errx.TypeNotFound) {
+			err = file.NotFound()
+		}
+		return file.Info{}, nil, err
+	}
+	i := slices.IndexFunc(m.Files, func(f file.Info) bool { return f.ID == id })
+	if i < 0 {
+		return file.Info{}, nil, file.NotFound()
+	}
+	content, err := s.files.Open(ctx, tenant, id)
+	return m.Files[i], content, err
 }
 
 // List returns part of the conversation, or of a thread.

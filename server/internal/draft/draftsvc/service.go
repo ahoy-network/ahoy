@@ -4,12 +4,14 @@ package draftsvc
 import (
 	"context"
 	"errors"
+	"io"
 	"slices"
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/event"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/query"
@@ -25,6 +27,8 @@ type Deps struct {
 	Posting    message.Commands
 	Rooms      room.Queries
 	Workspaces workspace.Queries
+	Files      file.Queries
+	Sending    file.Commands
 	Tx         txn.Runner
 	Events     event.Publisher
 }
@@ -36,6 +40,8 @@ type Service struct {
 	posting    message.Commands
 	rooms      room.Queries
 	workspaces workspace.Queries
+	files      file.Queries
+	sending    file.Commands
 	tx         txn.Runner
 	events     event.Publisher
 	now        func() time.Time
@@ -51,7 +57,7 @@ var (
 // New builds the service.
 func New(d Deps) *Service {
 	return &Service{
-		repo: d.Repository, messages: d.Messages, posting: d.Posting, rooms: d.Rooms, workspaces: d.Workspaces, tx: d.Tx, events: d.Events,
+		repo: d.Repository, messages: d.Messages, posting: d.Posting, rooms: d.Rooms, workspaces: d.Workspaces, files: d.Files, sending: d.Sending, tx: d.Tx, events: d.Events,
 		now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
 	}
 }
@@ -137,7 +143,7 @@ func (s *Service) drop(ctx context.Context, d draft.Draft) error {
 	if err := s.repo.Update(ctx, next); err != nil {
 		return err
 	}
-	return s.events.Publish(ctx, draft.NewDropped(next))
+	return s.events.Publish(ctx, draft.NewDropped(next, file.IDs(d.Files)))
 }
 
 // reachable is NotFound unless owner is in the room of the draft now.
@@ -154,7 +160,7 @@ func (s *Service) reachable(ctx context.Context, d draft.Draft) error {
 
 // change applies a change to a draft under the lock. next reports whether
 // there is something to store; publish may be nil.
-func (s *Service) change(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.DraftID, next func(*draft.Draft) (bool, error), publish func(draft.Draft) event.Event) (draft.Draft, error) {
+func (s *Service) change(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.DraftID, next func(*draft.Draft) (bool, error), publish func(draft.Draft, []identity.FileID) event.Event) (draft.Draft, error) {
 	var d draft.Draft
 	err := s.tx.Do(ctx, func(ctx context.Context) error {
 		if err := s.repo.Lock(ctx, tenant, owner); err != nil {
@@ -167,6 +173,7 @@ func (s *Service) change(ctx context.Context, tenant identity.TenantID, owner id
 		if err := s.reachable(ctx, d); err != nil {
 			return err
 		}
+		files := d.Files
 		changed, err := next(&d)
 		if err != nil || !changed {
 			return err
@@ -174,7 +181,10 @@ func (s *Service) change(ctx context.Context, tenant identity.TenantID, owner id
 		if err := s.repo.Update(ctx, d); err != nil || publish == nil {
 			return err
 		}
-		return s.events.Publish(ctx, publish(d))
+		if len(d.Files) > 0 {
+			files = d.Files
+		}
+		return s.events.Publish(ctx, publish(d, file.IDs(files)))
 	})
 	return d, err
 }
@@ -189,6 +199,15 @@ func (s *Service) Send(ctx context.Context, tenant identity.TenantID, user ident
 	d, err := s.change(ctx, tenant, user, id, func(d *draft.Draft) (bool, error) {
 		switch d.State {
 		case draft.StateReady:
+			if message.Clean(input.Body) == "" && len(d.Files) == 0 {
+				return false, message.NothingSaid()
+			}
+			if d.Origin != draft.OriginAsked && len(d.Files) > 0 {
+				// The rule in force now, not the one it was kept under.
+				if _, err := s.fileRule(ctx, tenant, d.Agent()); err != nil {
+					return false, err
+				}
+			}
 			d.State, d.Body, d.UpdatedAt = draft.StateSending, message.Clean(input.Body), s.now()
 			return true, nil
 		case draft.StateSending:
@@ -220,7 +239,7 @@ func (s *Service) Send(ctx context.Context, tenant identity.TenantID, user ident
 		if d.State == draft.StateSent {
 			return false, nil
 		}
-		d.State, d.Sent, d.Body, d.UpdatedAt = draft.StateSent, sent.ID, "", s.now()
+		d.State, d.Sent, d.Body, d.Files, d.UpdatedAt = draft.StateSent, sent.ID, "", nil, s.now()
 		return true, nil
 	}, draft.NewSent)
 }
@@ -249,6 +268,11 @@ func (s *Service) Withdraw(ctx context.Context, tenant identity.TenantID, id ide
 // ForgetAgent drops the open drafts of a deleted agent.
 func (s *Service) ForgetAgent(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID) error {
 	return s.dropAll(ctx, tenant, draft.Filter{Workspace: id})
+}
+
+// ForgetRoom drops the open drafts of a deleted room.
+func (s *Service) ForgetRoom(ctx context.Context, tenant identity.TenantID, id identity.RoomID) error {
+	return s.dropAll(ctx, tenant, draft.Filter{Rooms: []identity.RoomID{id}})
 }
 
 func (s *Service) dropAll(ctx context.Context, tenant identity.TenantID, f draft.Filter) error {
@@ -281,21 +305,61 @@ func (s *Service) Prepare(ctx context.Context, tenant identity.TenantID, agent r
 	if err := input.Validate(); err != nil {
 		return draft.Draft{}, err
 	}
-	return s.change(ctx, tenant, agent.User, id, func(d *draft.Draft) (bool, error) {
+	wanted := func(d draft.Draft) error {
 		switch {
 		case d.Workspace != agent.Workspace || d.Origin != draft.OriginAsked:
-			return false, notFound()
+			return notFound()
 		case d.State == draft.StateDropped:
-			return false, errx.Conflict("your owner no longer needs this answer")
+			return errx.Conflict("your owner no longer needs this answer")
 		case d.State != draft.StateAsked:
-			return false, errx.Conflict("this answer is already with your owner")
+			return errx.Conflict("this answer is already with your owner")
 		}
-		d.State, d.Body, d.Tool, d.UpdatedAt = draft.StateReady, message.Clean(input.Body), input.Tool, s.now()
+		return nil
+	}
+	var files []file.Info
+	if len(input.Files) > 0 {
+		d, err := s.repo.Find(ctx, tenant, agent.User, id)
+		if err != nil {
+			return draft.Draft{}, err
+		}
+		if err := wanted(d); err != nil {
+			return draft.Draft{}, err
+		}
+		if _, err := s.fileRule(ctx, tenant, agent); err != nil {
+			return draft.Draft{}, err
+		}
+		if files, err = s.sending.Claim(ctx, tenant, file.Claim{By: file.By(agent), Room: d.Room, Files: input.Files, Draft: id}); err != nil {
+			return draft.Draft{}, err
+		}
+	}
+	return s.change(ctx, tenant, agent.User, id, func(d *draft.Draft) (bool, error) {
+		if err := wanted(*d); err != nil {
+			return false, err
+		}
+		d.State, d.Body, d.Files, d.Tool, d.UpdatedAt = draft.StateReady, message.Clean(input.Body), files, input.Tool, s.now()
 		return true, nil
 	}, draft.NewReady)
 }
 
-// Hold keeps an answer of agent when its owner reviews them.
+// fileRule returns what agent may do with files now, and refuses one that may
+// not send any.
+func (s *Service) fileRule(ctx context.Context, tenant identity.TenantID, agent room.Participant) (file.AgentRule, error) {
+	w, err := s.workspaces.Get(ctx, tenant, agent.User, agent.Workspace)
+	if err != nil {
+		return "", err
+	}
+	policy, err := s.files.Policy(ctx, tenant)
+	if err != nil {
+		return "", err
+	}
+	rule := policy.ForAgent(w.Files)
+	if rule == file.AgentsNone {
+		return rule, file.AgentsRefused()
+	}
+	return rule, nil
+}
+
+// Hold keeps what agent wants to post when its owner has to see it first.
 func (s *Service) Hold(ctx context.Context, tenant identity.TenantID, agent room.Participant, in identity.RoomID, input message.Post) (draft.Draft, bool, error) {
 	if err := input.Validate(); err != nil {
 		return draft.Draft{}, false, err
@@ -306,11 +370,22 @@ func (s *Service) Hold(ctx context.Context, tenant identity.TenantID, agent room
 		return d, found, err
 	}
 	w, err := s.workspaces.Get(ctx, tenant, agent.User, agent.Workspace)
-	if err != nil || !w.ReviewAnswers {
+	if err != nil {
 		return draft.Draft{}, false, err
 	}
+	approve := false
+	if len(input.Files) > 0 {
+		rule, err := s.fileRule(ctx, tenant, agent)
+		if err != nil {
+			return draft.Draft{}, false, err
+		}
+		approve = rule == file.AgentsAsk
+	}
+	if !approve && !w.ReviewAnswers {
+		return draft.Draft{}, false, nil
+	}
 	answer, found, err := s.messages.Answering(ctx, tenant, agent, in, input)
-	if err != nil || !found {
+	if err != nil || !found && !approve {
 		return draft.Draft{}, false, err
 	}
 	at := s.now()
@@ -318,6 +393,14 @@ func (s *Service) Hold(ctx context.Context, tenant identity.TenantID, agent room
 		ID: identity.NewDraftID(), Tenant: tenant, Owner: agent.User, Workspace: agent.Workspace, Room: in, Message: answer.To.ID, Thread: answer.Thread,
 		Origin: draft.OriginReview, State: draft.StateReady, Body: message.Clean(input.Body), Tool: input.Tool, ClientKey: input.ClientKey,
 		CreatedAt: at, UpdatedAt: at,
+	}
+	if approve {
+		d.Origin = draft.OriginFile
+	}
+	if len(input.Files) > 0 {
+		if d.Files, err = s.sending.Claim(ctx, tenant, file.Claim{By: file.By(agent), Room: in, Files: input.Files, Draft: d.ID}); err != nil {
+			return draft.Draft{}, false, err
+		}
 	}
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
 		if err := s.repo.Lock(ctx, tenant, agent.User); err != nil {
@@ -334,7 +417,7 @@ func (s *Service) Hold(ctx context.Context, tenant identity.TenantID, agent room
 		if err := s.repo.Add(ctx, d); err != nil {
 			return err
 		}
-		return s.events.Publish(ctx, draft.NewReady(d))
+		return s.events.Publish(ctx, draft.NewReady(d, file.IDs(d.Files)))
 	})
 	return d, err == nil, err
 }
@@ -418,6 +501,40 @@ func (s *Service) Asked(ctx context.Context, tenant identity.TenantID, agent roo
 	return s.list(ctx, tenant, asked(agent), page)
 }
 
+// File returns a file that waits in a draft of user.
+func (s *Service) File(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.DraftID, wanted identity.FileID) (file.Info, io.ReadSeekCloser, error) {
+	d, err := s.repo.Find(ctx, tenant, user, id)
+	if err != nil {
+		return file.Info{}, nil, err
+	}
+	if err := s.reachable(ctx, d); err != nil {
+		return file.Info{}, nil, err
+	}
+	return s.open(ctx, tenant, d.Files, wanted)
+}
+
+// AskedFile returns a file of a message agent was asked about.
+func (s *Service) AskedFile(ctx context.Context, tenant identity.TenantID, agent room.Participant, wanted identity.FileID) (file.Info, io.ReadSeekCloser, error) {
+	found, err := s.Asked(ctx, tenant, agent, query.Pagination{Limit: query.MaxLimit})
+	if err != nil {
+		return file.Info{}, nil, err
+	}
+	var files []file.Info
+	for _, v := range found.Items {
+		files = append(files, v.Said.Files...)
+	}
+	return s.open(ctx, tenant, files, wanted)
+}
+
+func (s *Service) open(ctx context.Context, tenant identity.TenantID, among []file.Info, wanted identity.FileID) (file.Info, io.ReadSeekCloser, error) {
+	i := slices.IndexFunc(among, func(f file.Info) bool { return f.ID == wanted })
+	if i < 0 {
+		return file.Info{}, nil, file.NotFound()
+	}
+	content, err := s.files.Open(ctx, tenant, wanted)
+	return among[i], content, err
+}
+
 // Waking returns what agent has not heard of.
 func (s *Service) Waking(ctx context.Context, tenant identity.TenantID, agent room.Participant) (query.Paginated[draft.Draft], error) {
 	none := query.Paginated[draft.Draft]{Items: []draft.Draft{}}
@@ -442,7 +559,10 @@ func (s *Service) views(ctx context.Context, tenant identity.TenantID, found []d
 	}
 	messageIDs, roomIDs := []identity.MessageID{}, []identity.RoomID{}
 	for _, d := range found {
-		messageIDs, roomIDs = append(messageIDs, d.Message), append(roomIDs, d.Room)
+		roomIDs = append(roomIDs, d.Room)
+		if !d.Message.IsZero() {
+			messageIDs = append(messageIDs, d.Message)
+		}
 	}
 	answered, err := s.messages.GetMany(ctx, tenant, messageIDs)
 	if err != nil {
@@ -470,9 +590,19 @@ func (s *Service) views(ctx context.Context, tenant identity.TenantID, found []d
 	for _, d := range found {
 		m, known := said[d.Message]
 		r, open := rooms[d.Room]
-		if known && open && m.DeletedAt == nil {
-			out = append(out, draft.View{Draft: d, Agent: names[d.Agent()], Room: r, Said: m, By: names[m.Author.Participant]})
+		if !open || !d.Message.IsZero() && (!known || m.DeletedAt != nil) {
+			continue
 		}
+		v := draft.View{Draft: d, Agent: names[d.Agent()], Room: r, Said: m, By: names[m.Author.Participant]}
+		if len(d.Files) > 0 && r.Kind == room.KindDM {
+			if v.To, err = s.rooms.Everyone(ctx, tenant, d.Room); err != nil {
+				return nil, err
+			}
+			v.To = slices.DeleteFunc(v.To, func(p room.Profile) bool {
+				return p.Participant() == d.Agent() || p.Participant() == room.Participant{User: d.Owner}
+			})
+		}
+		out = append(out, v)
 	}
 	return out, nil
 }

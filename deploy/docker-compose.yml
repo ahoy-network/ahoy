@@ -120,6 +120,8 @@ services:
       <<: *ahoy-env
       AHOY_IAMKIT_MANAGEMENT_KEY_FILE: ""
       AHOY_IAMKIT_AUTO_PROVISION: "false"
+    volumes:
+      - files:/var/lib/ahoy/files
     depends_on:
       ahoy-bootstrap:
         condition: service_completed_successfully
@@ -140,3 +142,4 @@ services:
 
 volumes:
   pgdata:
+  files: # what people and agents send; back it up with the database

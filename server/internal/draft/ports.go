@@ -2,7 +2,9 @@ package draft
 
 import (
 	"context"
+	"io"
 
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/query"
@@ -25,6 +27,8 @@ type Commands interface {
 	Withdraw(ctx context.Context, tenant identity.TenantID, message identity.MessageID) error
 	// ForgetAgent drops the open drafts of a deleted agent.
 	ForgetAgent(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) error
+	// ForgetRoom drops the open drafts of a deleted room.
+	ForgetRoom(ctx context.Context, tenant identity.TenantID, room identity.RoomID) error
 }
 
 // AgentCommands are what an agent does with drafts.
@@ -32,8 +36,9 @@ type AgentCommands interface {
 	// Prepare writes what its owner asked for. One of another agent is
 	// NotFound; one already written or dropped is a Conflict.
 	Prepare(ctx context.Context, tenant identity.TenantID, agent room.Participant, id identity.DraftID, input Written) (Draft, error)
-	// Hold keeps what agent wants to post when its owner reviews its answers
-	// and this is one. It reports false when it may be posted.
+	// Hold keeps what agent wants to post when its owner has to see it first:
+	// they review its answers and this is one, or it has files that need their
+	// approval. It reports false when it may be posted.
 	Hold(ctx context.Context, tenant identity.TenantID, agent room.Participant, in identity.RoomID, input message.Post) (Draft, bool, error)
 	// Deliver notes that the agent heard of what it was asked, so it no longer
 	// wakes it. Unknown ones are skipped.
@@ -44,6 +49,9 @@ type AgentCommands interface {
 type Queries interface {
 	// List returns them from the newest, in the rooms user is in.
 	List(ctx context.Context, tenant identity.TenantID, user identity.UserID, page query.Pagination) (query.Paginated[View], error)
+	// File returns a file that waits in a draft, so that its owner sees what
+	// they approve.
+	File(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.DraftID, file identity.FileID) (file.Info, io.ReadSeekCloser, error)
 }
 
 // AgentQueries are what an agent reads.
@@ -51,6 +59,8 @@ type AgentQueries interface {
 	// Asked returns what its owner asked it to prepare, from the newest: only
 	// the message to answer, not the conversation it is in.
 	Asked(ctx context.Context, tenant identity.TenantID, agent room.Participant, page query.Pagination) (query.Paginated[View], error)
+	// AskedFile returns a file of one of those messages.
+	AskedFile(ctx context.Context, tenant identity.TenantID, agent room.Participant, file identity.FileID) (file.Info, io.ReadSeekCloser, error)
 	// Waking returns what it has not heard of. While it is paused there is
 	// nothing.
 	Waking(ctx context.Context, tenant identity.TenantID, agent room.Participant) (query.Paginated[Draft], error)
@@ -62,7 +72,7 @@ type Repository interface {
 	// change takes it first.
 	Lock(ctx context.Context, tenant identity.TenantID, owner identity.UserID) error
 	Add(ctx context.Context, d Draft) error
-	// Update stores the state, the text, the tool, the message it became and
+	// Update stores the state, the text, the files, the tool, the message it became and
 	// the times.
 	Update(ctx context.Context, d Draft) error
 	Find(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.DraftID) (Draft, error)

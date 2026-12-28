@@ -68,7 +68,7 @@ export function ExchangePanel({ id, exchange }: { id: string; exchange?: Exchang
 
   const first = root ? state.messages.find((m) => m.id === root) : undefined
   const owner = members.data?.find((m) => m.kind === 'person' && m.user_id === first?.author.user_id)
-  const drafts = useDrafts().data?.filter((d) => d.message.id === root)
+  const drafts = useDrafts().data?.filter((d) => d.message?.id === root)
   const answer = [...state.messages].reverse().find((m) => m.thread_id === root && !!root && m.author.workspace_id === exchange?.to[0]?.workspace_id)
   const canPost = can(Permission.MessageSend) && !!room.data?.actions.includes('post')
   const reader = members.data?.find((m) => m.kind === 'person' && m.user_id !== user)

@@ -118,21 +118,34 @@ func (c *CLI) api(base, secret string) *api {
 // call sends in, if any, as JSON and reads the answer into out, if any.
 func (a *api) call(ctx context.Context, method, path string, in, out any) error {
 	var body io.Reader
+	kind := ""
 	if in != nil {
 		raw, err := json.Marshal(in)
 		if err != nil {
 			return err
 		}
-		body = bytes.NewReader(raw)
+		body, kind = bytes.NewReader(raw), "application/json"
 	}
+	_, raw, err := a.send(ctx, method, path, kind, body)
+	if err != nil || out == nil {
+		return err
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		return notAhoy(a.base, http.StatusOK)
+	}
+	return nil
+}
+
+// send makes one request and returns what the server answers.
+func (a *api) send(ctx context.Context, method, path, kind string, body io.Reader) (http.Header, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, method, a.base+path, body)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "ahoy/"+Version)
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if kind != "" {
+		req.Header.Set("Content-Type", kind)
 	}
 	if a.secret != "" {
 		req.Header.Set("Authorization", "Bearer "+a.secret)
@@ -142,23 +155,17 @@ func (a *api) call(ctx context.Context, method, path string, in, out any) error 
 	}
 	res, err := a.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("%s cannot be reached: %w", a.base, err)
+		return nil, nil, fmt.Errorf("%s cannot be reached: %w", a.base, err)
 	}
 	defer func() { _ = res.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer))
 	if err != nil {
-		return fmt.Errorf("%s stopped answering: %w", a.base, err)
+		return nil, nil, fmt.Errorf("%s stopped answering: %w", a.base, err)
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 {
-		return refusal(a.base, res, raw)
+		return nil, nil, refusal(a.base, res, raw)
 	}
-	if out == nil {
-		return nil
-	}
-	if err := json.Unmarshal(raw, out); err != nil {
-		return notAhoy(a.base, res.StatusCode)
-	}
-	return nil
+	return res.Header, raw, nil
 }
 
 func notAhoy(base string, status int) error {

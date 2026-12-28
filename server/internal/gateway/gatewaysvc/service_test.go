@@ -17,6 +17,8 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/draft/draftsvc"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
+	"github.com/ahoy-network/ahoy/server/internal/file/adapters/filemem"
+	"github.com/ahoy-network/ahoy/server/internal/file/filesvc"
 	"github.com/ahoy-network/ahoy/server/internal/gateway"
 	"github.com/ahoy-network/ahoy/server/internal/gateway/gatewaysvc"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
@@ -87,6 +89,7 @@ var all = []permission.Permission{
 // laptop (in it) and spare (not in it); bob has the agent server, also in it.
 type world struct {
 	drafts     *draftsvc.Service
+	files      *filesvc.Service
 	workspaces *workspacesvc.Service
 	t          *testing.T
 	svc        *gatewaysvc.Service
@@ -141,12 +144,13 @@ func newWorld(t *testing.T) *world {
 			w.ok(err)
 		}
 	}
-	w.messages = messagesvc.New(messagesvc.Deps{Repository: messagemem.New(), Rooms: w.rooms, Tx: txn.Inline{}, Events: quiet})
+	w.files = filesvc.New(filemem.New(), filemem.NewStorage(), txn.Inline{}, quiet)
+	w.messages = messagesvc.New(messagesvc.Deps{Repository: messagemem.New(), Rooms: w.rooms, Files: w.files, Sending: w.files, Tx: txn.Inline{}, Events: quiet})
 	w.inbox = inboxsvc.New(inboxsvc.Deps{
 		Repository: inboxmem.New(), Messages: w.messages, Rooms: w.rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet,
 	})
 	w.drafts = draftsvc.New(draftsvc.Deps{
-		Repository: draftmem.New(), Messages: w.messages, Posting: w.messages, Rooms: w.rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet,
+		Repository: draftmem.New(), Messages: w.messages, Posting: w.messages, Rooms: w.rooms, Workspaces: workspaces, Files: w.files, Sending: w.files, Tx: txn.Inline{}, Events: quiet,
 	})
 	w.workspaces = workspaces
 	docs := contextdocsvc.New(contextdocsvc.Deps{
@@ -158,7 +162,7 @@ func newWorld(t *testing.T) *world {
 	w.svc = gatewaysvc.New(gatewaysvc.Deps{
 		Team: w.team, Sessions: sessions, Presence: sessions,
 		Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: w.rooms, DMs: w.rooms, Messages: w.messages, Posting: w.messages,
-		Inbox: w.inbox, InboxCommands: w.inbox, Drafts: w.drafts, Drafting: w.drafts, Contexts: docs, Writing: docs, Live: w.live, Notices: w.told, Watching: views, Showing: views,
+		Inbox: w.inbox, InboxCommands: w.inbox, Drafts: w.drafts, Drafting: w.drafts, Uploading: w.files, Contexts: docs, Writing: docs, Live: w.live, Notices: w.told, Watching: views, Showing: views,
 	})
 	return w
 }
@@ -752,10 +756,10 @@ func TestAnAgentPreparesAnAnswerForItsOwner(t *testing.T) {
 	if again, err := ask(ann.User, q, laptop); err != nil || again.ID != d.ID {
 		t.Fatalf("asked twice: %v", err)
 	}
-	if err := w.svc.Prepare(ctx, spare, first.ID, "late"); code(err) != "CONFLICT" {
+	if err := w.svc.Prepare(ctx, spare, first.ID, "late", nil); code(err) != "CONFLICT" {
 		t.Fatalf("it is no longer needed: %v", err)
 	}
-	if err := w.svc.Prepare(ctx, spare, d.ID, "not mine"); code(err) != "NOT_FOUND" {
+	if err := w.svc.Prepare(ctx, spare, d.ID, "not mine", nil); code(err) != "NOT_FOUND" {
 		t.Fatalf("another agent: %v", err)
 	}
 
@@ -780,7 +784,7 @@ func TestAnAgentPreparesAnAnswerForItsOwner(t *testing.T) {
 	if _, err := w.drafts.Send(ctx, w.tenant, ann.User, d.ID, draft.Send{Body: "x"}); code(err) != "CONFLICT" {
 		t.Fatalf("there is nothing to send yet: %v", err)
 	}
-	w.ok(w.svc.Prepare(ctx, laptop, d.ID, "on time"))
+	w.ok(w.svc.Prepare(ctx, laptop, d.ID, "on time", nil))
 	open, err := w.drafts.List(ctx, w.tenant, ann.User, query.Pagination{})
 	w.ok(err)
 	if len(open.Items) != 1 || open.Items[0].Body != "on time" || open.Items[0].Agent.Handle != "ann/laptop" {
@@ -804,7 +808,7 @@ func TestAnAgentPreparesAnAnswerForItsOwner(t *testing.T) {
 	again, err := ask(ann.User, q, laptop)
 	w.ok(err)
 	w.ok(w.drafts.Withdraw(ctx, w.tenant, q.ID))
-	if err := w.svc.Prepare(ctx, laptop, again.ID, "x"); code(err) != "CONFLICT" {
+	if err := w.svc.Prepare(ctx, laptop, again.ID, "x", nil); code(err) != "CONFLICT" {
 		t.Fatalf("the question is gone: %v", err)
 	}
 	_, err = ask(ann.User, q, laptop)

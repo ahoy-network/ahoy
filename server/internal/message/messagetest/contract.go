@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/query"
@@ -102,6 +103,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		m := say(in, 2, bot, "hi @ann and @ann/laptop")
 		m.Thread, m.ClientKey, m.Author.Tool, m.Author.Tenant = root.ID, "k1", "claude-code", other
 		m.PreparedWith, m.Reviewed = identity.NewWorkspaceID(), true
+		m.Files = []file.Info{{ID: identity.NewFileID(), Name: "b.png", Size: 9, Type: "image/png", Width: 2, Height: 3}, {ID: identity.NewFileID(), Name: "a.pdf", Size: 7}}
 		m.Mentions = []message.Mention{{Participant: bot, Handle: "ann/laptop"}, {Participant: ann, Handle: "ann"}}
 		ok(t, repo.Add(ctx, m))
 
@@ -124,12 +126,25 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		root.Replies, root.LastReplyAt, root.Rev = 1, &later, 4
 		ok(t, repo.Update(ctx, root))
 		check(root)
-		m.Body, m.Rev, m.DeletedAt, m.Mentions = "", 5, &later, nil
+		withFile, err := repo.FindByFile(ctx, tenant, m.Files[1].ID)
+		ok(t, err)
+		same(t, "by its file", withFile.ID, m.ID)
+		_, err = repo.FindByFile(ctx, other, m.Files[1].ID)
+		notFound(t, err)
+		_, err = repo.FindByFile(ctx, tenant, identity.NewFileID())
+		notFound(t, err)
+		twice := say(in, 50, ann, "again")
+		twice.Files = m.Files[:1]
+		var ex *errx.Error
+		if err := repo.Add(ctx, twice); !errors.As(err, &ex) || ex.Type != errx.TypeConflict {
+			t.Fatalf("a file goes in one message: %v", err)
+		}
+		m.Body, m.Rev, m.DeletedAt, m.Mentions, m.Files = "", 5, &later, nil, nil
 		ok(t, repo.Update(ctx, m))
 		check(m)
 
 		notFound(t, repo.Update(ctx, say(in, 9, ann, "never added")))
-		_, err := repo.Find(ctx, other, in, m.ID)
+		_, err = repo.Find(ctx, other, in, m.ID)
 		notFound(t, err)
 		_, err = repo.Find(ctx, tenant, identity.NewRoomID(), m.ID)
 		notFound(t, err)

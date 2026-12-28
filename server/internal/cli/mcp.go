@@ -60,7 +60,7 @@ type place struct {
 
 // relay carries the messages of one agent to the server, with the credential of
 // this machine. The agent never sees the credential. The relay knows nothing of
-// what the tools do.
+// what the tools of the server do, and adds the ones that reach files here.
 type relay struct {
 	cli  *CLI
 	chat string // names this chat to the server for as long as it is open
@@ -179,7 +179,14 @@ func (r *relay) take(ctx context.Context, line []byte, open *sync.WaitGroup) {
 	case m.isCall():
 		enters := r.notice(m, line)
 		open.Go(func() {
-			if err := r.forward(ctx, line, r.write); err != nil {
+			if r.fileCall(ctx, m, line) {
+				return
+			}
+			then := r.write
+			if m.Method == "tools/list" {
+				then = func(answer []byte) { r.write(withFileTools(answer)) }
+			}
+			if err := r.forward(ctx, line, then); err != nil {
 				r.refuse(m, err)
 			}
 			if enters {

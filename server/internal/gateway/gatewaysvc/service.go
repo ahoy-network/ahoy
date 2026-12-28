@@ -6,11 +6,13 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/gateway"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
@@ -41,6 +43,7 @@ type Deps struct {
 	InboxCommands inbox.AgentCommands
 	Drafts        draft.AgentQueries
 	Drafting      draft.AgentCommands
+	Uploading     file.Commands
 	Contexts      contextdoc.Queries
 	Writing       contextdoc.Commands
 	Live          live.Queries
@@ -65,12 +68,14 @@ type Service struct {
 	inboxCommands inbox.AgentCommands
 	drafts        draft.AgentQueries
 	drafting      draft.AgentCommands
+	uploading     file.Commands
 	contexts      contextdoc.Queries
 	writing       contextdoc.Commands
 	live          live.Queries
 	notices       live.Commands
 	watching      sessionview.Queries
 	showing       sessionview.Commands
+	downloads     downloads
 }
 
 var (
@@ -82,7 +87,8 @@ var (
 func New(d Deps) *Service {
 	return &Service{
 		team: d.Team, sessions: d.Sessions, presence: d.Presence, workspaces: d.Workspaces, creating: d.Creating, people: d.People, rooms: d.Rooms, dms: d.DMs, messages: d.Messages,
-		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, drafts: d.Drafts, drafting: d.Drafting, contexts: d.Contexts, writing: d.Writing, live: d.Live, notices: d.Notices, watching: d.Watching, showing: d.Showing,
+		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, drafts: d.Drafts, drafting: d.Drafting, uploading: d.Uploading, contexts: d.Contexts, writing: d.Writing, live: d.Live, notices: d.Notices, watching: d.Watching, showing: d.Showing,
+		downloads: downloads{until: map[download]time.Time{}},
 	}
 }
 
@@ -271,7 +277,7 @@ func (s *Service) Send(ctx context.Context, a gateway.Agent, input gateway.Send)
 	if err := s.require(ctx, a, permission.MessageSend); err != nil {
 		return gateway.Sent{}, err
 	}
-	post := message.Post{Body: input.Body, Thread: input.Thread, ClientKey: input.ClientKey, Tool: a.Tool, ToSomeone: input.To != ""}
+	post := message.Post{Body: input.Body, Files: input.Files, Thread: input.Thread, ClientKey: input.ClientKey, Tool: a.Tool, ToSomeone: input.To != ""}
 	in := input.Room
 	if input.To != "" {
 		// Checked here too, so a refused text leaves no empty conversation.
@@ -309,11 +315,11 @@ func (s *Service) Asked(ctx context.Context, a gateway.Agent, page query.Paginat
 }
 
 // Prepare leaves the owner of the agent the answer they asked for.
-func (s *Service) Prepare(ctx context.Context, a gateway.Agent, id identity.DraftID, body string) error {
+func (s *Service) Prepare(ctx context.Context, a gateway.Agent, id identity.DraftID, body string, files []identity.FileID) error {
 	if err := s.require(ctx, a, permission.MessageSend); err != nil {
 		return err
 	}
-	_, err := s.drafting.Prepare(ctx, a.Tenant, a.Participant(), id, draft.Written{Body: body, Tool: a.Tool})
+	_, err := s.drafting.Prepare(ctx, a.Tenant, a.Participant(), id, draft.Written{Body: body, Files: files, Tool: a.Tool})
 	return err
 }
 

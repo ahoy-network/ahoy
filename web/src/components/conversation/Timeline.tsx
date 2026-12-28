@@ -4,6 +4,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
+import { DraftCard } from '@/components/conversation/DraftCard'
 import { ExchangeLine } from '@/components/conversation/ExchangeLine'
 import { MessageItem, OutgoingItem } from '@/components/conversation/MessageItem'
 import { SessionItem, Writing, type Speakers } from '@/components/conversation/SessionItems'
@@ -121,11 +122,13 @@ export function Timeline({
     ready ? exchanges : [],
   )
   const drafts = useDrafts().data?.filter((d) => d.room.id === conversation.room)
+  // Files that answer nothing have no message to be under.
+  const loose = ready ? (drafts?.filter((d) => !d.message && d.thread_id === thread) ?? []) : []
   const helped = useTeamAgents(!!asks).data?.some((a) => a.mine) && canPost && !!asks
   const forMe = (m: Message) => asks === 'direct' || m.mentions.some((x) => x.user_id === me && !x.workspace_id)
   const unanswered = helped ? [...messages].reverse().find((m) => !m.deleted_at && (m.author.user_id === me || forMe(m))) : undefined
   const askFor = (m: Message) => {
-    if (!helped || m.author.user_id === me || drafts?.some((d) => d.message.id === m.id && d.origin === 'asked')) return undefined
+    if (!helped || m.author.user_id === me || drafts?.some((d) => d.message?.id === m.id && d.origin === 'asked')) return undefined
     return m === unanswered && m.replies === 0 ? 'show' : 'offer'
   }
   const writing = session?.doing.text
@@ -190,7 +193,7 @@ export function Timeline({
           </div>
         )}
         {ready && (session || !stretch.more) && start}
-        {ready && empty && rows.length === 0 && outbox.length === 0 && !writing && (
+        {ready && empty && rows.length === 0 && outbox.length === 0 && loose.length === 0 && !writing && (
           <p className="px-5 py-4 text-muted-foreground">{empty}</p>
         )}
         <ol aria-label={label}>
@@ -219,7 +222,7 @@ export function Timeline({
                     apart={apart}
                     receipts={m.id === tracked}
                     ask={askFor(m)}
-                    drafts={drafts?.filter((d) => d.message.id === m.id && (!!thread || !d.thread_id || d.thread_id !== openThread))}
+                    drafts={drafts?.filter((d) => d.message?.id === m.id && (!!thread || !d.thread_id || d.thread_id !== openThread))}
                     viaAhoy={!!session}
                   />
                 )}
@@ -231,6 +234,11 @@ export function Timeline({
             )
           })}
           {writing && who && <Writing text={writing} follows={!!last && byOf(last) === 'agent'} who={who} />}
+          {loose.map((d) => (
+            <li key={d.id} className="mt-2 pr-5 pl-[62px]">
+              <DraftCard draft={d} />
+            </li>
+          ))}
           {outbox.map((item) => (
             <OutgoingItem key={item.key} conversation={conversation} item={item} />
           ))}

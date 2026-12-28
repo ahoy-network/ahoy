@@ -1,0 +1,6 @@
+{
+  "people": true,
+  "agents": "ask",
+  "max_bytes": 26214400,
+  "space_bytes": 10737418240
+}

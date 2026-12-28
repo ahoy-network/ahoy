@@ -9,6 +9,7 @@ import { Diff } from '@/components/context/Diff'
 import { useDecide } from '@/components/context/hooks'
 import { DraftCard } from '@/components/conversation/DraftCard'
 import { FormError } from '@/components/Field'
+import { Files } from '@/components/Files'
 import { Page } from '@/components/Page'
 import { PagedList } from '@/components/PagedList'
 import { Button } from '@/components/ui/button'
@@ -22,7 +23,7 @@ import {
   type WaitingProposal,
 } from '@/lib/api'
 import { contextKeys, SECTIONS } from '@/lib/context'
-import { isReady, useDrafts } from '@/lib/drafts'
+import { goesTo, isReady, useDrafts } from '@/lib/drafts'
 import { inboxKeys } from '@/lib/inbox'
 import { usePaged } from '@/lib/paged'
 import { Permission } from '@/lib/permissions'
@@ -43,10 +44,12 @@ export function WaitingPage() {
   const proposals = usePaged(contextKeys.waiting, fetchWaitingProposals)
   const total = (q: typeof messages | typeof proposals) => q.data?.pages.at(-1)?.page.total ?? 0
   const drafts = useDrafts()
-  const answers = drafts.data?.filter(isReady) ?? []
+  const ready = drafts.data?.filter(isReady) ?? []
+  const answers = ready.filter((d) => d.origin !== 'file')
+  const files = ready.filter((d) => d.origin === 'file')
   const settled = (!asks || messages.isSuccess) && proposals.isSuccess && drafts.isSuccess
   const { needy, settled: looked, error } = useNeedy()
-  const none = settled && looked && needy.length === 0 && answers.length === 0 && (!asks || total(messages) === 0) && total(proposals) === 0
+  const none = settled && looked && needy.length === 0 && ready.length === 0 && (!asks || total(messages) === 0) && total(proposals) === 0
 
   return (
     <Page title="Waiting for you" about="What needs your decision to go on.">
@@ -71,6 +74,18 @@ export function WaitingPage() {
             <h2 className="font-semibold">Answers to send</h2>
             <ul className="divide-y rounded-lg border">
               {answers.map((d) => (
+                <li key={d.id} className="px-4 py-3">
+                  <Answer draft={d} onDecided={note} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {files.length > 0 && (
+          <section aria-label="Files" className="space-y-3">
+            <h2 className="font-semibold">Files your agents want to send</h2>
+            <ul className="divide-y rounded-lg border">
+              {files.map((d) => (
                 <li key={d.id} className="px-4 py-3">
                   <Answer draft={d} onDecided={note} />
                 </li>
@@ -151,6 +166,7 @@ function Ask({ item, onDecided }: { item: InboxItem; onDecided: (note: string) =
       </div>
       <blockquote className="max-h-60 overflow-y-auto border-l-2 pl-3 text-sm break-words whitespace-pre-wrap">
         {message.body}
+        <Files files={message.files} />
       </blockquote>
       <p className="text-sm text-muted-foreground">
         It asks because {agent.name} only wakes with your permission. You can change it in{' '}
@@ -176,8 +192,22 @@ function Ask({ item, onDecided }: { item: InboxItem; onDecided: (note: string) =
 
 function Answer({ draft, onDecided }: { draft: Draft; onDecided: (note: string) => void }) {
   const { room, message, agent } = draft
-  const author = nameOf(message.author)
   const place = room.kind === 'dm' ? `/dms/${room.id}` : `/rooms/${room.id}`
+  const path = draft.thread_id ? `${place}?thread=${draft.thread_id}` : place
+  const file = draft.origin === 'file'
+  const what = file ? `what ${nameOf(agent)} wanted for ${goesTo(draft)}` : `the answer to ${message ? nameOf(message.author) : goesTo(draft)}`
+  const card = <DraftCard draft={draft} onDone={(sent) => onDecided(`You ${sent ? 'sent' : 'discarded'} ${what}.`)} />
+  if (!message) {
+    return (
+      <article aria-label={`Files of ${nameOf(agent)}`} className="w-full min-w-0 space-y-2">
+        {card}
+        <Link to={path} className="text-[13px] text-link underline-offset-4 hover:underline">
+          See the conversation
+        </Link>
+      </article>
+    )
+  }
+  const author = nameOf(message.author)
   return (
     <article aria-label={`Answer to ${author}`} className="w-full min-w-0 space-y-2">
       <div className="flex items-center gap-2.5">
@@ -186,15 +216,16 @@ function Answer({ draft, onDecided }: { draft: Draft; onDecided: (note: string) 
           <b className="font-semibold">{author}</b> wrote to{' '}
           {draft.origin === 'asked' ? 'you' : <b className="font-semibold">{nameOf(agent)}</b>}
           {' in '}
-          <Link to={draft.thread_id ? `${place}?thread=${draft.thread_id}` : place} className="hover:underline">
+          <Link to={path} className="hover:underline">
             {room.kind === 'dm' ? 'a direct message' : `#${room.slug}`}
           </Link>
         </p>
       </div>
       <blockquote className="max-h-60 overflow-y-auto border-l-2 pl-3 text-sm break-words whitespace-pre-wrap">
         {message.body}
+        <Files files={message.files} />
       </blockquote>
-      <DraftCard draft={draft} onDone={(sent) => onDecided(sent ? `You sent the answer to ${author}.` : `You discarded the answer to ${author}.`)} />
+      {card}
     </article>
   )
 }

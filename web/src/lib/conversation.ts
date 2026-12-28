@@ -1,5 +1,6 @@
-import { ApiError, fetchChanges, fetchMessage, fetchMessages, markRead, postMessage, type Message } from '@/lib/api'
+import { ApiError, fetchChanges, fetchMessage, fetchMessages, markRead, postMessage, type FileInfo, type Message } from '@/lib/api'
 import { coalesce } from '@/lib/coalesce'
+import { Attachments, forget } from '@/lib/files'
 
 const RETRY_MAX = 5_000
 
@@ -7,6 +8,7 @@ const RETRY_MAX = 5_000
 export interface Outgoing {
   key: string
   body: string
+  files: FileInfo[]
   thread?: string
   error: Error | null
 }
@@ -42,6 +44,7 @@ export class Conversation {
   readonly room: string
   /** Unsent text, by thread; '' is the room itself. */
   readonly drafts = new Map<string, string>()
+  private readonly attachments = new Map<string, Attachments>()
 
   private state: ConversationState = { ...LOADING, messages: [], seq: 0, outbox: [], threads: {} }
   private readonly known = new Map<string, Message>()
@@ -67,6 +70,13 @@ export class Conversation {
   }
 
   readonly snapshot = () => this.state
+
+  /** The files of what is being written there; '' is the room itself. */
+  attached(place: string): Attachments {
+    const held = this.attachments.get(place) ?? new Attachments()
+    this.attachments.set(place, held)
+    return held
+  }
 
   /** Follows the room while it is on screen, as someone with that role. */
   start(role: string) {
@@ -145,8 +155,8 @@ export class Conversation {
   }
 
   /** Sends in the order written. */
-  send(body: string, thread?: string) {
-    const item: Outgoing = { key: newKey(), body, thread, error: null }
+  send(body: string, thread?: string, files: FileInfo[] = []) {
+    const item: Outgoing = { key: newKey(), body, files, thread, error: null }
     this.set({ outbox: [...this.state.outbox, item] })
     this.deliver(item)
   }
@@ -160,6 +170,7 @@ export class Conversation {
   }
 
   discard(key: string) {
+    for (const f of this.state.outbox.find((o) => o.key === key)?.files ?? []) forget(f.id)
     this.set({ outbox: this.state.outbox.filter((o) => o.key !== key) })
   }
 
@@ -212,10 +223,10 @@ export class Conversation {
     }
   })
 
-  private deliver({ key, body, thread }: Outgoing) {
+  private deliver({ key, body, files, thread }: Outgoing) {
     this.sending = this.sending.then(async () => {
       try {
-        this.merge([await postMessage(this.room, { body, thread_id: thread, client_key: key })])
+        this.merge([await postMessage(this.room, { body, files: files.map((f) => f.id), thread_id: thread, client_key: key })])
       } catch (err) {
         this.fail(key, err as Error)
       }

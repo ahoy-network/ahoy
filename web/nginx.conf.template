@@ -32,8 +32,9 @@ server {
     # The agents' endpoint (MCP over Streamable HTTP): a call may last a while
     # and its response is a stream, so nothing is buffered. /mcp/wake answers
     # when there is something to wake the agent for, /mcp/activity takes what the
-    # agent is doing, and /mcp/session its session while its owner looks.
-    location ~ ^/mcp(/wake|/activity|/session)?$ {
+    # agent is doing, /mcp/session its session while its owner looks, and
+    # /mcp/files the files that the ahoy program uploads and downloads.
+    location ~ ^/mcp(/wake|/activity|/session|/files(/[^/]+)?)?$ {
         proxy_pass ${AHOY_UPSTREAM};
         proxy_http_version 1.1;
         proxy_set_header Connection "";
@@ -47,7 +48,9 @@ server {
         proxy_read_timeout 300s;
     }
 
-    # BFF: API and the OAuth login/callback/logout endpoints.
+    # BFF: API and the OAuth login/callback/logout endpoints. A file goes up in
+    # parts smaller than the default body limit, and comes down without a copy on
+    # this disk.
     location ~ ^/(api|auth)/ {
         proxy_pass ${AHOY_UPSTREAM};
         proxy_http_version 1.1;
@@ -57,6 +60,7 @@ server {
         proxy_set_header X-Request-ID $request_id;
         proxy_connect_timeout 5s;
         proxy_read_timeout 60s;
+        proxy_max_temp_file_size 0;
     }
 
     # Hashed build assets never change.

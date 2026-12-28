@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUp, Bot } from 'lucide-react'
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { ArrowUp, Bot, Paperclip, RotateCw, X } from 'lucide-react'
+import { useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 
 import { useAuth } from '@/auth/context'
+import { FileIcon } from '@/components/Files'
 import { Button } from '@/components/ui/button'
 import { fetchEveryMember, type RoomMember } from '@/lib/api'
 import type { Conversation } from '@/lib/conversation'
+import { MAX_FILES, sizeText, useFilePolicy, type Attachment } from '@/lib/files'
 import { mentionAt, suggest } from '@/lib/mentions'
 import { nameOf, roomKeys } from '@/lib/rooms'
 import { cn } from '@/lib/utils'
@@ -42,6 +44,22 @@ export function Composer({
   const options = typing && typing.start !== dismissed ? suggest(others, typing.query) : []
   const active = options[Math.min(picked, options.length - 1)]
   const length = [...text.trim()].length
+  const attached = conversation.attached(place)
+  const files = useSyncExternalStore(attached.subscribe, attached.snapshot)
+  const policy = useFilePolicy().data
+  const chooser = useRef<HTMLInputElement>(null)
+  const [over, setOver] = useState(false)
+  const [tooMany, setTooMany] = useState(false)
+  const empty = length === 0 && files.length === 0
+  const blocked = empty || length > MAX || files.some((f) => !f.ready)
+
+  const attach = (chosen: File[]) => {
+    const room = MAX_FILES - files.length
+    setTooMany(chosen.length > room)
+    attached.add(chosen.slice(0, room))
+    input.current?.focus()
+  }
+  const hasFiles = (from: DataTransfer | null) => !!policy?.people && !!from?.types.includes('Files')
 
   const write = (next: string, at: number) => {
     drafts.set(place, next)
@@ -50,8 +68,9 @@ export function Composer({
     setPicked(0)
   }
   const send = () => {
-    if (length === 0 || length > MAX) return
-    conversation.send(text.trim(), thread)
+    if (blocked) return
+    conversation.send(text.trim(), thread, attached.take())
+    setTooMany(false)
     write('', 0)
     setDismissed(null)
     input.current?.focus()
@@ -97,6 +116,20 @@ export function Composer({
         e.preventDefault()
         send()
       }}
+      onDragOver={(e) => {
+        if (!hasFiles(e.dataTransfer)) return
+        e.preventDefault()
+        setOver(true)
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false)
+      }}
+      onDrop={(e) => {
+        setOver(false)
+        if (!hasFiles(e.dataTransfer)) return
+        e.preventDefault()
+        attach([...e.dataTransfer.files])
+      }}
     >
       {active && (
         <ul
@@ -126,7 +159,47 @@ export function Composer({
         </ul>
       )}
       {hint}
-      <div className="flex items-end gap-2 rounded-lg border border-input bg-raised p-1.5 pl-3 focus-within:border-faint">
+      {files.length > 0 && (
+        <ul aria-label="Files to send" className="mb-2 flex flex-wrap gap-2">
+          {files.map((f) => (
+            <Chosen key={f.key} file={f} onRetry={() => attached.retry(f.key)} onRemove={() => attached.remove(f.key)} />
+          ))}
+        </ul>
+      )}
+      <div
+        className={cn(
+          'flex items-end gap-2 rounded-lg border border-input bg-raised p-1.5 pl-3 focus-within:border-faint',
+          policy?.people && 'pl-1.5',
+          over && 'border-ring bg-link-soft',
+        )}
+      >
+        {policy?.people && (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Attach files"
+              title={`Up to ${sizeText(policy.max_bytes)} each`}
+              disabled={files.length >= MAX_FILES}
+              onClick={() => chooser.current?.click()}
+            >
+              <Paperclip aria-hidden />
+            </Button>
+            <input
+              ref={chooser}
+              type="file"
+              multiple
+              hidden
+              aria-label="Files"
+              onChange={(e) => {
+                const chosen = [...(e.target.files ?? [])]
+                e.target.value = '' // so that choosing the same file again counts
+                attach(chosen)
+              }}
+            />
+          </>
+        )}
         <textarea
           ref={input}
           rows={1}
@@ -140,16 +213,57 @@ export function Composer({
           onChange={(e) => write(e.target.value, e.target.selectionStart)}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={onKeyDown}
+          onPaste={(e) => {
+            // Copied text may bring a picture of itself.
+            if (!hasFiles(e.clipboardData) || e.clipboardData.getData('text/plain')) return
+            e.preventDefault()
+            attach([...e.clipboardData.files])
+          }}
         />
-        <Button type="submit" size="icon" aria-label="Send" disabled={length === 0 || length > MAX}>
+        <Button type="submit" size="icon" aria-label="Send" disabled={blocked}>
           <ArrowUp aria-hidden />
         </Button>
       </div>
+      {tooMany && (
+        <p role="alert" className="mt-1 text-sm text-destructive">
+          A message can have up to {MAX_FILES} files. The rest were left out.
+        </p>
+      )}
       {length > MAX && (
         <p role="alert" className="mt-1 text-sm text-destructive">
           Too long by {(length - MAX).toLocaleString()} characters.
         </p>
       )}
     </form>
+  )
+}
+
+/** A file of the message being written, and how much of it has arrived. */
+function Chosen({ file: f, onRetry, onRemove }: { file: Attachment; onRetry: () => void; onRemove: () => void }) {
+  const { name, size } = f.file
+  return (
+    <li className="flex max-w-full items-center gap-2 rounded-lg border bg-card py-1 pr-1 pl-2.5">
+      <FileIcon name={name} />
+      <span className="min-w-0">
+        <span className="block max-w-56 truncate text-[13px] font-medium">{name}</span>
+        {f.error ? (
+          <span role="alert" className="block max-w-72 text-xs text-destructive">
+            {f.error.message}
+          </span>
+        ) : (
+          <span className="block text-xs text-faint tabular-nums">
+            {f.ready ? sizeText(size) : `Uploading… ${size ? Math.floor((f.sent / size) * 100) : 0}%`}
+          </span>
+        )}
+      </span>
+      {f.error && (
+        <Button type="button" variant="ghost" size="icon" aria-label={`Try again: ${name}`} onClick={onRetry}>
+          <RotateCw aria-hidden />
+        </Button>
+      )}
+      <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${name}`} onClick={onRemove}>
+        <X aria-hidden />
+      </Button>
+    </li>
   )
 }

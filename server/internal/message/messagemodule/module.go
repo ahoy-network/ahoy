@@ -3,6 +3,7 @@ package messagemodule
 
 import (
 	"github.com/ahoy-network/ahoy/server/internal/event"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/message/adapters/messagehttp"
 	"github.com/ahoy-network/ahoy/server/internal/message/adapters/messagepg"
@@ -14,10 +15,12 @@ import (
 
 // Deps are the module's dependencies.
 type Deps struct {
-	Pool   *pgxpool.Pool
-	Tx     txn.Runner
-	Events event.Publisher
-	Rooms  room.Queries
+	Pool    *pgxpool.Pool
+	Tx      txn.Runner
+	Events  event.Publisher
+	Rooms   room.Queries
+	Files   file.Queries
+	Sending file.Commands
 }
 
 // Module is the assembled domain.
@@ -29,6 +32,6 @@ type Module struct {
 
 // New wires the module.
 func New(d Deps) Module {
-	svc := messagesvc.New(messagesvc.Deps{Repository: messagepg.New(d.Pool), Rooms: d.Rooms, Tx: d.Tx, Events: d.Events})
+	svc := messagesvc.New(messagesvc.Deps{Repository: messagepg.New(d.Pool), Rooms: d.Rooms, Files: d.Files, Sending: d.Sending, Tx: d.Tx, Events: d.Events})
 	return Module{Commands: svc, Queries: svc, HTTP: messagehttp.New(svc, svc)}
 }

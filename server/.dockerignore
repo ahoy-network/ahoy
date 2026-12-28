@@ -1,4 +1,5 @@
 .git
 *.test
 e2e
+data
 **/*_test.go

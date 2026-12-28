@@ -15,6 +15,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/database/dbtest"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/person/adapters/personmem"
 	"github.com/ahoy-network/ahoy/server/internal/person/personsvc"
@@ -36,7 +37,7 @@ func addDoc(t *testing.T, pool *pgxpool.Pool, doc contextdoc.Doc) {
 		at := time.Now()
 		err = workspacepg.New(pool).Create(t.Context(), workspace.Workspace{
 			ID: doc.Workspace, Tenant: doc.Tenant, Owner: identity.NewUserID(), Handle: "w-" + doc.Workspace.String()[:8], Name: "Agent",
-			Visibility: workspace.VisibilityPrivate, WakePolicy: workspace.WakeAnyone, CreatedAt: at, UpdatedAt: at,
+			Files: file.AgentsFree, Visibility: workspace.VisibilityPrivate, WakePolicy: workspace.WakeAnyone, CreatedAt: at, UpdatedAt: at,
 		})
 	} else {
 		r := room.New(doc.Tenant, room.Settings{Slug: "r-" + doc.Room.String()[:8], Name: "Room"}, time.Now())

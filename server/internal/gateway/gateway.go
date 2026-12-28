@@ -84,6 +84,7 @@ type Send struct {
 	Room      identity.RoomID
 	To        string // ann, or ann/laptop for an agent
 	Body      string
+	Files     []identity.FileID // uploaded by the agent
 	Thread    identity.MessageID
 	ClientKey string
 }
@@ -123,7 +124,7 @@ type Heard struct {
 }
 
 // Sent is what became of a message of the agent. Held is set, and there is no
-// message, when its owner reviews what it answers and has not decided yet.
+// message, when its owner has to see it first and has not decided yet.
 type Sent struct {
 	message.View
 	Held *draft.Draft

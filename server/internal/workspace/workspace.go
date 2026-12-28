@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 )
 
@@ -86,8 +87,11 @@ type Workspace struct {
 	// ReviewAnswers makes what it answers to others wait for its owner, who
 	// sends it.
 	ReviewAnswers bool
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	// Files is what its owner lets it do with files. The team's rule applies
+	// when it is stricter.
+	Files     file.AgentRule
+	CreatedAt time.Time
+	UpdatedAt time.Time
 	// DeletedAt is set once its owner deleted it. Only GetMany still returns
 	// it, so that what it said keeps a name; its handle is free again.
 	DeletedAt *time.Time
@@ -138,6 +142,7 @@ type Update struct {
 	ShowSession *bool
 
 	ReviewAnswers *bool
+	Files         *file.AgentRule
 }
 
 // Validate checks the fields that are present.
@@ -147,6 +152,9 @@ func (u Update) Validate() error {
 	}
 	if u.WakePolicy != nil && !u.WakePolicy.Valid() {
 		return errx.Validation("wake policy must be anyone, people, owner or approval").WithDetail("field", "wake_policy")
+	}
+	if u.Files != nil && !u.Files.Valid() {
+		return errx.Validation("files must be free, ask or none").WithDetail("field", "files")
 	}
 	merged, _ := u.Apply(Workspace{Name: "current", Visibility: VisibilityPrivate})
 	return validateProfile(merged.Name, merged.Description, merged.Visibility)
@@ -176,6 +184,9 @@ func (u Update) Apply(w Workspace) (merged Workspace, changed []string) {
 	if u.ReviewAnswers != nil {
 		merged.ReviewAnswers = *u.ReviewAnswers
 	}
+	if u.Files != nil {
+		merged.Files = *u.Files
+	}
 	if merged.Name != w.Name {
 		changed = append(changed, "name")
 	}
@@ -196,6 +207,9 @@ func (u Update) Apply(w Workspace) (merged Workspace, changed []string) {
 	}
 	if merged.ReviewAnswers != w.ReviewAnswers {
 		changed = append(changed, "review_answers")
+	}
+	if merged.Files != w.Files {
+		changed = append(changed, "files")
 	}
 	return merged, changed
 }

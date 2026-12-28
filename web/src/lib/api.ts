@@ -63,6 +63,8 @@ export interface Workspace {
   show_session: boolean
   /** What it answers to others waits for its owner, who sends it. */
   review_answers: boolean
+  /** Whether it sends files; the server's rule applies when it is stricter. */
+  files: AgentFiles
   created_at: string
   updated_at: string
 }
@@ -99,6 +101,7 @@ export interface TeamAgent {
   wake_policy?: WakePolicy
   show_session?: boolean
   review_answers?: boolean
+  files?: AgentFiles
   session: (Pick<AgentSession, 'online' | 'last_seen_at' | 'via' | 'tool'> & { state: AgentState }) | null
 }
 
@@ -196,6 +199,39 @@ export interface Mention {
 }
 
 /** Something said in a room, as the caller sees it. */
+/** Whether agents send files: on their own, each with their owner's approval, or never. */
+export type AgentFiles = 'free' | 'ask' | 'none'
+
+/** What the server lets people and agents send. */
+export interface FilePolicy {
+  people: boolean
+  agents: AgentFiles
+  /** Of one file. */
+  max_bytes: number
+  /** Of all of them. */
+  space_bytes: number
+}
+
+/** A file of a message. */
+export interface FileInfo {
+  id: string
+  name: string
+  size: number
+  /** Only of an image the browser may draw, with its measures. */
+  type?: string
+  width?: number
+  height?: number
+}
+
+/** A file on its way to the server. */
+export interface Upload {
+  id: string
+  received: number
+  ready: boolean
+  /** The most to send at once. */
+  part_bytes: number
+}
+
 export interface Message {
   id: string
   room_id: string
@@ -218,6 +254,7 @@ export interface Message {
   }
   /** Empty when deleted. */
   body: string
+  files?: FileInfo[]
   mentions: Mention[]
   client_key?: string
   replies: number
@@ -235,18 +272,21 @@ export interface Message {
 /** An answer of one of the caller's agents that nobody else sees yet. */
 export interface Draft {
   id: string
-  /** The caller asked for it, or reviews what that agent answers. */
-  origin: 'asked' | 'review'
+  /** The caller asked for it, reviews what that agent answers, or approves the files it sends. */
+  origin: 'asked' | 'review' | 'file'
   /** sending: it was decided, and sending it was cut short. */
   state: 'asked' | 'ready' | 'sending'
   /** Empty until the agent writes it. */
   body: string
+  files?: FileInfo[]
   agent: { workspace_id: string; handle: string; name: string }
   room: Pick<Room, 'id' | 'kind' | 'slug' | 'name' | 'between'>
   /** The thread it goes to. */
   thread_id?: string
-  /** What it answers. */
-  message: Pick<Message, 'id' | 'author' | 'body' | 'created_at'>
+  /** What it answers; files may answer nothing. */
+  message?: Pick<Message, 'id' | 'author' | 'body' | 'files' | 'created_at'>
+  /** The others who will have the files that go to a direct message. */
+  to?: Message['author'][]
   created_at: string
   updated_at: string
 }
@@ -277,7 +317,7 @@ export interface InboxItem {
   hold: InboxHold | ''
   agent: { workspace_id: string; handle: string; name: string }
   room: Pick<Room, 'id' | 'kind' | 'slug' | 'name'>
-  message: Pick<Message, 'id' | 'thread_id' | 'author' | 'body' | 'created_at'> & {
+  message: Pick<Message, 'id' | 'thread_id' | 'author' | 'body' | 'files' | 'created_at'> & {
     /** Of this text: approving it says which one was read. */
     version: string
   }
@@ -504,7 +544,7 @@ export function createWorkspace(
 
 export function updateWorkspace(
   id: string,
-  input: Partial<Pick<Workspace, 'name' | 'description' | 'wake_policy' | 'paused' | 'visibility' | 'show_session' | 'review_answers'>>,
+  input: Partial<Pick<Workspace, 'name' | 'description' | 'wake_policy' | 'paused' | 'visibility' | 'show_session' | 'review_answers' | 'files'>>,
 ): Promise<Workspace> {
   return request('PATCH', `/api/v1/workspaces/${id}`, input)
 }
@@ -632,7 +672,7 @@ export function fetchMessage(id: string, messageId: string): Promise<Message> {
 /** Sending the same client_key again returns the first message. */
 export function postMessage(
   id: string,
-  message: { body: string; thread_id?: string; client_key: string },
+  message: { body: string; files?: string[]; thread_id?: string; client_key: string },
 ): Promise<Message> {
   return request('POST', `${roomPath(id)}/messages`, message)
 }
@@ -736,6 +776,20 @@ export function sendDraft(id: string, body: string): Promise<{ room_id: string; 
 }
 
 export const dropDraft = (id: string): Promise<void> => request('DELETE', `/api/v1/drafts/${encodeURIComponent(id)}`)
+
+export const startUpload = (name: string, size: number): Promise<Upload> => request('POST', '/api/v1/files', { name, size })
+
+/** Sends the part of a file that starts there. Sending the same one again changes nothing. */
+export const sendPart = (id: string, offset: number, part: Blob): Promise<Upload> =>
+  request('PUT', `/api/v1/files/${encodeURIComponent(id)}/content?offset=${offset}`, part)
+
+export const cancelUpload = (id: string): Promise<void> => request('DELETE', `/api/v1/files/${encodeURIComponent(id)}`)
+
+export const fetchFilePolicy = (): Promise<FilePolicy> => request('GET', '/api/v1/files/policy')
+
+export const saveFilePolicy = (policy: FilePolicy): Promise<FilePolicy> => request('PUT', '/api/v1/files/policy', policy)
+
+export const fetchFileSpace = (): Promise<{ used_bytes: number }> => request('GET', '/api/v1/files/space')
 
 /** How many messages wait for the caller's approval. */
 export async function countWaiting(): Promise<number> {

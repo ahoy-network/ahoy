@@ -23,18 +23,18 @@ var _ workspace.Repository = (*Repository)(nil)
 // New returns a Repository over pool.
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
-const columns = `id, tenant_id, owner_id, handle, name, description, visibility, wake_policy, paused, show_session, created_at, updated_at, deleted_at, review_answers`
+const columns = `id, tenant_id, owner_id, handle, name, description, visibility, wake_policy, paused, show_session, created_at, updated_at, deleted_at, review_answers, files`
 
 func scan(row pgx.Row) (workspace.Workspace, error) {
 	var w workspace.Workspace
-	err := row.Scan(&w.ID, &w.Tenant, &w.Owner, &w.Handle, &w.Name, &w.Description, &w.Visibility, &w.WakePolicy, &w.Paused, &w.ShowSession, &w.CreatedAt, &w.UpdatedAt, &w.DeletedAt, &w.ReviewAnswers)
+	err := row.Scan(&w.ID, &w.Tenant, &w.Owner, &w.Handle, &w.Name, &w.Description, &w.Visibility, &w.WakePolicy, &w.Paused, &w.ShowSession, &w.CreatedAt, &w.UpdatedAt, &w.DeletedAt, &w.ReviewAnswers, &w.Files)
 	return w, err
 }
 
 // Create inserts a workspace; a duplicate handle for the owner is a Conflict.
 func (r *Repository) Create(ctx context.Context, w workspace.Workspace) error {
-	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO workspaces (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-		w.ID, w.Tenant, w.Owner, w.Handle, w.Name, w.Description, string(w.Visibility), string(w.WakePolicy), w.Paused, w.ShowSession, w.CreatedAt, w.UpdatedAt, w.DeletedAt, w.ReviewAnswers)
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO workspaces (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+		w.ID, w.Tenant, w.Owner, w.Handle, w.Name, w.Description, string(w.Visibility), string(w.WakePolicy), w.Paused, w.ShowSession, w.CreatedAt, w.UpdatedAt, w.DeletedAt, w.ReviewAnswers, string(w.Files))
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return errx.Conflict("you already have a workspace with handle "+w.Handle).WithDetail("field", "handle")
@@ -95,9 +95,9 @@ func (r *Repository) FindMany(ctx context.Context, tenant identity.TenantID, ids
 // Update implements workspace.Repository.
 func (r *Repository) Update(ctx context.Context, w workspace.Workspace) error {
 	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE workspaces
-		SET name = $4, description = $5, visibility = $6, wake_policy = $7, paused = $8, show_session = $9, updated_at = $10, review_answers = $11
+		SET name = $4, description = $5, visibility = $6, wake_policy = $7, paused = $8, show_session = $9, updated_at = $10, review_answers = $11, files = $12
 		WHERE tenant_id = $1 AND owner_id = $2 AND id = $3 AND deleted_at IS NULL`,
-		w.Tenant, w.Owner, w.ID, w.Name, w.Description, string(w.Visibility), string(w.WakePolicy), w.Paused, w.ShowSession, w.UpdatedAt, w.ReviewAnswers)
+		w.Tenant, w.Owner, w.ID, w.Name, w.Description, string(w.Visibility), string(w.WakePolicy), w.Paused, w.ShowSession, w.UpdatedAt, w.ReviewAnswers, string(w.Files))
 	if err != nil {
 		return errx.Wrap(err, "update workspace", errx.TypeInternal)
 	}

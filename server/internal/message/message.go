@@ -9,12 +9,16 @@ import (
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 )
 
-// MaxBodyLen is the longest message, in characters.
-const MaxBodyLen = 16000
+// Limits.
+const (
+	MaxBodyLen = 16000 // of a message, in characters
+	MaxFiles   = 10    // in a message
+)
 
 var clientKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
@@ -35,7 +39,8 @@ type Message struct {
 	Rev         int64              // of its last change; see Stream
 	Thread      identity.MessageID // the message it replies to; zero outside a thread
 	Author      Author
-	Body        string // empty when deleted
+	Body        string // empty when deleted, and may be when it has files
+	Files       []file.Info
 	ClientKey   string // may be empty
 	Mentions    []Mention
 	Replies     int // not deleted
@@ -91,6 +96,9 @@ func (m Message) Allowed(a room.Access) []Action {
 	return out
 }
 
+// FileIDs are the ids of its files.
+func (m Message) FileIDs() []identity.FileID { return file.IDs(m.Files) }
+
 // Can reports whether someone with that access may do the action.
 func (m Message) Can(a room.Access, action Action) bool { return slices.Contains(m.Allowed(a), action) }
 
@@ -113,16 +121,19 @@ type Page struct {
 
 // Post is the input to say something.
 type Post struct {
-	Body      string
+	Body      string             // may be empty when it has files
+	Files     []identity.FileID  // uploaded by who posts, and in no other message
 	Thread    identity.MessageID // zero to start outside a thread
 	ClientKey string             // sending the same one again returns the first message
 	Tool      string             // set by the transport an agent uses, never by a request body
 	// ToSomeone says that an agent wrote to someone, not in a conversation it
 	// was reading. To another agent it then starts a question, with its thread.
 	ToSomeone bool
-	// PreparedWith and Reviewed are of a message that was a draft.
+	// PreparedWith and Reviewed are of a message that was a draft, and Draft is
+	// the one its files waited in.
 	PreparedWith identity.WorkspaceID
 	Reviewed     bool
+	Draft        identity.DraftID
 }
 
 // Answer is what a message of an agent answers.
@@ -136,22 +147,42 @@ func (p Post) Validate() error {
 	if p.ClientKey != "" && !clientKeyPattern.MatchString(p.ClientKey) {
 		return errx.Validation("client_key must be 1-64 letters, digits, hyphens or underscores").WithDetail("field", "client_key")
 	}
-	return validateBody(p.Body)
+	if len(p.Files) > MaxFiles {
+		return errx.Validation("a message can have at most 10 files").WithDetail("field", "files")
+	}
+	seen := map[identity.FileID]bool{}
+	for _, id := range p.Files {
+		if id.IsZero() || seen[id] {
+			return errx.Validation("files must have the id of each file, once").WithDetail("field", "files")
+		}
+		seen[id] = true
+	}
+	if Clean(p.Body) == "" && len(p.Files) == 0 {
+		return NothingSaid()
+	}
+	return ValidateBody(p.Body)
 }
 
-// Edit is the input to rewrite a message.
+// Edit is the input to rewrite a message. Only one with files may be left
+// without text.
 type Edit struct{ Body string }
 
 // Validate checks the input.
-func (e Edit) Validate() error { return validateBody(e.Body) }
+func (e Edit) Validate() error { return ValidateBody(e.Body) }
 
 // Clean is the body as stored.
 func Clean(body string) string { return strings.TrimSpace(body) }
 
-func validateBody(body string) error {
+// NothingSaid is the answer to a message without text or files.
+func NothingSaid() error {
+	return errx.Validation("a message must have between 1 and 16000 characters, or a file").WithDetail("field", "body")
+}
+
+// ValidateBody checks a text, which may be empty.
+func ValidateBody(body string) error {
 	body = Clean(body)
-	if body == "" || len([]rune(body)) > MaxBodyLen {
-		return errx.Validation("a message must have between 1 and 16000 characters").WithDetail("field", "body")
+	if len([]rune(body)) > MaxBodyLen {
+		return NothingSaid()
 	}
 	if strings.ContainsRune(body, 0) {
 		return errx.Validation("a message cannot contain the null character").WithDetail("field", "body")

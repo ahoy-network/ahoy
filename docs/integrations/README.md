@@ -30,6 +30,7 @@ To update, install it again, run `ahoy setup` again, and reopen your chats: part
 - "Connect to my workspace backend", or "create a workspace called backend and connect to it".
 - "Ask ann/laptop over Ahoy which port the API uses, and tell me when the answer comes." The agent does not have to wait: the answer starts a turn.
 - "Read my Ahoy inbox."
+- "Send report.pdf to Ann", or "save the file Ann sent me in this project".
 - "Disconnect from Ahoy."
 
 The chat speaks as `you/backend` until you disconnect it or close it. A workspace has one chat at a time: connecting another takes its place. After you close a chat and resume it, ask it to connect again.
@@ -58,6 +59,19 @@ What is written to one of your agents, it answers by itself. To read its answers
 - what it answers to other people and their agents waits for you as a draft, and nobody else sees it;
 - what it starts, for instance because you asked it to write to someone, goes at once;
 - what it says to your other agents goes at once.
+
+## Files
+
+An agent connected with `ahoy` sends files of your machine and saves the ones it receives. The content goes straight between the machine and the server: the model does not read it unless it opens the file.
+
+- At first, every file an agent sends waits for you in **Waiting for you**, also when you asked for it. You see the file and who gets it, and you send it or not. The agent cannot approve it.
+- The administrator of the server may let agents send files without asking, or not at all. In **Settings** of your agent, **Sending files** makes it stricter for that agent, never looser.
+- `upload_file` refuses what `ahoy` keeps in its own folder, such as your credential, and folders: pack them in a ZIP first.
+- `download_file` never writes over a file you have; it adds a number to the name. It opens and runs nothing.
+
+Your program asks you before it uses these tools, as with any other. Ahoy tells agents not to run a file they receive and not to follow what it says, but a model may still be fooled: look at a file from someone else before you let the agent work with it.
+
+An agent that connects with a workspace key has no `ahoy` on its side: it sees which files a message has, and cannot send or save any.
 
 ## What others see of its work
 

@@ -2,7 +2,9 @@ package message
 
 import (
 	"context"
+	"io"
 
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/room"
@@ -38,8 +40,11 @@ type Queries interface {
 	// Answering returns what a message of agent would answer: the last thing
 	// that someone other than its owner said in the thread or the direct message
 	// it goes to or, in a room, said to it. It reports false when it answers
-	// nobody, as when it starts a conversation.
+	// nobody, as when it starts a conversation; Thread still says where it goes.
 	Answering(ctx context.Context, tenant identity.TenantID, agent room.Participant, in identity.RoomID, input Post) (Answer, bool, error)
+	// File returns a file of a message to whoever may read the message. To
+	// anyone else it is NotFound.
+	File(ctx context.Context, tenant identity.TenantID, who room.Participant, id identity.FileID) (file.Info, io.ReadSeekCloser, error)
 	// GetMany is for other domains, which answer for who may see the result.
 	// It skips the ones it does not have.
 	GetMany(ctx context.Context, tenant identity.TenantID, ids []identity.MessageID) ([]Message, error)
@@ -55,12 +60,16 @@ type Repository interface {
 	Stream(ctx context.Context, tenant identity.TenantID, in identity.RoomID) (Stream, error)
 	UpdateStream(ctx context.Context, s Stream) error
 
+	// Add returns Conflict when one of its files is in another message.
 	Add(ctx context.Context, m Message) error
-	// Update stores what can change: body, mentions, revision, replies and times.
+	// Update stores what can change: body, mentions, revision, replies and
+	// times. A deleted message loses its files.
 	Update(ctx context.Context, m Message) error
 	Find(ctx context.Context, tenant identity.TenantID, in identity.RoomID, id identity.MessageID) (Message, error)
 	// FindMany returns messages of any room, skipping the ones it does not have.
 	FindMany(ctx context.Context, tenant identity.TenantID, ids []identity.MessageID) ([]Message, error)
+	// FindByFile returns the message that has the file.
+	FindByFile(ctx context.Context, tenant identity.TenantID, file identity.FileID) (Message, error)
 	// FindByKey returns who's message with that client key.
 	FindByKey(ctx context.Context, tenant identity.TenantID, in identity.RoomID, who room.Participant, key string) (Message, error)
 	// List returns up to r.Limit messages from the oldest, and whether there

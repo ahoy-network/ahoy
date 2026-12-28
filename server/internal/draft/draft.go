@@ -1,11 +1,12 @@
-// Package draft is the Drafts domain: answers written by an agent that wait for
-// its owner, who sends, rewrites or drops them. Nobody else sees them.
+// Package draft is the Drafts domain: what an agent wrote and waits for its
+// owner, who sends, rewrites or drops it. Nobody else sees it.
 package draft
 
 import (
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/room"
@@ -18,6 +19,7 @@ type Origin string
 const (
 	OriginAsked  Origin = "asked"  // the owner asked the agent for help with a message to them
 	OriginReview Origin = "review" // the agent answered, and its owner reviews what it answers
+	OriginFile   Origin = "file"   // the agent sends files, and its owner approves each one
 )
 
 // State is where a draft is.
@@ -32,18 +34,19 @@ const (
 	StateDropped State = "dropped"
 )
 
-// Draft is an answer to a message, by an agent of Owner.
+// Draft is a message of an agent of Owner, or for them, that is not sent.
 type Draft struct {
 	ID          identity.DraftID
 	Tenant      identity.TenantID // of the room
 	Owner       identity.UserID
 	Workspace   identity.WorkspaceID
 	Room        identity.RoomID
-	Message     identity.MessageID // what it answers
+	Message     identity.MessageID // what it answers; zero for files that answer nothing
 	Thread      identity.MessageID // where it goes; zero outside a thread
 	Origin      Origin
 	State       State
 	Body        string // empty until it is written, and once it is decided
+	Files       []file.Info
 	Tool        string // what the agent runs on
 	ClientKey   string // of the agent that answered; may be empty
 	Sent        identity.MessageID
@@ -62,6 +65,9 @@ func (d Draft) Agent() room.Participant {
 // harmless.
 func (d Draft) Post() (room.Participant, message.Post) {
 	p := message.Post{Body: d.Body, Thread: d.Thread, ClientKey: "draft-" + d.ID.String()}
+	if len(d.Files) > 0 {
+		p.Files, p.Draft = file.IDs(d.Files), d.ID
+	}
 	if d.Origin == OriginAsked {
 		p.PreparedWith = d.Workspace
 		return room.Participant{User: d.Owner}, p
@@ -78,7 +84,7 @@ func (d Draft) Drop(at time.Time) (Draft, bool, error) {
 	case StateSending, StateSent:
 		return d, false, errx.Conflict("this draft was already sent")
 	}
-	d.State, d.Body, d.UpdatedAt = StateDropped, "", at
+	d.State, d.Body, d.Files, d.UpdatedAt = StateDropped, "", nil, at
 	return d, true, nil
 }
 
@@ -95,26 +101,30 @@ func (a Ask) Validate() error {
 
 // Written is what an agent prepared.
 type Written struct {
-	Body string
-	Tool string // set by the transport, never by a request body
+	Body  string
+	Files []identity.FileID // uploaded by the agent
+	Tool  string            // set by the transport, never by a request body
 }
 
 // Validate checks the input.
-func (w Written) Validate() error { return message.Post{Body: w.Body}.Validate() }
+func (w Written) Validate() error { return message.Post{Body: w.Body, Files: w.Files}.Validate() }
 
-// Send is the input to send a draft: the text its owner read, or rewrote.
+// Send is the input to send a draft: the text its owner read, or rewrote. Its
+// files go as they are.
 type Send struct{ Body string }
 
 // Validate checks the input.
-func (s Send) Validate() error { return message.Post{Body: s.Body}.Validate() }
+func (s Send) Validate() error { return message.ValidateBody(s.Body) }
 
-// View is a draft with what it is about.
+// View is a draft with what it is about. Said and By are empty when it answers
+// nothing, and To are the others in the direct message its files go to.
 type View struct {
 	Draft
 	Agent room.Named
 	Room  room.Room
 	Said  message.Message
 	By    room.Named
+	To    []room.Profile
 }
 
 // Filter selects drafts. Zero fields select everything.

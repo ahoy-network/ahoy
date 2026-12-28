@@ -3,16 +3,19 @@ import { useState } from 'react'
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
 import { FormError } from '@/components/Field'
+import { Files } from '@/components/Files'
 import { Button } from '@/components/ui/button'
 import { useTeamAgents } from '@/lib/agents'
 import type { Draft } from '@/lib/api'
-import { useDraft } from '@/lib/drafts'
+import { goesTo, useDraft } from '@/lib/drafts'
+import { draftFileUrl, useFilePolicy } from '@/lib/files'
 import { Permission } from '@/lib/permissions'
 import { nameOf } from '@/lib/rooms'
+import { cn } from '@/lib/utils'
 
 const MAX = 16_000 // characters, as the server counts them
 
-/** An answer of one of the caller's agents, before anyone else sees it. */
+/** What one of the caller's agents wrote, before anyone else sees it. */
 export function DraftCard({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => void }) {
   return draft.state === 'asked' ? <Asked draft={draft} /> : <Ready draft={draft} onDone={onDone} />
 }
@@ -50,7 +53,9 @@ function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => vo
   const name = nameOf(draft.agent)
   const body = text.trim()
   const busy = send.isPending || drop.isPending
-  const fits = body.length > 0 && [...body].length <= MAX
+  const files = draft.files ?? []
+  const refused = useFilePolicy().data?.agents === 'none' && files.length > 0 && draft.origin !== 'asked'
+  const fits = (body.length > 0 || files.length > 0) && [...body].length <= MAX
   // Sending was cut short: what was decided then is what goes.
   const decided = draft.state === 'sending'
 
@@ -58,11 +63,21 @@ function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => vo
     <div role="group" aria-label={`Draft of ${name}`} className="my-1.5 max-w-[600px] overflow-hidden rounded-lg border bg-card">
       <p className="flex items-center gap-2 border-b px-3 py-2 text-[13px] text-muted-foreground">
         <DraftAvatar draft={draft} />
-        <span className="min-w-0 truncate">Draft of {name}</span>
+        <span className={cn('min-w-0', draft.origin !== 'file' && 'truncate')}>
+          {draft.origin === 'file' ? (
+            <>
+              <b className="font-medium text-foreground">{name}</b> wants to send {files.length === 1 ? 'a file' : `${files.length} files`} to{' '}
+              {goesTo(draft)}
+            </>
+          ) : (
+            `Draft of ${name}`
+          )}
+        </span>
         <span className="ml-auto shrink-0 text-xs text-faint">Only you see it</span>
       </p>
       <textarea
-        aria-label="Answer"
+        aria-label={draft.origin === 'file' ? 'Text' : 'Answer'}
+        placeholder={files.length > 0 ? 'Without text' : undefined}
         className="block field-sizing-content max-h-80 w-full resize-none bg-transparent px-3 py-2.5 leading-[21px] outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring/50"
         value={text}
         readOnly={decided || busy || !can(Permission.MessageSend)}
@@ -71,10 +86,15 @@ function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => vo
           keep(e.target.value)
         }}
       />
+      {files.length > 0 && (
+        <div className="px-3 pb-2">
+          <Files files={files} url={(id) => draftFileUrl(draft.id, id)} />
+        </div>
+      )}
       {can(Permission.MessageSend) && (
         <div className="flex flex-wrap items-center justify-end gap-1.5 border-t p-2 pl-3">
           <p className="min-w-0 flex-1 text-xs text-faint">
-            {decided ? 'It was not finished sending.' : draft.origin === 'asked' ? `Sent as you, with ${name}.` : `Sent as ${name}, reviewed by you.`}
+            {noteOf(draft, refused)}
           </p>
           {!decided && (
             <Button
@@ -83,15 +103,26 @@ function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => vo
               disabled={busy}
               onClick={() => drop.mutate(undefined, { onSuccess: () => onDone?.(false) })}
             >
-              Discard
+              {draft.origin === 'file' ? 'Don’t send' : 'Discard'}
             </Button>
           )}
-          <Button size="sm" disabled={busy || !fits} onClick={() => send.mutate(body, { onSuccess: () => onDone?.(true) })}>
-            Send
-          </Button>
+          {!refused && (
+            <Button size="sm" disabled={busy || !fits} onClick={() => send.mutate(body, { onSuccess: () => onDone?.(true) })}>
+              Send
+            </Button>
+          )}
         </div>
       )}
       <FormError error={send.error ?? drop.error} />
     </div>
   )
+}
+
+function noteOf({ state, origin, agent, files = [] }: Draft, refused: boolean): string {
+  const name = nameOf(agent)
+  if (refused) return 'Agents cannot send files in this server.'
+  if (state === 'sending') return 'It was not finished sending.'
+  if (origin === 'asked') return `Sent as you, with ${name}.`
+  if (origin === 'review') return `Sent as ${name}, reviewed by you.`
+  return `Sent as ${name}. You approve only ${files.length === 1 ? 'this file' : 'these files'}.`
 }

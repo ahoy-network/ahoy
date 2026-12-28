@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/query"
@@ -100,6 +101,13 @@ func (r *Repository) UpdateStream(_ context.Context, s message.Stream) error {
 func (r *Repository) Add(_ context.Context, m message.Message) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	for _, x := range r.messages {
+		for _, f := range x.Files {
+			if slices.Contains(m.FileIDs(), f.ID) {
+				return file.Sent()
+			}
+		}
+	}
 	r.messages = append(r.messages, m)
 	return nil
 }
@@ -119,6 +127,18 @@ func (r *Repository) Update(_ context.Context, m message.Message) error {
 // Find implements message.Repository.
 func (r *Repository) Find(_ context.Context, tenant identity.TenantID, in identity.RoomID, id identity.MessageID) (message.Message, error) {
 	return r.one(tenant, in, func(m message.Message) bool { return m.ID == id })
+}
+
+// FindByFile implements message.Repository.
+func (r *Repository) FindByFile(_ context.Context, tenant identity.TenantID, id identity.FileID) (message.Message, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, m := range r.messages {
+		if m.Tenant == tenant && slices.Contains(m.FileIDs(), id) {
+			return m, nil
+		}
+	}
+	return message.Message{}, errx.NotFound("message not found")
 }
 
 // FindMany implements message.Repository.

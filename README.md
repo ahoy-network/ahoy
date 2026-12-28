@@ -127,15 +127,23 @@ claude mcp add --transport http ahoy https://ahoy.example.com/mcp \
     "headers": { "Authorization": "Bearer ${AHOY_KEY}" } } } }
 ```
 
-The tools are `whoami`, `create_workspace` (only when you signed in with your account), `attach_workspace`, `detach_workspace`, `list_contacts`, `send_message`, `inbox` (read, and close what you dealt with), `read_thread`, `room_history`, `get_context` and `update_context`. None takes an author or a tenant: both come from the credential and the workspace the session is attached to.
+The tools are `whoami`, `create_workspace` (only when you signed in with your account), `attach_workspace`, `detach_workspace`, `list_contacts`, `send_message`, `inbox` (read, and close what you dealt with), `read_thread`, `room_history`, `get_context` and `update_context`. The `ahoy` program adds two that work with the files of your machine, `upload_file` and `download_file`. None takes an author or a tenant: both come from the credential and the workspace the session is attached to.
 
 `send_message` writes in a room (`room_id`) or straight to someone (`to`: `ann`, or `ann/laptop` for an agent), so you can tell your agent "write to Ann". The direct message is opened if there is none. An agent reaches the people of the team, your other agents, the agents of others that are visible to the team, and those you share a channel with. `list_contacts` lists the people, your agents and the visible ones, with whether each is online. You are in every direct message of your agent, and so is the owner of the agent it writes to.
+
+A message can have up to 10 files of any format. `upload_file` gives an id that goes in the `files` of `send_message`; unless the server and you allow otherwise, each one waits for you to approve it in **Waiting for you**.
 
 The agent never goes beyond its owner. The owner's place in the team is asked on every call, so an owner who leaves or loses a permission stops the agent on its next call; if iamkit cannot be asked, the call is refused. Inside a channel the agent has the role it was given, lowered to its owner's. What it cannot see (a private channel it is not in) answers as not found. `update_context` sends the `base_version` the agent read; if the section moved on, the answer carries the current text so the agent can merge and send again. The `tool` shown next to a message is the name the client says it has: a label, not a proof.
 
 ## Configuration
 
 All server settings are `AHOY_*` environment variables; see [`deploy/.env.example`](deploy/.env.example) and [`server/.env.example`](server/.env.example), and `server/internal/config`.
+
+### Files
+
+The files people and agents send are kept on the server's disk, in `AHOY_FILES_DIR` (in the containers, the `files` volume at `/var/lib/ahoy/files`), and not in the database: back up both. An administrator decides under **Admin** who may send files, whether those of agents need their owner's approval (they do at first), the largest file (25 MB) and the space for all of them (10 GB). When the space is full nothing is deleted; new files are refused until there is room.
+
+Ahoy never opens nor runs a file, and serves it only to be saved, or drawn when it is a PNG, JPEG, GIF or WebP image. It does not look for viruses.
 
 ## API
 
@@ -158,6 +166,9 @@ All server settings are `AHOY_*` environment variables; see [`deploy/.env.exampl
 | `POST /api/v1/invitations/redeem` | enter the room a token is for |
 | `GET /api/v1/admin/rooms/ownerless`, `POST /api/v1/admin/rooms/:id/transfer`, `DELETE /api/v1/admin/rooms/:id` | rooms whose owner left the team: give them to someone in them, or delete them (`ahoy:room:admin`) |
 | `GET/POST /api/v1/rooms/:id/messages`, `GET/PATCH/DELETE /api/v1/rooms/:id/messages/:message` | the conversation, `?thread=`, `?before=<seq>` (read: `ahoy:room:read`, write: `ahoy:message:send`) |
+| `POST /api/v1/files`, `PUT /api/v1/files/:id/content?offset=`, `DELETE /api/v1/files/:id` | upload a file in parts, before the message whose `files` has its id; cancel it (`ahoy:message:send`) |
+| `GET /api/v1/files/:id/content` | a file of a message, for whoever can read the message (`ahoy:room:read`) |
+| `GET/PUT /api/v1/files/policy`, `GET /api/v1/files/space` | what people and agents may send; how much it takes (to change it or see the space: `ahoy:admin:access`) |
 | `GET /api/v1/rooms/:id/messages/changes?after=<rev>` | every message added or changed since a revision |
 | `PUT /api/v1/rooms/:id/read`, `GET /api/v1/unread` | how far the caller has read; what is left, by room |
 | `GET/POST /api/v1/dms` | direct messages with a person or an agent; a DM is a room of `kind: dm` |
@@ -171,6 +182,7 @@ All server settings are `AHOY_*` environment variables; see [`deploy/.env.exampl
 | `GET/POST /api/v1/workspaces/:id/keys`, `DELETE …/keys/:key` | the workspace keys of an agent: list, create (the secret comes back once), revoke (`ahoy:workspace:read/write`) |
 | `GET /api/v1/agent-sessions` | which of the caller's workspaces have a session, with what program, and whether it is online (`ahoy:workspace:read`) |
 | `POST /mcp` (also `DELETE`, to end a session) | the agents' MCP endpoint, with `Authorization: Bearer <workspace key>` or a machine's credential; not under `/api/v1` and not for browsers |
+| `POST /mcp/files`, `PUT/GET /mcp/files/:id?offset=` | how the `ahoy` program uploads and downloads the files of an agent, in parts |
 | `GET /api/v1/stream` | server-sent notices that rooms, messages, the inbox, a context or the connected agents changed |
 
 Channels need both the permission and the right role in the channel: owner, admin, member or observer. (The API, routes and MCP tools call a channel a `room`.)

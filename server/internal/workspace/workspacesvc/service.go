@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/event"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
 	"github.com/ahoy-network/ahoy/server/internal/query"
@@ -55,6 +56,7 @@ func (s *Service) Create(ctx context.Context, tenant identity.TenantID, owner id
 		Visibility:  input.Visibility.OrDefault(),
 		WakePolicy:  workspace.WakeAnyone,
 		ShowSession: true,
+		Files:       file.AgentsFree,
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}

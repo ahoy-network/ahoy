@@ -30,6 +30,9 @@ type Config struct {
 	DatabaseURL string
 	AutoMigrate bool
 
+	// FilesDir is where the files people and agents send are kept.
+	FilesDir string
+
 	SessionSecret string
 	SessionTTL    time.Duration
 	TenantID      string
@@ -119,6 +122,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		LogFormat:       get("AHOY_LOG_FORMAT", "text"),
 		DatabaseURL:     get("AHOY_DATABASE_URL", ""),
 		AutoMigrate:     boolean("AHOY_AUTO_MIGRATE", true),
+		FilesDir:        get("AHOY_FILES_DIR", "data/files"),
 		SessionSecret:   get("AHOY_SESSION_SECRET", ""),
 		SessionTTL:      duration("AHOY_SESSION_TTL", 30*24*time.Hour),
 		TenantID:        get("AHOY_TENANT_ID", DefaultTenantID),

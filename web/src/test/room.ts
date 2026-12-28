@@ -17,6 +17,13 @@ export function makeMessage(seq: number, overrides: Partial<Message> = {}): Mess
   }
 }
 
+interface Posted {
+  body: string
+  files?: string[]
+  thread_id?: string
+  client_key: string
+}
+
 /** The messages of a room, r-1 unless said, as the server keeps them, answering fetch. */
 export class FakeRoom {
   private readonly id: string
@@ -63,7 +70,7 @@ export class FakeRoom {
       this.read = (body as { seq: number }).seq
       return new Response(null, { status: 204 })
     }
-    if (method === 'POST') return this.post(body as { body: string; thread_id?: string; client_key: string })
+    if (method === 'POST') return this.post(body as Posted)
     const [, id, more] = rest.split('/')
     if (more === 'receipts') return json({ items: this.receipts[id!] ?? [] })
     if (method === 'PATCH') {
@@ -88,12 +95,13 @@ export class FakeRoom {
     return this.page(all.slice(-this.pageSize), all.length > this.pageSize, this.rev)
   }
 
-  private post({ body, thread_id, client_key }: { body: string; thread_id?: string; client_key: string }): Response {
+  private post({ body, files = [], thread_id, client_key }: Posted): Response {
     const sent =
       this.messages.find((m) => m.client_key === client_key) ??
       this.say(body, {
         thread_id,
         client_key,
+        files: files.map((id) => ({ id, name: `${id}.txt`, size: 1 })),
         author: { kind: 'person', user_id: 'u-1', handle: 'ann', name: 'Ann' },
         actions: ['edit', 'delete'],
       })

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/httpx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
@@ -62,12 +63,13 @@ type Author struct {
 
 // Message is the wire representation of what was said.
 type Message struct {
-	ID        string    `json:"id"`
-	ThreadID  string    `json:"thread_id,omitempty"` // the message it replies to
-	Author    Author    `json:"author"`
-	Body      string    `json:"body"`
-	Version   time.Time `json:"version"` // of this text; approving sends it back
-	CreatedAt time.Time `json:"created_at"`
+	ID        string      `json:"id"`
+	ThreadID  string      `json:"thread_id,omitempty"` // the message it replies to
+	Author    Author      `json:"author"`
+	Body      string      `json:"body"`
+	Files     []file.Info `json:"files,omitempty"`
+	Version   time.Time   `json:"version"` // of this text; approving sends it back
+	CreatedAt time.Time   `json:"created_at"`
 }
 
 // Approval is the body of an approval.
@@ -95,7 +97,7 @@ func toWire(v inbox.View) Item {
 		Agent: Agent{WorkspaceID: v.Workspace.String(), Handle: v.Agent.Handle, Name: v.Agent.Name, Deleted: v.Agent.Deleted},
 		Room:  Room{ID: v.Room.ID.String(), Kind: string(v.Room.Kind), Slug: v.Room.Slug, Name: v.Room.Name},
 		Message: Message{
-			ID: v.Said.ID.String(), Body: v.Said.Body, Version: inbox.VersionOf(v.Said), CreatedAt: v.Said.CreatedAt,
+			ID: v.Said.ID.String(), Body: v.Said.Body, Files: v.Said.Files, Version: inbox.VersionOf(v.Said), CreatedAt: v.Said.CreatedAt,
 			Author: Author{Kind: string(room.KindPerson), UserID: v.Said.Author.User.String(), Handle: v.By.Handle, Name: v.By.Name, Deleted: v.By.Deleted},
 		},
 		Actions: v.Allowed(), CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,

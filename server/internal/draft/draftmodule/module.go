@@ -7,6 +7,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/draft/adapters/draftpg"
 	"github.com/ahoy-network/ahoy/server/internal/draft/draftsvc"
 	"github.com/ahoy-network/ahoy/server/internal/event"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
@@ -23,6 +24,8 @@ type Deps struct {
 	Posting    message.Commands
 	Rooms      room.Queries
 	Workspaces workspace.Queries
+	Files      file.Queries
+	Sending    file.Commands
 }
 
 // Agent is what an agent does with drafts.
@@ -41,7 +44,7 @@ type Module struct {
 // New wires the module.
 func New(d Deps) Module {
 	svc := draftsvc.New(draftsvc.Deps{
-		Repository: draftpg.New(d.Pool), Messages: d.Messages, Posting: d.Posting, Rooms: d.Rooms, Workspaces: d.Workspaces, Tx: d.Tx, Events: d.Events,
+		Repository: draftpg.New(d.Pool), Messages: d.Messages, Posting: d.Posting, Rooms: d.Rooms, Workspaces: d.Workspaces, Files: d.Files, Sending: d.Sending, Tx: d.Tx, Events: d.Events,
 	})
 	return Module{Commands: svc, Agent: Agent{Commands: svc, Queries: svc}, HTTP: drafthttp.New(svc, svc)}
 }

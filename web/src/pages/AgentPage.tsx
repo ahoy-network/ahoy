@@ -18,8 +18,9 @@ import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
 import { WorkspaceForm } from '@/components/WorkspaceForm'
 import { WorkspaceKeys } from '@/components/WorkspaceKeys'
-import { ApiError, fetchRoom, fetchWorkspace, openDM, updateWorkspace, type Room, type WakePolicy, type Workspace } from '@/lib/api'
+import { ApiError, fetchRoom, fetchWorkspace, openDM, updateWorkspace, type AgentFiles, type Room, type WakePolicy, type Workspace } from '@/lib/api'
 import { useDeleteAgent, useTeamAgents } from '@/lib/agents'
+import { AGENT_FILES, stricter, useFilePolicy } from '@/lib/files'
 import { Permission } from '@/lib/permissions'
 import { roomKeys } from '@/lib/rooms'
 
@@ -152,6 +153,43 @@ const DELETE_HINT =
 
 const visibleToTeam = (w: Workspace) => w.visibility === 'team' || w.visibility === 'public'
 
+const SENDS: Record<AgentFiles, { label: string; hint: string }> = {
+  free: { label: 'On its own', hint: 'It sends them without asking you.' },
+  ask: { label: 'With my approval', hint: 'You approve each file before anyone gets it.' },
+  none: { label: 'Never', hint: 'It cannot send files.' },
+}
+
+/** The rule in force: the server's, unless the caller is stricter with their agent. */
+function SendingFiles({ own, disabled, onChange }: { own: AgentFiles; disabled: boolean; onChange: (own: AgentFiles) => void }) {
+  const server = useFilePolicy().data?.agents ?? 'free'
+  const rule = stricter(server, own)
+  return (
+    <Row
+      title="Sending files"
+      hint={
+        <>
+          {SENDS[rule].hint}
+          {server === 'ask' && ' The server asks for it; you can only be stricter.'}
+          {server === 'none' && ' The server decided it.'}
+        </>
+      }
+    >
+      <Select
+        aria-label="Sending files"
+        value={rule}
+        disabled={disabled || server === 'none'}
+        onChange={(e) => onChange(e.target.value as AgentFiles)}
+      >
+        {AGENT_FILES.map((r) => (
+          <option key={r} value={r} disabled={stricter(server, r) !== r}>
+            {SENDS[r].label}
+          </option>
+        ))}
+      </Select>
+    </Row>
+  )
+}
+
 function Settings({ workspace: w }: { workspace: Workspace }) {
   const { can } = useAuth()
   const client = useQueryClient()
@@ -224,6 +262,7 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
               <option value="review">I review its answers</option>
             </Select>
           </Row>
+          <SendingFiles own={w.files} disabled={!canWrite || change.isPending} onChange={(files) => change.mutate({ files })} />
           <Row title="Visible to the server" hint="It shows in People, and anyone in the server can write to it.">
             <Switch
               label="Visible to the server"

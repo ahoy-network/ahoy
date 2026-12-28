@@ -10,6 +10,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/database"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/query"
@@ -20,7 +21,7 @@ import (
 )
 
 // Repository stores conversations in the message_streams, messages,
-// message_mentions and message_reads tables.
+// message_mentions, message_files and message_reads tables.
 type Repository struct{ pool *pgxpool.Pool }
 
 var _ message.Repository = (*Repository)(nil)
@@ -28,24 +29,34 @@ var _ message.Repository = (*Repository)(nil)
 // New returns a Repository over pool.
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
-// Mentions come in the same query as their message, so both are from the same
-// moment.
+// Mentions and files come in the same query as their message, so all are from
+// the same moment.
 const tenantMessages = `SELECT m.id, m.tenant_id, m.room_id, m.seq, m.rev, m.thread_root_id,
 	m.author_tenant_id, m.author_user_id, m.author_workspace_id, m.author_tool, m.body, coalesce(m.client_key, ''),
 	m.replies, m.last_reply_at, m.created_at, m.edited_at, m.deleted_at, m.prepared_with, m.reviewed,
 	(SELECT json_agg(json_build_object('user', x.user_id, 'workspace', coalesce(x.workspace_id::text, ''), 'handle', x.handle) ORDER BY x.position)
-		FROM message_mentions x WHERE x.message_id = m.id)
+		FROM message_mentions x WHERE x.message_id = m.id),
+	(SELECT json_agg(json_build_object('id', f.file_id, 'name', f.name, 'size', f.size, 'type', f.type, 'width', f.width, 'height', f.height) ORDER BY f.position)
+		FROM message_files f WHERE f.message_id = m.id)
 	FROM messages m WHERE m.tenant_id = $1`
 
 const messageSelect = tenantMessages + ` AND m.room_id = $2`
 
 func scanMessage(row pgx.CollectableRow) (message.Message, error) {
 	var m message.Message
-	var mentions []byte
+	var mentions, files []byte
 	if err := row.Scan(&m.ID, &m.Tenant, &m.Room, &m.Seq, &m.Rev, &m.Thread,
 		&m.Author.Tenant, &m.Author.User, &m.Author.Workspace, &m.Author.Tool, &m.Body, &m.ClientKey,
-		&m.Replies, &m.LastReplyAt, &m.CreatedAt, &m.EditedAt, &m.DeletedAt, &m.PreparedWith, &m.Reviewed, &mentions); err != nil || mentions == nil {
+		&m.Replies, &m.LastReplyAt, &m.CreatedAt, &m.EditedAt, &m.DeletedAt, &m.PreparedWith, &m.Reviewed, &mentions, &files); err != nil {
 		return m, err
+	}
+	if files != nil {
+		if err := json.Unmarshal(files, &m.Files); err != nil {
+			return m, err
+		}
+	}
+	if mentions == nil {
+		return m, nil
 	}
 	var stored []struct {
 		User      identity.UserID      `json:"user"`
@@ -144,6 +155,18 @@ func (r *Repository) Add(ctx context.Context, m message.Message) error {
 		m.Body, m.ClientKey, m.Replies, m.LastReplyAt, m.CreatedAt, m.EditedAt, m.DeletedAt, m.PreparedWith, m.Reviewed); err != nil {
 		return err
 	}
+	for i, f := range m.Files {
+		_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO message_files
+			(message_id, tenant_id, position, file_id, name, size, type, width, height) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+			m.ID, m.Tenant, i, f.ID, f.Name, f.Size, f.Type, f.Width, f.Height)
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.ConstraintName == "message_files_file_key" {
+			return file.Sent()
+		}
+		if err != nil {
+			return errx.Wrap(err, "insert file of message", errx.TypeInternal)
+		}
+	}
 	return r.addMentions(ctx, m)
 }
 
@@ -158,6 +181,11 @@ func (r *Repository) Update(ctx context.Context, m message.Message) error {
 	}
 	if tag.RowsAffected() == 0 {
 		return errx.NotFound("message not found")
+	}
+	if m.DeletedAt != nil {
+		if err := r.exec(ctx, "delete files of message", `DELETE FROM message_files WHERE tenant_id = $1 AND message_id = $2`, m.Tenant, m.ID); err != nil {
+			return err
+		}
 	}
 	if err := r.exec(ctx, "delete mentions", `DELETE FROM message_mentions WHERE tenant_id = $1 AND message_id = $2`, m.Tenant, m.ID); err != nil {
 		return err
@@ -179,6 +207,11 @@ func (r *Repository) addMentions(ctx context.Context, m message.Message) error {
 // Find implements message.Repository.
 func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, in identity.RoomID, id identity.MessageID) (message.Message, error) {
 	return r.one(ctx, messageSelect+` AND m.id = $3`, tenant, in, id)
+}
+
+// FindByFile implements message.Repository.
+func (r *Repository) FindByFile(ctx context.Context, tenant identity.TenantID, id identity.FileID) (message.Message, error) {
+	return r.one(ctx, tenantMessages+` AND m.id = (SELECT message_id FROM message_files WHERE tenant_id = $1 AND file_id = $2)`, tenant, id)
 }
 
 // FindMany implements message.Repository.

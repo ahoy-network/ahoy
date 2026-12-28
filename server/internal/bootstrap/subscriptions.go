@@ -9,6 +9,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/event"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/live"
@@ -26,7 +27,7 @@ import (
 func subscribe(
 	bus *event.Bus, people person.Commands, trail audit.Commands, rooms room.Commands, inboxes inbox.Commands,
 	sessions agentsession.Commands, keys workspacekey.Commands, contexts contextdoc.Commands, notices live.Commands,
-	workspaces workspace.Queries, pictures picture.Commands, drafts draft.Commands,
+	workspaces workspace.Queries, pictures picture.Commands, drafts draft.Commands, files file.Commands,
 ) {
 	event.SubscribeAll(bus, "audit.record", func(ctx context.Context, e event.Event) error {
 		return trail.Record(ctx, audit.Entry{
@@ -67,6 +68,25 @@ func subscribe(
 	})
 	event.Subscribe(bus, message.EventDeleted, 1, "draft.message_deleted", func(ctx context.Context, e event.Event, p message.Deleted) error {
 		return drafts.Withdraw(ctx, e.Tenant, p.Message)
+	})
+	event.Subscribe(bus, room.EventDeleted, 1, "draft.room_deleted", func(ctx context.Context, e event.Event, p room.Deleted) error {
+		return drafts.ForgetRoom(ctx, e.Tenant, p.Room)
+	})
+
+	event.Subscribe(bus, message.EventPosted, 1, "file.message_posted", func(ctx context.Context, e event.Event, p message.Posted) error {
+		return files.KeepSent(ctx, e.Tenant, p.Message, p.Files)
+	})
+	event.Subscribe(bus, message.EventDeleted, 1, "file.message_deleted", func(ctx context.Context, e event.Event, p message.Deleted) error {
+		return files.DropSent(ctx, e.Tenant, p.Message, p.Files)
+	})
+	event.Subscribe(bus, draft.EventReady, 1, "file.draft_ready", func(ctx context.Context, e event.Event, p draft.Moved) error {
+		return files.KeepWaiting(ctx, e.Tenant, p.Draft, p.Files)
+	})
+	event.Subscribe(bus, draft.EventDropped, 1, "file.draft_dropped", func(ctx context.Context, e event.Event, p draft.Moved) error {
+		return files.DropWaiting(ctx, e.Tenant, p.Draft, p.Files)
+	})
+	event.Subscribe(bus, room.EventDeleted, 1, "file.room_deleted", func(ctx context.Context, e event.Event, p room.Deleted) error {
+		return files.ForgetRoom(ctx, e.Tenant, p.Room)
 	})
 	event.Subscribe(bus, room.EventMemberRemoved, 1, "inbox.room_member_removed", func(ctx context.Context, e event.Event, p room.MemberRemoved) error {
 		if p.Workspace.IsZero() {
