@@ -1,8 +1,10 @@
 import { useAuth } from '@/auth/context'
+import { AgentsCard } from '@/components/AgentsCard'
 import { HandleCard } from '@/components/HandleCard'
 import { MachinesCard } from '@/components/MachinesCard'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Permission } from '@/lib/permissions'
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -14,7 +16,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 export function MePage() {
-  const { me } = useAuth()
+  const { me, can } = useAuth()
   if (!me) return null
 
   return (
@@ -35,6 +37,7 @@ export function MePage() {
         </CardContent>
       </Card>
       <HandleCard />
+      {can(Permission.WorkspaceRead) && <AgentsCard />}
       <MachinesCard />
       <Card>
         <CardHeader>

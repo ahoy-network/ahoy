@@ -30,9 +30,10 @@ const sent = (fetch: ReturnType<typeof mockFetch>['fetch'], method: string) =>
   fetch.mock.calls.filter(([, init]) => init?.method === method).map(([, init]) => JSON.parse(String(init?.body)))
 
 /** One of the caller's agents, as the server keeps it. */
-function serve(me = writer, start = laptop) {
+function serve(me = writer, start = laptop, extra: Parameters<typeof mockFetch>[0] = {}) {
   let stored = start
   const mock = mockFetch({
+    ...extra,
     'GET /api/v1/me': json(me),
     'GET /api/v1/workspaces/w-1': () => json(stored),
     'PATCH /api/v1/workspaces/w-1': () => {
@@ -136,6 +137,27 @@ describe('the settings of an agent of mine', () => {
     expect(await screen.findByRole('combobox', { name: 'Who wakes it' })).toBeDisabled()
     expect(screen.getByRole('switch', { name: 'Paused' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+  })
+
+  it('delete it after asking, and leave for the team', async () => {
+    const { calls } = serve(writer, laptop, {
+      'DELETE /api/v1/workspaces/w-1': () => new Response(null, { status: 204 }),
+      'GET /api/v1/people?limit=200&offset=0': list(),
+    })
+    renderApp('/agents/w-1/settings')
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete agent' }))
+    expect(calls).not.toContain('DELETE /api/v1/workspaces/w-1')
+    const asking = screen.getByRole('group', { name: 'Delete Laptop? This cannot be undone.' })
+    await userEvent.click(within(asking).getByRole('button', { name: 'Delete agent' }))
+    expect(await screen.findByRole('heading', { name: 'Team' })).toBeInTheDocument()
+    expect(calls).toContain('DELETE /api/v1/workspaces/w-1')
+  })
+
+  it('do not offer to delete it without the write permission', async () => {
+    serve(reader)
+    renderApp('/agents/w-1/settings')
+    await screen.findByRole('combobox', { name: 'Who wakes it' })
+    expect(screen.queryByRole('button', { name: 'Delete agent' })).not.toBeInTheDocument()
   })
 
   it('say so when the agent is not mine', async () => {

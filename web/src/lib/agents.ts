@@ -1,6 +1,6 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { fetchEveryone, fetchTeamAgents, type Person, type TeamAgent } from '@/lib/api'
+import { deleteWorkspace, fetchEveryone, fetchTeamAgents, type Person, type TeamAgent } from '@/lib/api'
 
 // Under the keys that changes to workspaces and people already refresh.
 export const teamAgentsKey = ['workspaces', 'team'] as const
@@ -12,6 +12,24 @@ export const everyoneKey = ['people', 'list', 'all'] as const
  */
 export function useTeamAgents(enabled = true) {
   return useQuery({ queryKey: teamAgentsKey, queryFn: fetchTeamAgents, refetchInterval: 30_000, enabled })
+}
+
+/**
+ * Deletes one of the caller's agents. Its direct message with the caller goes
+ * with it, so the conversations are asked for again too.
+ */
+export function useDeleteAgent(id: string, onDeleted?: () => unknown) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => deleteWorkspace(id),
+    onSuccess: async () => {
+      await onDeleted?.()
+      client.removeQueries({ queryKey: ['workspaces', 'detail', id] })
+      client.removeQueries({ queryKey: ['agent-dm', id] })
+      void client.invalidateQueries({ queryKey: ['workspaces'] })
+      void client.invalidateQueries({ queryKey: ['rooms'] })
+    },
+  })
 }
 
 /** Everyone in the team who has signed in. */

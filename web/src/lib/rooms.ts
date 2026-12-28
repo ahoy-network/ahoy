@@ -14,7 +14,8 @@ export const roomKeys = {
 
 export const unreadKey = ['unread'] as const
 
-export const nameOf = (who?: { name: string; handle: string }) => who?.name || who?.handle || 'Unknown'
+export const nameOf = (who?: { name: string; handle: string; deleted?: boolean }) =>
+  (who?.name || who?.handle || 'Unknown') + (who?.deleted ? ' · deleted' : '')
 
 /** Who the caller has in a direct message, without who is only there for an agent of theirs. */
 export function othersIn(dm: Room): RoomMember[] {

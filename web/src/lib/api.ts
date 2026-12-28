@@ -183,6 +183,8 @@ export interface Message {
     handle: string
     name: string
     tool?: string
+    /** An agent whose workspace was deleted. */
+    deleted?: boolean
   }
   /** Empty when deleted. */
   body: string
@@ -440,6 +442,9 @@ export function updateWorkspace(
 ): Promise<Workspace> {
   return request('PATCH', `/api/v1/workspaces/${id}`, input)
 }
+
+/** Deletes one of the caller's workspaces: its keys, session, context and rooms go; what it said stays. */
+export const deleteWorkspace = (id: string): Promise<void> => request('DELETE', `/api/v1/workspaces/${id}`)
 
 /** The caller's agents and the ones visible to the team, with their presence. */
 export const fetchTeamAgents = () => all<TeamAgent>('/api/v1/team/agents')

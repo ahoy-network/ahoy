@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
+import { ConfirmButton } from '@/components/ConfirmButton'
 import { ContextView } from '@/components/context/ContextView'
 import { OwnAgentHeader } from '@/components/conversation/Header'
 import { ConversationView } from '@/components/conversation/ConversationView'
@@ -15,7 +16,7 @@ import { Select } from '@/components/ui/select'
 import { WorkspaceForm } from '@/components/WorkspaceForm'
 import { WorkspaceKeys } from '@/components/WorkspaceKeys'
 import { ApiError, fetchRoom, fetchWorkspace, openDM, updateWorkspace, type Room, type WakePolicy, type Workspace } from '@/lib/api'
-import { useTeamAgents } from '@/lib/agents'
+import { useDeleteAgent, useTeamAgents } from '@/lib/agents'
 import { Permission } from '@/lib/permissions'
 import { roomKeys } from '@/lib/rooms'
 
@@ -148,13 +149,18 @@ const WAKERS: Record<WakePolicy, string> = {
   approval: 'Whoever I approve, message by message',
 }
 
+const DELETE_HINT =
+  'Its keys, session, context and your chat with it go, and it leaves every room. What it said to others stays.'
+
 const visibleToTeam = (w: Workspace) => w.visibility === 'team' || w.visibility === 'public'
 
 function Settings({ workspace: w }: { workspace: Workspace }) {
   const { can } = useAuth()
   const client = useQueryClient()
   const canWrite = can(Permission.WorkspaceWrite)
+  const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
+  const remove = useDeleteAgent(w.id, () => navigate('/team'))
   const change = useMutation({
     mutationFn: (input: Parameters<typeof updateWorkspace>[1]) => updateWorkspace(w.id, input),
     onSuccess: (saved) => {
@@ -211,9 +217,19 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
               onChange={(paused) => change.mutate({ paused })}
             />
           </Row>
+          {canWrite && (
+            <Row title="Delete agent" hint={DELETE_HINT}>
+              <ConfirmButton
+                label="Delete agent"
+                question={`Delete ${name}? This cannot be undone.`}
+                disabled={remove.isPending}
+                onConfirm={() => remove.mutate()}
+              />
+            </Row>
+          )}
         </Rows>
       )}
-      <FormError error={change.error} />
+      <FormError error={change.error ?? remove.error} />
       <section aria-labelledby="keys" className="space-y-3">
         <h3 id="keys" className="text-lg font-semibold">
           Keys

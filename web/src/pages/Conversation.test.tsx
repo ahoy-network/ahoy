@@ -241,6 +241,16 @@ describe('conversation', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
 
+  it('keeps what a deleted agent said, and says it was deleted', async () => {
+    const { talk } = serve()
+    talk.say('done with the project', {
+      author: { kind: 'agent', user_id: 'u-2', workspace_id: 'w-9', handle: 'bob/old', name: 'Old', deleted: true },
+    })
+    renderApp('/rooms/r-1')
+    await box()
+    expect(await shown('done with the project')).toHaveTextContent('Old · deleted')
+  })
+
   it('never turns a message into markup', async () => {
     const { talk } = serve()
     talk.say('<img src=x onerror=alert(1)> javascript:alert(1)')
