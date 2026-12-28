@@ -99,3 +99,17 @@ func (r *Repository) PendingIn(_ context.Context, tenant identity.TenantID, room
 		Page:  query.Page{Limit: page.Limit, Offset: page.Offset, Total: len(found)},
 	}, nil
 }
+
+// PendingBy implements contextdoc.Repository.
+func (r *Repository) PendingBy(_ context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) ([]contextdoc.Placed, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	found := []contextdoc.Placed{}
+	for _, x := range r.proposals {
+		if x.doc.Tenant == tenant && !x.doc.Room.IsZero() && x.Author.Workspace == workspace && x.State == contextdoc.ProposalPending {
+			found = append(found, contextdoc.Placed{Room: x.doc.Room, Proposal: x.Proposal})
+		}
+	}
+	slices.SortStableFunc(found, func(a, b contextdoc.Placed) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	return found, nil
+}

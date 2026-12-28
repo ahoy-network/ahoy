@@ -81,6 +81,12 @@ func TestDMWithAnAgent(t *testing.T) {
 	if _, err := w.svc.Get(ctx, w.tenant, member, theirs.ID); err != nil {
 		t.Fatalf("the agent's owner reads what is said to it: %v", err)
 	}
+
+	// Deleted, it is still a member until its rooms hear of it: no new DM.
+	w.ok(w.workspaces.Delete(ctx, w.tenant, member, bot))
+	if _, err := w.svc.OpenDM(ctx, w.tenant, w.users["admin"], room.OpenDM{Workspace: bot}); code(err) != "NOT_FOUND" {
+		t.Fatalf("a deleted agent met in a room: %v", err)
+	}
 }
 
 func TestDMWithAnAgentVisibleToTheTeam(t *testing.T) {
@@ -252,5 +258,51 @@ func TestAccess(t *testing.T) {
 		if code(err) != tc.want || a.Can(room.ActionPost) != tc.post {
 			t.Errorf("%s: %+v %v", what, a, err)
 		}
+	}
+}
+
+func TestADeletedAgentLeavesEveryRoomAndItsOwnDM(t *testing.T) {
+	w := newWorld(t, platformoss.UnlimitedPlans{}, everyone...)
+	bot, member, owner := w.agent("member"), w.users["member"], w.users["owner"]
+	mine, err := w.svc.OpenDM(ctx, w.tenant, member, room.OpenDM{Workspace: bot})
+	w.ok(err)
+	r := w.room(room.VisibilityPrivate)
+	_, err = w.svc.AddAgent(ctx, w.tenant, member, r.ID, room.AddAgent{Workspace: bot})
+	w.ok(err)
+	theirs, err := w.svc.OpenDM(ctx, w.tenant, owner, room.OpenDM{Workspace: bot})
+	w.ok(err)
+	before := len(w.types())
+	w.ok(w.svc.ForgetAgent(ctx, w.tenant, owner, bot))
+	if len(w.types()) != before {
+		t.Fatalf("someone else's agent: %v", w.types()[before:])
+	}
+	for range 2 { // the event may be delivered again
+		w.ok(w.svc.ForgetAgent(ctx, w.tenant, member, bot))
+	}
+	if _, err := w.svc.Get(ctx, w.tenant, member, mine.ID); code(err) != "NOT_FOUND" {
+		t.Fatalf("the DM with its owner alone: %v", err)
+	}
+	for _, id := range []identity.RoomID{r.ID, theirs.ID} {
+		v, err := w.svc.Get(ctx, w.tenant, owner, id)
+		w.ok(err)
+		if v.Agents != 0 {
+			t.Fatalf("still in %s: %+v", id, v)
+		}
+	}
+	got := w.types()[before:]
+	slices.Sort(got)
+	if !slices.Equal(got, []string{room.EventDeleted, room.EventMemberRemoved, room.EventMemberRemoved}) {
+		t.Fatalf("events: %v", got)
+	}
+	named, err := w.svc.Names(ctx, w.tenant, []room.Participant{{User: member, Workspace: bot}, {User: member}})
+	w.ok(err)
+	if agent := named[room.Participant{User: member, Workspace: bot}]; agent.Handle == "" || agent.Deleted {
+		t.Fatalf("named while its workspace stays: %+v", agent)
+	}
+	w.ok(w.workspaces.Delete(ctx, w.tenant, member, bot))
+	named, err = w.svc.Names(ctx, w.tenant, []room.Participant{{User: member, Workspace: bot}})
+	w.ok(err)
+	if agent := named[room.Participant{User: member, Workspace: bot}]; agent.Name != "Bot" || !agent.Deleted {
+		t.Fatalf("what it said keeps its name: %+v", agent)
 	}
 }

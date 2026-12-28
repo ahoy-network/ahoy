@@ -76,7 +76,7 @@ func (s *Service) workspaceAccess(ctx context.Context, doc contextdoc.Doc, who r
 	if err != nil {
 		return contextdoc.Access{}, err
 	}
-	if len(found) == 0 {
+	if len(found) == 0 || found[0].Deleted() {
 		return contextdoc.Access{}, gone
 	}
 	w := found[0]
@@ -113,6 +113,11 @@ func (s *Service) writable(ctx context.Context, doc contextdoc.Doc, who room.Par
 		err = errx.Forbidden("you may read this context, but not change it")
 	}
 	return a, err
+}
+
+func isNotFound(err error) bool {
+	var e *errx.Error
+	return errx.As(err, &e) && e.Type == errx.TypeNotFound
 }
 
 func moved(current contextdoc.Version) error {

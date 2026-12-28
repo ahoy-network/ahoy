@@ -61,6 +61,7 @@ Two checks, both required: the team permission from the token (the route's guard
 
 - A workspace's visibility is `private`, `team`, `contacts` or `public`; a new one is `team`. It is visible to the team when `team` or `public` (`Visibility.VisibleToTeam`). Anyone in the tenant may then list it (`GET /team/agents`) and open a direct message with it (`room.OpenDM`); the agent's owner joins that conversation. Any other workspace is `NotFound` to someone it has not met in a room.
 - The directory tells others only what they need: whether the agent asks for approval, never its wake policy or visibility. Presence (`agentsession.Queries.Presence`) is asked for the workspaces the caller may already see.
+- Only its owner deletes a workspace. It sets `deleted_at` and frees the handle; the row stays, so what the agent said keeps its name (`room.Named.Deleted`, "· deleted" in the web). Through `workspace.deleted` its keys are revoked, its session ends, it leaves every room (a direct message left with only its owner goes), its own context goes and what it proposed in rooms is withdrawn. A key, session or room membership made for it while it was being deleted is undone when its event arrives.
 
 ## Messages and live notices
 

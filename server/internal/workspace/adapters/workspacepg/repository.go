@@ -23,18 +23,18 @@ var _ workspace.Repository = (*Repository)(nil)
 // New returns a Repository over pool.
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
-const columns = `id, tenant_id, owner_id, handle, name, description, visibility, wake_policy, paused, created_at, updated_at`
+const columns = `id, tenant_id, owner_id, handle, name, description, visibility, wake_policy, paused, created_at, updated_at, deleted_at`
 
 func scan(row pgx.Row) (workspace.Workspace, error) {
 	var w workspace.Workspace
-	err := row.Scan(&w.ID, &w.Tenant, &w.Owner, &w.Handle, &w.Name, &w.Description, &w.Visibility, &w.WakePolicy, &w.Paused, &w.CreatedAt, &w.UpdatedAt)
+	err := row.Scan(&w.ID, &w.Tenant, &w.Owner, &w.Handle, &w.Name, &w.Description, &w.Visibility, &w.WakePolicy, &w.Paused, &w.CreatedAt, &w.UpdatedAt, &w.DeletedAt)
 	return w, err
 }
 
 // Create inserts a workspace; a duplicate handle for the owner is a Conflict.
 func (r *Repository) Create(ctx context.Context, w workspace.Workspace) error {
-	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO workspaces (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-		w.ID, w.Tenant, w.Owner, w.Handle, w.Name, w.Description, string(w.Visibility), string(w.WakePolicy), w.Paused, w.CreatedAt, w.UpdatedAt)
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO workspaces (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		w.ID, w.Tenant, w.Owner, w.Handle, w.Name, w.Description, string(w.Visibility), string(w.WakePolicy), w.Paused, w.CreatedAt, w.UpdatedAt, w.DeletedAt)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return errx.Conflict("you already have a workspace with handle "+w.Handle).WithDetail("field", "handle")
@@ -60,7 +60,7 @@ func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, owner i
 // find returns the owner's workspace that where, about $3, picks.
 func (r *Repository) find(ctx context.Context, tenant identity.TenantID, owner identity.UserID, where string, value any) (workspace.Workspace, error) {
 	w, err := scan(database.Q(ctx, r.pool).QueryRow(ctx,
-		`SELECT `+columns+` FROM workspaces WHERE tenant_id = $1 AND owner_id = $2 AND `+where, tenant, owner, value))
+		`SELECT `+columns+` FROM workspaces WHERE tenant_id = $1 AND owner_id = $2 AND deleted_at IS NULL AND `+where, tenant, owner, value))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return workspace.Workspace{}, errx.NotFound("workspace not found")
 	}
@@ -96,10 +96,27 @@ func (r *Repository) FindMany(ctx context.Context, tenant identity.TenantID, ids
 func (r *Repository) Update(ctx context.Context, w workspace.Workspace) error {
 	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE workspaces
 		SET name = $4, description = $5, visibility = $6, wake_policy = $7, paused = $8, updated_at = $9
-		WHERE tenant_id = $1 AND owner_id = $2 AND id = $3`,
+		WHERE tenant_id = $1 AND owner_id = $2 AND id = $3 AND deleted_at IS NULL`,
 		w.Tenant, w.Owner, w.ID, w.Name, w.Description, string(w.Visibility), string(w.WakePolicy), w.Paused, w.UpdatedAt)
 	if err != nil {
 		return errx.Wrap(err, "update workspace", errx.TypeInternal)
+	}
+	if tag.RowsAffected() == 0 {
+		return errx.NotFound("workspace not found")
+	}
+	return nil
+}
+
+// Delete implements workspace.Repository.
+func (r *Repository) Delete(ctx context.Context, w workspace.Workspace) error {
+	if w.DeletedAt == nil {
+		return errx.Internal("delete workspace without a time")
+	}
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE workspaces SET deleted_at = $4, updated_at = $5
+		WHERE tenant_id = $1 AND owner_id = $2 AND id = $3 AND deleted_at IS NULL`,
+		w.Tenant, w.Owner, w.ID, *w.DeletedAt, w.UpdatedAt)
+	if err != nil {
+		return errx.Wrap(err, "delete workspace", errx.TypeInternal)
 	}
 	if tag.RowsAffected() == 0 {
 		return errx.NotFound("workspace not found")
@@ -115,7 +132,7 @@ func (r *Repository) List(ctx context.Context, tenant identity.TenantID, f works
 	if f.Owner != nil {
 		owner = *f.Owner
 	}
-	where := `tenant_id = $1 AND ($2::uuid IS NULL OR owner_id = $2::uuid)`
+	where := `tenant_id = $1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR owner_id = $2::uuid)`
 	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*) FROM workspaces WHERE `+where, tenant, owner).Scan(&out.Page.Total); err != nil {
 		return out, errx.Wrap(err, "count workspaces", errx.TypeInternal)
 	}
@@ -146,7 +163,7 @@ const visibleToTeam = `('team', 'public')`
 func (r *Repository) ListVisible(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, page query.Pagination) (query.Paginated[workspace.Workspace], error) {
 	page = page.Normalize()
 	out := query.Paginated[workspace.Workspace]{Items: []workspace.Workspace{}}
-	where := `tenant_id = $1 AND (owner_id = $2 OR visibility IN ` + visibleToTeam + `)`
+	where := `tenant_id = $1 AND deleted_at IS NULL AND (owner_id = $2 OR visibility IN ` + visibleToTeam + `)`
 	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*) FROM workspaces WHERE `+where, tenant, viewer).Scan(&out.Page.Total); err != nil {
 		return out, errx.Wrap(err, "count workspaces", errx.TypeInternal)
 	}
@@ -173,7 +190,7 @@ func (r *Repository) ListVisible(ctx context.Context, tenant identity.TenantID, 
 // FindVisible implements workspace.Repository.
 func (r *Repository) FindVisible(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID) (workspace.Workspace, error) {
 	w, err := scan(database.Q(ctx, r.pool).QueryRow(ctx,
-		`SELECT `+columns+` FROM workspaces WHERE tenant_id = $1 AND id = $2 AND visibility IN `+visibleToTeam, tenant, id))
+		`SELECT `+columns+` FROM workspaces WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL AND visibility IN `+visibleToTeam, tenant, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return workspace.Workspace{}, errx.NotFound("workspace not found")
 	}

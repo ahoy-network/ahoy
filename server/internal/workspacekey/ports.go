@@ -15,6 +15,9 @@ type Commands interface {
 	Create(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, input Create) (Issued, error)
 	// Revoke stops the key from opening anything. Repeating it changes nothing.
 	Revoke(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, id identity.WorkspaceKeyID) (Key, error)
+	// RevokeWorkspace stops every key of a workspace that was deleted.
+	// Repeating it changes nothing.
+	RevokeWorkspace(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) error
 	// Authenticate returns who a secret speaks for. Unauthorized for one that is
 	// malformed, unknown or revoked, whichever it is.
 	Authenticate(ctx context.Context, secret string) (Access, error)

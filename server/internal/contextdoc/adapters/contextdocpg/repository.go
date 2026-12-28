@@ -50,7 +50,7 @@ func (r *Repository) Lock(ctx context.Context, doc contextdoc.Doc, section conte
 	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO context_sections (tenant_id, room_id, workspace_id, section)
 		SELECT $1::uuid, $2::uuid, $3::uuid, $4::text
 		WHERE EXISTS (SELECT 1 FROM rooms WHERE tenant_id = $1 AND id = $2)
-			OR EXISTS (SELECT 1 FROM workspaces WHERE tenant_id = $1 AND id = $3)
+			OR EXISTS (SELECT 1 FROM workspaces WHERE tenant_id = $1 AND id = $3 AND deleted_at IS NULL)
 		ON CONFLICT DO NOTHING`, doc.Tenant, doc.Room, doc.Workspace, string(section))
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23503" { // deleted meanwhile
@@ -123,4 +123,11 @@ func (r *Repository) List(ctx context.Context, doc contextdoc.Doc, section conte
 	out.Items, err = r.all(ctx, "list context versions", doc, `''`, ` AND s.section = $4 ORDER BY v.version DESC LIMIT $5 OFFSET $6`,
 		string(section), page.Limit, page.Offset)
 	return out, err
+}
+
+// Delete implements contextdoc.Repository. Versions and proposals go with
+// their sections.
+func (r *Repository) Delete(ctx context.Context, doc contextdoc.Doc) error {
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `DELETE FROM context_sections s WHERE`+ofDoc, doc.Tenant, doc.Room, doc.Workspace)
+	return errx.Wrap(err, "delete context", errx.TypeInternal)
 }

@@ -105,6 +105,9 @@ func (s *Service) receive(ctx context.Context, tenant identity.TenantID, id iden
 			return err
 		}
 		for _, w := range agents {
+			if w.Deleted() {
+				continue
+			}
 			state, hold := inbox.Decide(w, r, m.Author.Participant)
 			item := inbox.Item{
 				ID: identity.NewInboxItemID(), Tenant: tenant, Owner: w.Owner, Workspace: w.ID, Room: r.ID, Message: m.ID,
@@ -142,7 +145,9 @@ func (s *Service) reopen(ctx context.Context, m message.Message, r room.Room, au
 	}
 	agents := map[identity.WorkspaceID]workspace.Workspace{}
 	for _, w := range found {
-		agents[w.ID] = w
+		if !w.Deleted() {
+			agents[w.ID] = w
+		}
 	}
 	for _, i := range items {
 		w, known := agents[i.Workspace]
@@ -280,7 +285,7 @@ func (s *Service) decide(ctx context.Context, tenant identity.TenantID, user ide
 		if err != nil {
 			return err
 		}
-		if len(in) == 0 || !inRoom || !said || m.DeletedAt != nil || len(agents) == 0 {
+		if len(in) == 0 || !inRoom || !said || m.DeletedAt != nil || len(agents) == 0 || agents[0].Deleted() {
 			return notFound()
 		}
 		next, changed, err := item.Apply(decision, m, agents[0], r, s.now())
@@ -408,7 +413,7 @@ func (s *Service) Waking(ctx context.Context, tenant identity.TenantID, owner id
 		return none, err
 	}
 	agents, err := s.workspaces.GetMany(ctx, tenant, []identity.WorkspaceID{workspace})
-	if err != nil || len(agents) == 0 {
+	if err != nil || len(agents) == 0 || agents[0].Deleted() {
 		return none, err
 	}
 	ids := make([]identity.RoomID, len(joined))

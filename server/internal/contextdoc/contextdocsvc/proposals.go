@@ -215,3 +215,64 @@ func (s *Service) proposalViews(ctx context.Context, tenant identity.TenantID, p
 	}
 	return out, nil
 }
+
+// ForgetWorkspace takes away the context of a deleted workspace and withdraws
+// what its agent left waiting in rooms.
+func (s *Service) ForgetWorkspace(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) error {
+	waiting, err := s.repo.PendingBy(ctx, tenant, workspace)
+	if err != nil {
+		return err
+	}
+	ids := make([]identity.RoomID, 0, len(waiting))
+	for _, x := range waiting {
+		ids = append(ids, x.Room)
+	}
+	rooms, err := s.rooms.GetMany(ctx, tenant, ids)
+	if err != nil {
+		return err
+	}
+	label := map[identity.RoomID]string{}
+	for _, r := range rooms {
+		label[r.ID] = r.Label()
+	}
+	for _, x := range waiting {
+		if err := s.withdraw(ctx, contextdoc.OfRoom(tenant, x.Room), x.Proposal, label[x.Room]); err != nil {
+			return err
+		}
+	}
+	doc := contextdoc.OfWorkspace(tenant, workspace)
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		for _, section := range doc.Sections() {
+			if _, err := s.repo.Lock(ctx, doc, section); err != nil && !isNotFound(err) {
+				return err
+			}
+		}
+		return s.repo.Delete(ctx, doc)
+	})
+}
+
+// withdraw closes a proposal whose agent is gone, unless it was decided.
+func (s *Service) withdraw(ctx context.Context, doc contextdoc.Doc, p contextdoc.Proposal, label string) error {
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		if _, err := s.repo.Lock(ctx, doc, p.Section); isNotFound(err) {
+			return nil // the room is gone, and its proposals with it
+		} else if err != nil {
+			return err
+		}
+		p, err := s.repo.FindProposal(ctx, doc, p.ID)
+		if isNotFound(err) || err == nil && p.State != contextdoc.ProposalPending {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		p, _, err = p.Decide(contextdoc.ProposalWithdrawn, identity.UserID{}, s.now())
+		if err != nil {
+			return err
+		}
+		if err := s.repo.UpdateProposal(ctx, doc, p); err != nil {
+			return err
+		}
+		return s.events.Publish(ctx, contextdoc.NewProposalDecided(doc, p, contextdoc.Access{Label: label, Tenant: p.Author.Tenant}))
+	})
+}

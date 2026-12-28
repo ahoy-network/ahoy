@@ -35,7 +35,7 @@ func (r *Repository) Create(_ context.Context, w workspace.Workspace) error {
 		return r.Err
 	}
 	for _, x := range r.rows {
-		if x.Tenant == w.Tenant && x.Owner == w.Owner && x.Handle == w.Handle {
+		if x.Tenant == w.Tenant && x.Owner == w.Owner && x.Handle == w.Handle && !x.Deleted() {
 			return errx.Conflict("you already have a workspace with handle "+w.Handle).WithDetail("field", "handle")
 		}
 	}
@@ -51,7 +51,7 @@ func (r *Repository) Find(_ context.Context, tenant identity.TenantID, owner ide
 		return workspace.Workspace{}, r.Err
 	}
 	for _, x := range r.rows {
-		if x.Tenant == tenant && x.Owner == owner && x.ID == id {
+		if x.Tenant == tenant && x.Owner == owner && x.ID == id && !x.Deleted() {
 			return x, nil
 		}
 	}
@@ -66,7 +66,7 @@ func (r *Repository) FindByHandle(_ context.Context, tenant identity.TenantID, o
 		return workspace.Workspace{}, r.Err
 	}
 	for _, x := range r.rows {
-		if x.Tenant == tenant && x.Owner == owner && x.Handle == handle {
+		if x.Tenant == tenant && x.Owner == owner && x.Handle == handle && !x.Deleted() {
 			return x, nil
 		}
 	}
@@ -102,9 +102,29 @@ func (r *Repository) Update(_ context.Context, w workspace.Workspace) error {
 		return r.Err
 	}
 	for i, x := range r.rows {
-		if x.Tenant == w.Tenant && x.Owner == w.Owner && x.ID == w.ID {
-			w.Handle, w.CreatedAt = x.Handle, x.CreatedAt
+		if x.Tenant == w.Tenant && x.Owner == w.Owner && x.ID == w.ID && !x.Deleted() {
+			w.Handle, w.CreatedAt, w.DeletedAt = x.Handle, x.CreatedAt, nil
 			r.rows[i] = w
+			return nil
+		}
+	}
+	return errx.NotFound("workspace not found")
+}
+
+// Delete implements workspace.Repository.
+func (r *Repository) Delete(_ context.Context, w workspace.Workspace) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Err != nil {
+		return r.Err
+	}
+	if w.DeletedAt == nil {
+		return errx.Internal("delete workspace without a time")
+	}
+	for i, x := range r.rows {
+		if x.Tenant == w.Tenant && x.Owner == w.Owner && x.ID == w.ID && !x.Deleted() {
+			at := *w.DeletedAt
+			r.rows[i].DeletedAt, r.rows[i].UpdatedAt = &at, w.UpdatedAt
 			return nil
 		}
 	}
@@ -122,7 +142,7 @@ func (r *Repository) List(_ context.Context, tenant identity.TenantID, f workspa
 	page = page.Normalize()
 	var match []workspace.Workspace
 	for _, x := range r.rows {
-		if x.Tenant == tenant && (f.Owner == nil || x.Owner == *f.Owner) {
+		if x.Tenant == tenant && !x.Deleted() && (f.Owner == nil || x.Owner == *f.Owner) {
 			match = append(match, x)
 		}
 	}
@@ -151,7 +171,7 @@ func (r *Repository) ListVisible(_ context.Context, tenant identity.TenantID, vi
 	page = page.Normalize()
 	var match []workspace.Workspace
 	for _, x := range r.rows {
-		if x.Tenant == tenant && (x.Owner == viewer || x.Visibility.VisibleToTeam()) {
+		if x.Tenant == tenant && !x.Deleted() && (x.Owner == viewer || x.Visibility.VisibleToTeam()) {
 			match = append(match, x)
 		}
 	}
@@ -177,7 +197,7 @@ func (r *Repository) FindVisible(_ context.Context, tenant identity.TenantID, id
 		return workspace.Workspace{}, r.Err
 	}
 	for _, x := range r.rows {
-		if x.Tenant == tenant && x.ID == id && x.Visibility.VisibleToTeam() {
+		if x.Tenant == tenant && x.ID == id && !x.Deleted() && x.Visibility.VisibleToTeam() {
 			return x, nil
 		}
 	}

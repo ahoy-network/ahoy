@@ -234,6 +234,63 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) workspace.Re
 		}
 	})
 
+	t.Run("a deleted one is only found by id among many, and frees its handle", func(t *testing.T) {
+		r := newRepo(t)
+		w := sample(tenantA, alice, "main", t0)
+		w.Visibility = workspace.VisibilityTeam
+		if err := r.Create(ctx, w); err != nil {
+			t.Fatal(err)
+		}
+		for _, stranger := range []workspace.Workspace{{ID: w.ID, Tenant: tenantA, Owner: bob}, {ID: w.ID, Tenant: tenantB, Owner: alice}} {
+			at := t0
+			stranger.DeletedAt = &at
+			if err := r.Delete(ctx, stranger); code(err) != errx.TypeNotFound {
+				t.Fatalf("another owner or tenant: want NotFound, got %v", err)
+			}
+		}
+		at := t0.Add(time.Hour)
+		gone := w
+		gone.DeletedAt, gone.UpdatedAt = &at, at
+		if err := r.Delete(ctx, gone); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Delete(ctx, gone); code(err) != errx.TypeNotFound {
+			t.Fatalf("again: want NotFound, got %v", err)
+		}
+		if _, err := r.Find(ctx, tenantA, alice, w.ID); code(err) != errx.TypeNotFound {
+			t.Fatalf("find: want NotFound, got %v", err)
+		}
+		if _, err := r.Lock(ctx, tenantA, alice, w.ID); code(err) != errx.TypeNotFound {
+			t.Fatalf("lock: want NotFound, got %v", err)
+		}
+		if _, err := r.FindByHandle(ctx, tenantA, alice, "main"); code(err) != errx.TypeNotFound {
+			t.Fatalf("find by handle: want NotFound, got %v", err)
+		}
+		if _, err := r.FindVisible(ctx, tenantA, w.ID); code(err) != errx.TypeNotFound {
+			t.Fatalf("find visible: want NotFound, got %v", err)
+		}
+		if err := r.Update(ctx, w); code(err) != errx.TypeNotFound {
+			t.Fatalf("update: want NotFound, got %v", err)
+		}
+		if page, err := r.List(ctx, tenantA, workspace.Filter{Owner: &alice}, query.Pagination{}); err != nil || page.Page.Total != 0 {
+			t.Fatalf("list: %+v %v", page, err)
+		}
+		if page, err := r.ListVisible(ctx, tenantA, bob, query.Pagination{}); err != nil || page.Page.Total != 0 {
+			t.Fatalf("list visible: %+v %v", page, err)
+		}
+		many, err := r.FindMany(ctx, tenantA, []identity.WorkspaceID{w.ID})
+		if err != nil || len(many) != 1 || !many[0].Deleted() || !many[0].DeletedAt.Equal(at) || many[0].Name != w.Name {
+			t.Fatalf("find many: %+v %v", many, err)
+		}
+		again := sample(tenantA, alice, "main", t0.Add(2*time.Hour))
+		if err := r.Create(ctx, again); err != nil {
+			t.Fatalf("the handle is free again: %v", err)
+		}
+		if got, err := r.FindByHandle(ctx, tenantA, alice, "main"); err != nil || got.ID != again.ID {
+			t.Fatalf("the new one has the handle: %+v %v", got, err)
+		}
+	})
+
 	t.Run("empty list is an empty slice", func(t *testing.T) {
 		r := newRepo(t)
 		page, err := r.List(ctx, tenantA, workspace.Filter{Owner: &alice}, query.Pagination{})

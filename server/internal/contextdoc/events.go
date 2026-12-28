@@ -73,18 +73,21 @@ type ProposalDecided struct {
 	Version   int64                      `json:"version"`
 }
 
-// NewProposalDecided is published when a person approves or rejects p. a is
-// what that person may do.
+// NewProposalDecided is published when a person approves or rejects p, a is
+// what that person may do, or when p is withdrawn with its deleted agent.
 func NewProposalDecided(doc Doc, p Proposal, a Access) event.Event {
-	verb := "Rejected"
-	if p.State == ProposalApproved {
+	verb, by := "Rejected", event.Actor{Tenant: a.Tenant, User: p.DecidedBy}
+	switch p.State {
+	case ProposalApproved:
 		verb = "Approved"
+	case ProposalWithdrawn:
+		verb, by = "Withdrew", event.Actor{Tenant: p.Author.Tenant, User: p.Author.User, Workspace: p.Author.Workspace}
 	}
 	at := p.CreatedAt
 	if p.DecidedAt != nil {
 		at = *p.DecidedAt
 	}
-	return event.New(EventProposalDecided, 1, doc.Tenant, event.Actor{Tenant: a.Tenant, User: p.DecidedBy},
+	return event.New(EventProposalDecided, 1, doc.Tenant, by,
 		event.Subject{Kind: "room", ID: doc.Room.String()},
 		fmt.Sprintf("%s an agent's change to the %s section of %s", verb, p.Section, a.Label), at, ProposalDecided{
 			Room: doc.Room, Proposal: p.ID, Workspace: p.Author.Workspace, Section: p.Section, State: p.State, Version: p.Version,

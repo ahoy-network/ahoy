@@ -240,4 +240,22 @@ func proposals(t *testing.T, newRepo func(t *testing.T) (contextdoc.Repository, 
 	same(t, "of one room", pendingIn(tenant, []identity.RoomID{neighbour.Room}, query.Pagination{}, 1), []contextdoc.Placed{in(neighbour, there)})
 	same(t, "of no room", pendingIn(tenant, nil, query.Pagination{}, 0), []contextdoc.Placed{})
 	same(t, "of another tenant", pendingIn(stranger.Tenant, both, query.Pagination{}, 0), []contextdoc.Placed{})
+
+	by, err := repo.PendingBy(ctx, tenant, laptop)
+	ok(t, err)
+	for i := range by {
+		by[i].Proposal = inUTC(by[i].Proposal)[0]
+	}
+	same(t, "of an agent, oldest first", by, []contextdoc.Placed{in(doc, aside), in(neighbour, there), in(doc, next)})
+	by, err = repo.PendingBy(ctx, stranger.Tenant, laptop)
+	ok(t, err)
+	same(t, "of an agent in another tenant", by, []contextdoc.Placed{})
+
+	ok(t, repo.Delete(ctx, doc))
+	same(t, "deleted", pendingIn(tenant, both, query.Pagination{}, 1), []contextdoc.Placed{in(neighbour, there)})
+	_, err = repo.FindProposal(ctx, doc, early.ID)
+	is(t, err, errx.TypeNotFound)
+	found, err = repo.FindProposal(ctx, neighbour, there.ID)
+	ok(t, err)
+	same(t, "the neighbour keeps its own", inUTC(found), inUTC(there))
 }

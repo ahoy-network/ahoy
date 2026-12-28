@@ -237,3 +237,28 @@ func TestWhatWaitsForAPersonInEveryRoom(t *testing.T) {
 		t.Errorf("after deciding: %v", got)
 	}
 }
+
+func TestADeletedAgentTakesItsContextAndWithdrawsWhatItProposed(t *testing.T) {
+	w := guarded(t)
+	w.save(w.laptop, "ann", public, 0, "about me")
+	p := w.propose(goal, 0, "mine")
+	w.ok(w.agents.Delete(ctx, w.tenant, w.who["ann"].User, w.who["laptop"].Workspace))
+	before := len(w.events.Types())
+	for range 2 { // the event may be delivered again
+		w.ok(w.svc.ForgetWorkspace(ctx, w.tenant, w.who["laptop"].Workspace))
+	}
+	if got := w.waiting(contextdoc.ProposalFilter{}); len(got) != 0 {
+		t.Fatalf("still waiting: %+v", got)
+	}
+	if _, err := w.svc.Approve(ctx, w.room, w.who["ann"], p.ID, contextdoc.Approve{}); code(err) != conflict {
+		t.Fatalf("approving what was withdrawn: %v", err)
+	}
+	if _, err := w.svc.Get(ctx, w.laptop, w.who["ann"]); code(err) != notFound {
+		t.Fatalf("the agent's own context: %v", err)
+	}
+	got := w.events.Events()[before:]
+	if len(got) != 1 || got[0].Type != contextdoc.EventProposalDecided || got[0].Actor.Workspace != w.who["laptop"].Workspace ||
+		!strings.Contains(got[0].Summary, "Withdrew") || !strings.Contains(string(got[0].Payload), `"withdrawn"`) {
+		t.Fatalf("events: %+v", got)
+	}
+}

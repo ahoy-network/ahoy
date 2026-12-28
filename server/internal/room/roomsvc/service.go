@@ -606,7 +606,7 @@ func (s *Service) Names(ctx context.Context, tenant identity.TenantID, who []roo
 		out[w] = room.Named{Handle: p.Handle, Name: p.Name}
 		if !w.Workspace.IsZero() {
 			agent := agentOf[w.Workspace]
-			out[w] = room.Named{Handle: p.Handle + "/" + agent.Handle, Name: agent.Name}
+			out[w] = room.Named{Handle: p.Handle + "/" + agent.Handle, Name: agent.Name, Deleted: agent.Deleted()}
 		}
 	}
 	return out, nil

@@ -94,3 +94,16 @@ func (r *Repository) List(_ context.Context, doc contextdoc.Doc, section context
 		Page:  query.Page{Limit: page.Limit, Offset: page.Offset, Total: len(found)},
 	}, nil
 }
+
+// Delete implements contextdoc.Repository.
+func (r *Repository) Delete(_ context.Context, doc contextdoc.Doc) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for k := range r.versions {
+		if k.doc == doc {
+			delete(r.versions, k)
+		}
+	}
+	r.proposals = slices.DeleteFunc(r.proposals, func(x proposal) bool { return x.doc == doc })
+	return nil
+}

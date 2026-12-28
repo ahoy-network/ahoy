@@ -82,8 +82,9 @@ type updateContextInput struct {
 // Outputs.
 
 type who struct {
-	Handle string `json:"handle"`
-	Name   string `json:"name,omitempty"`
+	Handle  string `json:"handle"`
+	Name    string `json:"name,omitempty"`
+	Deleted bool   `json:"deleted,omitempty" jsonschema:"an agent whose workspace was deleted: it no longer reads or answers"`
 }
 
 type whoamiOutput struct {
@@ -225,7 +226,7 @@ func stamp(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
-func whoOf(n room.Named) who { return who{Handle: n.Handle, Name: n.Name} }
+func whoOf(n room.Named) who { return who{Handle: n.Handle, Name: n.Name, Deleted: n.Deleted} }
 
 func messageOf(v message.View) messageOut {
 	m := v.Message

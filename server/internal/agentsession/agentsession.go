@@ -116,4 +116,5 @@ const (
 	ReasonReplaced Reason = "replaced" // another one took the workspace
 	ReasonMoved    Reason = "moved"    // it went to another workspace
 	ReasonRevoked  Reason = "revoked"  // its credential no longer works
+	ReasonDeleted  Reason = "deleted"  // its workspace was deleted
 )

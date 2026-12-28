@@ -209,3 +209,23 @@ func TestUseIsWrittenDownAtMostOnceAMinute(t *testing.T) {
 		t.Fatalf("after a minute the use is written, got %v", got)
 	}
 }
+
+func TestRevokeWorkspaceStopsEveryKeyOnce(t *testing.T) {
+	f := newFixture(t)
+	first, _ := f.svc.Create(ctx, f.tenant, alice, f.ws.ID, workspacekey.Create{Name: "laptop"})
+	second, _ := f.svc.Create(ctx, f.tenant, alice, f.ws.ID, workspacekey.Create{Name: "desk"})
+	if _, err := f.svc.Revoke(ctx, f.tenant, alice, f.ws.ID, first.Key.ID); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the event may be delivered again
+		if err := f.svc.RevokeWorkspace(ctx, f.tenant, alice, f.ws.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.svc.Authenticate(ctx, second.Secret); code(err) != errx.TypeAuthorization {
+		t.Fatalf("want Unauthorized, got %v", err)
+	}
+	if got := f.events.Types(); len(got) != 4 || got[3] != workspacekey.EventRevoked {
+		t.Fatalf("want two created and two revoked, got %v", got)
+	}
+}

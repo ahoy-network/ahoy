@@ -253,6 +253,24 @@ func TestARevokedCredentialTakesItsSessionsOutAndNoOthers(t *testing.T) {
 	}
 }
 
+func TestADeletedWorkspaceLosesItsSessionAndNoOther(t *testing.T) {
+	f := newFixture(t)
+	gone, stays := f.chat(), agentsession.Ref{ID: identity.NewAgentSessionID(), Credential: agentsession.Credential{Machine: identity.NewMachineID()}}
+	f.attach(gone, f.backend)
+	f.attach(stays, f.laptop)
+	for range 2 { // the event may be delivered again
+		if err := f.svc.EndWorkspace(ctx, f.tenant, f.ann, f.backend); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !f.at(gone).IsZero() || f.at(stays) != f.laptop {
+		t.Fatalf("deleted in %s, the other in %s", f.at(gone), f.at(stays))
+	}
+	if got := f.said(); len(got) != 3 || got[2] != "agentsession.detached:deleted" {
+		t.Fatalf("events %v", got)
+	}
+}
+
 func TestPresenceOfSomeWorkspacesWhoeverOwnsThem(t *testing.T) {
 	f := newFixture(t)
 	f.attach(f.chat(), f.backend)

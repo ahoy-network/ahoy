@@ -11,6 +11,9 @@ import (
 type Commands interface {
 	Create(ctx context.Context, tenant identity.TenantID, owner identity.UserID, input Create) (Workspace, error)
 	Update(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID, input Update) (Workspace, error)
+	// Delete takes the workspace away for good and frees its handle. What it
+	// said stays, under its name. Deleting it again is NotFound.
+	Delete(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) error
 }
 
 // Queries are the read operations offered to handlers and other modules.
@@ -22,8 +25,9 @@ type Queries interface {
 	GetByHandle(ctx context.Context, tenant identity.TenantID, owner identity.UserID, handle string) (Workspace, error)
 	List(ctx context.Context, tenant identity.TenantID, owner identity.UserID, page query.Pagination) (query.Paginated[Workspace], error)
 	// GetMany returns the known ones among ids, whoever owns them, in no
-	// particular order. It is for other domains to name the agents they
-	// already show; the caller answers for who may see the result.
+	// particular order, deleted ones too. It is for other domains to name the
+	// agents they already show; the caller answers for who may see the result
+	// and skips the deleted where the agent has to act.
 	GetMany(ctx context.Context, tenant identity.TenantID, ids []identity.WorkspaceID) ([]Workspace, error)
 	// Directory lists the viewer's own workspaces and, of every other owner of
 	// the tenant, the ones visible to the team, ordered by owner and handle.
@@ -34,17 +38,20 @@ type Queries interface {
 	GetVisible(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID) (Workspace, error)
 }
 
-// Repository is the persistence contract, used only by the service.
+// Repository is the persistence contract, used only by the service. A deleted
+// workspace is NotFound to every method but FindMany.
 type Repository interface {
 	Create(ctx context.Context, workspace Workspace) error
 	Find(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (Workspace, error)
 	FindByHandle(ctx context.Context, tenant identity.TenantID, owner identity.UserID, handle string) (Workspace, error)
-	// FindMany skips the ones it does not have.
+	// FindMany skips the ones it does not have, and returns the deleted ones.
 	FindMany(ctx context.Context, tenant identity.TenantID, ids []identity.WorkspaceID) ([]Workspace, error)
 	// Lock is Find, holding the workspace until the transaction ends.
 	Lock(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (Workspace, error)
 	// Update stores everything but the handle and the creation time.
 	Update(ctx context.Context, workspace Workspace) error
+	// Delete marks it deleted at its DeletedAt, which frees its handle.
+	Delete(ctx context.Context, workspace Workspace) error
 	List(ctx context.Context, tenant identity.TenantID, filter Filter, page query.Pagination) (query.Paginated[Workspace], error)
 	// ListVisible pages the viewer's own workspaces and the visible to the team
 	// of the other owners, ordered by owner and handle.

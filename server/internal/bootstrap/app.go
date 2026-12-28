@@ -325,7 +325,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Contexts: contextMod.Queries, Writing: contextMod.Commands, Live: liveMod.Queries, Log: log,
 	})
 	auditMod := auditmodule.New(auditmodule.Deps{Pool: pool})
-	subscribe(bus, personMod.Commands, auditMod.Commands, roomMod.Commands, inboxMod.Commands, sessionMod.Commands, liveMod.Commands)
+	subscribe(bus, personMod.Commands, auditMod.Commands, roomMod.Commands, inboxMod.Commands, sessionMod.Commands, keyMod.Commands, contextMod.Commands, liveMod.Commands, wsMod.Queries)
 
 	app := server.New(server.Deps{
 		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version, Agents: gatewayMod.MCP.Handle(),

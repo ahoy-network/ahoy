@@ -84,7 +84,13 @@ type Workspace struct {
 	Paused      bool // nothing wakes it
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	// DeletedAt is set once its owner deleted it. Only GetMany still returns
+	// it, so that what it said keeps a name; its handle is free again.
+	DeletedAt *time.Time
 }
+
+// Deleted reports whether its owner deleted it.
+func (w Workspace) Deleted() bool { return w.DeletedAt != nil }
 
 // Create is the input to create a workspace.
 type Create struct {

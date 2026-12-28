@@ -51,6 +51,9 @@ type Commands interface {
 	RedeemAccepted(ctx context.Context, tenant identity.TenantID, user identity.UserID, email string) error
 	// WithdrawFromTeam revokes the invitations to the team that no room needs.
 	WithdrawFromTeam(ctx context.Context, tenant identity.TenantID, teamInvitations []string) error
+	// ForgetAgent takes a deleted agent of owner out of every room and direct
+	// message. A direct message with nobody but its owner goes with it.
+	ForgetAgent(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) error
 
 	// TransferOwnerless and DeleteOwnerless are for an administrator of the
 	// team, who may not be in the room. A room whose owner is still in the team

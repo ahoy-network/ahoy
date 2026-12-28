@@ -205,6 +205,28 @@ func (s *Service) EndCredential(ctx context.Context, tenant identity.TenantID, o
 	})
 }
 
+// EndWorkspace takes out the session of a deleted workspace.
+func (s *Service) EndWorkspace(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) error {
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		if err := s.repo.Lock(ctx, tenant, owner); err != nil {
+			return err
+		}
+		there, err := s.repo.List(ctx, tenant, owner)
+		if err != nil {
+			return err
+		}
+		for _, x := range there {
+			if x.Workspace != workspace {
+				continue
+			}
+			if err := s.remove(ctx, x, agentsession.ReasonDeleted, s.now()); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // List returns the owner's attached sessions and whether each is alive.
 func (s *Service) List(ctx context.Context, tenant identity.TenantID, owner identity.UserID) ([]agentsession.Presence, error) {
 	there, err := s.repo.List(ctx, tenant, owner)

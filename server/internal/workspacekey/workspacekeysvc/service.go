@@ -89,14 +89,40 @@ func (s *Service) Revoke(ctx context.Context, tenant identity.TenantID, owner id
 	if _, err := s.own(ctx, tenant, owner, id); err != nil {
 		return workspacekey.Key{}, err
 	}
+	return s.revoke(ctx, tenant, id, key)
+}
+
+// RevokeWorkspace stops the keys of a deleted workspace. It does not ask for
+// the workspace, which is gone.
+func (s *Service) RevokeWorkspace(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) error {
+	page := query.Pagination{Limit: query.MaxLimit}
+	for {
+		found, err := s.repo.List(ctx, tenant, id, page)
+		if err != nil {
+			return err
+		}
+		for _, k := range found.Items {
+			if k.Revoked() || k.Owner != owner {
+				continue
+			}
+			if _, err := s.revoke(ctx, tenant, id, k.ID); err != nil {
+				return err
+			}
+		}
+		page.Offset += len(found.Items)
+		if len(found.Items) == 0 || page.Offset >= found.Page.Total {
+			return nil
+		}
+	}
+}
+
+// revoke stops one key, unless it was already stopped.
+func (s *Service) revoke(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID, key identity.WorkspaceKeyID) (workspacekey.Key, error) {
 	var k workspacekey.Key
 	err := s.tx.Do(ctx, func(ctx context.Context) error {
 		var err error
-		if k, err = s.repo.Lock(ctx, tenant, id, key); err != nil {
+		if k, err = s.repo.Lock(ctx, tenant, id, key); err != nil || k.Revoked() {
 			return err
-		}
-		if k.Revoked() {
-			return nil
 		}
 		at := s.now()
 		k.RevokedAt = &at

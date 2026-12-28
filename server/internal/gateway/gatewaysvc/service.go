@@ -151,7 +151,7 @@ func (s *Service) workspace(ctx context.Context, a gateway.Agent) (workspace.Wor
 	if err != nil {
 		return workspace.Workspace{}, err
 	}
-	if len(found) == 0 || found[0].Owner != a.Owner {
+	if len(found) == 0 || found[0].Owner != a.Owner || found[0].Deleted() {
 		return workspace.Workspace{}, errx.NotFound("workspace not found")
 	}
 	return found[0], nil

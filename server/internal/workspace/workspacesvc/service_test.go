@@ -213,3 +213,37 @@ func TestDirectoryAndGetVisible(t *testing.T) {
 		}
 	}
 }
+
+func TestDeleteFreesTheHandleAndPublishesOnce(t *testing.T) {
+	rec := &eventtest.Recorder{}
+	svc := workspacesvc.New(workspacemem.New(), platformoss.UnlimitedPlans{}, txn.Inline{}, rec).WithClock(clock)
+	w, _ := svc.Create(ctx, tenant, alice, workspace.Create{Handle: "main", Name: "Main"})
+	if err := svc.Delete(ctx, tenant, bob, w.ID); !isType(err, errx.TypeNotFound) {
+		t.Fatalf("another owner: want NotFound, got %v", err)
+	}
+	if err := svc.Delete(ctx, tenant, alice, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Delete(ctx, tenant, alice, w.ID); !isType(err, errx.TypeNotFound) {
+		t.Fatalf("again: want NotFound, got %v", err)
+	}
+	got := rec.Events()
+	if len(got) != 2 || got[1].Type != workspace.EventDeleted || got[1].Subject.ID != w.ID.String() || got[1].Actor.User != alice || !got[1].OccurredAt.Equal(clock()) {
+		t.Fatalf("events: %+v", got)
+	}
+	if _, err := svc.Get(ctx, tenant, alice, w.ID); !isType(err, errx.TypeNotFound) {
+		t.Fatalf("get: want NotFound, got %v", err)
+	}
+	named, err := svc.GetMany(ctx, tenant, []identity.WorkspaceID{w.ID})
+	if err != nil || len(named) != 1 || !named[0].Deleted() || named[0].Name != "Main" {
+		t.Fatalf("still named: %+v %v", named, err)
+	}
+	if _, err := svc.Create(ctx, tenant, alice, workspace.Create{Handle: "main", Name: "Next"}); err != nil {
+		t.Fatalf("the handle is free again: %v", err)
+	}
+}
+
+func isType(err error, want errx.Type) bool {
+	var ex *errx.Error
+	return errors.As(err, &ex) && ex.Type == want
+}

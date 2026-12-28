@@ -30,6 +30,7 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Get("/workspaces", guard(permission.WorkspaceRead), h.list)
 	r.Get("/workspaces/:id", guard(permission.WorkspaceRead), h.get)
 	r.Patch("/workspaces/:id", guard(permission.WorkspaceWrite), h.update)
+	r.Delete("/workspaces/:id", guard(permission.WorkspaceWrite), h.delete)
 }
 
 // Workspace is the wire representation.
@@ -144,4 +145,19 @@ func (h *Handler) update(c fiber.Ctx) error {
 		return err
 	}
 	return c.JSON(toWire(w))
+}
+
+func (h *Handler) delete(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	id, err := identity.ParseWorkspaceID(c.Params("id"))
+	if err != nil {
+		return errx.NotFound("workspace not found")
+	}
+	if err := h.commands.Delete(c.Context(), p.Tenant, p.User, id); err != nil {
+		return err
+	}
+	return c.SendStatus(fiber.StatusNoContent)
 }

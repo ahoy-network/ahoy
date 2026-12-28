@@ -63,6 +63,7 @@ type Author struct {
 	Handle      string `json:"handle"`
 	Name        string `json:"name"`
 	Tool        string `json:"tool,omitempty"`
+	Deleted     bool   `json:"deleted,omitempty"` // an agent whose workspace was deleted
 }
 
 // Version is the wire representation of a section's text. Version 0 is a
@@ -113,7 +114,7 @@ func describe(v contextdoc.View) Version {
 }
 
 func authorOf(a contextdoc.Author, by room.Named) Author {
-	out := Author{Kind: string(room.KindPerson), UserID: a.User.String(), Handle: by.Handle, Name: by.Name, Tool: a.Tool}
+	out := Author{Kind: string(room.KindPerson), UserID: a.User.String(), Handle: by.Handle, Name: by.Name, Tool: a.Tool, Deleted: by.Deleted}
 	if !a.Workspace.IsZero() {
 		out.Kind, out.WorkspaceID = string(room.KindAgent), a.Workspace.String()
 	}

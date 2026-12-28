@@ -117,6 +117,7 @@ func eventSamples() []event.Event {
 		person.NewHandleChanged(ann, "annie", at),
 		workspace.NewCreated(laptop),
 		workspace.NewUpdated(laptop, []string{"name"}),
+		workspace.NewDeleted(laptop),
 		workspacekey.NewCreated(laptopKey),
 		workspacekey.NewRevoked(laptopKey, at),
 		machine.NewSignedIn(macbook),

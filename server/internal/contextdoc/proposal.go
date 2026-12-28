@@ -13,10 +13,11 @@ type ProposalState string
 
 // Proposal states. Only a pending one can move, and only once.
 const (
-	ProposalPending  ProposalState = "pending"
-	ProposalApproved ProposalState = "approved"
-	ProposalRejected ProposalState = "rejected"
-	ProposalReplaced ProposalState = "replaced" // its agent proposed another text
+	ProposalPending   ProposalState = "pending"
+	ProposalApproved  ProposalState = "approved"
+	ProposalRejected  ProposalState = "rejected"
+	ProposalReplaced  ProposalState = "replaced"  // its agent proposed another text
+	ProposalWithdrawn ProposalState = "withdrawn" // its agent was deleted
 )
 
 // Proposal is what an agent wants a section to say, in a room where a person

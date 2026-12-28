@@ -58,6 +58,10 @@ func (s *stub) Reject(_ context.Context, doc contextdoc.Doc, who room.Participan
 	return nil
 }
 
+func (s *stub) ForgetWorkspace(context.Context, identity.TenantID, identity.WorkspaceID) error {
+	return nil
+}
+
 func (s *stub) Proposals(_ context.Context, doc contextdoc.Doc, who room.Participant, _ contextdoc.ProposalFilter, page query.Pagination) (query.Paginated[contextdoc.ProposalView], error) {
 	s.note(doc, who, "", page)
 	p := contextdoc.ProposalView{By: s.view.By, Proposal: contextdoc.Proposal{

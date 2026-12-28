@@ -21,6 +21,10 @@ type Commands interface {
 	// decides; one already decided otherwise is a Conflict.
 	Approve(ctx context.Context, doc Doc, who room.Participant, id identity.ContextProposalID, input Approve) (View, error)
 	Reject(ctx context.Context, doc Doc, who room.Participant, id identity.ContextProposalID) error
+	// ForgetWorkspace takes away the context of a deleted workspace and
+	// withdraws what its agent left waiting in rooms. Repeating it changes
+	// nothing.
+	ForgetWorkspace(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) error
 }
 
 // Queries read documents as who sees them.
@@ -61,4 +65,10 @@ type Repository interface {
 	Proposals(ctx context.Context, doc Doc, filter ProposalFilter, page query.Pagination) (query.Paginated[Proposal], error)
 	// PendingIn returns the pending ones of the rooms, from the oldest.
 	PendingIn(ctx context.Context, tenant identity.TenantID, rooms []identity.RoomID, page query.Pagination) (query.Paginated[Placed], error)
+	// PendingBy returns the pending ones an agent made in rooms, from the
+	// oldest.
+	PendingBy(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) ([]Placed, error)
+
+	// Delete takes away every section of doc, with its versions and proposals.
+	Delete(ctx context.Context, doc Doc) error
 }

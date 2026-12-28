@@ -115,6 +115,13 @@ func (s *Service) otherSide(ctx context.Context, r room.Room, user identity.User
 	if err != nil {
 		return nil, err
 	}
+	alive, err := s.workspaces.GetMany(ctx, r.Tenant, []identity.WorkspaceID{input.Workspace})
+	if err != nil {
+		return nil, err
+	}
+	if len(alive) != 1 || alive[0].Deleted() {
+		return nil, errx.NotFound("workspace not found")
+	}
 	agent.User, agent.MemberTenant = known.User, known.MemberTenant
 	return []room.Member{s.person(r, known.User, known.MemberTenant, room.RoleMember, user), agent}, nil
 }

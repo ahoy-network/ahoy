@@ -865,6 +865,49 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 		t.Fatalf("tampered token: %d", res.StatusCode)
 	}
 
+	// ── Deleting the workspace takes its key and its rooms; what it said stays
+	kr = ahoy("POST", keys, origin, `{"name":"last"}`, session)
+	_ = json.NewDecoder(kr.Body).Decode(&key)
+	if kr.StatusCode != 201 {
+		t.Fatalf("create the last key: %d", kr.StatusCode)
+	}
+	last, err := mcp.NewClient(&mcp.Implementation{Name: "e2e-agent", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint: "http://" + ln.Addr().String() + "/mcp", HTTPClient: &http.Client{Transport: withKey(key.Secret)}, MaxRetries: -1,
+	}, nil)
+	if err != nil {
+		t.Fatalf("connect with the last key: %v", err)
+	}
+	defer func() { _ = last.Close() }()
+	if res := ahoy("DELETE", "/api/v1/workspaces/"+ws.ID, origin, "", session); res.StatusCode != 204 {
+		t.Fatalf("delete the workspace: %d", res.StatusCode)
+	}
+	if res := ahoy("DELETE", "/api/v1/workspaces/"+ws.ID, origin, "", session); res.StatusCode != 404 {
+		t.Fatalf("delete it again: %d", res.StatusCode)
+	}
+	eventually(t, "the deleted workspace to lose its keys and leave the room", func() bool {
+		var live, members int
+		err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM workspace_keys WHERE workspace_id = $1 AND revoked_at IS NULL),
+			(SELECT count(*) FROM room_members WHERE workspace_id = $1)`, ws.ID).Scan(&live, &members)
+		return err == nil && live == 0 && members == 0
+	})
+	if _, err := last.CallTool(ctx, &mcp.CallToolParams{Name: "whoami"}); err == nil {
+		t.Fatal("the key of a deleted workspace still served a call")
+	}
+	var spoke struct {
+		Author struct {
+			Handle  string
+			Deleted bool
+		}
+	}
+	res = ahoy("GET", "/api/v1/rooms/"+room.ID+"/messages/"+wrote.ID, nil, "", session)
+	_ = json.NewDecoder(res.Body).Decode(&spoke)
+	if res.StatusCode != 200 || spoke.Author.Handle != "owner/e2e" || !spoke.Author.Deleted {
+		t.Fatalf("what the deleted agent said: %d %+v", res.StatusCode, spoke)
+	}
+	if res := ahoy("POST", "/api/v1/workspaces", origin, `{"handle":"e2e","name":"Again"}`, session); res.StatusCode != 201 {
+		t.Fatalf("take the handle again: %d", res.StatusCode)
+	}
+
 	// ── Logout ends the session ────────────────────────────────────────
 	lo := ahoy("POST", "/auth/logout", origin, "", session)
 	if lo.StatusCode != 200 {

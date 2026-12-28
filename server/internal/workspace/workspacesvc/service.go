@@ -97,6 +97,22 @@ func (s *Service) Update(ctx context.Context, tenant identity.TenantID, owner id
 	return w, nil
 }
 
+// Delete takes one of the owner's workspaces away.
+func (s *Service) Delete(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) error {
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		w, err := s.repo.Lock(ctx, tenant, owner, id)
+		if err != nil {
+			return err
+		}
+		at := s.now()
+		w.DeletedAt, w.UpdatedAt = &at, at
+		if err := s.repo.Delete(ctx, w); err != nil {
+			return err
+		}
+		return s.events.Publish(ctx, workspace.NewDeleted(w))
+	})
+}
+
 // GetMany returns the known ones among ids, whoever owns them.
 func (s *Service) GetMany(ctx context.Context, tenant identity.TenantID, ids []identity.WorkspaceID) ([]workspace.Workspace, error) {
 	return s.repo.FindMany(ctx, tenant, ids)

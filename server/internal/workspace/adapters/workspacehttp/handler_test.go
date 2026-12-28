@@ -233,3 +233,31 @@ func TestUpdate(t *testing.T) {
 		t.Fatalf("without permission: %d", res.StatusCode)
 	}
 }
+
+func TestDelete(t *testing.T) {
+	app := newApp(t, full())
+	_, body := do(t, app, "POST", "/api/v1/workspaces", "alice", `{"handle":"main","name":"Main"}`)
+	path := "/api/v1/workspaces/" + body["id"].(string)
+	readOnly := newApp(t, authfake.Allow(permission.WorkspaceRead))
+	if res, _ := do(t, readOnly, "DELETE", path, "alice", ""); res.StatusCode != 403 {
+		t.Fatalf("without permission: %d", res.StatusCode)
+	}
+	if res, _ := do(t, app, "DELETE", path, "bob", ""); res.StatusCode != 404 {
+		t.Fatalf("another owner: %d", res.StatusCode)
+	}
+	if res, _ := do(t, app, "DELETE", "/api/v1/workspaces/nope", "alice", ""); res.StatusCode != 404 {
+		t.Fatalf("malformed id: %d", res.StatusCode)
+	}
+	if res, _ := do(t, app, "DELETE", path, "alice", ""); res.StatusCode != 204 {
+		t.Fatalf("delete: %d", res.StatusCode)
+	}
+	if res, _ := do(t, app, "GET", path, "alice", ""); res.StatusCode != 404 {
+		t.Fatalf("get after delete: %d", res.StatusCode)
+	}
+	if res, _ := do(t, app, "DELETE", path, "alice", ""); res.StatusCode != 404 {
+		t.Fatalf("again: %d", res.StatusCode)
+	}
+	if res, _ := do(t, app, "POST", "/api/v1/workspaces", "alice", `{"handle":"main","name":"Main again"}`); res.StatusCode != 201 {
+		t.Fatalf("the handle is free again: %d", res.StatusCode)
+	}
+}

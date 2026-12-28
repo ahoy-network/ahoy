@@ -11,6 +11,7 @@ import (
 const (
 	EventCreated = "workspace.created"
 	EventUpdated = "workspace.updated"
+	EventDeleted = "workspace.deleted"
 )
 
 // Created v1. Add fields freely; renaming or removing one means v2.
@@ -39,4 +40,22 @@ func NewUpdated(w Workspace, changed []string) event.Event {
 	return event.New(EventUpdated, 1, w.Tenant, event.Actor{Tenant: w.Tenant, User: w.Owner},
 		event.Subject{Kind: "workspace", ID: w.ID.String()}, "Changed "+strings.Join(changed, ", ")+" of workspace "+w.Handle, w.UpdatedAt,
 		Updated{Workspace: w.ID, Owner: w.Owner, Changed: changed})
+}
+
+// Deleted v1.
+type Deleted struct {
+	Workspace identity.WorkspaceID `json:"workspace"`
+	Owner     identity.UserID      `json:"owner"`
+	Handle    string               `json:"handle"`
+}
+
+// NewDeleted builds the event for a workspace, already deleted, its owner took away.
+func NewDeleted(w Workspace) event.Event {
+	at := w.UpdatedAt
+	if w.DeletedAt != nil {
+		at = *w.DeletedAt
+	}
+	return event.New(EventDeleted, 1, w.Tenant, event.Actor{Tenant: w.Tenant, User: w.Owner},
+		event.Subject{Kind: "workspace", ID: w.ID.String()}, "Deleted workspace "+w.Handle, at,
+		Deleted{Workspace: w.ID, Owner: w.Owner, Handle: w.Handle})
 }

@@ -39,6 +39,7 @@ type Agent struct {
 	WorkspaceID string `json:"workspace_id"`
 	Handle      string `json:"handle"`
 	Name        string `json:"name"`
+	Deleted     bool   `json:"deleted,omitempty"` // an agent whose workspace was deleted
 }
 
 // Room is the wire representation of where it was said.
@@ -56,6 +57,7 @@ type Author struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	Handle      string `json:"handle"`
 	Name        string `json:"name"`
+	Deleted     bool   `json:"deleted,omitempty"` // an agent whose workspace was deleted
 }
 
 // Message is the wire representation of what was said.
@@ -90,11 +92,11 @@ type Item struct {
 func toWire(v inbox.View) Item {
 	out := Item{
 		ID: v.ID.String(), Reason: string(v.Reason), State: string(v.State), Hold: string(v.Hold),
-		Agent: Agent{WorkspaceID: v.Workspace.String(), Handle: v.Agent.Handle, Name: v.Agent.Name},
+		Agent: Agent{WorkspaceID: v.Workspace.String(), Handle: v.Agent.Handle, Name: v.Agent.Name, Deleted: v.Agent.Deleted},
 		Room:  Room{ID: v.Room.ID.String(), Kind: string(v.Room.Kind), Slug: v.Room.Slug, Name: v.Room.Name},
 		Message: Message{
 			ID: v.Said.ID.String(), Body: v.Said.Body, Version: inbox.VersionOf(v.Said), CreatedAt: v.Said.CreatedAt,
-			Author: Author{Kind: string(room.KindPerson), UserID: v.Said.Author.User.String(), Handle: v.By.Handle, Name: v.By.Name},
+			Author: Author{Kind: string(room.KindPerson), UserID: v.Said.Author.User.String(), Handle: v.By.Handle, Name: v.By.Name, Deleted: v.By.Deleted},
 		},
 		Actions: v.Allowed(), CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
 	}
@@ -187,7 +189,7 @@ func (h *Handler) receipts(c fiber.Ctx) error {
 		Items []Receipt `json:"items"`
 	}{Items: make([]Receipt, len(found))}
 	for i, r := range found {
-		out.Items[i] = Receipt{Agent: Agent{WorkspaceID: r.Workspace.String(), Handle: r.Agent.Handle, Name: r.Agent.Name}, State: string(r.State)}
+		out.Items[i] = Receipt{Agent: Agent{WorkspaceID: r.Workspace.String(), Handle: r.Agent.Handle, Name: r.Agent.Name, Deleted: r.Agent.Deleted}, State: string(r.State)}
 	}
 	return c.JSON(out)
 }

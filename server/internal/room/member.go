@@ -44,8 +44,9 @@ func (m Member) EffectiveRole() Role {
 // Named is how to show a participant. It is empty for a person the directory
 // does not know yet.
 type Named struct {
-	Handle string // ann, or ann/laptop for an agent
-	Name   string
+	Handle  string // ann, or ann/laptop for an agent
+	Name    string
+	Deleted bool // an agent whose workspace was deleted
 }
 
 // Profile is a member with the names to show.

@@ -43,6 +43,7 @@ type world struct {
 	t      *testing.T
 	svc    *contextdocsvc.Service
 	rooms  *roomsvc.Service
+	agents *workspacesvc.Service
 	events *eventtest.Recorder // of the context only
 	tenant identity.TenantID
 	room   contextdoc.Doc
@@ -61,6 +62,7 @@ func newWorld(t *testing.T) *world {
 	}
 	quiet, plans := &eventtest.Recorder{}, platformoss.UnlimitedPlans{}
 	workspaces := workspacesvc.New(workspacemem.New(), plans, txn.Inline{}, quiet)
+	w.agents = workspaces
 	w.rooms = roomsvc.New(roomsvc.Deps{
 		Repository: roommem.New(), People: personsvc.New(people, txn.Inline{}, quiet), Workspaces: workspaces,
 		Plans: plans, Tx: txn.Inline{}, Events: quiet,

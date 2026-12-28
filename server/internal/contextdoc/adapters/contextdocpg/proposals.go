@@ -119,3 +119,20 @@ func (r *Repository) PendingIn(ctx context.Context, tenant identity.TenantID, ro
 	})
 	return out, errx.Wrap(err, "list pending context proposals", errx.TypeInternal)
 }
+
+// PendingBy implements contextdoc.Repository.
+func (r *Repository) PendingBy(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) ([]contextdoc.Placed, error) {
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT s.room_id, `+proposalColumns+`
+		FROM context_sections s JOIN context_proposals p ON p.section_id = s.id
+		WHERE s.tenant_id = $1 AND s.room_id IS NOT NULL AND p.author_workspace_id = $2 AND p.state = 'pending'
+		ORDER BY p.created_at, p.id`, tenant, workspace)
+	if err != nil {
+		return nil, errx.Wrap(err, "list an agent's pending context proposals", errx.TypeInternal)
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (contextdoc.Placed, error) {
+		var x contextdoc.Placed
+		err := scanProposal(row, &x.Proposal, &x.Room)
+		return x, err
+	})
+	return out, errx.Wrap(err, "list an agent's pending context proposals", errx.TypeInternal)
+}

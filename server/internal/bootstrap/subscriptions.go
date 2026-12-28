@@ -15,12 +15,17 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
 )
 
 // subscribe is the only place where one domain reacts to another: it turns
 // the emitter's event into a command of the consumer.
-func subscribe(bus *event.Bus, people person.Commands, trail audit.Commands, rooms room.Commands, inboxes inbox.Commands, sessions agentsession.Commands, notices live.Commands) {
+func subscribe(
+	bus *event.Bus, people person.Commands, trail audit.Commands, rooms room.Commands, inboxes inbox.Commands,
+	sessions agentsession.Commands, keys workspacekey.Commands, contexts contextdoc.Commands, notices live.Commands,
+	workspaces workspace.Queries,
+) {
 	event.SubscribeAll(bus, "audit.record", func(ctx context.Context, e event.Event) error {
 		return trail.Record(ctx, audit.Entry{
 			ID: e.ID, Tenant: e.Tenant,
@@ -72,6 +77,48 @@ func subscribe(bus *event.Bus, people person.Commands, trail audit.Commands, roo
 		return sessions.EndCredential(ctx, e.Tenant, p.Owner, agentsession.Credential{Key: p.Key})
 	})
 
+	// A deleted workspace keeps its row, so that what its agent said keeps a
+	// name; everything else it had goes.
+	event.Subscribe(bus, workspace.EventDeleted, 1, "workspacekey.workspace_deleted", func(ctx context.Context, e event.Event, p workspace.Deleted) error {
+		return keys.RevokeWorkspace(ctx, e.Tenant, p.Owner, p.Workspace)
+	})
+	event.Subscribe(bus, workspace.EventDeleted, 1, "agentsession.workspace_deleted", func(ctx context.Context, e event.Event, p workspace.Deleted) error {
+		return sessions.EndWorkspace(ctx, e.Tenant, p.Owner, p.Workspace)
+	})
+	event.Subscribe(bus, workspace.EventDeleted, 1, "room.workspace_deleted", func(ctx context.Context, e event.Event, p workspace.Deleted) error {
+		return rooms.ForgetAgent(ctx, e.Tenant, p.Owner, p.Workspace)
+	})
+	event.Subscribe(bus, workspace.EventDeleted, 1, "contextdoc.workspace_deleted", func(ctx context.Context, e event.Event, p workspace.Deleted) error {
+		return contexts.ForgetWorkspace(ctx, e.Tenant, p.Workspace)
+	})
+	// What was made for the workspace while it was being deleted is undone as
+	// soon as it is told.
+	gone := func(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID) (bool, error) {
+		found, err := workspaces.GetMany(ctx, tenant, []identity.WorkspaceID{id})
+		return len(found) == 1 && found[0].Deleted(), err
+	}
+	event.Subscribe(bus, workspacekey.EventCreated, 1, "workspacekey.created_for_deleted", func(ctx context.Context, e event.Event, p workspacekey.Created) error {
+		if deleted, err := gone(ctx, e.Tenant, p.Workspace); err != nil || !deleted {
+			return err
+		}
+		return keys.RevokeWorkspace(ctx, e.Tenant, p.Owner, p.Workspace)
+	})
+	event.Subscribe(bus, agentsession.EventAttached, 1, "agentsession.attached_to_deleted", func(ctx context.Context, e event.Event, p agentsession.Attached) error {
+		if deleted, err := gone(ctx, e.Tenant, p.Workspace); err != nil || !deleted {
+			return err
+		}
+		return sessions.EndWorkspace(ctx, e.Tenant, p.Owner, p.Workspace)
+	})
+	event.Subscribe(bus, room.EventMemberAdded, 1, "room.deleted_agent_added", func(ctx context.Context, e event.Event, p room.MemberAdded) error {
+		if p.Kind != room.KindAgent {
+			return nil
+		}
+		if deleted, err := gone(ctx, e.Tenant, p.Workspace); err != nil || !deleted {
+			return err
+		}
+		return rooms.ForgetAgent(ctx, e.Tenant, p.User, p.Workspace)
+	})
+
 	moved := func(ctx context.Context, e event.Event, owner identity.UserID) error {
 		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicAgents, Users: []identity.UserID{owner}})
 	}
@@ -82,6 +129,9 @@ func subscribe(bus *event.Bus, people person.Commands, trail audit.Commands, roo
 		return moved(ctx, e, p.Owner)
 	})
 	event.Subscribe(bus, agentsession.EventReturned, 1, "live.agentsession_returned", func(ctx context.Context, e event.Event, p agentsession.Returned) error {
+		return moved(ctx, e, p.Owner)
+	})
+	event.Subscribe(bus, workspace.EventDeleted, 1, "live.workspace_deleted", func(ctx context.Context, e event.Event, p workspace.Deleted) error {
 		return moved(ctx, e, p.Owner)
 	})
 
