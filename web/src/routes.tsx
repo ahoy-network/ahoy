@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
@@ -7,6 +8,7 @@ import { SettingsLayout } from '@/components/SettingsLayout'
 import { Sidebar } from '@/components/Sidebar'
 import { useNarrow } from '@/lib/media'
 import { Permission } from '@/lib/permissions'
+import { rememberServer } from '@/lib/server'
 import { LiveProvider } from '@/live/LiveProvider'
 import { AdminPage } from '@/pages/AdminPage'
 import { AgentContextPage } from '@/pages/AgentContextPage'
@@ -22,6 +24,11 @@ import { TeamPage } from '@/pages/TeamPage'
 import { WaitingPage } from '@/pages/WaitingPage'
 
 function Shell() {
+  const { me } = useAuth()
+  const slug = me?.tenant.slug
+  useEffect(() => {
+    if (slug) rememberServer(slug)
+  }, [slug])
   return (
     <LiveProvider>
       <AppShell />

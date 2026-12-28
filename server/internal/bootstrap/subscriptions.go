@@ -18,6 +18,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/picture"
 	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
 )
@@ -27,7 +28,7 @@ import (
 func subscribe(
 	bus *event.Bus, people person.Commands, trail audit.Commands, rooms room.Commands, inboxes inbox.Commands,
 	sessions agentsession.Commands, keys workspacekey.Commands, contexts contextdoc.Commands, notices live.Commands,
-	workspaces workspace.Queries, pictures picture.Commands, drafts draft.Commands, files file.Commands,
+	workspaces workspace.Queries, pictures picture.Commands, drafts draft.Commands, files file.Commands, teams team.Commands,
 ) {
 	event.SubscribeAll(bus, "audit.record", func(ctx context.Context, e event.Event) error {
 		return trail.Record(ctx, audit.Entry{
@@ -40,6 +41,18 @@ func subscribe(
 		return people.RecordSignIn(ctx, person.SignIn{
 			Tenant: e.Tenant, User: p.User, Organization: p.Organization, Name: p.Name, Email: p.Email, At: e.OccurredAt,
 		})
+	})
+
+	event.Subscribe(bus, auth.EventSignedIn, 1, "team.join", func(ctx context.Context, e event.Event, p auth.SignedIn) error {
+		return teams.Join(ctx, e.Tenant, p.User, e.OccurredAt)
+	})
+	event.Subscribe(bus, team.EventEntered, 1, "person.record_entry", func(ctx context.Context, e event.Event, p team.Entered) error {
+		return people.RecordSignIn(ctx, person.SignIn{
+			Tenant: e.Tenant, User: p.User, Organization: p.Organization, Name: p.Name, Email: p.Email, At: e.OccurredAt,
+		})
+	})
+	event.Subscribe(bus, team.EventEntered, 1, "room.redeem_on_entry", func(ctx context.Context, e event.Event, p team.Entered) error {
+		return rooms.RedeemAccepted(ctx, e.Tenant, p.User, p.Email)
 	})
 
 	// Whoever accepted an email invitation on the identity provider's own page

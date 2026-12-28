@@ -386,8 +386,15 @@ var tenantlessRepositories = map[string]string{
 	"auth": "a session is looked up by its cookie, before the tenant is known",
 }
 
+// tenantlessFinders may declare a Finder: queries that find a tenant, apart
+// from the Repository, whose methods still receive it.
+var tenantlessFinders = map[string]string{
+	"team": "a team is looked up by its address, its organization or its people, before the tenant is known",
+}
+
 // tenantViolations: after ctx, every Repository method takes the TenantID, or
-// an entity of the domain that has a Tenant field.
+// an entity of the domain that has a Tenant field. A Finder, which takes none,
+// is only for the domains in tenantlessFinders.
 func tenantViolations(files []goFile) []string {
 	withTenant := map[string]bool{} // "<domain dir>.<Type>"
 	for _, f := range files {
@@ -417,6 +424,9 @@ func tenantViolations(files []goFile) []string {
 		}
 		ast.Inspect(f.file, func(n ast.Node) bool {
 			ts, ok := n.(*ast.TypeSpec)
+			if ok && ts.Name.Name == "Finder" && tenantlessFinders[dir] == "" {
+				out = append(out, f.fset.Position(ts.Pos()).String()+": Finder takes no TenantID; use Repository, or give the reason in tenantlessFinders")
+			}
 			if !ok || ts.Name.Name != "Repository" {
 				return true
 			}
@@ -743,13 +753,16 @@ type Provisioner interface { Ensure(ctx context.Context) error }`,
 
 		// violations
 		"order/order.go":              `package order; type Order struct{ ID int }`,
-		"order/ports.go":              `package order; type Repository interface { Create(ctx context.Context, o Order) error; Find(ctx context.Context, id int, tenant identity.TenantID) error; Purge(ctx context.Context) error }`,
+		"order/ports.go":              `package order; type Repository interface { Create(ctx context.Context, o Order) error; Find(ctx context.Context, id int, tenant identity.TenantID) error; Purge(ctx context.Context) error }; type Finder interface { FindByName(ctx context.Context, name string) error }`,
+		"team/ports.go":               `package team; type Repository interface { All(ctx context.Context) error }; type Finder interface { FindBySlug(ctx context.Context, slug string) error }`,
 		"order/adapters/orderpg/r.go": `package orderpg; func (r *R) Find() { r.pool.QueryRow(ctx, "x") }; func g() { pool.Begin(ctx) }`,
 	})
 	expectViolations(t, tenantViolations(files),
 		"order/ports.go: Repository.Create must take the TenantID",
 		"order/ports.go: Repository.Find must take the TenantID",
 		"order/ports.go: Repository.Purge must take the TenantID",
+		"order/ports.go: Finder takes no TenantID",
+		"team/ports.go: Repository.All must take the TenantID",
 	)
 	expectViolations(t, poolViolations(files),
 		"order/adapters/orderpg/r.go: use database.Q(ctx, pool) instead of pool.QueryRow",

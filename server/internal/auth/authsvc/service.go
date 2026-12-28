@@ -296,6 +296,9 @@ func (s *Service) Bearer(ctx context.Context, token string) (identity.Principal,
 		return identity.Principal{}, err
 	}
 	tenant, err := s.tenants.Resolve(ctx, claims.Organization)
+	if hasType(err, errx.TypeNotFound) {
+		return identity.Principal{}, errx.Unauthorized("token is from another organization")
+	}
 	if err != nil {
 		return identity.Principal{}, err
 	}

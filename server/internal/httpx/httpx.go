@@ -84,6 +84,28 @@ func PrincipalOf(c fiber.Ctx) (identity.Principal, error) {
 	return p, nil
 }
 
+// Where the API is mounted: for the team someone signed in to, and for the one
+// in the address.
+const (
+	API     = "/api/v1"
+	TeamAPI = API + "/s/:" + teamParam
+
+	teamParam = "team"
+)
+
+// TeamOf returns the address of the team a route names, or "".
+func TeamOf(c fiber.Ctx) string { return c.Params(teamParam) }
+
+// SetLocation tells where in the API what a request created is, in the same
+// team.
+func SetLocation(c fiber.Ctx, path string) {
+	base := API
+	if t := TeamOf(c); t != "" {
+		base += "/s/" + t
+	}
+	c.Set(fiber.HeaderLocation, base+path)
+}
+
 // Guard builds a route handler that requires a permission. The auth module
 // supplies it (backed by the Authorizer port); adapters of other domains only
 // ever see this type.

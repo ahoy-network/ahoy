@@ -21,16 +21,21 @@ import (
 // renewBefore is how long before its expiry a token is replaced.
 const renewBefore = time.Minute
 
-// Options locate the team in iamkit.
+// Teams tell which organization of iamkit each team is.
+type Teams interface {
+	Get(ctx context.Context, tenant identity.TenantID) (team.Team, error)
+	FindByOrganization(ctx context.Context, organization identity.OrganizationID) (team.Team, error)
+}
+
+// Options locate the teams in iamkit.
 type Options struct {
-	URL          string
-	Secret       string // of the service account (ik_svc_...); empty disables the directory
-	Environment  string
-	Organization string
-	Resource     string
-	Tenant       identity.TenantID // the one Organization belongs to
-	Roles        map[string]string // role name -> iamkit role id
-	HTTP         *http.Client
+	URL         string
+	Secret      string // of the service account (ik_svc_...); empty disables the directory
+	Environment string
+	Resource    string
+	Teams       Teams
+	Roles       map[string]string // role name -> iamkit role id
+	HTTP        *http.Client
 }
 
 // Directory implements every port of team.
@@ -87,15 +92,17 @@ func (d *Directory) Standing(ctx context.Context, tenant identity.TenantID, user
 		return out, nil
 	}
 	var held []apiclient.EffectiveRole
-	err = d.call(ctx, tenant, "read roles", func(env apiclient.Environment) (err error) {
-		held, err = env.EffectiveRoles(ctx, user.String(), d.opts.Organization)
+	var in string
+	err = d.call(ctx, tenant, "read roles", func(env apiclient.Environment, org string) (err error) {
+		in = org
+		held, err = env.EffectiveRoles(ctx, user.String(), org)
 		return err
 	})
 	if err != nil {
 		return team.Standing{}, err
 	}
 	for _, r := range held {
-		if !r.Granted || r.ResourceID != d.opts.Resource || r.OrganizationID != d.opts.Organization {
+		if !r.Granted || r.ResourceID != d.opts.Resource || r.OrganizationID != in {
 			continue
 		}
 		for _, p := range d.roles[r.RoleID] {
@@ -107,11 +114,11 @@ func (d *Directory) Standing(ctx context.Context, tenant identity.TenantID, user
 	return out, nil
 }
 
-// Active returns the active members of the organization.
+// Active returns the active members of the team's organization.
 func (d *Directory) Active(ctx context.Context, tenant identity.TenantID) ([]identity.UserID, error) {
 	var members []apiclient.Member
-	err := d.call(ctx, tenant, "read members", func(env apiclient.Environment) (err error) {
-		members, err = env.Members(ctx, d.opts.Organization)
+	err := d.call(ctx, tenant, "read members", func(env apiclient.Environment, org string) (err error) {
+		members, err = env.Members(ctx, org)
 		return err
 	})
 	if err != nil {
@@ -131,14 +138,15 @@ func (d *Directory) Active(ctx context.Context, tenant identity.TenantID) ([]ide
 	return out, nil
 }
 
-// call runs do with a valid token, once more with a new one when iamkit
+// call runs do for the team's organization with a valid token, once more with a new one when iamkit
 // refuses it.
-func (d *Directory) call(ctx context.Context, tenant identity.TenantID, what string, do func(apiclient.Environment) error) error {
+func (d *Directory) call(ctx context.Context, tenant identity.TenantID, what string, do func(env apiclient.Environment, organization string) error) error {
 	if d.opts.Secret == "" {
 		return errx.Business("Ahoy has no iamkit service account; set AHOY_IAMKIT_SERVICE_ACCOUNT_SECRET or run `ahoy-server bootstrap`")
 	}
-	if tenant != d.opts.Tenant {
-		return errx.Internal("no iamkit organization for this tenant")
+	t, err := d.opts.Teams.Get(ctx, tenant)
+	if err != nil {
+		return err
 	}
 	for attempt := 0; ; attempt++ {
 		token, err := d.machineToken(ctx)
@@ -146,7 +154,7 @@ func (d *Directory) call(ctx context.Context, tenant identity.TenantID, what str
 			return errx.Wrap(err, "iamkit: sign in as the service account", errx.TypeExternal)
 		}
 		client := apiclient.New(d.opts.URL, token, apiclient.WithHTTPClient(d.opts.HTTP))
-		err = do(client.Environment(d.opts.Environment))
+		err = do(client.Environment(d.opts.Environment), t.Organization.String())
 		if status(err) == http.StatusUnauthorized && attempt == 0 {
 			d.forget(token)
 			continue

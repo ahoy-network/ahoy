@@ -17,7 +17,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
-	"github.com/ahoy-network/ahoy/server/internal/platform/platformmodule"
+	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 )
 
@@ -42,7 +42,7 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	e := &env{idp: authfake.NewProvider(), repo: authfake.NewRepository(), rec: &eventtest.Recorder{}, now: time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)}
 	verifier := authfake.Verifier{P: e.idp, Now: e.clock}
-	e.svc = authsvc.New(e.idp, verifier, e.repo, platformmodule.New(tenant).Tenants, txn.Inline{}, e.rec,
+	e.svc = authsvc.New(e.idp, verifier, e.repo, platformoss.SingleTenant{Tenant: tenant}, txn.Inline{}, e.rec,
 		authsvc.Options{SessionTTL: 24 * time.Hour, PostLogoutURL: "https://app.test/login"},
 		slog.New(slog.NewTextHandler(io.Discard, nil))).WithClock(e.clock)
 	return e
@@ -226,7 +226,7 @@ func (v *flakyVerifier) Verify(ctx context.Context, token string) (auth.Claims, 
 func TestVerifierOutageWhileRefreshingKeepsTheNewTokens(t *testing.T) {
 	e := newEnv(t)
 	verifier := &flakyVerifier{Verifier: authfake.Verifier{P: e.idp, Now: e.clock}}
-	svc := authsvc.New(e.idp, verifier, e.repo, platformmodule.New(tenant).Tenants, txn.Inline{}, e.rec,
+	svc := authsvc.New(e.idp, verifier, e.repo, platformoss.SingleTenant{Tenant: tenant}, txn.Inline{}, e.rec,
 		authsvc.Options{SessionTTL: 24 * time.Hour}, slog.New(slog.NewTextHandler(io.Discard, nil))).WithClock(e.clock)
 	e.idp.Codes["c"] = e.identity(time.Hour)
 	g, _ := svc.CompleteLogin(ctx, "c", "v")

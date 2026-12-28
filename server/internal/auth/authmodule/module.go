@@ -12,6 +12,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
+	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -26,6 +27,7 @@ type Deps struct {
 	Verifier   auth.Verifier
 	Authorizer auth.Authorizer
 	Tenants    platform.TenantResolver
+	Places     team.Places
 	Box        *secretbox.Box
 	Log        *slog.Logger
 
@@ -49,5 +51,5 @@ func New(d Deps) Module {
 	}
 	svc := authsvc.New(d.Provider, d.Verifier, repo, d.Tenants, d.Tx, d.Events,
 		authsvc.Options{SessionTTL: d.SessionTTL, PostLogoutURL: d.PostLogoutURL}, d.Log)
-	return Module{Commands: svc, Queries: svc, HTTP: authhttp.New(svc, svc, d.Authorizer, d.Tenants, d.Box, d.HTTP, d.Log)}
+	return Module{Commands: svc, Queries: svc, HTTP: authhttp.New(svc, svc, d.Authorizer, d.Places, d.Box, d.HTTP, d.Log)}
 }

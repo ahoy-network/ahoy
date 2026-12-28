@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo, type ReactNode } from 'react'
 
 import { AuthContext, type AuthState } from '@/auth/context'
-import { fetchMe, logout as apiLogout } from '@/lib/api'
+import { ApiError, fetchMe, logout as apiLogout } from '@/lib/api'
 
 const ME_KEY = ['me'] as const
 
@@ -24,8 +24,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthState>(() => {
     const me = query.data ?? null
     const permissions = new Set(me?.permissions ?? [])
-    // A failed check does not end a session known to be good.
-    const status = me ? 'authenticated' : query.isPending ? 'loading' : query.isError ? 'error' : 'anonymous'
+    const outside = query.error instanceof ApiError && query.error.status === 404
+    const failed = outside ? 'outside' : 'error'
+    // Any other failed check does not end a session known to be good.
+    const status =
+      me && !outside ? 'authenticated' : query.isPending ? 'loading' : query.isError ? failed : 'anonymous'
     return {
       status,
       me,

@@ -1,6 +1,7 @@
 // Package authhttp exposes sign-in over Fiber: the BFF login flow
 // (/auth/login, /auth/callback, /auth/logout), the authentication middleware
-// (session cookie or bearer token), the permission Guard and /api/v1/me.
+// (session cookie or bearer token), the permission Guard, /api/v1/me and
+// /api/v1/account.
 package authhttp
 
 import (
@@ -15,9 +16,10 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/auth"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/httpx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
-	"github.com/ahoy-network/ahoy/server/internal/platform"
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
+	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/gofiber/fiber/v3"
 )
 
@@ -42,15 +44,15 @@ type Handler struct {
 	commands   auth.Commands
 	queries    auth.Queries
 	authorizer auth.Authorizer
-	tenants    platform.TenantResolver
+	places     team.Places
 	box        *secretbox.Box
 	opts       Options
 	log        *slog.Logger
 }
 
 // New builds the handler.
-func New(c auth.Commands, q auth.Queries, a auth.Authorizer, tenants platform.TenantResolver, box *secretbox.Box, opts Options, log *slog.Logger) *Handler {
-	return &Handler{commands: c, queries: q, authorizer: a, tenants: tenants, box: box, opts: opts, log: log}
+func New(c auth.Commands, q auth.Queries, a auth.Authorizer, places team.Places, box *secretbox.Box, opts Options, log *slog.Logger) *Handler {
+	return &Handler{commands: c, queries: q, authorizer: a, places: places, box: box, opts: opts, log: log}
 }
 
 // RegisterAuth mounts the unauthenticated /auth routes on app.
@@ -58,6 +60,11 @@ func (h *Handler) RegisterAuth(r fiber.Router) {
 	r.Get("/auth/login", h.login)
 	r.Get("/auth/callback", h.callback)
 	r.Post("/auth/logout", h.logout)
+}
+
+// RegisterAccount mounts what is about the person and no team in particular.
+func (h *Handler) RegisterAccount(r fiber.Router) {
+	r.Get("/api/v1/account", h.account)
 }
 
 // RegisterAPI mounts authenticated routes on r (already behind Authenticate).
@@ -93,38 +100,66 @@ func safeMethod(m string) bool {
 	return m == fiber.MethodGet || m == fiber.MethodHead || m == fiber.MethodOptions
 }
 
-// Authenticate resolves the caller from a bearer token or the session cookie
-// and stores the Principal. Cookie-authenticated requests that change state
-// must come from an allowed Origin (CSRF defence on top of SameSite=Lax).
+// Authenticate resolves the caller from a bearer token or the session cookie,
+// and the team from the route: the one in its address or, without one, the one
+// they signed in to. It stores the Principal, with what the person may do in
+// that team, and is NotFound for a team they are not in.
 func (h *Handler) Authenticate() fiber.Handler {
 	return func(c fiber.Ctx) error {
-		if tok := bearer(c); tok != "" {
-			p, err := h.queries.Bearer(c.Context(), tok)
-			if err != nil {
-				return err
-			}
-			httpx.SetPrincipal(c, p)
-			return c.Next()
-		}
-		cookie := c.Cookies(SessionCookie)
-		if cookie == "" {
-			return errx.Unauthorized("authentication required")
-		}
-		if !safeMethod(c.Method()) && !h.originAllowed(c) {
-			return errx.Forbidden("cross-origin request refused")
-		}
-		p, err := h.queries.Session(c.Context(), cookie)
+		p, err := h.caller(c)
 		if err != nil {
-			// Any other failure says nothing about the session.
-			var ex *errx.Error
-			if errors.As(err, &ex) && ex.Type == errx.TypeAuthorization {
-				h.clearSession(c)
-			}
+			return err
+		}
+		if p, err = h.enter(c, p); err != nil {
 			return err
 		}
 		httpx.SetPrincipal(c, p)
 		return c.Next()
 	}
+}
+
+// caller says who asks. Cookie-authenticated requests that change state must
+// come from an allowed Origin (CSRF defence on top of SameSite=Lax).
+func (h *Handler) caller(c fiber.Ctx) (identity.Principal, error) {
+	if tok := bearer(c); tok != "" {
+		return h.queries.Bearer(c.Context(), tok)
+	}
+	cookie := c.Cookies(SessionCookie)
+	if cookie == "" {
+		return identity.Principal{}, errx.Unauthorized("authentication required")
+	}
+	if !safeMethod(c.Method()) && !h.originAllowed(c) {
+		return identity.Principal{}, errx.Forbidden("cross-origin request refused")
+	}
+	p, err := h.queries.Session(c.Context(), cookie)
+	if hasType(err, errx.TypeAuthorization) { // any other failure says nothing about the session
+		h.clearSession(c)
+	}
+	return p, err
+}
+
+func hasType(err error, t errx.Type) bool {
+	var ex *errx.Error
+	return errors.As(err, &ex) && ex.Type == t
+}
+
+// enter puts the caller in the team of the route. The token already says what
+// they may do in the team they signed in to.
+func (h *Handler) enter(c fiber.Ctx, p identity.Principal) (identity.Principal, error) {
+	slug := httpx.TeamOf(c)
+	home, err := h.places.Admit(c.Context(), p.Tenant, p.User)
+	if slug == "" || (err == nil && home.Slug == slug) {
+		return p, err
+	}
+	if err != nil && !hasType(err, errx.TypeNotFound) {
+		return p, err
+	}
+	place, err := h.places.Enter(c.Context(), team.Visitor{User: p.User, Name: p.Name, Email: p.Email}, slug)
+	if err != nil {
+		return p, err
+	}
+	p.Tenant, p.Organization, p.Permissions = place.Tenant, place.Organization, place.Standing.Permissions
+	return p, nil
 }
 
 func (h *Handler) originAllowed(c fiber.Ctx) bool {
@@ -247,6 +282,44 @@ type MeUser struct {
 type MeTenant struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	Slug string `json:"slug"` // its address: /s/<slug>
+}
+
+// AccountResponse is the body of GET /api/v1/account. Teams has the one the
+// person has been in for longest first.
+type AccountResponse struct {
+	User  MeUser     `json:"user"`
+	Teams []MeTenant `json:"teams"`
+}
+
+func (h *Handler) account(c fiber.Ctx) error {
+	p, err := h.caller(c)
+	if err != nil {
+		return err
+	}
+	mine, err := h.places.Mine(c.Context(), p.User)
+	if err != nil {
+		return err
+	}
+	out := AccountResponse{User: MeUser{ID: p.User.String(), Email: p.Email, Name: p.Name}, Teams: []MeTenant{}}
+	in := false
+	for _, t := range mine {
+		in = in || t.Tenant == p.Tenant
+		out.Teams = append(out.Teams, tenantOf(t))
+	}
+	if !in { // just signed in for the first time, or not there any more
+		home, err := h.places.Admit(c.Context(), p.Tenant, p.User)
+		if err == nil {
+			out.Teams = append(out.Teams, tenantOf(home))
+		} else if !hasType(err, errx.TypeNotFound) {
+			return err
+		}
+	}
+	return c.JSON(out)
+}
+
+func tenantOf(t team.Team) MeTenant {
+	return MeTenant{ID: t.Tenant.String(), Name: t.Name, Slug: t.Slug}
 }
 
 func (h *Handler) me(c fiber.Ctx) error {
@@ -254,7 +327,7 @@ func (h *Handler) me(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	tenant, err := h.tenants.Resolve(c.Context(), p.Organization)
+	in, err := h.places.Admit(c.Context(), p.Tenant, p.User)
 	if err != nil {
 		return err
 	}
@@ -264,7 +337,7 @@ func (h *Handler) me(c fiber.Ctx) error {
 	}
 	return c.JSON(MeResponse{
 		User:           MeUser{ID: p.User.String(), Email: p.Email, Name: p.Name},
-		Tenant:         MeTenant{ID: p.Tenant.String(), Name: tenant.Name},
+		Tenant:         tenantOf(in),
 		OrganizationID: p.Organization.String(),
 		Permissions:    perms,
 		Edition:        h.opts.Edition,

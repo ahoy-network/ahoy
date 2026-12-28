@@ -44,12 +44,12 @@ export function InvitePage() {
         </>
       ) : auth.status === 'authenticated' ? (
         <Enter key={invite.token} invite={invite} />
-      ) : invite.kind === 'email' ? (
+      ) : invite.kind === 'email' ? ( // whoever has an account keeps it
         <Accept key={invite.token} token={invite.token} />
       ) : (
         <>
           <p className="text-sm text-muted-foreground">This link is for people of the server. Sign in to enter the channel.</p>
-          <SignIn />
+          {auth.status === 'outside' ? <OtherAccount /> : <SignIn />}
         </>
       )}
     </WelcomePage>
@@ -61,6 +61,20 @@ function SignIn() {
     <Button asChild className="w-full" size="lg">
       <a href={loginUrl('/invite')}>Sign in</a>
     </Button>
+  )
+}
+
+function OtherAccount() {
+  const { logout } = useAuth()
+  const signOut = useMutation({ mutationFn: logout })
+  return (
+    <>
+      <p className="text-sm text-muted-foreground">The account you are using is not in this server.</p>
+      <Button variant="outline" className="w-full" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
+        Sign out
+      </Button>
+      <FormError error={signOut.error} />
+    </>
   )
 }
 

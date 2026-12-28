@@ -286,7 +286,7 @@ func (h *Handler) post(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	c.Set(fiber.HeaderLocation, "/api/v1/rooms/"+v.Room.String()+"/messages/"+v.ID.String())
+	httpx.SetLocation(c, "/rooms/"+v.Room.String()+"/messages/"+v.ID.String())
 	return c.Status(fiber.StatusCreated).JSON(toWire(v))
 }
 

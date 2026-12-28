@@ -16,11 +16,11 @@ type Module struct {
 	Signup  platform.Signup
 }
 
-// New builds the community edition around one fixed tenant.
-func New(tenant platform.Tenant) Module {
+// New builds the community edition over the teams of this installation.
+func New(tenants platform.TenantResolver) Module {
 	return Module{
 		Edition: platform.EditionCommunity,
-		Tenants: platformoss.SingleTenant{Tenant: tenant},
+		Tenants: tenants,
 		Billing: platformoss.NoBilling{},
 		Plans:   platformoss.UnlimitedPlans{},
 		Signup:  platformoss.InviteOnlySignup{},

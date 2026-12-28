@@ -1,3 +1,4 @@
+import { apiPath } from '@/lib/server'
 import { stream } from '@/live/stream'
 
 export interface LiveEvents {
@@ -26,7 +27,7 @@ export interface LiveEvents {
 /** Listens to the server's notices, while the page is visible, until the returned function is called. */
 export function connect(on: LiveEvents): () => void {
   return stream(
-    '/api/v1/stream',
+    apiPath('/api/v1/stream'),
     {
       sync: () => on.sync(),
       rooms: () => on.rooms(),

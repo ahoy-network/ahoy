@@ -19,7 +19,7 @@ export function LoginPage() {
   const next = safeNext(params.get('next'))
   const error = params.get('error')
 
-  if (auth.status === 'authenticated') return <Navigate to={next} replace />
+  if (auth.status === 'authenticated' || auth.status === 'outside') return <Navigate to={next} replace />
 
   return (
     <WelcomePage title="Ahoy" text="Collaborate with people and their agents.">

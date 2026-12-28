@@ -8,13 +8,14 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
+	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
 	"github.com/ahoy-network/ahoy/server/internal/platform/platformmodule"
 )
 
 func TestCommunityEdition(t *testing.T) {
 	ctx := context.Background()
 	tenant := platform.Tenant{ID: identity.NewTenantID(), Name: "Solo"}
-	m := platformmodule.New(tenant)
+	m := platformmodule.New(platformoss.SingleTenant{Tenant: tenant})
 
 	if m.Edition != platform.EditionCommunity {
 		t.Fatalf("edition %q", m.Edition)

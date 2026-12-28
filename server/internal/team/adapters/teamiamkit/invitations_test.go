@@ -13,10 +13,10 @@ import (
 )
 
 const (
-	invite   = "POST /organizations/org/invitations"
-	invites  = "GET /organizations/org/invitations"
-	invite1  = "GET /organizations/org/invitations/i-1"
-	revoke1  = "DELETE /organizations/org/invitations/i-1"
+	invite   = "POST /organizations/" + org + "/invitations"
+	invites  = "GET /organizations/" + org + "/invitations"
+	invite1  = "GET /organizations/" + org + "/invitations/i-1"
+	revoke1  = "DELETE /organizations/" + org + "/invitations/i-1"
 	previews = "POST /invitations/preview"
 	accepts  = "POST /invitations/accept"
 )
@@ -119,12 +119,12 @@ func TestAcceptedBy(t *testing.T) {
 
 func TestOnboarding(t *testing.T) {
 	ctx, tenant := context.Background(), identity.NewTenantID()
-	preview := func(org string) answer {
+	preview := func(organization string) answer {
 		return answer{200, map[string]any{
-			"organization_id": org, "organization_name": "Acme", "email": "n***@acme.test", "expires_at": expires, "password_required": true,
+			"organization_id": organization, "organization_name": "Acme", "email": "n***@acme.test", "expires_at": expires, "password_required": true,
 		}}
 	}
-	f := &fakeIamkit{routes: map[string]answer{previews: preview("org"), accepts: {200, map[string]any{}}}}
+	f := &fakeIamkit{routes: map[string]answer{previews: preview(org), accepts: {200, map[string]any{}}}}
 	d := directory(t, f, tenant, "")
 	got, err := d.Preview(ctx, "tok")
 	if err != nil || got.Team != "Acme" || got.Email != "n***@acme.test" || !got.PasswordRequired {
@@ -137,13 +137,13 @@ func TestOnboarding(t *testing.T) {
 		t.Errorf("accepting needs no service account and trims the name: %s, %d tokens", f.bodies[accepts], f.tokens)
 	}
 
-	f.routes[previews] = preview("another")
+	f.routes[previews] = preview(identity.NewOrganizationID().String())
 	delete(f.bodies, accepts)
 	if err := d.Accept(ctx, team.Acceptance{Token: "tok"}); errorType(err) != errx.TypeNotFound || f.bodies[accepts] != "" {
 		t.Errorf("an invitation to another organization: %v, sent %q", err, f.bodies[accepts])
 	}
 
-	f.routes[previews] = preview("org")
+	f.routes[previews] = preview(org)
 	for name, tc := range map[string]struct {
 		answer answer
 		want   errx.Type

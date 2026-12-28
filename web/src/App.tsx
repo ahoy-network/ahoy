@@ -4,6 +4,8 @@ import { BrowserRouter } from 'react-router-dom'
 
 import { AuthProvider } from '@/auth/AuthProvider'
 import { ApiError } from '@/lib/api'
+import { currentServer, serverPath } from '@/lib/server'
+import { Entrance } from '@/pages/Entrance'
 import { AppRoutes } from '@/routes'
 
 export default function App() {
@@ -20,9 +22,9 @@ export default function App() {
   )
   return (
     <QueryClientProvider client={client}>
-      <BrowserRouter>
+      <BrowserRouter basename={serverPath('/')}>
         <AuthProvider>
-          <AppRoutes />
+          {currentServer() ? <AppRoutes /> : <Entrance />}
         </AuthProvider>
       </BrowserRouter>
     </QueryClientProvider>

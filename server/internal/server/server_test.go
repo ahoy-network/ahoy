@@ -17,7 +17,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
-	"github.com/ahoy-network/ahoy/server/internal/platform/platformmodule"
+	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
 	"github.com/ahoy-network/ahoy/server/internal/server"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
@@ -35,7 +35,7 @@ func build(t *testing.T, db server.Pinger) *fiber.App {
 	box, _ := secretbox.New(strings.Repeat("s", 32))
 	mod := authmodule.New(authmodule.Deps{
 		Repository: authfake.NewRepository(), Tx: txn.Inline{}, Events: &eventtest.Recorder{}, Provider: idp, Verifier: authfake.Verifier{P: idp}, Authorizer: authfake.Allow(),
-		Tenants: platformmodule.New(platform.Tenant{ID: identity.NewTenantID()}).Tenants, Box: box, Log: log, SessionTTL: time.Hour,
+		Tenants: platformoss.SingleTenant{Tenant: platform.Tenant{ID: identity.NewTenantID()}}, Box: box, Log: log, SessionTTL: time.Hour,
 		HTTP: authhttp.Options{PublicURL: "http://localhost:5173", AllowedOrigins: []string{"http://localhost:5173"}},
 	})
 	return server.New(server.Deps{Log: log, Auth: mod.HTTP, DB: db, AllowedOrigins: []string{"http://localhost:5173"}, Version: "test"})

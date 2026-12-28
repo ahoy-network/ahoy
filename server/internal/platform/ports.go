@@ -7,7 +7,7 @@ import (
 )
 
 // TenantResolver maps the iamkit organization of a verified token to the
-// tenant Ahoy data is scoped by. Community: always the one configured tenant.
+// tenant Ahoy data is scoped by.
 type TenantResolver interface {
 	Resolve(ctx context.Context, organization identity.OrganizationID) (Tenant, error)
 }

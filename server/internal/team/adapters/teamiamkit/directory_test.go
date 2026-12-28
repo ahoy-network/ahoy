@@ -72,7 +72,7 @@ func (f *fakeIamkit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
-	case strings.HasSuffix(r.URL.Path, "/organizations/org/members"):
+	case strings.HasSuffix(r.URL.Path, "/organizations/"+org+"/members"):
 		reply(200, map[string]any{"items": f.members, "page": map[string]any{"total": len(f.members)}})
 	case strings.HasSuffix(r.URL.Path, "/effective-roles") && f.rolesStatus != 0:
 		reply(f.rolesStatus, map[string]any{"code": "FORBIDDEN", "message": "missing permission", "http_status": f.rolesStatus})
@@ -88,7 +88,27 @@ func member(id identity.UserID, active bool) map[string]any {
 }
 
 func role(id, resource string, granted bool) map[string]any {
-	return map[string]any{"organization_id": "org", "role_id": id, "resource_id": resource, "granted": granted}
+	return map[string]any{"organization_id": org, "role_id": id, "resource_id": resource, "granted": granted}
+}
+
+const org = "0e0e0e0e-0000-4000-8000-000000000001"
+
+// oneTeam is a registry with a single team, of the organization org.
+type oneTeam struct{ tenant identity.TenantID }
+
+func (o oneTeam) Get(_ context.Context, tenant identity.TenantID) (team.Team, error) {
+	id, err := identity.ParseOrganizationID(org)
+	if err != nil || tenant != o.tenant {
+		return team.Team{}, team.ErrNoTeam()
+	}
+	return team.Team{Tenant: tenant, Organization: id}, nil
+}
+
+func (o oneTeam) FindByOrganization(ctx context.Context, id identity.OrganizationID) (team.Team, error) {
+	if id.String() != org {
+		return team.Team{}, team.ErrNoTeam()
+	}
+	return o.Get(ctx, o.tenant)
 }
 
 func directory(t *testing.T, f *fakeIamkit, tenant identity.TenantID, secret string) *teamiamkit.Directory {
@@ -96,7 +116,7 @@ func directory(t *testing.T, f *fakeIamkit, tenant identity.TenantID, secret str
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 	return teamiamkit.New(teamiamkit.Options{
-		URL: srv.URL, Secret: secret, Environment: "env", Organization: "org", Resource: "res", Tenant: tenant,
+		URL: srv.URL, Secret: secret, Environment: "env", Resource: "res", Teams: oneTeam{tenant},
 		Roles: map[string]string{permission.RoleAdmin: "r-admin", permission.RoleMember: "r-member", permission.RoleObserver: "r-observer"},
 	})
 }
@@ -147,7 +167,7 @@ func TestUnknownIsAnError(t *testing.T) {
 	check("no service account", got, err, errx.TypeBusiness)
 
 	got, err = directory(t, f, tenant, "ik_svc_x").Standing(ctx, identity.NewTenantID(), ann)
-	check("another tenant", got, err, errx.TypeInternal)
+	check("another tenant", got, err, errx.TypeNotFound)
 }
 
 func TestRefusedTokenIsRenewedOnce(t *testing.T) {

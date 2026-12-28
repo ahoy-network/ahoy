@@ -1,4 +1,5 @@
 import type { Invitation } from '@/lib/api'
+import { serverPath } from '@/lib/server'
 
 export interface Invite {
   kind: Invitation['kind']
@@ -9,7 +10,7 @@ const KEY = 'ahoy.invite'
 
 /** The token goes in the fragment, which browsers never send to a server. */
 export function inviteUrl({ kind, token }: Invite): string {
-  return `${window.location.origin}/invite#${kind}=${encodeURIComponent(token)}`
+  return `${window.location.origin}${serverPath('/invite')}#${kind}=${encodeURIComponent(token)}`
 }
 
 function parse(fragment: string): Invite | null {

@@ -24,7 +24,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/person/adapters/personmem"
 	"github.com/ahoy-network/ahoy/server/internal/person/personsvc"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
-	"github.com/ahoy-network/ahoy/server/internal/platform/platformmodule"
+	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/gofiber/fiber/v3"
 )
@@ -49,7 +49,7 @@ func newRig(t *testing.T) *rig {
 	if _, err := people.Create(context.Background(), person.Person{Tenant: tenant.ID, User: ann, Handle: "ann", Profile: person.Profile{Name: "Ann"}, Email: "ann@acme.test"}); err != nil {
 		t.Fatal(err)
 	}
-	signIns := authsvc.New(r.idp, authfake.Verifier{P: r.idp}, authfake.NewRepository(), platformmodule.New(tenant).Tenants, txn.Inline{}, quiet,
+	signIns := authsvc.New(r.idp, authfake.Verifier{P: r.idp}, authfake.NewRepository(), platformoss.SingleTenant{Tenant: tenant}, txn.Inline{}, quiet,
 		authsvc.Options{SessionTTL: time.Hour}, log)
 	svc := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
 	h := machinehttp.New(machinehttp.Deps{Commands: svc, Queries: svc, SignIns: signIns, People: personsvc.New(people, txn.Inline{}, quiet)})

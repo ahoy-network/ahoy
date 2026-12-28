@@ -9,7 +9,7 @@ import { AppRoutes } from '@/routes'
 export function makeMe(overrides: Partial<Me> = {}): Me {
   return {
     user: { id: 'u-1', email: 'ann@acme.test', name: 'Ann' },
-    tenant: { id: 't-1', name: 'Acme' },
+    tenant: { id: 't-1', name: 'Acme', slug: 'acme' },
     organization_id: 'o-1',
     permissions: ['ahoy:workspace:read', 'ahoy:room:read'],
     edition: 'community',

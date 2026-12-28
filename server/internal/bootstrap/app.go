@@ -44,8 +44,11 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
 	"github.com/ahoy-network/ahoy/server/internal/server"
 	"github.com/ahoy-network/ahoy/server/internal/sessionview/sessionviewmodule"
+	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamhttp"
 	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamiamkit"
+	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teampg"
+	"github.com/ahoy-network/ahoy/server/internal/team/teammodule"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacehttp"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacemodule"
 	"github.com/ahoy-network/ahoy/server/internal/workspacekey/workspacekeymodule"
@@ -86,7 +89,7 @@ func (a *App) Listen() error {
 	return a.Fiber.Listen(a.cfg.HTTPAddr, fiber.ListenConfig{DisableStartupMessage: true})
 }
 
-// Tenant is the single tenant of the community edition.
+// Tenant is the first team of this installation.
 func Tenant(cfg config.Config) (platform.Tenant, error) {
 	id, err := identity.ParseTenantID(cfg.TenantID)
 	if err != nil {
@@ -132,16 +135,16 @@ func serviceAccountSecret(cfg config.Config, r iam.Result) (string, error) {
 	return r.ServiceAccount.Secret, nil
 }
 
-// Team returns the directory of who is in the team, as iamkit knows it.
-func Team(cfg config.Config, r iam.Result, tenant identity.TenantID, hc *http.Client) (*teamiamkit.Directory, error) {
+// Team returns the directory of who is in each team, as iamkit knows it.
+func Team(cfg config.Config, r iam.Result, teams teamiamkit.Teams, hc *http.Client) (*teamiamkit.Directory, error) {
 	secret, err := serviceAccountSecret(cfg, r)
 	if err != nil {
 		return nil, err
 	}
 	b := iamBoundaries(cfg, r)
 	return teamiamkit.New(teamiamkit.Options{
-		URL: b.URL, Secret: secret, Environment: b.EnvironmentID, Organization: b.OrganizationID,
-		Resource: b.ResourceID, Tenant: tenant, Roles: r.Roles, HTTP: hc,
+		URL: b.URL, Secret: secret, Environment: b.EnvironmentID,
+		Resource: b.ResourceID, Teams: teams, Roles: r.Roles, HTTP: hc,
 	}), nil
 }
 
@@ -292,13 +295,28 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 
-	plat := platformmodule.New(tenant)
 	tx := database.NewRunner(pool)
 	bus := &event.Bus{}
 	events := eventpg.NewPublisher(bus)
+	registry := teampg.New(pool)
+	directory, err := Team(cfg, result, registry, hc)
+	if err != nil {
+		return nil, err
+	}
+	teamMod := teammodule.New(teammodule.Deps{Store: registry, Directory: directory, Tx: tx, Events: events})
+	organization, err := identity.ParseOrganizationID(bounds.OrganizationID)
+	if err != nil {
+		return nil, errx.Wrap(err, "the organization id of iamkit is not valid", errx.TypeValidation)
+	}
+	if _, err := teamMod.Commands.Ensure(ctx, team.Team{
+		Tenant: tenant.ID, Organization: organization, Name: tenant.Name, CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		return nil, err
+	}
+	plat := platformmodule.New(teamMod.Tenants)
 	authMod := authmodule.New(authmodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Provider: provider, Verifier: verifier, Authorizer: authiamkit.Authorizer{},
-		Tenants: plat.Tenants, Box: box, Log: log, SessionTTL: cfg.SessionTTL, PostLogoutURL: cfg.PublicURL + "/login",
+		Tenants: plat.Tenants, Places: teamMod.Places, Box: box, Log: log, SessionTTL: cfg.SessionTTL, PostLogoutURL: cfg.PublicURL + "/login",
 		HTTP: authhttp.Options{
 			PublicURL: cfg.PublicURL, AllowedOrigins: cfg.AllowedOrigins(), CookieSecure: cfg.CookieSecure(), Edition: plat.Edition,
 		},
@@ -306,13 +324,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	wsMod := workspacemodule.New(workspacemodule.Deps{Pool: pool, Tx: tx, Events: events, Plans: plat.Plans})
 	personMod := personmodule.New(personmodule.Deps{Pool: pool, Tx: tx, Events: events})
 	pictureMod := picturemodule.New(picturemodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries})
-	directory, err := Team(cfg, result, tenant.ID, hc)
-	if err != nil {
-		return nil, err
-	}
 	roomMod := roommodule.New(roommodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Plans: plat.Plans, People: personMod.Queries, Workspaces: wsMod.Queries,
-		Team: directory, Invitations: directory,
+		Team: teamMod.Queries, Invitations: directory,
 	})
 	fileMod, err := filemodule.New(filemodule.Deps{Pool: pool, Tx: tx, Events: events, Dir: cfg.FilesDir})
 	if err != nil {
@@ -335,13 +349,13 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	liveMod := livemodule.New(livemodule.Deps{Pool: pool, Rooms: roomMod.Queries, Log: log})
 	viewMod := sessionviewmodule.New(sessionviewmodule.Deps{Workspaces: wsMod.Queries})
 	gatewayMod := gatewaymodule.New(gatewaymodule.Deps{
-		Team: directory, Sessions: sessionMod.Commands, Presence: sessionMod.Queries, Keys: keyMod.Commands, Machines: machineMod.Commands, Workspaces: wsMod.Queries, Creating: wsMod.Commands, People: personMod.Queries, Rooms: roomMod.Queries,
+		Team: teamMod.Queries, Sessions: sessionMod.Commands, Presence: sessionMod.Queries, Keys: keyMod.Commands, Machines: machineMod.Commands, Workspaces: wsMod.Queries, Creating: wsMod.Commands, People: personMod.Queries, Rooms: roomMod.Queries,
 		DMs: roomMod.Agents, Messages: messageMod.Queries, Posting: messageMod.Commands, Inbox: inboxMod.Agent.Queries, InboxCommands: inboxMod.Agent.Commands,
 		Drafts: draftMod.Agent.Queries, Drafting: draftMod.Agent.Commands, Uploading: fileMod.Commands,
 		Contexts: contextMod.Queries, Writing: contextMod.Commands, Live: liveMod.Queries, Notices: liveMod.Commands, Watching: viewMod.Queries, Showing: viewMod.Commands, Log: log,
 	})
 	auditMod := auditmodule.New(auditmodule.Deps{Pool: pool})
-	subscribe(bus, personMod.Commands, auditMod.Commands, roomMod.Commands, inboxMod.Commands, sessionMod.Commands, keyMod.Commands, contextMod.Commands, liveMod.Commands, wsMod.Queries, pictureMod.Commands, draftMod.Commands, fileMod.Commands)
+	subscribe(bus, personMod.Commands, auditMod.Commands, roomMod.Commands, inboxMod.Commands, sessionMod.Commands, keyMod.Commands, contextMod.Commands, liveMod.Commands, wsMod.Queries, pictureMod.Commands, draftMod.Commands, fileMod.Commands, teamMod.Commands)
 
 	app := server.New(server.Deps{
 		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version, Agents: gatewayMod.MCP.Handle(),

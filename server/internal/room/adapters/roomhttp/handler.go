@@ -245,7 +245,7 @@ func (h *Handler) openDM(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	c.Set(fiber.HeaderLocation, "/api/v1/rooms/"+v.ID.String())
+	httpx.SetLocation(c, "/rooms/"+v.ID.String())
 	return c.Status(fiber.StatusCreated).JSON(toWire(v))
 }
 
@@ -266,7 +266,7 @@ func (h *Handler) create(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	c.Set(fiber.HeaderLocation, "/api/v1/rooms/"+v.ID.String())
+	httpx.SetLocation(c, "/rooms/"+v.ID.String())
 	return c.Status(fiber.StatusCreated).JSON(toWire(v))
 }
 
@@ -385,7 +385,7 @@ func (h *Handler) addMember(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	c.Set(fiber.HeaderLocation, "/api/v1/rooms/"+id.String()+"/members/"+added.ID.String())
+	httpx.SetLocation(c, "/rooms/"+id.String()+"/members/"+added.ID.String())
 	return c.Status(fiber.StatusCreated).JSON(memberToWire(added))
 }
 

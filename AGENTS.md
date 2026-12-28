@@ -45,6 +45,20 @@ A transaction never spans two domains. The emitter writes and publishes in one t
 - Payloads only gain fields. Renaming or removing one means a new version. `testdata/events/*.json` holds the contracts; a new event needs a sample in `event_contracts_test.go` and a run with `-update`.
 - Audit hears every event by itself. Never call it; publish an event with a useful `summary`, without personal data.
 
+## Teams
+
+People see a team as a "server": visible text says server, while code, routes, API and MCP names stay `team` (or `tenant`, its id).
+
+- `teams` says which iamkit organization each team is, and its address (`slug`), which never changes. The first one is registered on start (`team.Commands.Ensure`).
+- One session serves every team of the person: the session says who, the route says where. The API is mounted twice, at `httpx.TeamAPI` (`/api/v1/s/:team/…`) and at `httpx.API`, which is the team they signed in to. `GET /api/v1/account` belongs to no team.
+- `Authenticate` puts the team in the `Principal`: handlers never read the route's team. In the team of the token the permissions are the token's; in any other, those of `team.Places.Enter`, which uses an answer of iamkit for a minute and refuses when it has none.
+- A team someone is not in and one that does not exist are the same `NotFound` (`team.ErrNoTeam`).
+- `team_members` only closes the door, and does it at once, for the person and for their agents: `left_at` is read on every request (`Admit`, `Enter`, `Standing`). It never lets anyone in; iamkit does.
+- Entering a team for the first time publishes `team.entered`, which gives the person a profile there, as signing in does.
+- A `team.Finder` takes no tenant because it looks for it. No other domain may have one (`tenantlessFinders`).
+- `Location` headers go through `httpx.SetLocation`, which stays in the same team.
+- In the web each server is a page of its own at `/s/<slug>` (`lib/server.ts`): the router has it as `basename`, so links inside do not name it, and going to another server loads another page, so nothing of one stays in the memory of another. An address of the API outside `lib/api.ts` (a stream, a file, a picture) goes through `apiPath`. Without a server in the address, `Entrance` finds one.
+
 ## Rooms
 
 People see a room as a "channel": visible text says channel, while code, routes, API and MCP names stay `room`.
@@ -197,7 +211,8 @@ Two checks, both required: the team permission from the token (the route's guard
 - Ahoy is a BFF: browser holds only an httpOnly `ahoy_session` cookie; OAuth code + PKCE happens server-side. API/MCP clients may send `Authorization: Bearer <iamkit access token>`, validated offline via JWKS (or `AHOY_IAMKIT_VALIDATION=introspect`).
 - Sign-in asks for `offline_access`: without it iamkit issues no refresh token and the session ends with the access token (15 minutes). The session renews it on the request that finds it about to expire. iamkit's refresh token lasts 24 hours, so a session idle longer than that ends whatever `AHOY_SESSION_TTL` says.
 - People sign in with email and password only: `bootstrap` turns off emailed codes, passkeys and social sign-in in Ahoy's iamkit environment, and offers a password reset only when that iamkit sends email (`iamkitprov/signin.go`). It also gives iamkit's pages Ahoy's look (`iam.NewBrand`), with the logo of `web/public`; the web's own pages for someone who is not in yet use `WelcomePage`. Change the colours in both places. iamkit takes only https images, so a local stack shows the colours without the logo.
-- Tenant comes **only** from the token's `organization_id` claim via `platform.TenantResolver`. Never from request input.
+- Who the caller is comes only from the verified token. Their tenant is the one of its `organization_id` (`platform.TenantResolver`) or, when the route names a team, that one once `team.Places` has said they are in it. Never from a body, a query or a header.
+- Signing in names no organization: iamkit asks whoever is in several, and any choice opens all of them.
 - Authorization goes through the `auth.Authorizer` port (iamkit adapter reads the token's permission claims; `authfake` for tests). The UI hides things by permission but the server is the authority.
 - Use the iamkit **SDK** (`github.com/Abraxas-365/iamkit/sdk`), never hand-rolled HTTP. It is pinned by pseudo-version in `server/go.mod` (iamkit has no tags). Bump deliberately: `go get github.com/Abraxas-365/iamkit/sdk@<sha>` and re-run the e2e test.
 - `fiberauth` in the SDK is Fiber v2 — do not use it; `authhttp` has its own Fiber v3 middleware.
@@ -208,7 +223,7 @@ Two checks, both required: the team permission from the token (the route's guard
 
 ## Open core
 
-Anything a hosted/commercial edition would replace sits behind a port in `internal/platform` (`TenantResolver`, `Billing`, `Plans`, `Signup`) with a single-tenant, no-op adapter in `platformoss`. Do not hard-code single-tenant assumptions elsewhere; do not build the cloud edition here.
+Anything a hosted/commercial edition would replace sits behind a port in `internal/platform` (`TenantResolver`, `Billing`, `Plans`, `Signup`) with a no-op adapter in `platformoss`; tenants are resolved from `teams`. Do not assume a single tenant anywhere; do not build the cloud edition here.
 
 ## Web conventions
 

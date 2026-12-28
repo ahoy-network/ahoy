@@ -1,11 +1,27 @@
+import { apiPath, serverPath } from '@/lib/server'
+
 // Thin client for the Ahoy BFF. Authentication is an httpOnly session cookie
 // set by the server, so there are no tokens in JavaScript: every request just
 // sends cookies (same origin in dev through the Vite proxy, and in production
 // through nginx).
 
+/** A server, as whoever is in it knows it. */
+export interface Server {
+  id: string
+  name: string
+  /** Its address: /s/<slug>. */
+  slug: string
+}
+
+export interface Account {
+  user: { id: string; email: string; name: string }
+  /** The one they have been in for longest goes first. */
+  teams: Server[]
+}
+
 export interface Me {
   user: { id: string; email: string; name: string }
-  tenant: { id: string; name: string }
+  tenant: Server
   organization_id: string
   permissions: string[]
   edition: string
@@ -437,6 +453,10 @@ const ANSWER_WITHIN = 15_000
 
 /** Fails when the answer takes too long: a connection can die without a word. */
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  return requestAt(method, apiPath(path), body)
+}
+
+async function requestAt<T>(method: string, path: string, body?: unknown): Promise<T> {
   const late = new AbortController()
   const timer = setTimeout(() => late.abort(new Error('The server did not answer in time')), ANSWER_WITHIN)
   try {
@@ -494,6 +514,11 @@ export async function fetchMe(): Promise<Me | null> {
     throw err
   }
 }
+
+export const accountKey = ['account'] as const
+
+/** The signed-in person and the servers they are in, whatever the page. */
+export const fetchAccount = (): Promise<Account> => requestAt('GET', '/api/v1/account')
 
 /** One page of the team directory, by handle. */
 export function fetchPeople(offset = 0): Promise<Paginated<Person>> {
@@ -872,9 +897,9 @@ export async function logout(): Promise<string> {
   return out.redirect
 }
 
-/** Where to send the browser to start the sign-in flow. */
+/** Where to send the browser to start the sign-in flow; next is a path of this server. */
 export function loginUrl(next?: string): string {
-  return `/auth/login?next=${encodeURIComponent(safeNext(next))}`
+  return `/auth/login?next=${encodeURIComponent(serverPath(safeNext(next)))}`
 }
 
 /** Only same-site absolute paths are accepted as a post-login destination (no open redirects). */

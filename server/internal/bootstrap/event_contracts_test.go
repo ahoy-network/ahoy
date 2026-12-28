@@ -28,6 +28,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/picture"
 	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
 )
@@ -50,6 +51,7 @@ func eventSamples() []event.Event {
 	ws := must(identity.ParseWorkspaceID("44444444-4444-4444-8444-444444444444"))
 
 	session := auth.Session{Tenant: tenant, User: user, Organization: org, Name: "Ann", Email: "ann@acme.test", CreatedAt: at}
+	acme := team.Team{Tenant: tenant, Organization: org, Slug: "acme", Name: "Acme", CreatedAt: at}
 	ann := person.Person{Tenant: tenant, User: user, Organization: org, Handle: "ann", CreatedAt: at}
 	laptop := workspace.Workspace{ID: ws, Tenant: tenant, Owner: user, Handle: "ann-laptop", CreatedAt: at, UpdatedAt: at}
 	bob := must(identity.ParseUserID("55555555-5555-4555-8555-555555555555"))
@@ -126,7 +128,7 @@ func eventSamples() []event.Event {
 		message.NewPosted(said, launch.Label(), 9),
 		message.NewEdited(said, launch.Label(), 10, at),
 		message.NewDeleted(said, files, launch.Label(), 11, event.Actor{Tenant: tenant, User: bob}, at),
-		auth.NewSignedIn(session),
+		auth.NewSignedIn(session), team.NewEntered(acme, team.Visitor{User: user, Name: "Ann", Email: "ann@acme.test"}, at),
 		auth.NewSignedOut(session, at),
 		person.NewJoined(ann),
 		person.NewHandleChanged(ann, "annie", at),

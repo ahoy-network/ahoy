@@ -2,6 +2,7 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { Button } from '@/components/ui/button'
+import { OutsidePage } from '@/pages/OutsidePage'
 
 function Centered({ children }: { children: React.ReactNode }) {
   return <div className="flex min-h-screen items-center justify-center p-6 text-center">{children}</div>
@@ -36,6 +37,7 @@ export function RequireAuth() {
       </Centered>
     )
   }
+  if (auth.status === 'outside') return <OutsidePage />
   if (auth.status === 'anonymous') {
     const next = location.pathname + location.search
     return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />

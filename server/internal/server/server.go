@@ -99,10 +99,14 @@ func New(d Deps) *fiber.App {
 		app.All("/mcp/files/:id", d.Agents)
 	}
 
-	api := app.Group("/api/v1", d.Auth.Authenticate())
-	d.Auth.RegisterAPI(api)
-	for _, dom := range d.Domains {
-		dom.Register(api, d.Auth.Guard())
+	d.Auth.RegisterAccount(app)
+	// The longer prefix goes first: the middleware of the other matches it too.
+	for _, prefix := range []string{httpx.TeamAPI, httpx.API} {
+		api := app.Group(prefix, d.Auth.Authenticate())
+		d.Auth.RegisterAPI(api)
+		for _, dom := range d.Domains {
+			dom.Register(api, d.Auth.Guard())
+		}
 	}
 
 	return app

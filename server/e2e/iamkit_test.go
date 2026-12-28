@@ -39,6 +39,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/iam"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
+	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -972,6 +973,9 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 		t.Fatalf("take the handle again: %d", res.StatusCode)
 	}
 
+	// ── The same account in another team ───────────────────────────────
+	assertAnotherTeam(t, iamclient.New(iamURL, mgmtKey).Environment(first.EnvironmentID), iamURL, pool, first, ahoy, session, room.ID)
+
 	// ── Logout ends the session ────────────────────────────────────────
 	lo := ahoy("POST", "/auth/logout", origin, "", session)
 	if lo.StatusCode != 200 {
@@ -982,6 +986,87 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 	}
 }
 
+type request func(method, path string, headers map[string]string, body string, cookies ...*http.Cookie) *http.Response
+
+// assertAnotherTeam checks that one account is in two teams with one session,
+// whichever it signed in to, and that nothing of one is reached from the other.
+func assertAnotherTeam(t *testing.T, env iamclient.Environment, iamURL string, pool *pgxpool.Pool, first iam.Result, ahoy request, session *http.Cookie, room string) {
+	t.Helper()
+	ctx := context.Background()
+	cookie := func(res *http.Response, name string) *http.Cookie {
+		for _, c := range res.Cookies() {
+			if c.Name == name {
+				return c
+			}
+		}
+		return nil
+	}
+	labs, err := env.CreateOrganization(ctx, "Labs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO teams (tenant_id, organization_id, slug, name, created_at) VALUES (gen_random_uuid(), $1, 'labs', 'Labs', now())`, labs.ID); err != nil {
+		t.Fatal(err)
+	}
+	if res := ahoy("GET", "/api/v1/s/labs/me", nil, "", session); res.StatusCode != 404 {
+		t.Fatalf("a team the owner is not in: %d", res.StatusCode)
+	}
+	if err := env.AddMember(ctx, iamclient.Membership{OrganizationID: labs.ID, UserID: first.OwnerUserID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.AssignRole(ctx, iamclient.RoleAssignment{
+		OrganizationID: labs.ID, UserID: first.OwnerUserID, RoleID: first.Roles[permission.RoleMember],
+	}); err != nil {
+		t.Fatal(err)
+	}
+	where := func(path string, session *http.Cookie) string {
+		var m struct{ Tenant struct{ Slug string } }
+		res := ahoy("GET", path, nil, "", session)
+		_ = json.NewDecoder(res.Body).Decode(&m)
+		return fmt.Sprint(res.StatusCode, " ", m.Tenant.Slug)
+	}
+	if got := where("/api/v1/s/labs/me", session); got != "200 labs" {
+		t.Fatalf("the other team with the same session: %s", got)
+	}
+	if res := ahoy("GET", "/api/v1/s/labs/rooms/"+room, nil, "", session); res.StatusCode != 404 {
+		t.Fatalf("a room of the first team from the other: %d", res.StatusCode)
+	}
+	if res := ahoy("PUT", "/api/v1/s/labs/files/policy", map[string]string{"Origin": publicURL}, `{}`, session); res.StatusCode != 403 {
+		t.Fatalf("an owner of the first team is only a member of the other: %d", res.StatusCode)
+	}
+	eventually(t, "the owner to have a profile in the other team", func() bool {
+		var people struct{ Items []struct{ ID, Handle string } }
+		res := ahoy("GET", "/api/v1/s/labs/people", nil, "", session)
+		_ = json.NewDecoder(res.Body).Decode(&people)
+		return res.StatusCode == 200 && len(people.Items) == 1 && people.Items[0].ID == first.OwnerUserID && people.Items[0].Handle != ""
+	})
+
+	homeSlug := strings.TrimPrefix(where("/api/v1/me", session), "200 ")
+
+	// Signing in through either organization opens both teams.
+	again := ahoy("GET", "/auth/login", nil, "")
+	b := newBrowser(t)
+	choice := b.signInAt(b.do("GET", again.Header.Get("Location"), nil).Location, ownerEmail, ownerPassword)
+	if choice.Status != 200 || !strings.Contains(choice.Body, labs.ID) {
+		t.Fatalf("iamkit should ask for an organization: %d %s", choice.Status, choice.Body)
+	}
+	chosen := b.do("POST", iamURL+"/hosted/login/organization", url.Values{"ticket": {choice.field("ticket")}, "organization_id": {labs.ID}})
+	back, err := url.Parse(chosen.Location)
+	if err != nil || back.Query().Get("code") == "" {
+		t.Fatalf("after choosing: %d %q %s", chosen.Status, chosen.Location, chosen.Body)
+	}
+	cb := ahoy("GET", "/auth/callback?"+back.RawQuery, nil, "", cookie(again, "ahoy_login"))
+	other := cookie(cb, "ahoy_session")
+	if other == nil {
+		t.Fatalf("no session: %d %s", cb.StatusCode, cb.Header.Get("Location"))
+	}
+	for path, want := range map[string]string{"/api/v1/me": "200 labs", "/api/v1/s/labs/me": "200 labs", "/api/v1/s/" + homeSlug + "/me": "200 " + homeSlug} {
+		if got := where(path, other); got != want {
+			t.Fatalf("%s signed in through the other organization: %s, want %s", path, got, want)
+		}
+	}
+}
+
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(50 * time.Millisecond) {
@@ -989,6 +1074,21 @@ func eventually(t *testing.T, what string, ok func() bool) {
 			t.Fatalf("timed out waiting for %s", what)
 		}
 	}
+}
+
+// onlyTeam is a registry before the server has written its own.
+type onlyTeam struct {
+	tenant       identity.TenantID
+	organization string
+}
+
+func (o onlyTeam) Get(context.Context, identity.TenantID) (team.Team, error) {
+	id, err := identity.ParseOrganizationID(o.organization)
+	return team.Team{Tenant: o.tenant, Organization: id}, err
+}
+
+func (o onlyTeam) FindByOrganization(ctx context.Context, _ identity.OrganizationID) (team.Team, error) {
+	return o.Get(ctx, o.tenant)
 }
 
 // assertServiceAccount checks that the account bootstrap creates can read the
@@ -1009,7 +1109,7 @@ func assertServiceAccount(t *testing.T, cfg config.Config, pool *pgxpool.Pool, r
 	}
 	reads := func(r iam.Result) {
 		t.Helper()
-		dir, err := bootstrap.Team(cfg, r, tenant.ID, nil)
+		dir, err := bootstrap.Team(cfg, r, onlyTeam{tenant: tenant.ID, organization: r.OrganizationID}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

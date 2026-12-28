@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '@/auth/context'
 import { ApiError, cancelUpload, fetchFilePolicy, sendPart, startUpload, type AgentFiles, type FileInfo } from '@/lib/api'
 import { Permission } from '@/lib/permissions'
+import { apiPath } from '@/lib/server'
 
 export const MAX_FILES = 10 // in a message, as the server counts them
 const TRIES = 4
@@ -21,11 +22,11 @@ export const AGENT_FILES: AgentFiles[] = ['free', 'ask', 'none']
 export const stricter = (a: AgentFiles, b: AgentFiles) => (AGENT_FILES.indexOf(a) > AGENT_FILES.indexOf(b) ? a : b)
 
 /** Where a file of a message is; the browser saves it, or draws it when it is an image. */
-export const fileUrl = (id: string) => `/api/v1/files/${encodeURIComponent(id)}/content`
+export const fileUrl = (id: string) => apiPath(`/api/v1/files/${encodeURIComponent(id)}/content`)
 
 /** Where a file that waits for the caller's approval is. */
 export const draftFileUrl = (draft: string, id: string) =>
-  `/api/v1/drafts/${encodeURIComponent(draft)}/files/${encodeURIComponent(id)}`
+  apiPath(`/api/v1/drafts/${encodeURIComponent(draft)}/files/${encodeURIComponent(id)}`)
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB']
 

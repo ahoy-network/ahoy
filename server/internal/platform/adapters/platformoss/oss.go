@@ -1,5 +1,5 @@
 // Package platformoss is the community edition of the platform ports:
-// single tenant, no billing, no quotas, signup by invitation.
+// no billing, no quotas, signup by invitation.
 package platformoss
 
 import (
@@ -10,7 +10,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/platform"
 )
 
-// SingleTenant resolves every organization to one fixed tenant.
+// SingleTenant resolves every organization to one fixed tenant, for tests.
 type SingleTenant struct{ Tenant platform.Tenant }
 
 var _ platform.TenantResolver = SingleTenant{}

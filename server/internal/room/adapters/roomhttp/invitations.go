@@ -112,7 +112,7 @@ func invited(c fiber.Ctx, i room.IssuedInvitation, err error) error {
 	if err != nil {
 		return err
 	}
-	c.Set(fiber.HeaderLocation, "/api/v1/rooms/"+i.Room.String()+"/invitations/"+i.ID.String())
+	httpx.SetLocation(c, "/rooms/"+i.Room.String()+"/invitations/"+i.ID.String())
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	return c.Status(fiber.StatusCreated).JSON(IssuedInvitation{
 		Invitation: invitationToWire(i.InvitationView), Token: i.Token, Delivery: i.Delivery,

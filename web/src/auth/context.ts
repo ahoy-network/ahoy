@@ -3,7 +3,8 @@ import { createContext, useContext } from 'react'
 import type { Me } from '@/lib/api'
 
 export interface AuthState {
-  status: 'loading' | 'authenticated' | 'anonymous' | 'error'
+  /** 'outside' is signed in, but not in the server of this page. */
+  status: 'loading' | 'authenticated' | 'anonymous' | 'outside' | 'error'
   me: Me | null
   error: Error | null
   /** True when the signed-in user holds the permission (always false when signed out). */

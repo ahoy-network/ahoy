@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { teamAgentsKey } from '@/lib/agents'
 import type { Exchange, Message, TeamAgent } from '@/lib/api'
 import { idOf } from '@/lib/exchanges'
+import { apiPath } from '@/lib/server'
 import { stream } from '@/live/stream'
 
 /** One line of what happened in an agent's own program. */
@@ -108,7 +109,7 @@ export function useSession(agent: string | undefined): SessionView {
         setGot({ agent, entries, session })
       },
     }
-    const close = stream(`/api/v1/workspaces/${agent}/session?entries=${entries}`, events, {
+    const close = stream(apiPath(`/api/v1/workspaces/${agent}/session?entries=${entries}`), events, {
       // Perhaps it was turned off, or is not the caller's any more.
       refused: () => void client.invalidateQueries({ queryKey: teamAgentsKey }),
     })

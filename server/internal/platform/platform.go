@@ -1,6 +1,6 @@
 // Package platform holds the open-core seams: the ports a hosted/commercial
 // build replaces (tenant resolution, billing, plans and quotas, signup). The
-// community edition ships single-tenant, no-op adapters (adapters/platformoss);
+// community edition ships no-op adapters (adapters/platformoss);
 // a private ahoy-cloud module supplies real ones through platformmodule.
 package platform
 

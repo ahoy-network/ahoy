@@ -27,10 +27,10 @@ func (d *Directory) Invite(ctx context.Context, tenant identity.TenantID, email 
 		return team.Invited{}, errx.Business("Ahoy does not know its roles in iamkit; run `ahoy-server bootstrap`")
 	}
 	var out team.Invited
-	err := d.call(ctx, tenant, "invite people", func(env apiclient.Environment) error {
-		issued, err := env.Invite(ctx, d.opts.Organization, apiclient.InvitationInput{Email: email, RoleIDs: []string{role}})
+	err := d.call(ctx, tenant, "invite people", func(env apiclient.Environment, org string) error {
+		issued, err := env.Invite(ctx, org, apiclient.InvitationInput{Email: email, RoleIDs: []string{role}})
 		if status(err) == http.StatusConflict {
-			return d.pending(ctx, env, email, &out)
+			return pending(ctx, env, org, email, &out)
 		}
 		var ae *apierror.Error
 		if errors.As(err, &ae) && ae.HTTPStatus == http.StatusBadRequest {
@@ -52,8 +52,8 @@ func (d *Directory) Invite(ctx context.Context, tenant identity.TenantID, email 
 
 // pending finds the open invitation of an email iamkit refuses to invite. When
 // there is none, the person is in the team.
-func (d *Directory) pending(ctx context.Context, env apiclient.Environment, email string, out *team.Invited) error {
-	open, err := env.Invitations(ctx, d.opts.Organization, "pending")
+func pending(ctx context.Context, env apiclient.Environment, org, email string, out *team.Invited) error {
+	open, err := env.Invitations(ctx, org, "pending")
 	if err != nil {
 		return err
 	}
@@ -68,8 +68,8 @@ func (d *Directory) pending(ctx context.Context, env apiclient.Environment, emai
 
 // Revoke implements team.Invitations.
 func (d *Directory) Revoke(ctx context.Context, tenant identity.TenantID, id string) error {
-	return d.call(ctx, tenant, "revoke invitations", func(env apiclient.Environment) error {
-		err := env.RevokeInvitation(ctx, d.opts.Organization, id)
+	return d.call(ctx, tenant, "revoke invitations", func(env apiclient.Environment, org string) error {
+		err := env.RevokeInvitation(ctx, org, id)
 		if s := status(err); s == http.StatusNotFound || s == http.StatusUnprocessableEntity {
 			return nil // unknown, or accepted
 		}
@@ -80,8 +80,8 @@ func (d *Directory) Revoke(ctx context.Context, tenant identity.TenantID, id str
 // AcceptedBy implements team.Invitations.
 func (d *Directory) AcceptedBy(ctx context.Context, tenant identity.TenantID, id string) (identity.UserID, error) {
 	var inv apiclient.Invitation
-	err := d.call(ctx, tenant, "read invitations", func(env apiclient.Environment) (err error) {
-		inv, err = env.Invitation(ctx, d.opts.Organization, id)
+	err := d.call(ctx, tenant, "read invitations", func(env apiclient.Environment, org string) (err error) {
+		inv, err = env.Invitation(ctx, org, id)
 		if status(err) == http.StatusNotFound {
 			return nil
 		}
@@ -94,15 +94,22 @@ func (d *Directory) AcceptedBy(ctx context.Context, tenant identity.TenantID, id
 	return user, errx.Wrap(err, "iamkit: invitation accepted by someone without a valid id", errx.TypeExternal)
 }
 
-// Preview implements team.Onboarding. A token of another organization is not
-// valid here.
+// Preview implements team.Onboarding. A token of an organization
+// that is no team of Ahoy is not valid here.
 func (d *Directory) Preview(ctx context.Context, token string) (team.Preview, error) {
 	p, err := d.auth.PreviewInvitation(ctx, token)
 	if err != nil {
 		return team.Preview{}, onboardingError(err, "preview an invitation")
 	}
-	if p.OrganizationID != d.opts.Organization {
+	org, err := identity.ParseOrganizationID(p.OrganizationID)
+	if err != nil {
 		return team.Preview{}, team.ErrInvalidInvitation()
+	}
+	if _, err := d.opts.Teams.FindByOrganization(ctx, org); err != nil {
+		if errorIs(err, errx.TypeNotFound) {
+			return team.Preview{}, team.ErrInvalidInvitation()
+		}
+		return team.Preview{}, err
 	}
 	return team.Preview{
 		Team: p.OrganizationName, Email: p.Email, ExpiresAt: p.ExpiresAt, PasswordRequired: p.PasswordRequired,
@@ -121,6 +128,11 @@ func (d *Directory) Accept(ctx context.Context, input team.Acceptance) error {
 		Token: input.Token, Name: strings.TrimSpace(input.Name), Password: input.Password,
 	})
 	return onboardingError(err, "accept an invitation")
+}
+
+func errorIs(err error, t errx.Type) bool {
+	var ex *errx.Error
+	return errors.As(err, &ex) && ex.Type == t
 }
 
 // onboardingError keeps what the invitee can act on, such as the password

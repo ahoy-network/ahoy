@@ -19,9 +19,11 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/httpx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
-	"github.com/ahoy-network/ahoy/server/internal/platform"
-	"github.com/ahoy-network/ahoy/server/internal/platform/platformmodule"
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
+	"github.com/ahoy-network/ahoy/server/internal/team"
+	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamfake"
+	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teammem"
+	"github.com/ahoy-network/ahoy/server/internal/team/teammodule"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/gofiber/fiber/v3"
 )
@@ -37,6 +39,10 @@ type rig struct {
 	app  *fiber.App
 	idp  *authfake.Provider
 	repo *authfake.Repository
+
+	teams     team.Commands
+	directory *teamfake.Directory
+	home      team.Team
 }
 
 func newRig(t *testing.T, perms ...permission.Permission) *rig {
@@ -47,21 +53,33 @@ func newRig(t *testing.T, perms ...permission.Permission) *rig {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	plat := platformmodule.New(platform.Tenant{ID: identity.NewTenantID(), Name: "Acme"})
+	directory := teamfake.New(user)
+	teams := teammodule.New(teammodule.Deps{Store: teammem.New(), Directory: directory, Tx: txn.Inline{}, Events: &eventtest.Recorder{}})
+	home, err := teams.Commands.Ensure(t.Context(), team.Team{Tenant: identity.NewTenantID(), Organization: org, Name: "Acme", CreatedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
 	mod := authmodule.New(authmodule.Deps{
 		Repository: repo, Tx: txn.Inline{}, Events: &eventtest.Recorder{}, Provider: idp, Verifier: authfake.Verifier{P: idp},
-		Authorizer: authfake.Authorizer{FromPrincipal: true}, Tenants: plat.Tenants, Box: box, Log: log,
+		Authorizer: authfake.Authorizer{FromPrincipal: true}, Tenants: teams.Tenants, Places: teams.Places, Box: box, Log: log,
 		SessionTTL: time.Hour, PostLogoutURL: publicURL + "/login",
 		HTTP: authhttp.Options{PublicURL: publicURL, AllowedOrigins: []string{publicURL}, CookieSecure: true, Edition: "community"},
 	})
 	app := fiber.New(fiber.Config{ErrorHandler: httpx.ErrorHandler(log)})
 	mod.HTTP.RegisterAuth(app)
-	api := app.Group("/api/v1", mod.HTTP.Authenticate())
-	mod.HTTP.RegisterAPI(api)
-	api.Get("/needs-read", mod.HTTP.Guard()(permission.WorkspaceRead), func(c fiber.Ctx) error { return c.SendString("ok") })
-	api.Post("/changes", func(c fiber.Ctx) error { return c.SendString("changed") })
+	mod.HTTP.RegisterAccount(app)
+	for _, prefix := range []string{httpx.TeamAPI, httpx.API} {
+		api := app.Group(prefix, mod.HTTP.Authenticate())
+		mod.HTTP.RegisterAPI(api)
+		api.Get("/needs-read", mod.HTTP.Guard()(permission.WorkspaceRead), func(c fiber.Ctx) error { return c.SendString("ok") })
+		api.Get("/needs-admin", mod.HTTP.Guard()(permission.AdminAccess), func(c fiber.Ctx) error { return c.SendString("ok") })
+		api.Post("/changes", func(c fiber.Ctx) error {
+			httpx.SetLocation(c, "/changes/1")
+			return c.SendString("changed")
+		})
+	}
 	idp.Codes["code-1"] = authfake.Identity{User: user, Org: org, Email: "ann@acme.test", Name: "Ann", Permissions: perms}
-	return &rig{app: app, idp: idp, repo: repo}
+	return &rig{app: app, idp: idp, repo: repo, teams: teams.Commands, directory: directory, home: home}
 }
 
 func (r *rig) do(t *testing.T, method, path string, headers map[string]string, cookies ...*http.Cookie) *http.Response {
@@ -307,5 +325,125 @@ func TestLogout(t *testing.T) {
 	}
 	if res := r.do(t, "GET", "/api/v1/me", nil, session); res.StatusCode != 401 {
 		t.Fatalf("the old cookie must stop working: %d", res.StatusCode)
+	}
+}
+
+func (r *rig) addTeam(t *testing.T, name string) team.Team {
+	t.Helper()
+	tm, err := r.teams.Ensure(t.Context(), team.Team{
+		Tenant: identity.NewTenantID(), Organization: identity.NewOrganizationID(), Name: name, CreatedAt: time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tm
+}
+
+func (r *rig) status(t *testing.T, path string, session *http.Cookie) int {
+	t.Helper()
+	return r.do(t, "GET", path, nil, session).StatusCode
+}
+
+func TestOneSessionServesEveryTeam(t *testing.T) {
+	r := newRig(t, permission.WorkspaceRead, permission.AdminAccess)
+	session, labs := r.signIn(t), r.addTeam(t, "Labs")
+
+	for path, want := range map[string]team.Team{"/api/v1/me": r.home, "/api/v1/s/acme/me": r.home, "/api/v1/s/labs/me": labs} {
+		res := r.do(t, "GET", path, nil, session)
+		var me authhttp.MeResponse
+		_ = json.NewDecoder(res.Body).Decode(&me)
+		if res.StatusCode != 200 || me.Tenant.ID != want.Tenant.String() || me.Tenant.Slug != want.Slug ||
+			me.Tenant.Name != want.Name || me.OrganizationID != want.Organization.String() || me.User.Email != "ann@acme.test" {
+			t.Errorf("%s: %d %+v", path, res.StatusCode, me)
+		}
+	}
+
+	// The token makes her an administrator of the team she signed in to, and of
+	// no other: teamfake says she is a member.
+	for path, want := range map[string]int{
+		"/api/v1/s/acme/needs-admin": 200, "/api/v1/s/labs/needs-admin": 403, "/api/v1/s/labs/needs-read": 200,
+	} {
+		if got := r.status(t, path, session); got != want {
+			t.Errorf("%s: %d, want %d", path, got, want)
+		}
+	}
+
+	res := r.do(t, "GET", "/api/v1/account", nil, session)
+	var account authhttp.AccountResponse
+	_ = json.NewDecoder(res.Body).Decode(&account)
+	if res.StatusCode != 200 || account.User.ID != user.String() || len(account.Teams) != 2 {
+		t.Fatalf("account: %d %+v", res.StatusCode, account)
+	}
+	for path, want := range map[string]string{"/api/v1/changes": "/api/v1/changes/1", "/api/v1/s/labs/changes": "/api/v1/s/labs/changes/1"} {
+		res := r.do(t, "POST", path, map[string]string{"Origin": publicURL}, session)
+		if got := res.Header.Get("Location"); res.StatusCode != 200 || got != want {
+			t.Errorf("%s: %d %q", path, res.StatusCode, got)
+		}
+	}
+}
+
+func TestNobodyEntersATeamTheyAreNotIn(t *testing.T) {
+	r := newRig(t, permission.WorkspaceRead)
+	session, labs := r.signIn(t), r.addTeam(t, "Labs")
+
+	if got := r.status(t, "/api/v1/s/nothing/me", session); got != 404 {
+		t.Errorf("a team that does not exist: %d", got)
+	}
+	if res := r.do(t, "GET", "/api/v1/s/labs/me", nil); res.StatusCode != 401 {
+		t.Errorf("without a session: %d", res.StatusCode)
+	}
+	if got := r.status(t, "/api/v1/s/labs/me", session); got != 200 {
+		t.Fatalf("a member: %d", got)
+	}
+	later := time.Now().Add(time.Minute)
+	if err := r.teams.Leave(t.Context(), labs.Tenant, user, later); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.status(t, "/api/v1/s/labs/me", session); got != 404 {
+		t.Errorf("after leaving: %d", got)
+	}
+	if got := r.status(t, "/api/v1/s/acme/me", session); got != 200 {
+		t.Errorf("the other team: %d", got)
+	}
+
+	// Out of the team she signed in to, whatever its token still says.
+	for _, step := range []error{
+		r.teams.Join(t.Context(), r.home.Tenant, user, time.Now()), r.teams.Leave(t.Context(), r.home.Tenant, user, later),
+		r.teams.Join(t.Context(), labs.Tenant, user, later.Add(time.Minute)),
+	} {
+		if step != nil {
+			t.Fatal(step)
+		}
+	}
+	for path, want := range map[string]int{"/api/v1/me": 404, "/api/v1/s/acme/me": 404, "/api/v1/s/labs/me": 200, "/api/v1/account": 200} {
+		if got := r.status(t, path, session); got != want {
+			t.Errorf("%s: %d, want %d", path, got, want)
+		}
+	}
+}
+
+func TestAnUnknownPlaceRefuses(t *testing.T) {
+	r := newRig(t, permission.WorkspaceRead)
+	session := r.signIn(t)
+	r.addTeam(t, "Labs")
+	r.directory.Fail(errx.External("down"))
+	if got := r.status(t, "/api/v1/s/labs/me", session); got < 500 {
+		t.Errorf("the provider is down: %d", got)
+	}
+	if got := r.status(t, "/api/v1/s/acme/me", session); got != 200 {
+		t.Errorf("the team of the token needs no provider: %d", got)
+	}
+}
+
+func TestATokenOfAnotherOrganizationIsRefused(t *testing.T) {
+	r := newRig(t)
+	for name, tc := range map[string]struct {
+		org  identity.OrganizationID
+		want int
+	}{"a team": {org, 200}, "no team of Ahoy": {identity.NewOrganizationID(), 401}} {
+		r.idp.Tokens[name] = authfake.Identity{User: user, Org: tc.org}
+		if res := r.do(t, "GET", "/api/v1/me", map[string]string{"Authorization": "Bearer " + name}); res.StatusCode != tc.want {
+			t.Errorf("%s: %d, want %d", name, res.StatusCode, tc.want)
+		}
 	}
 }

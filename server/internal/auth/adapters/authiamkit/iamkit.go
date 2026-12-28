@@ -28,7 +28,7 @@ type Boundaries struct {
 	Issuer         string // `iss` of tokens
 	Audience       string
 	EnvironmentID  string
-	OrganizationID string // the organization sign-ins are scoped to
+	OrganizationID string // the organization of the first team
 	ApplicationID  string
 	ResourceID     string
 	ClientID       string // public OAuth client of the application
@@ -74,7 +74,8 @@ func NewProvider(b Boundaries, hc *http.Client) (*Provider, error) {
 	return &Provider{b: b, oauth: authclient.NewOAuth(b.URL, b.ClientID, "", opts...)}, nil
 }
 
-// AuthorizeURL builds the browser-facing authorization URL.
+// AuthorizeURL builds the browser-facing authorization URL. It names no
+// organization: iamkit asks whoever is in several, and one session serves all.
 func (p *Provider) AuthorizeURL(a auth.AuthorizeParams) string {
 	q := url.Values{
 		"client_id":             {p.b.ClientID},
@@ -85,7 +86,6 @@ func (p *Provider) AuthorizeURL(a auth.AuthorizeParams) string {
 		"nonce":                 {a.Nonce},
 		"code_challenge":        {a.CodeChallenge},
 		"code_challenge_method": {"S256"},
-		"organization_id":       {p.b.OrganizationID},
 	}
 	return strings.TrimRight(p.b.PublicURL, "/") + "/oauth/authorize?" + q.Encode()
 }
@@ -99,8 +99,8 @@ func (p *Provider) Exchange(ctx context.Context, code, verifier string) (auth.To
 	return tokens(t), nil
 }
 
-// AuthorizeDevice starts a device authorization (RFC 8628). It cannot name the
-// organization, as AuthorizeURL does; the Verifier refuses any other.
+// AuthorizeDevice starts a device authorization (RFC 8628). Like
+// AuthorizeURL, it names no organization.
 func (p *Provider) AuthorizeDevice(ctx context.Context) (auth.Device, error) {
 	d, err := p.oauth.AuthorizeDevice(ctx, "openid", "profile", "email")
 	if err != nil {
@@ -246,11 +246,6 @@ func (v *Verifier) claims(c *authclient.Claims) (auth.Claims, error) {
 	org, err := identity.ParseOrganizationID(c.OrganizationID)
 	if err != nil {
 		return auth.Claims{}, errx.Unauthorized("token has no organization")
-	}
-	// The environment may hold other organizations, whose people have valid
-	// tokens for this application.
-	if c.OrganizationID != v.b.OrganizationID {
-		return auth.Claims{}, errx.Unauthorized("token is from another organization")
 	}
 	out := auth.Claims{User: user, Organization: org, Permissions: permission.FromStrings(c.Permissions)}
 	if c.ExpiresAt != nil {
