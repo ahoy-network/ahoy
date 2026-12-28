@@ -95,6 +95,8 @@ type Workspace struct {
 	// DeletedAt is set once its owner deleted it. Only GetMany still returns
 	// it, so that what it said keeps a name; its handle is free again.
 	DeletedAt *time.Time
+	// OwnerAway is that its owner left the team, which no longer finds it.
+	OwnerAway bool
 }
 
 // Deleted reports whether its owner deleted it.

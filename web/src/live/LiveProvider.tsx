@@ -2,6 +2,7 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import { useAuth } from '@/auth/context'
+import { accountKey } from '@/lib/api'
 import { connect } from '@/live/connection'
 import { LiveContext, type LiveState } from '@/live/context'
 import { teamAgentsKey } from '@/lib/agents'
@@ -14,6 +15,7 @@ import { inboxKeys } from '@/lib/inbox'
 import { Permission } from '@/lib/permissions'
 import { picturesKey } from '@/lib/pictures'
 import { unreadKey } from '@/lib/rooms'
+import { membersKey } from '@/lib/servers'
 
 class Hub {
   readonly contextDrafts = new Map<string, ContextDraft>()
@@ -27,6 +29,7 @@ class Hub {
   private readonly refreshActivity: () => void
   private readonly refreshPeople: () => void
   private readonly refreshExchanges: () => void
+  private readonly refreshTeam: () => void
 
   constructor(client: QueryClient) {
     this.client = client
@@ -42,6 +45,14 @@ class Hub {
     )
     this.refreshActivity = coalesce(() => client.invalidateQueries({ queryKey: teamAgentsKey }))
     this.refreshExchanges = coalesce(() => client.invalidateQueries({ queryKey: exchangesKey }))
+    // Also what the caller may do, which may have changed, or whether they are still in it.
+    this.refreshTeam = coalesce(() =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ['me'] }),
+        client.invalidateQueries({ queryKey: accountKey }),
+        client.invalidateQueries({ queryKey: membersKey }),
+      ]),
+    )
     this.refreshPeople = coalesce(() =>
       Promise.all([client.invalidateQueries({ queryKey: ['people'] }), client.invalidateQueries({ queryKey: picturesKey })]),
     )
@@ -84,6 +95,12 @@ class Hub {
       people: () => {
         this.refreshPeople()
         this.refreshRooms() // a direct message is called like its people
+      },
+      team: () => {
+        this.refreshTeam()
+        this.refreshPeople()
+        this.refreshAgents()
+        this.refreshRooms()
       },
       messages: (room, rev) => {
         this.refreshUnread()

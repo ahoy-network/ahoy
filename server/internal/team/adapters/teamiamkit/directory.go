@@ -50,12 +50,14 @@ type Directory struct {
 	expires time.Time
 }
 
-var _ team.Queries = (*Directory)(nil)
+var _ team.Directory = (*Directory)(nil)
 
 // Permissions are the ones the service account needs on iamkit's API. The
 // members ones cover invitations too.
 func Permissions() []string {
-	return []string{"iam:members:read", "iam:members:write", "iam:roles:read"}
+	return []string{
+		"iam:members:read", "iam:members:write", "iam:roles:read", "iam:roles:write", "iam:orgs:read", "iam:orgs:write",
+	}
 }
 
 // New returns a Directory. It does not call iamkit.
@@ -78,7 +80,7 @@ func New(o Options) *Directory {
 // Standing returns the person's membership and the permissions of their roles.
 func (d *Directory) Standing(ctx context.Context, tenant identity.TenantID, user identity.UserID) (team.Standing, error) {
 	if len(d.roles) == 0 {
-		return team.Standing{}, errx.Business("Ahoy does not know its roles in iamkit; run `ahoy-server bootstrap`")
+		return team.Standing{}, errNoRoles()
 	}
 	active, err := d.Active(ctx, tenant)
 	if err != nil {
@@ -138,15 +140,20 @@ func (d *Directory) Active(ctx context.Context, tenant identity.TenantID) ([]ide
 	return out, nil
 }
 
-// call runs do for the team's organization with a valid token, once more with a new one when iamkit
-// refuses it.
+// call runs do for the team's organization.
 func (d *Directory) call(ctx context.Context, tenant identity.TenantID, what string, do func(env apiclient.Environment, organization string) error) error {
-	if d.opts.Secret == "" {
-		return errx.Business("Ahoy has no iamkit service account; set AHOY_IAMKIT_SERVICE_ACCOUNT_SECRET or run `ahoy-server bootstrap`")
-	}
 	t, err := d.opts.Teams.Get(ctx, tenant)
 	if err != nil {
 		return err
+	}
+	return d.ask(ctx, what, func(env apiclient.Environment) error { return do(env, t.Organization.String()) })
+}
+
+// ask runs do with a valid token, once more with a new one when iamkit refuses
+// it.
+func (d *Directory) ask(ctx context.Context, what string, do func(apiclient.Environment) error) error {
+	if d.opts.Secret == "" {
+		return errx.Business("Ahoy has no iamkit service account; set AHOY_IAMKIT_SERVICE_ACCOUNT_SECRET or run `ahoy-server bootstrap`")
 	}
 	for attempt := 0; ; attempt++ {
 		token, err := d.machineToken(ctx)
@@ -154,7 +161,7 @@ func (d *Directory) call(ctx context.Context, tenant identity.TenantID, what str
 			return errx.Wrap(err, "iamkit: sign in as the service account", errx.TypeExternal)
 		}
 		client := apiclient.New(d.opts.URL, token, apiclient.WithHTTPClient(d.opts.HTTP))
-		err = do(client.Environment(d.opts.Environment), t.Organization.String())
+		err = do(client.Environment(d.opts.Environment))
 		if status(err) == http.StatusUnauthorized && attempt == 0 {
 			d.forget(token)
 			continue

@@ -79,9 +79,10 @@ function Picture({ src, className, children }: { src?: string; className?: strin
   )
 }
 
-/** The server's logo, or its initial. */
-export function ServerLogo({ id, name, size = 20 }: { id?: string; name: string; size?: number }) {
-  const picture = usePicture('team', id)
+/** A server's logo, or its initial. That of another server needs its address, src. */
+export function ServerLogo({ id, name, src, size = 20 }: { id?: string; name: string; src?: string; size?: number }) {
+  const known = usePicture('team', id)
+  const picture = known ?? src
   return (
     <span
       aria-hidden

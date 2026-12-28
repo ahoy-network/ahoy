@@ -4,6 +4,11 @@ import { afterEach, beforeEach, vi } from 'vitest'
 
 import { FakeEventSource } from '@/test/eventSource'
 
+// jsdom has the element but not how it opens.
+HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+  this.open = true
+}
+
 beforeEach(() => {
   FakeEventSource.opened = []
   vi.stubGlobal('EventSource', FakeEventSource)

@@ -24,21 +24,21 @@ var _ person.Repository = (*Repository)(nil)
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
 const columns = `tenant_id, user_id, organization_id, handle, name, email, created_at, last_seen_at,
-	name_chosen, title, status, location, timezone, about`
+	name_chosen, title, status, location, timezone, about, away`
 
 func scan(row pgx.Row) (person.Person, error) {
 	var p person.Person
 	err := row.Scan(&p.Tenant, &p.User, &p.Organization, &p.Handle, &p.Name, &p.Email, &p.CreatedAt, &p.LastSeenAt,
-		&p.NameChosen, &p.Title, &p.Status, &p.Location, &p.Timezone, &p.About)
+		&p.NameChosen, &p.Title, &p.Status, &p.Location, &p.Timezone, &p.About, &p.Away)
 	return p, err
 }
 
 // Create implements person.Repository. ON CONFLICT rather than catching the
 // error: a failed statement would abort the caller's transaction.
 func (r *Repository) Create(ctx context.Context, p person.Person) (bool, error) {
-	tag, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO people (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT DO NOTHING`,
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO people (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT DO NOTHING`,
 		p.Tenant, p.User, p.Organization, p.Handle, p.Name, p.Email, p.CreatedAt, p.LastSeenAt,
-		p.NameChosen, p.Title, p.Status, p.Location, p.Timezone, p.About)
+		p.NameChosen, p.Title, p.Status, p.Location, p.Timezone, p.About, p.Away)
 	if err != nil {
 		return false, errx.Wrap(err, "insert person", errx.TypeInternal)
 	}
@@ -57,7 +57,7 @@ func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, user id
 
 // FindByHandle implements person.Repository.
 func (r *Repository) FindByHandle(ctx context.Context, tenant identity.TenantID, handle string) (person.Person, error) {
-	return r.one(ctx, `handle = $2`, tenant, handle)
+	return r.one(ctx, `handle = $2 AND NOT away`, tenant, handle)
 }
 
 // one returns the person of the tenant that where, about $2, picks.
@@ -98,10 +98,10 @@ func (r *Repository) FindMany(ctx context.Context, tenant identity.TenantID, use
 func (r *Repository) List(ctx context.Context, tenant identity.TenantID, page query.Pagination) (query.Paginated[person.Person], error) {
 	page = page.Normalize()
 	out := query.Paginated[person.Person]{Items: []person.Person{}, Page: query.Page{Limit: page.Limit, Offset: page.Offset}}
-	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*) FROM people WHERE tenant_id = $1`, tenant).Scan(&out.Page.Total); err != nil {
+	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*) FROM people WHERE tenant_id = $1 AND NOT away`, tenant).Scan(&out.Page.Total); err != nil {
 		return out, errx.Wrap(err, "count people", errx.TypeInternal)
 	}
-	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM people WHERE tenant_id = $1
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM people WHERE tenant_id = $1 AND NOT away
 		ORDER BY handle COLLATE "C" LIMIT $2 OFFSET $3`, tenant, page.Limit, page.Offset)
 	if err != nil {
 		return out, errx.Wrap(err, "list people", errx.TypeInternal)
@@ -155,4 +155,10 @@ func (r *Repository) UpdateHandle(ctx context.Context, tenant identity.TenantID,
 		return errx.NotFound("person not found")
 	}
 	return nil
+}
+
+// SetAway implements person.Repository.
+func (r *Repository) SetAway(ctx context.Context, tenant identity.TenantID, user identity.UserID, away bool) error {
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE people SET away = $3 WHERE tenant_id = $1 AND user_id = $2`, tenant, user, away)
+	return errx.Wrap(err, "mark person", errx.TypeInternal)
 }

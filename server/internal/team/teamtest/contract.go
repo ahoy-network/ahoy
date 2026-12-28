@@ -169,4 +169,54 @@ func RunRepositoryContract(t *testing.T, build func(*testing.T) team.Store) {
 			t.Fatalf("%+v %v", m, err)
 		}
 	})
+
+	t.Run("a deleted team is found nowhere and keeps its address", func(t *testing.T) {
+		r := build(t)
+		tm, other, user := create(t, r, "acme"), create(t, r, "other"), identity.NewUserID()
+		for _, x := range []team.Team{tm, other} {
+			if _, err := r.Join(ctx, x.Tenant, user, start); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range 2 {
+			if err := r.Delete(ctx, tm.Tenant, start); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got, err := r.Lock(ctx, other.Tenant); err != nil || !same(got, other) {
+			t.Fatalf("lock: %+v %v", got, err)
+		}
+		_, err := r.Lock(ctx, tm.Tenant)
+		wantType(t, err, errx.TypeNotFound)
+		_, err = r.Get(ctx, tm.Tenant)
+		wantType(t, err, errx.TypeNotFound)
+		_, err = r.FindBySlug(ctx, tm.Slug)
+		wantType(t, err, errx.TypeNotFound)
+		_, err = r.FindByOrganization(ctx, tm.Organization)
+		wantType(t, err, errx.TypeNotFound)
+		wantType(t, r.Update(ctx, tm), errx.TypeNotFound)
+		if got, err := r.ListByUser(ctx, user); err != nil || len(got) != 1 || !same(got[0], other) {
+			t.Fatalf("%+v %v", got, err)
+		}
+		if created, err := r.Create(ctx, newTeam("acme")); err != nil || created {
+			t.Fatalf("its address was given away: %v %v", created, err)
+		}
+	})
+
+	t.Run("remembers when a role changed", func(t *testing.T) {
+		r := build(t)
+		tm, user := create(t, r, "acme"), identity.NewUserID()
+		if _, err := r.Join(ctx, tm.Tenant, user, start); err != nil {
+			t.Fatal(err)
+		}
+		if m, err := r.Member(ctx, tm.Tenant, user); err != nil || m.RoleChangedAt != nil {
+			t.Fatalf("%+v %v", m, err)
+		}
+		if err := r.MarkRole(ctx, tm.Tenant, user, start.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if m, err := r.Member(ctx, tm.Tenant, user); err != nil || m.RoleChangedAt == nil || !m.RoleChangedAt.Equal(start.Add(time.Hour)) {
+			t.Fatalf("%+v %v", m, err)
+		}
+	})
 }

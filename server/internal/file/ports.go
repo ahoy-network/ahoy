@@ -36,6 +36,8 @@ type Commands interface {
 	DropWaiting(ctx context.Context, tenant identity.TenantID, draft identity.DraftID, files []identity.FileID) error
 	// ForgetRoom deletes every file of a deleted room.
 	ForgetRoom(ctx context.Context, tenant identity.TenantID, room identity.RoomID) error
+	// ForgetTeam deletes the content of every file of a deleted team.
+	ForgetTeam(ctx context.Context, tenant identity.TenantID) error
 }
 
 // Queries read files.
@@ -78,6 +80,8 @@ type Storage interface {
 	Write(ctx context.Context, tenant identity.TenantID, id identity.FileID, offset int64, data []byte) error
 	// Open returns NotFound when there is none.
 	Open(ctx context.Context, tenant identity.TenantID, id identity.FileID) (io.ReadSeekCloser, error)
-	// Delete is safe to repeat.
+	// Delete is safe to repeat, and so is DeleteAll.
 	Delete(ctx context.Context, tenant identity.TenantID, id identity.FileID) error
+	// DeleteAll deletes everything of a tenant.
+	DeleteAll(ctx context.Context, tenant identity.TenantID) error
 }

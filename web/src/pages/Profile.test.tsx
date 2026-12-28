@@ -129,7 +129,6 @@ describe('the logo of the server', () => {
   it('is changed by who administers it', async () => {
     serve(['ahoy:room:read', 'ahoy:admin:access'])
     renderApp('/admin')
-    expect(await screen.findByRole('heading', { name: 'Logo of Acme' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Upload an image: Logo' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Upload an image: Logo' })).toBeInTheDocument()
   })
 })

@@ -283,7 +283,7 @@ func (s *Service) AddPerson(ctx context.Context, tenant identity.TenantID, user 
 		if err != nil {
 			return err
 		}
-		p, err := s.people.Get(ctx, tenant, input.User)
+		p, err := s.here(ctx, tenant, input.User)
 		if err != nil {
 			return err
 		}

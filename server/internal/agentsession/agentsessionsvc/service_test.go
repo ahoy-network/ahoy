@@ -356,3 +356,18 @@ func TestASessionThatComesBackHasToTellAgain(t *testing.T) {
 		t.Fatalf("back with what it did an hour ago: %+v", got)
 	}
 }
+
+func TestWhoeverLeavesLosesEverySession(t *testing.T) {
+	f := newFixture(t)
+	one, other := f.chat(), f.chat()
+	f.attach(one, f.backend)
+	f.attach(other, f.laptop)
+	for range 2 { // the event may be delivered again
+		if err := f.svc.EndOwner(ctx, f.tenant, f.ann); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !f.at(one).IsZero() || !f.at(other).IsZero() || len(f.said()) != 4 {
+		t.Fatalf("%s, %s, %v", f.at(one), f.at(other), f.said())
+	}
+}

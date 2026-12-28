@@ -25,6 +25,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/picture"
 	"github.com/ahoy-network/ahoy/server/internal/room"
@@ -128,7 +129,9 @@ func eventSamples() []event.Event {
 		message.NewPosted(said, launch.Label(), 9),
 		message.NewEdited(said, launch.Label(), 10, at),
 		message.NewDeleted(said, files, launch.Label(), 11, event.Actor{Tenant: tenant, User: bob}, at),
-		auth.NewSignedIn(session), team.NewEntered(acme, team.Visitor{User: user, Name: "Ann", Email: "ann@acme.test"}, at),
+		auth.NewSignedIn(session), team.NewCreated(acme, user), team.NewRenamed(acme, user, at), team.NewRoleChanged(tenant, user, bob, permission.RoleAdmin, at),
+		team.NewLeft(tenant, user, bob, at), team.NewReturned(tenant, bob, at), team.NewDeleted(acme, user, at),
+		team.NewEntered(acme, team.Visitor{User: user, Name: "Ann", Email: "ann@acme.test"}, at),
 		auth.NewSignedOut(session, at),
 		person.NewJoined(ann),
 		person.NewHandleChanged(ann, "annie", at),

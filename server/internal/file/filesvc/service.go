@@ -341,3 +341,8 @@ func (s *Service) Open(ctx context.Context, tenant identity.TenantID, id identit
 	}
 	return s.storage.Open(ctx, tenant, id)
 }
+
+// ForgetTeam deletes the content of every file of a deleted team.
+func (s *Service) ForgetTeam(ctx context.Context, tenant identity.TenantID) error {
+	return s.storage.DeleteAll(ctx, tenant)
+}

@@ -27,6 +27,7 @@ type fakeIamkit struct {
 	tokens      int
 	routes      map[string]answer // by "METHOD /last/segments"; before the others
 	bodies      map[string]string // received by routes
+	calls       []string          // "METHOD /last/segments body", in order
 }
 
 type answer struct {
@@ -64,6 +65,7 @@ func (f *fakeIamkit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.bodies = map[string]string{}
 		}
 		f.bodies[route] = string(raw)
+		f.calls = append(f.calls, route+" "+string(raw))
 		if a.body == nil {
 			w.WriteHeader(a.status)
 			return
@@ -117,7 +119,7 @@ func directory(t *testing.T, f *fakeIamkit, tenant identity.TenantID, secret str
 	t.Cleanup(srv.Close)
 	return teamiamkit.New(teamiamkit.Options{
 		URL: srv.URL, Secret: secret, Environment: "env", Resource: "res", Teams: oneTeam{tenant},
-		Roles: map[string]string{permission.RoleAdmin: "r-admin", permission.RoleMember: "r-member", permission.RoleObserver: "r-observer"},
+		Roles: map[string]string{permission.RoleOwner: "r-owner", permission.RoleAdmin: "r-admin", permission.RoleMember: "r-member", permission.RoleObserver: "r-observer"},
 	})
 }
 

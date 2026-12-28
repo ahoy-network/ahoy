@@ -53,11 +53,18 @@ People see a team as a "server": visible text says server, while code, routes, A
 - One session serves every team of the person: the session says who, the route says where. The API is mounted twice, at `httpx.TeamAPI` (`/api/v1/s/:team/…`) and at `httpx.API`, which is the team they signed in to. `GET /api/v1/account` belongs to no team.
 - `Authenticate` puts the team in the `Principal`: handlers never read the route's team. In the team of the token the permissions are the token's; in any other, those of `team.Places.Enter`, which uses an answer of iamkit for a minute and refuses when it has none.
 - A team someone is not in and one that does not exist are the same `NotFound` (`team.ErrNoTeam`).
+- Changes to who is in a team, and as what, happen under the lock of the team (`teamsvc.alter`): Ahoy writes and publishes, and iamkit is asked last (`team.Administration`, with the service account), inside of the transaction, so a refusal undoes the rest. Each is safe to repeat, and one that iamkit made and Ahoy could not keep is finished by asking again. A person in several teams has one account, so nothing here touches the account itself.
+- iamkit answers `RATE_LIMIT_PER_MINUTE` requests a minute (120 unless set), and a listing of members asks it twice. What a page asks for by itself (`GET /account/teams`, the rail's dots) must not reach iamkit; answers used for permissions, and who is in a team, last a minute.
+- A token keeps the permissions it was issued with, so `team_members.role_changed_at` makes the team of the token be treated like any other (iamkit's answer) until such tokens have expired (`Admission.RoleChanged`).
+- `team.MayManage` says who may change or take out whom, and the API tells it as `manageable`. A team never loses its last owner: they hand it over when they leave. The last person deletes it (`team.deleted`), except the first team of an installation.
+- Whoever leaves keeps their profile and agents, marked away (`people.away`, `workspaces.owner_away`): what they said keeps its name, the directory does not list them, and returning gives everything back. They go out of every room; what they owned is ownerless and an administrator decides. iamkit only takes someone back with an invitation.
+- `database.Erase` deletes the rows of a deleted team from every table with `tenant_id` except those in `bootstrap.kept`. A new foreign key must cascade (a test enforces it). The address stays taken.
+- Who may create a team is `platform.Founders`: in the community edition, whoever administers the first one.
 - `team_members` only closes the door, and does it at once, for the person and for their agents: `left_at` is read on every request (`Admit`, `Enter`, `Standing`). It never lets anyone in; iamkit does.
 - Entering a team for the first time publishes `team.entered`, which gives the person a profile there, as signing in does.
 - A `team.Finder` takes no tenant because it looks for it. No other domain may have one (`tenantlessFinders`).
 - `Location` headers go through `httpx.SetLocation`, which stays in the same team.
-- In the web each server is a page of its own at `/s/<slug>` (`lib/server.ts`): the router has it as `basename`, so links inside do not name it, and going to another server loads another page, so nothing of one stays in the memory of another. An address of the API outside `lib/api.ts` (a stream, a file, a picture) goes through `apiPath`. Without a server in the address, `Entrance` finds one.
+- In the web each server is a page of its own at `/s/<slug>` (`lib/server.ts`): the router has it as `basename`, so links inside do not name it, and going to another server loads another page, so nothing of one stays in the memory of another. An address of the API outside `lib/api.ts` (a stream, a file, a picture) goes through `apiPath`. Without a server in the address, `Entrance` finds one. Creating or leaving a server also loads another page (`visit`).
 
 ## Rooms
 
@@ -86,7 +93,7 @@ Two checks, both required: the team permission from the token (the route's guard
 - What is stored is never the uploaded file: the server reads PNG, JPEG or WebP from the content, whatever the request calls it, checks the size in its header before decoding, and encodes a new square. No SVG.
 - People's and the team's pictures are for whoever reads rooms. An agent's is for its owner and, when the team may find it, for everyone: to anyone else it is `NotFound`, and the web shows its initial. A deleted agent loses its picture.
 - An address carries the version of its content, so the browser keeps it for a day without asking. In the web, `Avatar` and `ServerLogo` find the picture by id; an agent's needs its workspace (`agent`).
-- The `people` notice says that some profile or picture changed.
+- The `people` notice says that some profile or picture changed, and `team` that the team, or who is in it and as what, did.
 
 ## Messages and live notices
 
@@ -217,13 +224,14 @@ Two checks, both required: the team permission from the token (the route's guard
 - Use the iamkit **SDK** (`github.com/Abraxas-365/iamkit/sdk`), never hand-rolled HTTP. It is pinned by pseudo-version in `server/go.mod` (iamkit has no tags). Bump deliberately: `go get github.com/Abraxas-365/iamkit/sdk@<sha>` and re-run the e2e test.
 - `fiberauth` in the SDK is Fiber v2 — do not use it; `authhttp` has its own Fiber v3 middleware.
 - Provisioning (`ahoy-server bootstrap`) must stay idempotent: find by name → create → converge. Running twice changes nothing (e2e asserts it).
+- It finds the organization by the id it stored, because its people may rename it, and gives an owner only to one that has none. It also replaces the word "organization" in iamkit's pages (`iamkitprov/texts.go`).
 - The registered catalog is stored with the provisioning result. The server refuses to start when it differs from `internal/permission`, so a permission change needs a `bootstrap` run.
 - A token says what was true when it was issued. Who is in the team *now* comes from `team.Queries`, which asks iamkit with Ahoy's service account. Its error means "unknown": refuse, never read it as "not in the team".
 - `bootstrap` creates that account unless the configuration brings one, and only ever revokes an account it created.
 
 ## Open core
 
-Anything a hosted/commercial edition would replace sits behind a port in `internal/platform` (`TenantResolver`, `Billing`, `Plans`, `Signup`) with a no-op adapter in `platformoss`; tenants are resolved from `teams`. Do not assume a single tenant anywhere; do not build the cloud edition here.
+Anything a hosted/commercial edition would replace sits behind a port in `internal/platform` (`TenantResolver`, `Billing`, `Plans`, `Signup`, `Founders`) with a no-op adapter in `platformoss`; tenants are resolved from `teams`. Do not assume a single tenant anywhere; do not build the cloud edition here.
 
 ## Web conventions
 

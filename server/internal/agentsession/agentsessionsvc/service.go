@@ -218,46 +218,12 @@ func (s *Service) EndCredential(ctx context.Context, tenant identity.TenantID, o
 	if credential == (agentsession.Credential{}) {
 		return errx.Validation("say which credential")
 	}
-	return s.tx.Do(ctx, func(ctx context.Context) error {
-		if err := s.repo.Lock(ctx, tenant, owner); err != nil {
-			return err
-		}
-		there, err := s.repo.List(ctx, tenant, owner)
-		if err != nil {
-			return err
-		}
-		for _, x := range there {
-			if x.Credential != credential {
-				continue
-			}
-			if err := s.remove(ctx, x, agentsession.ReasonRevoked, s.now()); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	return s.end(ctx, tenant, owner, agentsession.ReasonRevoked, func(x agentsession.Session) bool { return x.Credential == credential })
 }
 
 // EndWorkspace takes out the session of a deleted workspace.
 func (s *Service) EndWorkspace(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) error {
-	return s.tx.Do(ctx, func(ctx context.Context) error {
-		if err := s.repo.Lock(ctx, tenant, owner); err != nil {
-			return err
-		}
-		there, err := s.repo.List(ctx, tenant, owner)
-		if err != nil {
-			return err
-		}
-		for _, x := range there {
-			if x.Workspace != workspace {
-				continue
-			}
-			if err := s.remove(ctx, x, agentsession.ReasonDeleted, s.now()); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	return s.end(ctx, tenant, owner, agentsession.ReasonDeleted, func(x agentsession.Session) bool { return x.Workspace == workspace })
 }
 
 // List returns the owner's attached sessions and whether each is alive.
@@ -286,4 +252,30 @@ func (s *Service) presence(there []agentsession.Session) []agentsession.Presence
 		out[i] = agentsession.Presence{Session: x, Online: x.Online(now)}
 	}
 	return out
+}
+
+// EndOwner takes out every session of someone who left the team.
+func (s *Service) EndOwner(ctx context.Context, tenant identity.TenantID, owner identity.UserID) error {
+	return s.end(ctx, tenant, owner, agentsession.ReasonRevoked, func(agentsession.Session) bool { return true })
+}
+
+func (s *Service) end(ctx context.Context, tenant identity.TenantID, owner identity.UserID, reason agentsession.Reason, which func(agentsession.Session) bool) error {
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		if err := s.repo.Lock(ctx, tenant, owner); err != nil {
+			return err
+		}
+		there, err := s.repo.List(ctx, tenant, owner)
+		if err != nil {
+			return err
+		}
+		for _, x := range there {
+			if !which(x) {
+				continue
+			}
+			if err := s.remove(ctx, x, reason, s.now()); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

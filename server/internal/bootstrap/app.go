@@ -45,7 +45,6 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/server"
 	"github.com/ahoy-network/ahoy/server/internal/sessionview/sessionviewmodule"
 	"github.com/ahoy-network/ahoy/server/internal/team"
-	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamhttp"
 	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamiamkit"
 	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teampg"
 	"github.com/ahoy-network/ahoy/server/internal/team/teammodule"
@@ -303,7 +302,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	if err != nil {
 		return nil, err
 	}
-	teamMod := teammodule.New(teammodule.Deps{Store: registry, Directory: directory, Tx: tx, Events: events})
+	founders := platformmodule.Founders(tenant.ID, directory)
+	teamMod := teammodule.New(teammodule.Deps{
+		Store: registry, Directory: directory, Enrollment: directory, Founders: founders, Tx: tx, Events: events, First: tenant.ID,
+	})
 	organization, err := identity.ParseOrganizationID(bounds.OrganizationID)
 	if err != nil {
 		return nil, errx.Wrap(err, "the organization id of iamkit is not valid", errx.TypeValidation)
@@ -313,10 +315,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}); err != nil {
 		return nil, err
 	}
-	plat := platformmodule.New(teamMod.Tenants)
+	plat := platformmodule.New(teamMod.Tenants, founders)
 	authMod := authmodule.New(authmodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Provider: provider, Verifier: verifier, Authorizer: authiamkit.Authorizer{},
-		Tenants: plat.Tenants, Places: teamMod.Places, Box: box, Log: log, SessionTTL: cfg.SessionTTL, PostLogoutURL: cfg.PublicURL + "/login",
+		Tenants: plat.Tenants, Places: teamMod.Places, Teams: teamMod.Commands, Box: box, Log: log, SessionTTL: cfg.SessionTTL, PostLogoutURL: cfg.PublicURL + "/login",
 		HTTP: authhttp.Options{
 			PublicURL: cfg.PublicURL, AllowedOrigins: cfg.AllowedOrigins(), CookieSecure: cfg.CookieSecure(), Edition: plat.Edition,
 		},
@@ -355,12 +357,20 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Contexts: contextMod.Queries, Writing: contextMod.Commands, Live: liveMod.Queries, Notices: liveMod.Commands, Watching: viewMod.Queries, Showing: viewMod.Commands, Log: log,
 	})
 	auditMod := auditmodule.New(auditmodule.Deps{Pool: pool})
-	subscribe(bus, personMod.Commands, auditMod.Commands, roomMod.Commands, inboxMod.Commands, sessionMod.Commands, keyMod.Commands, contextMod.Commands, liveMod.Commands, wsMod.Queries, pictureMod.Commands, draftMod.Commands, fileMod.Commands, teamMod.Commands)
+	subscribe(bus, reactors{
+		people: personMod.Commands, trail: auditMod.Commands, rooms: roomMod.Commands, inboxes: inboxMod.Commands, sessions: sessionMod.Commands,
+		keys: keyMod.Commands, contexts: contextMod.Commands, notices: liveMod.Commands, workspaces: wsMod.Queries, agents: wsMod.Commands,
+		pictures: pictureMod.Commands, drafts: draftMod.Commands, files: fileMod.Commands, teams: teamMod.Commands, places: teamMod.Places,
+		erase: func(ctx context.Context, tenant identity.TenantID) error {
+			return database.Erase(ctx, pool, tenant, kept...)
+		},
+	})
 
 	app := server.New(server.Deps{
 		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version, Agents: gatewayMod.MCP.Handle(),
-		Domains: []server.Registrar{wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries), personMod.HTTP, pictureMod.HTTP, roomMod.HTTP, messageMod.HTTP, fileMod.HTTP, inboxMod.HTTP, draftMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, sessionMod.HTTP, liveMod.HTTP, viewMod.HTTP},
-		Public:  []server.PublicRegistrar{teamhttp.New(directory), machineMod.HTTP},
+		Domains: []server.Registrar{teamMod.HTTP, wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries), personMod.HTTP, pictureMod.HTTP, roomMod.HTTP, messageMod.HTTP, fileMod.HTTP, inboxMod.HTTP, draftMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, sessionMod.HTTP, liveMod.HTTP, viewMod.HTTP},
+		Glance:  glance(messageMod.Queries, draftMod.Queries, inboxMod.Queries, contextMod.Queries, pictureMod.Queries),
+		Public:  []server.PublicRegistrar{teamMod.HTTP, machineMod.HTTP},
 	})
 	ok = true
 

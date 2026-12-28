@@ -36,6 +36,7 @@ type Person struct {
 	Email        string // may be empty
 	CreatedAt    time.Time
 	LastSeenAt   time.Time // last sign-in
+	Away         bool      // they left the team: only what they said still names them
 }
 
 // SignIn is what is known about someone who just signed in. Empty Name or

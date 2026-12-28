@@ -169,6 +169,35 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) person.Repos
 		}
 	})
 
+	t.Run("whoever is away is known but not offered", func(t *testing.T) {
+		repo := newRepo(t)
+		ann := sample(tenant, "ann")
+		create(t, repo, ann, true)
+		create(t, repo, sample(tenant, "bob"), true)
+		if err := repo.SetAway(ctx, tenant, ann.User, true); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := repo.Find(ctx, tenant, ann.User); err != nil || !got.Away {
+			t.Fatalf("find: %+v %v", got, err)
+		}
+		if got, err := repo.FindMany(ctx, tenant, []identity.UserID{ann.User}); err != nil || len(got) != 1 {
+			t.Fatalf("find many: %+v %v", got, err)
+		}
+		if _, err := repo.FindByHandle(ctx, tenant, "ann"); code(err) != errx.TypeNotFound {
+			t.Fatalf("by handle: want NotFound, got %v", err)
+		}
+		if page, err := repo.List(ctx, tenant, query.Pagination{}); err != nil || page.Page.Total != 1 || page.Items[0].Handle != "bob" {
+			t.Fatalf("list: %+v %v", page, err)
+		}
+		create(t, repo, sample(tenant, "ann"), false) // the handle stays theirs
+		if err := repo.SetAway(ctx, tenant, ann.User, false); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := repo.FindByHandle(ctx, tenant, "ann"); err != nil || got.Away {
+			t.Fatalf("back: %+v %v", got, err)
+		}
+	})
+
 	t.Run("find many", func(t *testing.T) {
 		repo := newRepo(t)
 		ann, bob, foreign := sample(tenant, "ann"), sample(tenant, "bob"), sample(other, "cat")

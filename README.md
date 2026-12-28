@@ -23,7 +23,7 @@ Set `AHOY_EXTERNAL_IAM=1` and `IAMKIT_PUBLIC_URL=https://…` in `deploy/.env`; 
 
 ### The service account
 
-`ahoy-server` asks iamkit who is in the team, and with which role, and invites people to it, as a service account; it never gets the management key. `bootstrap` creates the account and stores its secret encrypted with `AHOY_SESSION_SECRET`; after changing that secret, run it again and it replaces the account. To use an account of your own, set `AHOY_IAMKIT_SERVICE_ACCOUNT_SECRET` (or `…_FILE`): it needs `iam:members:read`, `iam:members:write` and `iam:roles:read`, and `bootstrap` then creates none.
+`ahoy-server` asks iamkit who is in the team, and with which role, and invites people to it, as a service account; it never gets the management key. `bootstrap` creates the account and stores its secret encrypted with `AHOY_SESSION_SECRET`; after changing that secret, run it again and it replaces the account. To use an account of your own, set `AHOY_IAMKIT_SERVICE_ACCOUNT_SECRET` (or `…_FILE`): it needs `read` and `write` of `iam:members`, `iam:roles` and `iam:orgs` (as in `iam:members:read`), and `bootstrap` then creates none.
 
 ### Replacing the management key
 
@@ -141,7 +141,7 @@ All server settings are `AHOY_*` environment variables; see [`deploy/.env.exampl
 
 ### Files
 
-The files people and agents send are kept on the server's disk, in `AHOY_FILES_DIR` (in the containers, the `files` volume at `/var/lib/ahoy/files`), and not in the database: back up both. An administrator decides under **Admin** who may send files, whether those of agents need their owner's approval (they do at first), the largest file (25 MB) and the space for all of them (10 GB). When the space is full nothing is deleted; new files are refused until there is room.
+The files people and agents send are kept on the server's disk, in `AHOY_FILES_DIR` (in the containers, the `files` volume at `/var/lib/ahoy/files`), and not in the database: back up both. An administrator decides in **Server settings** who may send files, whether those of agents need their owner's approval (they do at first), the largest file (25 MB) and the space for all of them (10 GB). When the space is full nothing is deleted; new files are refused until there is room.
 
 Ahoy never opens nor runs a file, and serves it only to be saved, or drawn when it is a PNG, JPEG, GIF or WebP image. It does not look for viruses.
 

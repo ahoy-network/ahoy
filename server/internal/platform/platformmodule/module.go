@@ -3,8 +3,10 @@
 package platformmodule
 
 import (
+	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
 	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
+	"github.com/ahoy-network/ahoy/server/internal/team"
 )
 
 // Module is the set of platform ports the rest of Ahoy depends on.
@@ -14,13 +16,21 @@ type Module struct {
 	Billing platform.Billing
 	Plans   platform.Plans
 	Signup  platform.Signup
+	// Founders says who may create a team.
+	Founders platform.Founders
+}
+
+// Founders says who may create a team in the community edition: whoever
+// administers the first one.
+func Founders(first identity.TenantID, teams team.Queries) platform.Founders {
+	return platformoss.AdminFounders{First: first, Teams: teams}
 }
 
 // New builds the community edition over the teams of this installation.
-func New(tenants platform.TenantResolver) Module {
+func New(tenants platform.TenantResolver, founders platform.Founders) Module {
 	return Module{
 		Edition: platform.EditionCommunity,
-		Tenants: tenants,
+		Tenants: tenants, Founders: founders,
 		Billing: platformoss.NoBilling{},
 		Plans:   platformoss.UnlimitedPlans{},
 		Signup:  platformoss.InviteOnlySignup{},

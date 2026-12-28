@@ -1,6 +1,7 @@
 package authhttp_test
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -45,6 +46,16 @@ type rig struct {
 	home      team.Team
 }
 
+// founders let only user create teams.
+type founders struct{}
+
+func (founders) Allow(_ context.Context, who identity.UserID) error {
+	if who != user {
+		return errx.Forbidden("no")
+	}
+	return nil
+}
+
 func newRig(t *testing.T, perms ...permission.Permission) *rig {
 	t.Helper()
 	idp, repo := authfake.NewProvider(), authfake.NewRepository()
@@ -54,20 +65,28 @@ func newRig(t *testing.T, perms ...permission.Permission) *rig {
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	directory := teamfake.New(user)
-	teams := teammodule.New(teammodule.Deps{Store: teammem.New(), Directory: directory, Tx: txn.Inline{}, Events: &eventtest.Recorder{}})
+	teams := teammodule.New(teammodule.Deps{Store: teammem.New(), Directory: directory, Founders: founders{}, Tx: txn.Inline{}, Events: &eventtest.Recorder{}})
 	home, err := teams.Commands.Ensure(t.Context(), team.Team{Tenant: identity.NewTenantID(), Organization: org, Name: "Acme", CreatedAt: time.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mod := authmodule.New(authmodule.Deps{
 		Repository: repo, Tx: txn.Inline{}, Events: &eventtest.Recorder{}, Provider: idp, Verifier: authfake.Verifier{P: idp},
-		Authorizer: authfake.Authorizer{FromPrincipal: true}, Tenants: teams.Tenants, Places: teams.Places, Box: box, Log: log,
+		Authorizer: authfake.Authorizer{FromPrincipal: true}, Tenants: teams.Tenants, Places: teams.Places, Teams: teams.Commands, Box: box, Log: log,
 		SessionTTL: time.Hour, PostLogoutURL: publicURL + "/login",
 		HTTP: authhttp.Options{PublicURL: publicURL, AllowedOrigins: []string{publicURL}, CookieSecure: true, Edition: "community"},
 	})
 	app := fiber.New(fiber.Config{ErrorHandler: httpx.ErrorHandler(log)})
 	mod.HTTP.RegisterAuth(app)
-	mod.HTTP.RegisterAccount(app)
+	mod.HTTP.RegisterAccount(app, func(_ context.Context, tenant identity.TenantID, who identity.UserID) (authhttp.Glance, error) {
+		if who != user {
+			return authhttp.Glance{}, errx.Internal("of someone else")
+		}
+		if tenant == home.Tenant {
+			return authhttp.Glance{Pending: 3}, nil
+		}
+		return authhttp.Glance{Logo: "v1"}, nil
+	})
 	for _, prefix := range []string{httpx.TeamAPI, httpx.API} {
 		api := app.Group(prefix, mod.HTTP.Authenticate())
 		mod.HTTP.RegisterAPI(api)
@@ -395,8 +414,14 @@ func TestNobodyEntersATeamTheyAreNotIn(t *testing.T) {
 	if got := r.status(t, "/api/v1/s/labs/me", session); got != 200 {
 		t.Fatalf("a member: %d", got)
 	}
-	later := time.Now().Add(time.Minute)
-	if err := r.teams.Leave(t.Context(), labs.Tenant, user, later); err != nil {
+	leave := func(tm team.Team) error {
+		r.directory.Add(user) // one directory stands for every team
+		r.directory.Add(identity.NewUserID())
+		err := r.teams.Leave(t.Context(), tm.Tenant, user, team.Leave{})
+		r.directory.Add(user)
+		return err
+	}
+	if err := leave(labs); err != nil {
 		t.Fatal(err)
 	}
 	if got := r.status(t, "/api/v1/s/labs/me", session); got != 404 {
@@ -408,8 +433,8 @@ func TestNobodyEntersATeamTheyAreNotIn(t *testing.T) {
 
 	// Out of the team she signed in to, whatever its token still says.
 	for _, step := range []error{
-		r.teams.Join(t.Context(), r.home.Tenant, user, time.Now()), r.teams.Leave(t.Context(), r.home.Tenant, user, later),
-		r.teams.Join(t.Context(), labs.Tenant, user, later.Add(time.Minute)),
+		r.teams.Join(t.Context(), r.home.Tenant, user, time.Now()), leave(r.home),
+		r.teams.Join(t.Context(), labs.Tenant, user, time.Now().Add(time.Minute)),
 	} {
 		if step != nil {
 			t.Fatal(step)
@@ -445,5 +470,91 @@ func TestATokenOfAnotherOrganizationIsRefused(t *testing.T) {
 		if res := r.do(t, "GET", "/api/v1/me", map[string]string{"Authorization": "Bearer " + name}); res.StatusCode != tc.want {
 			t.Errorf("%s: %d, want %d", name, res.StatusCode, tc.want)
 		}
+	}
+}
+
+func TestCreateTeam(t *testing.T) {
+	r := newRig(t, permission.WorkspaceRead)
+	session := r.signIn(t)
+	post := func(body string, headers map[string]string) *http.Response {
+		t.Helper()
+		req := httptest.NewRequest("POST", "/api/v1/account/teams", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		req.AddCookie(session)
+		res, err := r.app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	if res := post(`{"name":"Labs"}`, nil); res.StatusCode != 403 {
+		t.Fatalf("from another site: %d", res.StatusCode)
+	}
+	ours := map[string]string{"Origin": publicURL}
+	if res := post(`{"name":" "}`, ours); res.StatusCode != 400 {
+		t.Fatalf("without a name: %d", res.StatusCode)
+	}
+	res := post(`{"name":"Labs"}`, ours)
+	var made authhttp.MeTenant
+	_ = json.NewDecoder(res.Body).Decode(&made)
+	if res.StatusCode != 201 || made.Slug != "labs" || made.Name != "Labs" {
+		t.Fatalf("%d %+v", res.StatusCode, made)
+	}
+	if got := r.status(t, "/api/v1/s/labs/me", session); got != 200 {
+		t.Fatalf("enter it: %d", got)
+	}
+	var account authhttp.AccountResponse
+	_ = json.NewDecoder(r.do(t, "GET", "/api/v1/account", nil, session).Body).Decode(&account)
+	if !account.MayCreate || len(account.Teams) == 0 {
+		t.Fatalf("account: %+v", account)
+	}
+}
+
+func TestANewRoleWinsOverTheToken(t *testing.T) {
+	r := newRig(t, permission.WorkspaceRead, permission.AdminAccess)
+	session, boss := r.signIn(t), identity.NewUserID()
+	r.directory.Add(boss)
+	r.directory.Give(boss, permission.RoleOwner)
+	r.directory.Give(user, permission.RoleAdmin)
+	if err := r.teams.Join(t.Context(), r.home.Tenant, user, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.status(t, "/api/v1/needs-admin", session); got != 200 {
+		t.Fatalf("before: %d", got)
+	}
+	if err := r.teams.ChangeRole(t.Context(), r.home.Tenant, boss, user, team.ChangeRole{Role: permission.RoleMember}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/v1/needs-admin", "/api/v1/s/acme/needs-admin"} {
+		if got := r.status(t, path, session); got != 403 {
+			t.Errorf("%s with the token of an administrator: %d", path, got)
+		}
+	}
+}
+
+func TestWhatWaitsInEachTeam(t *testing.T) {
+	r := newRig(t)
+	session := r.signIn(t)
+	if res := r.do(t, "GET", "/api/v1/account/teams", nil); res.StatusCode != 401 {
+		t.Fatalf("without a session: %d", res.StatusCode)
+	}
+	labs, err := r.teams.Create(t.Context(), team.Visitor{User: user}, team.Create{Name: "Labs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.teams.Join(t.Context(), r.home.Tenant, user, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var got struct{ Items []authhttp.TeamGlance }
+	_ = json.NewDecoder(r.do(t, "GET", "/api/v1/account/teams", nil, session).Body).Decode(&got)
+	want := map[string]authhttp.TeamGlance{
+		labs.Tenant.String():   {ID: labs.Tenant.String(), Logo: "v1"},
+		r.home.Tenant.String(): {ID: r.home.Tenant.String(), Pending: 3},
+	}
+	if len(got.Items) != 2 || got.Items[0] != want[got.Items[0].ID] || got.Items[1] != want[got.Items[1].ID] {
+		t.Fatalf("%+v", got.Items)
 	}
 }

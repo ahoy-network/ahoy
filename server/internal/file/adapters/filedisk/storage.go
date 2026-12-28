@@ -84,3 +84,11 @@ func (s *Storage) Delete(_ context.Context, tenant identity.TenantID, id identit
 	}
 	return errx.Wrap(err, "delete file", errx.TypeInternal)
 }
+
+// DeleteAll implements file.Storage.
+func (s *Storage) DeleteAll(_ context.Context, tenant identity.TenantID) error {
+	if tenant.IsZero() {
+		return errx.Internal("delete the files of no tenant")
+	}
+	return errx.Wrap(os.RemoveAll(filepath.Join(s.root, tenant.String())), "delete files", errx.TypeInternal)
+}

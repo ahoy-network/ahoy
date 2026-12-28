@@ -25,6 +25,13 @@ type Plans interface {
 	Allow(ctx context.Context, tenant identity.TenantID, resource Resource, delta int) error
 }
 
+// Founders decides who may create a team. Community: whoever administers the
+// first one.
+type Founders interface {
+	// Allow returns an errx.Forbidden or errx.Business error to refuse.
+	Allow(ctx context.Context, user identity.UserID) error
+}
+
 // Signup decides how new accounts appear. Community: by invitation only.
 type Signup interface {
 	Policy(ctx context.Context) (SignupPolicy, error)

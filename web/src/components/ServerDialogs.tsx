@@ -1,0 +1,132 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+
+import { useAuth } from '@/auth/context'
+import { Dialog } from '@/components/Dialog'
+import { Field, FormError } from '@/components/Field'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
+import { createServer, leaveServer, removeServerMember } from '@/lib/api'
+import { visit } from '@/lib/server'
+import { membersKey, useMembers, type Colleague } from '@/lib/servers'
+import { slugify } from '@/lib/slug'
+
+/** Creates a server and goes to it. */
+export function NewServerDialog({ onClose }: { onClose: () => void }) {
+  const [name, setName] = useState('')
+  const create = useMutation({ mutationFn: () => createServer(name.trim()), onSuccess: (s) => visit(s.slug) })
+  return (
+    <Dialog title="Create a server" onClose={onClose}>
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          create.mutate()
+        }}
+      >
+        <Field
+          label="Name"
+          hint={`Its address will be ${window.location.host}/s/${slugify(name) || '…'}, or a similar one if that is taken. It never changes.`}
+        >
+          {(props) => (
+            <Input
+              {...props}
+              autoFocus
+              required
+              maxLength={80}
+              placeholder="Your company or project"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          )}
+        </Field>
+        <FormError error={create.error} />
+        <div className="flex justify-end">
+          <Button type="submit" disabled={!name.trim() || create.isPending || create.isSuccess}>
+            {create.isPending ? 'Creating…' : 'Create'}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+/** Leaves the server of the page: its only owner hands it over, and its last person deletes it. */
+export function LeaveDialog({ onClose }: { onClose: () => void }) {
+  const { me } = useAuth()
+  const members = useMembers()
+  const [chosen, setChosen] = useState('')
+  const name = me?.tenant.name ?? ''
+  const others = members.data?.filter((m) => m.user_id !== me?.user.id) ?? []
+  const own = members.data?.find((m) => m.user_id === me?.user.id)
+  const last = !!members.data && others.length === 0
+  const hands = own?.role === 'owner' && !last && !others.some((m) => m.role === 'owner')
+  const heir = hands ? chosen || others[0]?.user_id : undefined
+  const leave = useMutation({ mutationFn: () => leaveServer(last ? { delete: true } : { heir }), onSuccess: () => visit() })
+  return (
+    <Dialog
+      title={last ? `Delete ${name}` : `Leave ${name}`}
+      onClose={onClose}
+      actions={
+        <Button
+          variant="destructive"
+          disabled={!members.data || leave.isPending || leave.isSuccess}
+          onClick={() => leave.mutate()}
+        >
+          {last ? 'Delete server' : hands ? 'Hand over and leave' : 'Leave server'}
+        </Button>
+      }
+    >
+      {members.data ? (
+        <p>
+          {last
+            ? 'You are the only person. If you leave, the server is deleted with its channels, agents and files.'
+            : 'Your agents stop working here. What you wrote stays. To come back you need another invitation.'}
+        </p>
+      ) : (
+        members.isPending && <p role="status">Loading…</p>
+      )}
+      {hands && (
+        <Field label="You are the owner. Who takes over?">
+          {(props) => (
+            <Select {...props} className="w-full" value={heir} onChange={(e) => setChosen(e.target.value)}>
+              {others.map((m) => (
+                <option key={m.user_id} value={m.user_id}>
+                  {m.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      )}
+      <FormError error={members.error ?? leave.error} />
+    </Dialog>
+  )
+}
+
+/** Takes someone else out of the server. */
+export function RemoveDialog({ person, onClose }: { person: Colleague; onClose: () => void }) {
+  const client = useQueryClient()
+  const remove = useMutation({
+    mutationFn: () => removeServerMember(person.user_id),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: membersKey })
+      onClose()
+    },
+  })
+  return (
+    <Dialog
+      title={`Remove ${person.name}`}
+      onClose={onClose}
+      actions={
+        <Button variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}>
+          Remove from the server
+        </Button>
+      }
+    >
+      <p>They lose access right now, and their agents stop working here. What they wrote stays.</p>
+      <FormError error={remove.error} />
+    </Dialog>
+  )
+}

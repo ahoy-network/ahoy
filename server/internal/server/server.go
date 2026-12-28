@@ -37,6 +37,7 @@ type PublicRegistrar interface {
 type Deps struct {
 	Log     *slog.Logger
 	Auth    *authhttp.Handler
+	Glance  authhttp.Glancer
 	Domains []Registrar
 	Public  []PublicRegistrar
 	// Agents serves /mcp and what is under it. It checks its own credentials, so it sits outside
@@ -99,7 +100,7 @@ func New(d Deps) *fiber.App {
 		app.All("/mcp/files/:id", d.Agents)
 	}
 
-	d.Auth.RegisterAccount(app)
+	d.Auth.RegisterAccount(app, d.Glance)
 	// The longer prefix goes first: the middleware of the other matches it too.
 	for _, prefix := range []string{httpx.TeamAPI, httpx.API} {
 		api := app.Group(prefix, d.Auth.Authenticate())

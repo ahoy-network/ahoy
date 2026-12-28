@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"maps"
 	"sync"
 	"time"
 
@@ -189,5 +190,13 @@ func (s *Storage) Delete(_ context.Context, tenant identity.TenantID, id identit
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.content, key{tenant, id})
+	return nil
+}
+
+// DeleteAll implements file.Storage.
+func (s *Storage) DeleteAll(_ context.Context, tenant identity.TenantID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	maps.DeleteFunc(s.content, func(k key, _ []byte) bool { return k.tenant == tenant })
 	return nil
 }

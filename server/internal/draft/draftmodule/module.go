@@ -37,6 +37,7 @@ type Agent struct {
 // Module is the assembled domain.
 type Module struct {
 	Commands draft.Commands
+	Queries  draft.Queries
 	Agent    Agent
 	HTTP     *drafthttp.Handler
 }
@@ -46,5 +47,5 @@ func New(d Deps) Module {
 	svc := draftsvc.New(draftsvc.Deps{
 		Repository: draftpg.New(d.Pool), Messages: d.Messages, Posting: d.Posting, Rooms: d.Rooms, Workspaces: d.Workspaces, Files: d.Files, Sending: d.Sending, Tx: d.Tx, Events: d.Events,
 	})
-	return Module{Commands: svc, Agent: Agent{Commands: svc, Queries: svc}, HTTP: drafthttp.New(svc, svc)}
+	return Module{Commands: svc, Queries: svc, Agent: Agent{Commands: svc, Queries: svc}, HTTP: drafthttp.New(svc, svc)}
 }

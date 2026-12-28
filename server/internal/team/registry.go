@@ -71,6 +71,8 @@ type Member struct {
 	User     identity.UserID
 	JoinedAt time.Time
 	LeftAt   *time.Time
+	// RoleChangedAt is when their role last changed, nil if it never did.
+	RoleChangedAt *time.Time
 }
 
 // Out reports whether the person left.
@@ -96,6 +98,14 @@ func (v Visitor) Validate() error {
 type Place struct {
 	Team
 	Standing Standing
+}
+
+// Admission is a team someone has not left.
+type Admission struct {
+	Team
+	// RoleChanged says that a token may still carry the permissions of an
+	// earlier role.
+	RoleChanged bool
 }
 
 // ErrNoTeam is the one answer for a team that does not exist and for one the

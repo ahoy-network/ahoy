@@ -17,6 +17,7 @@ const (
 	TopicAgents   Topic = "agents"   // which agents of someone are connected
 	TopicActivity Topic = "activity" // what connected agents are doing
 	TopicPeople   Topic = "people"   // the profiles and pictures of the team
+	TopicTeam     Topic = "team"     // the team itself, or who is in it and as what
 )
 
 // Notice goes to every replica. It reaches the people in Room and the ones in
@@ -39,5 +40,6 @@ type Signals struct {
 	Agents   bool
 	Activity bool
 	People   bool
+	Team     bool
 	Messages map[identity.RoomID]int64 // the latest revision heard of
 }

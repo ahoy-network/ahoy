@@ -207,6 +207,33 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) workspace.Re
 		}
 	})
 
+	t.Run("the team does not see those of someone away", func(t *testing.T) {
+		r := newRepo(t)
+		w := sample(tenantA, alice, "main", t0)
+		w.Visibility = workspace.VisibilityTeam
+		if err := r.Create(ctx, w); err != nil {
+			t.Fatal(err)
+		}
+		for _, away := range []bool{true, false} {
+			if err := r.SetOwnerAway(ctx, tenantA, alice, away); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.Update(ctx, w); err != nil { // changes everything but this
+				t.Fatal(err)
+			}
+			if _, err := r.FindVisible(ctx, tenantA, w.ID); (code(err) == errx.TypeNotFound) != away {
+				t.Fatalf("away %v: find visible: %v", away, err)
+			}
+			page, err := r.ListVisible(ctx, tenantA, bob, query.Pagination{})
+			if err != nil || (page.Page.Total == 0) != away {
+				t.Fatalf("away %v: list visible: %+v %v", away, page, err)
+			}
+			if got, err := r.Find(ctx, tenantA, alice, w.ID); err != nil || got.OwnerAway != away {
+				t.Fatalf("away %v: find: %+v %v", away, got, err)
+			}
+		}
+	})
+
 	t.Run("update is scoped and keeps the handle", func(t *testing.T) {
 		r := newRepo(t)
 		w := sample(tenantA, alice, "main", t0)

@@ -21,19 +21,38 @@ import (
 var start = time.Date(2027, 1, 1, 9, 0, 0, 0, time.UTC)
 
 type env struct {
-	svc       *teamsvc.Service
-	directory *teamfake.Directory
-	events    *eventtest.Recorder
-	now       time.Time
-	ann       identity.UserID
+	enrollment *enrollment
+	svc        *teamsvc.Service
+	directory  *teamfake.Directory
+	events     *eventtest.Recorder
+	now        time.Time
+	ann        identity.UserID
+	first      identity.TenantID
+	refuse     error // from founders
 }
 
 func setup(t *testing.T) *env {
 	t.Helper()
-	e := &env{now: start, ann: identity.NewUserID(), events: &eventtest.Recorder{}}
+	e := &env{now: start, ann: identity.NewUserID(), events: &eventtest.Recorder{}, enrollment: &enrollment{}}
 	e.directory = teamfake.New(e.ann)
-	e.svc = teamsvc.New(teammem.New(), e.directory, txn.Inline{}, e.events).WithClock(func() time.Time { return e.now })
+	e.first = identity.NewTenantID()
+	e.svc = teamsvc.New(teamsvc.Deps{
+		Store: teammem.New(), Directory: e.directory, Enrollment: e.enrollment, Founders: e, Tx: txn.Inline{}, Events: e.events, First: e.first,
+	}).WithClock(func() time.Time { return e.now })
 	return e
+}
+
+// Allow implements platform.Founders.
+func (e *env) Allow(context.Context, identity.UserID) error { return e.refuse }
+
+type enrollment struct{ team.Accepted }
+
+func (e *enrollment) Preview(context.Context, string) (team.Preview, error) {
+	return team.Preview{}, nil
+}
+
+func (e *enrollment) Accept(context.Context, team.Acceptance) (team.Accepted, error) {
+	return e.Accepted, nil
 }
 
 func (e *env) ensure(t *testing.T, name string) team.Team {
@@ -71,10 +90,12 @@ func TestEnsureGivesEachTeamItsAddress(t *testing.T) {
 func TestEnsureAgainKeepsTheAddress(t *testing.T) {
 	e := setup(t)
 	tm := e.ensure(t, "Acme")
-	tm.Name, tm.Organization = "Acme Labs", identity.NewOrganizationID()
+	tm.Organization = identity.NewOrganizationID()
+	renamed := tm
+	renamed.Name = "Acme Labs" // the configuration's: the team has its own by now
 	for range 2 {
-		got, err := e.svc.Ensure(context.Background(), tm)
-		if err != nil || got.Slug != "acme" || got.Name != "Acme Labs" || got.Organization != tm.Organization {
+		got, err := e.svc.Ensure(context.Background(), renamed)
+		if err != nil || got.Slug != "acme" || got.Name != "Acme" || got.Organization != tm.Organization {
 			t.Fatalf("%+v %v", got, err)
 		}
 	}
@@ -135,10 +156,11 @@ func TestLeavingClosesTheDoorAtOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := e.svc.Leave(ctx, acme.Tenant, e.ann, start.Add(time.Second)); err != nil {
+	e.directory.Add(identity.NewUserID())
+	if err := e.svc.Leave(ctx, acme.Tenant, e.ann, team.Leave{}); err != nil {
 		t.Fatal(err)
 	}
-	// The provider still answers that the person is in it.
+	e.directory.Add(e.ann) // as in the other team; the provider may be late, too
 	if _, err := e.svc.Enter(ctx, team.Visitor{User: e.ann, Name: "Ann"}, "acme"); !isType(err, errx.TypeNotFound) {
 		t.Fatalf("enter: %v", err)
 	}

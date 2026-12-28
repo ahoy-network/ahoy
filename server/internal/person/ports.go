@@ -17,15 +17,20 @@ type Commands interface {
 	// ChangeProfile replaces what the caller says of themselves. A name they
 	// write is theirs: signing in no longer refreshes it.
 	ChangeProfile(ctx context.Context, tenant identity.TenantID, user identity.UserID, input Profile) (Person, error)
+	// SetAway records whether someone left the team. Whoever has no profile yet
+	// changes nothing.
+	SetAway(ctx context.Context, tenant identity.TenantID, user identity.UserID, away bool) error
 }
 
 // Queries read the directory.
 type Queries interface {
+	// Get also returns whoever left, like GetMany.
 	Get(ctx context.Context, tenant identity.TenantID, user identity.UserID) (Person, error)
+	// GetByHandle is NotFound for whoever left, whose handle stays theirs.
 	GetByHandle(ctx context.Context, tenant identity.TenantID, handle string) (Person, error)
 	// GetMany returns the known ones among users, in no particular order.
 	GetMany(ctx context.Context, tenant identity.TenantID, users []identity.UserID) ([]Person, error)
-	// List returns the team by handle.
+	// List returns who is in the team, by handle.
 	List(ctx context.Context, tenant identity.TenantID, page query.Pagination) (query.Paginated[Person], error)
 }
 
@@ -37,6 +42,7 @@ type Repository interface {
 	Find(ctx context.Context, tenant identity.TenantID, user identity.UserID) (Person, error)
 	// Lock is Find, holding the person until the transaction ends.
 	Lock(ctx context.Context, tenant identity.TenantID, user identity.UserID) (Person, error)
+	// FindByHandle and List leave out whoever is away.
 	FindByHandle(ctx context.Context, tenant identity.TenantID, handle string) (Person, error)
 	// FindMany skips the ones it does not have.
 	FindMany(ctx context.Context, tenant identity.TenantID, users []identity.UserID) ([]Person, error)
@@ -47,6 +53,7 @@ type Repository interface {
 	Refresh(ctx context.Context, p Person) error
 	// UpdateProfile stores the profile and whether the name was chosen.
 	UpdateProfile(ctx context.Context, p Person) error
+	SetAway(ctx context.Context, tenant identity.TenantID, user identity.UserID, away bool) error
 	// UpdateHandle returns Conflict when someone in the tenant has it.
 	UpdateHandle(ctx context.Context, tenant identity.TenantID, user identity.UserID, handle string) error
 }

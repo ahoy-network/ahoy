@@ -119,19 +119,21 @@ func TestAcceptedBy(t *testing.T) {
 
 func TestOnboarding(t *testing.T) {
 	ctx, tenant := context.Background(), identity.NewTenantID()
+	joiner := identity.NewUserID()
 	preview := func(organization string) answer {
 		return answer{200, map[string]any{
 			"organization_id": organization, "organization_name": "Acme", "email": "n***@acme.test", "expires_at": expires, "password_required": true,
 		}}
 	}
-	f := &fakeIamkit{routes: map[string]answer{previews: preview(org), accepts: {200, map[string]any{}}}}
+	f := &fakeIamkit{routes: map[string]answer{previews: preview(org), accepts: {200, map[string]any{"user_id": joiner.String(), "organization_id": org}}}}
 	d := directory(t, f, tenant, "")
 	got, err := d.Preview(ctx, "tok")
 	if err != nil || got.Team != "Acme" || got.Email != "n***@acme.test" || !got.PasswordRequired {
 		t.Fatalf("preview: %+v %v", got, err)
 	}
-	if err := d.Accept(ctx, team.Acceptance{Token: "tok", Name: " New ", Password: "secret"}); err != nil {
-		t.Fatal(err)
+	in, err := d.Accept(ctx, team.Acceptance{Token: "tok", Name: " New ", Password: "secret"})
+	if err != nil || in.User != joiner || in.Organization.String() != org {
+		t.Fatalf("%+v %v", in, err)
 	}
 	if !strings.Contains(f.bodies[accepts], `"New"`) || f.tokens != 0 {
 		t.Errorf("accepting needs no service account and trims the name: %s, %d tokens", f.bodies[accepts], f.tokens)
@@ -139,7 +141,7 @@ func TestOnboarding(t *testing.T) {
 
 	f.routes[previews] = preview(identity.NewOrganizationID().String())
 	delete(f.bodies, accepts)
-	if err := d.Accept(ctx, team.Acceptance{Token: "tok"}); errorType(err) != errx.TypeNotFound || f.bodies[accepts] != "" {
+	if _, err := d.Accept(ctx, team.Acceptance{Token: "tok"}); errorType(err) != errx.TypeNotFound || f.bodies[accepts] != "" {
 		t.Errorf("an invitation to another organization: %v, sent %q", err, f.bodies[accepts])
 	}
 
@@ -155,7 +157,7 @@ func TestOnboarding(t *testing.T) {
 		"down":     {apiError(500, "INTERNAL", "boom"), errx.TypeExternal},
 	} {
 		f.routes[accepts] = tc.answer
-		if err := d.Accept(ctx, team.Acceptance{Token: "tok"}); errorType(err) != tc.want {
+		if _, err := d.Accept(ctx, team.Acceptance{Token: "tok"}); errorType(err) != tc.want {
 			t.Errorf("%s: %v, want %s", name, err, tc.want)
 		}
 	}

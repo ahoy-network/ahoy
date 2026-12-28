@@ -4,7 +4,7 @@ import { Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { useAuth } from '@/auth/context'
 import { RequireAuth, RequirePermission } from '@/auth/guards'
 import { AppShell } from '@/components/AppShell'
-import { SettingsLayout } from '@/components/SettingsLayout'
+import { ServerSettingsLayout, SettingsLayout } from '@/components/SettingsLayout'
 import { Sidebar } from '@/components/Sidebar'
 import { useNarrow } from '@/lib/media'
 import { Permission } from '@/lib/permissions'
@@ -20,6 +20,7 @@ import { MePage } from '@/pages/MePage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { RoomContextPage, RoomPage, RoomSettingsPage } from '@/pages/RoomPage'
 import { RoomsPage } from '@/pages/RoomsPage'
+import { ServerMembersPage } from '@/pages/ServerMembersPage'
 import { TeamPage } from '@/pages/TeamPage'
 import { WaitingPage } from '@/pages/WaitingPage'
 
@@ -75,8 +76,11 @@ export function AppRoutes() {
             <Route element={<RequirePermission permission={Permission.WorkspaceRead} />}>
               <Route path="inbox" element={<InboxPage />} />
             </Route>
-            <Route element={<RequirePermission permission={Permission.AdminAccess} />}>
+          </Route>
+          <Route element={<RequirePermission permission={Permission.AdminAccess} />}>
+            <Route element={<ServerSettingsLayout />}>
               <Route path="admin" element={<AdminPage />} />
+              <Route path="admin/members" element={<ServerMembersPage />} />
             </Route>
           </Route>
           <Route element={<Padded />}>

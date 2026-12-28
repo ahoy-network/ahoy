@@ -54,6 +54,10 @@ type Commands interface {
 	// ForgetAgent takes a deleted agent of owner out of every room and direct
 	// message. A direct message with nobody but its owner goes with it.
 	ForgetAgent(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) error
+	// ForgetPerson takes someone who left the team out of every room, with their
+	// agents. Direct messages stay, and so does what they own: an administrator
+	// decides about it as ownerless.
+	ForgetPerson(ctx context.Context, tenant identity.TenantID, user identity.UserID) error
 
 	// TransferOwnerless and DeleteOwnerless are for an administrator of the
 	// team, who may not be in the room. A room whose owner is still in the team

@@ -5,6 +5,7 @@
 package authhttp
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -45,14 +46,15 @@ type Handler struct {
 	queries    auth.Queries
 	authorizer auth.Authorizer
 	places     team.Places
+	teams      team.Commands
 	box        *secretbox.Box
 	opts       Options
 	log        *slog.Logger
 }
 
 // New builds the handler.
-func New(c auth.Commands, q auth.Queries, a auth.Authorizer, places team.Places, box *secretbox.Box, opts Options, log *slog.Logger) *Handler {
-	return &Handler{commands: c, queries: q, authorizer: a, places: places, box: box, opts: opts, log: log}
+func New(c auth.Commands, q auth.Queries, a auth.Authorizer, places team.Places, teams team.Commands, box *secretbox.Box, opts Options, log *slog.Logger) *Handler {
+	return &Handler{commands: c, queries: q, authorizer: a, places: places, teams: teams, box: box, opts: opts, log: log}
 }
 
 // RegisterAuth mounts the unauthenticated /auth routes on app.
@@ -62,9 +64,21 @@ func (h *Handler) RegisterAuth(r fiber.Router) {
 	r.Post("/auth/logout", h.logout)
 }
 
+// Glance is what someone sees of a team they are in from any other: how many
+// things wait for them there, and the version of its logo, empty without one.
+type Glance struct {
+	Pending int
+	Logo    string
+}
+
+// Glancer tells it, without asking the identity provider.
+type Glancer func(ctx context.Context, tenant identity.TenantID, user identity.UserID) (Glance, error)
+
 // RegisterAccount mounts what is about the person and no team in particular.
-func (h *Handler) RegisterAccount(r fiber.Router) {
+func (h *Handler) RegisterAccount(r fiber.Router, glance Glancer) {
+	r.Get("/api/v1/account/teams", h.glances(glance))
 	r.Get("/api/v1/account", h.account)
+	r.Post("/api/v1/account/teams", h.createTeam)
 }
 
 // RegisterAPI mounts authenticated routes on r (already behind Authenticate).
@@ -144,11 +158,14 @@ func hasType(err error, t errx.Type) bool {
 }
 
 // enter puts the caller in the team of the route. The token already says what
-// they may do in the team they signed in to.
+// they may do in the team they signed in to, unless their role has changed since.
 func (h *Handler) enter(c fiber.Ctx, p identity.Principal) (identity.Principal, error) {
 	slug := httpx.TeamOf(c)
 	home, err := h.places.Admit(c.Context(), p.Tenant, p.User)
-	if slug == "" || (err == nil && home.Slug == slug) {
+	if slug == "" && home.RoleChanged {
+		slug = home.Slug
+	}
+	if slug == "" || (err == nil && home.Slug == slug && !home.RoleChanged) {
 		return p, err
 	}
 	if err != nil && !hasType(err, errx.TypeNotFound) {
@@ -290,6 +307,29 @@ type MeTenant struct {
 type AccountResponse struct {
 	User  MeUser     `json:"user"`
 	Teams []MeTenant `json:"teams"`
+	// MayCreate is that they may create another team.
+	MayCreate bool `json:"may_create"`
+}
+
+// CreateTeamRequest is the body of POST /api/v1/account/teams.
+type CreateTeamRequest struct {
+	Name string `json:"name"`
+}
+
+func (h *Handler) createTeam(c fiber.Ctx) error {
+	p, err := h.caller(c)
+	if err != nil {
+		return err
+	}
+	var body CreateTeamRequest
+	if err := c.Bind().JSON(&body); err != nil {
+		return errx.Validation("request body must be valid JSON")
+	}
+	t, err := h.teams.Create(c.Context(), team.Visitor{User: p.User, Name: p.Name, Email: p.Email}, team.Create(body))
+	if err != nil {
+		return err
+	}
+	return c.Status(fiber.StatusCreated).JSON(tenantOf(t))
 }
 
 func (h *Handler) account(c fiber.Ctx) error {
@@ -302,6 +342,10 @@ func (h *Handler) account(c fiber.Ctx) error {
 		return err
 	}
 	out := AccountResponse{User: MeUser{ID: p.User.String(), Email: p.Email, Name: p.Name}, Teams: []MeTenant{}}
+	// Not knowing only hides a button.
+	if out.MayCreate, err = h.places.MayCreate(c.Context(), p.User); err != nil {
+		h.log.Warn("cannot tell who may create a team", "err", err)
+	}
 	in := false
 	for _, t := range mine {
 		in = in || t.Tenant == p.Tenant
@@ -310,12 +354,41 @@ func (h *Handler) account(c fiber.Ctx) error {
 	if !in { // just signed in for the first time, or not there any more
 		home, err := h.places.Admit(c.Context(), p.Tenant, p.User)
 		if err == nil {
-			out.Teams = append(out.Teams, tenantOf(home))
+			out.Teams = append(out.Teams, tenantOf(home.Team))
 		} else if !hasType(err, errx.TypeNotFound) {
 			return err
 		}
 	}
 	return c.JSON(out)
+}
+
+// TeamGlance is an item of GET /api/v1/account/teams.
+type TeamGlance struct {
+	ID      string `json:"id"`
+	Pending int    `json:"pending"`
+	Logo    string `json:"logo,omitempty"` // the v of /pictures/team/<id>?v=
+}
+
+func (h *Handler) glances(glance Glancer) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		p, err := h.caller(c)
+		if err != nil {
+			return err
+		}
+		mine, err := h.places.Mine(c.Context(), p.User)
+		if err != nil {
+			return err
+		}
+		items := make([]TeamGlance, len(mine))
+		for i, t := range mine {
+			g, err := glance(c.Context(), t.Tenant, p.User)
+			if err != nil {
+				return err
+			}
+			items[i] = TeamGlance{ID: t.Tenant.String(), Pending: g.Pending, Logo: g.Logo}
+		}
+		return c.JSON(fiber.Map{"items": items})
+	}
 }
 
 func tenantOf(t team.Team) MeTenant {
@@ -337,7 +410,7 @@ func (h *Handler) me(c fiber.Ctx) error {
 	}
 	return c.JSON(MeResponse{
 		User:           MeUser{ID: p.User.String(), Email: p.Email, Name: p.Name},
-		Tenant:         tenantOf(in),
+		Tenant:         tenantOf(in.Team),
 		OrganizationID: p.Organization.String(),
 		Permissions:    perms,
 		Edition:        h.opts.Edition,

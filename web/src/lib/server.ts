@@ -20,6 +20,11 @@ export function apiPath(path: string): string {
   return slug ? path.replace(/^\/api\/v1\//, `/api/v1/s/${slug}/`) : path
 }
 
+/** Loads the first page of a server, or of the way to one. */
+export function visit(slug = ''): void {
+  window.location.assign(serverPath('/', slug))
+}
+
 /** The one this browser was in last. */
 export const lastServer = () => localStorage.getItem(KEY)
 

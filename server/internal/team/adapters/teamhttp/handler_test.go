@@ -35,7 +35,7 @@ func (o *onboarding) Accept(_ context.Context, in team.Acceptance) error {
 func TestInvitation(t *testing.T) {
 	o := &onboarding{}
 	app := fiber.New(fiber.Config{Immutable: true, ErrorHandler: httpx.ErrorHandler(slog.New(slog.NewTextHandler(io.Discard, nil)))})
-	teamhttp.New(o).RegisterPublic(app.Group("/auth"))
+	teamhttp.New(nil, nil, o).RegisterPublic(app.Group("/auth"))
 	post := func(path, body string) (int, string) {
 		t.Helper()
 		req := httptest.NewRequest("POST", "/auth/invitation/"+path, strings.NewReader(body))

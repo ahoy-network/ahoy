@@ -146,3 +146,9 @@ func (s *Service) Directory(ctx context.Context, tenant identity.TenantID, viewe
 func (s *Service) GetVisible(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID) (workspace.Workspace, error) {
 	return s.repo.FindVisible(ctx, tenant, id)
 }
+
+// SetOwnerAway hides the workspaces of someone who left the team, or shows them
+// again.
+func (s *Service) SetOwnerAway(ctx context.Context, tenant identity.TenantID, owner identity.UserID, away bool) error {
+	return s.repo.SetOwnerAway(ctx, tenant, owner, away)
+}

@@ -2,7 +2,7 @@ import { connect, type LiveEvents } from '@/live/connection'
 import { FakeEventSource } from '@/test/eventSource'
 
 describe('live connection', () => {
-  const on = { sync: vi.fn(), rooms: vi.fn(), messages: vi.fn(), inbox: vi.fn(), context: vi.fn(), agents: vi.fn(), activity: vi.fn(), people: vi.fn(), lost: vi.fn(), refused: vi.fn() } satisfies LiveEvents
+  const on = { sync: vi.fn(), rooms: vi.fn(), messages: vi.fn(), inbox: vi.fn(), context: vi.fn(), agents: vi.fn(), activity: vi.fn(), people: vi.fn(), team: vi.fn(), lost: vi.fn(), refused: vi.fn() } satisfies LiveEvents
   let stop: () => void
 
   beforeEach(() => {

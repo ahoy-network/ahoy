@@ -24,6 +24,8 @@ type Commands interface {
 	// EndCredential takes out every session of the owner opened with a
 	// credential that was revoked.
 	EndCredential(ctx context.Context, tenant identity.TenantID, owner identity.UserID, credential Credential) error
+	// EndOwner takes out every session of someone who left the team.
+	EndOwner(ctx context.Context, tenant identity.TenantID, owner identity.UserID) error
 	// EndWorkspace takes out the session of a workspace that was deleted, if
 	// one is there.
 	EndWorkspace(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) error

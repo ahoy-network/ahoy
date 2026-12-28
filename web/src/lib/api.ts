@@ -17,6 +17,30 @@ export interface Account {
   user: { id: string; email: string; name: string }
   /** The one they have been in for longest goes first. */
   teams: Server[]
+  /** Whether they may create another server. */
+  may_create: boolean
+}
+
+/** What the caller sees of a server they are in from any other. */
+export interface ServerGlance {
+  id: string
+  /** How many things wait for them there. */
+  pending: number
+  /** The version of its logo, when it has one. */
+  logo?: string
+}
+
+export type ServerRole = 'owner' | 'admin' | 'member'
+
+export interface ServerMember {
+  user_id: string
+  /** What they signed up with; the directory has the name they chose. */
+  name: string
+  email: string
+  /** Empty when they have none of Ahoy's. */
+  role: ServerRole | 'observer' | ''
+  /** The caller may change their role or take them out. */
+  manageable: boolean
 }
 
 export interface Me {
@@ -519,6 +543,29 @@ export const accountKey = ['account'] as const
 
 /** The signed-in person and the servers they are in, whatever the page. */
 export const fetchAccount = (): Promise<Account> => requestAt('GET', '/api/v1/account')
+
+export const glancesKey = ['account', 'servers'] as const
+
+export async function fetchGlances(): Promise<ServerGlance[]> {
+  return (await requestAt<{ items: ServerGlance[] }>('GET', '/api/v1/account/teams')).items
+}
+
+export const createServer = (name: string): Promise<Server> => requestAt('POST', '/api/v1/account/teams', { name })
+
+export const renameServer = (name: string): Promise<void> => request('PATCH', '/api/v1/team', { name })
+
+export async function fetchServerMembers(): Promise<ServerMember[]> {
+  return (await request<{ items: ServerMember[] }>('GET', '/api/v1/team/members')).items
+}
+
+const memberPath = (user: string) => `/api/v1/team/members/${encodeURIComponent(user)}`
+
+export const changeServerRole = (user: string, role: ServerRole): Promise<void> => request('PATCH', memberPath(user), { role })
+
+export const removeServerMember = (user: string): Promise<void> => request('DELETE', memberPath(user))
+
+/** The only owner names who follows; the last person says that the server goes with them. */
+export const leaveServer = (how: { heir?: string; delete?: boolean }): Promise<void> => request('POST', '/api/v1/team/leave', how)
 
 /** One page of the team directory, by handle. */
 export function fetchPeople(offset = 0): Promise<Paginated<Person>> {

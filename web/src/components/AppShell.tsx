@@ -4,6 +4,7 @@ import { Outlet, useLocation } from 'react-router-dom'
 import { BottomBar } from '@/components/BottomBar'
 import { CommandPalette } from '@/components/CommandPalette'
 import { PicturesProvider } from '@/components/PicturesProvider'
+import { ServerRail } from '@/components/ServerRail'
 import { Sidebar } from '@/components/Sidebar'
 import { useNarrow } from '@/lib/media'
 import { isPaletteKey, PaletteContext } from '@/lib/palette'
@@ -11,7 +12,7 @@ import { cn } from '@/lib/utils'
 import { useLive } from '@/live/context'
 
 // What a phone reaches from its bottom bar; anything else fills the screen and goes back.
-const TOP = ['/chats', '/team', '/waiting', '/rooms', '/me', '/inbox', '/admin']
+const TOP = ['/chats', '/team', '/waiting', '/rooms', '/me', '/inbox', '/admin', '/admin/members']
 
 export function AppShell() {
   const { lost } = useLive()
@@ -35,6 +36,7 @@ export function AppShell() {
     <PaletteContext.Provider value={search}>
       <PicturesProvider>
       <div className="flex h-dvh bg-sidebar">
+        {!narrow && <ServerRail />}
         {!narrow && <Sidebar />}
         <main
           className={cn(

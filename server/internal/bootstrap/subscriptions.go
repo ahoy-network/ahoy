@@ -23,13 +23,38 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
 )
 
+// reactors are who reacts to what happens in other domains.
+type reactors struct {
+	people     person.Commands
+	trail      audit.Commands
+	rooms      room.Commands
+	inboxes    inbox.Commands
+	sessions   agentsession.Commands
+	keys       workspacekey.Commands
+	contexts   contextdoc.Commands
+	notices    live.Commands
+	workspaces workspace.Queries
+	agents     workspace.Commands
+	pictures   picture.Commands
+	drafts     draft.Commands
+	files      file.Commands
+	teams      team.Commands
+	places     team.Places
+	// erase deletes what the tables have of a deleted team.
+	erase func(ctx context.Context, tenant identity.TenantID) error
+}
+
+// kept are the tables where a deleted team still has rows: its address, the
+// events on their way, the record of what was done, and the sessions of people
+// who are in other teams.
+var kept = []string{"teams", "outbox", "outbox_deliveries", "audit_events", "auth_sessions"}
+
 // subscribe is the only place where one domain reacts to another: it turns
 // the emitter's event into a command of the consumer.
-func subscribe(
-	bus *event.Bus, people person.Commands, trail audit.Commands, rooms room.Commands, inboxes inbox.Commands,
-	sessions agentsession.Commands, keys workspacekey.Commands, contexts contextdoc.Commands, notices live.Commands,
-	workspaces workspace.Queries, pictures picture.Commands, drafts draft.Commands, files file.Commands, teams team.Commands,
-) {
+func subscribe(bus *event.Bus, r reactors) {
+	people, trail, rooms, inboxes, sessions, keys, contexts := r.people, r.trail, r.rooms, r.inboxes, r.sessions, r.keys, r.contexts
+	notices, workspaces, pictures, drafts, files, teams := r.notices, r.workspaces, r.pictures, r.drafts, r.files, r.teams
+
 	event.SubscribeAll(bus, "audit.record", func(ctx context.Context, e event.Event) error {
 		return trail.Record(ctx, audit.Entry{
 			ID: e.ID, Tenant: e.Tenant,
@@ -37,7 +62,11 @@ func subscribe(
 			Action: e.Type, SubjectKind: e.Subject.Kind, SubjectID: e.Subject.ID, Summary: e.Summary, OccurredAt: e.OccurredAt,
 		})
 	})
+	// A team may have been deleted by the time someone's profile arrives.
 	event.Subscribe(bus, auth.EventSignedIn, 1, "person.record_sign_in", func(ctx context.Context, e event.Event, p auth.SignedIn) error {
+		if there, err := r.places.Exists(ctx, e.Tenant); err != nil || !there {
+			return err
+		}
 		return people.RecordSignIn(ctx, person.SignIn{
 			Tenant: e.Tenant, User: p.User, Organization: p.Organization, Name: p.Name, Email: p.Email, At: e.OccurredAt,
 		})
@@ -47,12 +76,52 @@ func subscribe(
 		return teams.Join(ctx, e.Tenant, p.User, e.OccurredAt)
 	})
 	event.Subscribe(bus, team.EventEntered, 1, "person.record_entry", func(ctx context.Context, e event.Event, p team.Entered) error {
+		if there, err := r.places.Exists(ctx, e.Tenant); err != nil || !there {
+			return err
+		}
 		return people.RecordSignIn(ctx, person.SignIn{
 			Tenant: e.Tenant, User: p.User, Organization: p.Organization, Name: p.Name, Email: p.Email, At: e.OccurredAt,
 		})
 	})
 	event.Subscribe(bus, team.EventEntered, 1, "room.redeem_on_entry", func(ctx context.Context, e event.Event, p team.Entered) error {
 		return rooms.RedeemAccepted(ctx, e.Tenant, p.User, p.Email)
+	})
+
+	// Someone may have returned, or left, by the time each of these arrives: what
+	// counts is how things are now.
+	settle := func(ctx context.Context, tenant identity.TenantID, user identity.UserID) error {
+		left, err := r.places.HasLeft(ctx, tenant, user)
+		if err != nil {
+			return err
+		}
+		if err := people.SetAway(ctx, tenant, user, left); err != nil {
+			return err
+		}
+		return r.agents.SetOwnerAway(ctx, tenant, user, left)
+	}
+	event.Subscribe(bus, team.EventLeft, 1, "person.team_left", func(ctx context.Context, e event.Event, p team.Left) error {
+		return settle(ctx, e.Tenant, p.User)
+	})
+	event.Subscribe(bus, team.EventReturned, 1, "person.team_returned", func(ctx context.Context, e event.Event, p team.Returned) error {
+		return settle(ctx, e.Tenant, p.User)
+	})
+	event.Subscribe(bus, team.EventLeft, 1, "agentsession.team_left", func(ctx context.Context, e event.Event, p team.Left) error {
+		if left, err := r.places.HasLeft(ctx, e.Tenant, p.User); err != nil || !left {
+			return err
+		}
+		return sessions.EndOwner(ctx, e.Tenant, p.User)
+	})
+	event.Subscribe(bus, team.EventLeft, 1, "room.team_left", func(ctx context.Context, e event.Event, p team.Left) error {
+		if left, err := r.places.HasLeft(ctx, e.Tenant, p.User); err != nil || !left {
+			return err
+		}
+		return rooms.ForgetPerson(ctx, e.Tenant, p.User)
+	})
+	event.Subscribe(bus, team.EventDeleted, 1, "team.erase", func(ctx context.Context, e event.Event, _ team.Deleted) error {
+		if err := files.ForgetTeam(ctx, e.Tenant); err != nil {
+			return err
+		}
+		return r.erase(ctx, e.Tenant)
 	})
 
 	// Whoever accepted an email invitation on the identity provider's own page
@@ -284,5 +353,27 @@ func subscribe(
 	// changed.
 	event.Subscribe(bus, room.EventDeleted, 1, "live.room_deleted", func(ctx context.Context, e event.Event, _ room.Deleted) error {
 		return changed(ctx, e, identity.RoomID{})
+	})
+
+	whole := func(ctx context.Context, e event.Event) error {
+		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicTeam})
+	}
+	event.Subscribe(bus, team.EventEntered, 1, "live.team_entered", func(ctx context.Context, e event.Event, _ team.Entered) error {
+		return whole(ctx, e)
+	})
+	event.Subscribe(bus, team.EventRenamed, 1, "live.team_renamed", func(ctx context.Context, e event.Event, _ team.Renamed) error {
+		return whole(ctx, e)
+	})
+	event.Subscribe(bus, team.EventRoleChanged, 1, "live.team_role_changed", func(ctx context.Context, e event.Event, _ team.RoleChanged) error {
+		return whole(ctx, e)
+	})
+	event.Subscribe(bus, team.EventLeft, 1, "live.team_left", func(ctx context.Context, e event.Event, _ team.Left) error {
+		return whole(ctx, e)
+	})
+	event.Subscribe(bus, team.EventReturned, 1, "live.team_returned", func(ctx context.Context, e event.Event, _ team.Returned) error {
+		return whole(ctx, e)
+	})
+	event.Subscribe(bus, team.EventDeleted, 1, "live.team_deleted", func(ctx context.Context, e event.Event, _ team.Deleted) error {
+		return whole(ctx, e)
 	})
 }

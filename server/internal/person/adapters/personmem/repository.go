@@ -75,7 +75,7 @@ func (r *Repository) FindByHandle(_ context.Context, tenant identity.TenantID, h
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, x := range r.rows {
-		if x.Tenant == tenant && x.Handle == handle {
+		if x.Tenant == tenant && x.Handle == handle && !x.Away {
 			return x, nil
 		}
 	}
@@ -102,7 +102,7 @@ func (r *Repository) List(_ context.Context, tenant identity.TenantID, page quer
 	page = page.Normalize()
 	var match []person.Person
 	for _, x := range r.rows {
-		if x.Tenant == tenant {
+		if x.Tenant == tenant && !x.Away {
 			match = append(match, x)
 		}
 	}
@@ -152,5 +152,15 @@ func (r *Repository) UpdateHandle(_ context.Context, tenant identity.TenantID, u
 		return errx.Conflict("handle "+handle+" is taken").WithDetail("field", "handle")
 	}
 	r.rows[i].Handle = handle
+	return nil
+}
+
+// SetAway implements person.Repository.
+func (r *Repository) SetAway(_ context.Context, tenant identity.TenantID, user identity.UserID, away bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if i := r.find(tenant, user); i >= 0 {
+		r.rows[i].Away = away
+	}
 	return nil
 }

@@ -34,9 +34,9 @@ export function FileRules() {
 
   return (
     <section aria-labelledby="file-rules" className="space-y-3">
-      <h3 id="file-rules" className="font-semibold">
+      <h2 id="file-rules" className="font-semibold">
         Files
-      </h3>
+      </h2>
       {p && (
         <Rows label="Files">
           <Row title="People" hint="They can send files in their messages.">

@@ -61,6 +61,7 @@ func TestWhoHearsWhat(t *testing.T) {
 		"only some people":            {n: live.Notice{Topic: live.TopicRooms, Users: []identity.UserID{bob}}, bob: rooms},
 		"the inbox of someone":        {n: live.Notice{Topic: live.TopicInbox, Users: []identity.UserID{bob}}, bob: live.Signals{Inbox: true}},
 		"the agents of someone":       {n: live.Notice{Topic: live.TopicAgents, Users: []identity.UserID{bob}}, bob: live.Signals{Agents: true}},
+		"who is in the team":          {n: live.Notice{Topic: live.TopicTeam}, ann: live.Signals{Team: true}, bob: live.Signals{Team: true}, eve: live.Signals{Team: true}},
 		"the profile of someone":      {n: live.Notice{Topic: live.TopicPeople}, ann: live.Signals{People: true}, bob: live.Signals{People: true}, eve: live.Signals{People: true}},
 		"what an agent is doing":      {n: live.Notice{Topic: live.TopicActivity}, ann: live.Signals{Activity: true}, bob: live.Signals{Activity: true}, eve: live.Signals{Activity: true}},
 		"the context of a room":       {n: live.Notice{Topic: live.TopicContext, Room: in}, ann: live.Signals{Context: true}, bob: live.Signals{Context: true}},

@@ -1,4 +1,5 @@
-// Package teamhttp serves whoever was invited to the team and has no session.
+// Package teamhttp serves a team to the people in it, and to whoever was invited
+// to it and has no session.
 package teamhttp
 
 import (
@@ -9,11 +10,17 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-// Handler serves the invitation to the team.
-type Handler struct{ onboarding team.Onboarding }
+// Handler serves /team and the invitation to it.
+type Handler struct {
+	commands   team.Commands
+	places     team.Places
+	onboarding team.Onboarding
+}
 
 // New builds the handler.
-func New(o team.Onboarding) *Handler { return &Handler{onboarding: o} }
+func New(c team.Commands, p team.Places, o team.Onboarding) *Handler {
+	return &Handler{commands: c, places: p, onboarding: o}
+}
 
 // RegisterPublic mounts the routes. The token travels in the body, never in the
 // URL, which ends up in logs.

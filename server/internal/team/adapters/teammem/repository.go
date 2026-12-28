@@ -17,6 +17,7 @@ import (
 type Repository struct {
 	mu      sync.Mutex
 	teams   []team.Team
+	deleted []identity.TenantID
 	members []team.Member
 }
 
@@ -45,7 +46,9 @@ func (r *Repository) Update(_ context.Context, t team.Team) error {
 	at := -1
 	for i, o := range r.teams {
 		if o.Tenant == t.Tenant {
-			at = i
+			if r.alive(o) {
+				at = i
+			}
 		} else if o.Organization == t.Organization {
 			return errx.Conflict("this organization belongs to another server")
 		}
@@ -57,10 +60,25 @@ func (r *Repository) Update(_ context.Context, t team.Team) error {
 	return nil
 }
 
+func (r *Repository) alive(t team.Team) bool { return !slices.Contains(r.deleted, t.Tenant) }
+
+// Lock implements team.Repository, without holding anything.
+func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID) (team.Team, error) {
+	return r.Get(ctx, tenant)
+}
+
+// Delete implements team.Repository.
+func (r *Repository) Delete(_ context.Context, tenant identity.TenantID, _ time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.deleted = append(r.deleted, tenant)
+	return nil
+}
+
 func (r *Repository) one(match func(team.Team) bool) (team.Team, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if i := slices.IndexFunc(r.teams, match); i >= 0 {
+	if i := slices.IndexFunc(r.teams, func(t team.Team) bool { return r.alive(t) && match(t) }); i >= 0 {
 		return r.teams[i], nil
 	}
 	return team.Team{}, team.ErrNoTeam()
@@ -93,7 +111,7 @@ func (r *Repository) ListByUser(_ context.Context, user identity.UserID) ([]team
 	}
 	var out []team.Team
 	for _, t := range r.teams {
-		if _, in := joined[t.Tenant]; in {
+		if _, in := joined[t.Tenant]; in && r.alive(t) {
 			out = append(out, t)
 		}
 	}
@@ -129,7 +147,7 @@ func (r *Repository) Join(_ context.Context, tenant identity.TenantID, user iden
 	if m := r.members[i]; !m.Out() || !m.LeftAt.Before(at) {
 		return false, nil
 	}
-	r.members[i] = team.Member{Tenant: tenant, User: user, JoinedAt: at}
+	r.members[i].JoinedAt, r.members[i].LeftAt = at, nil
 	return true, nil
 }
 
@@ -141,6 +159,16 @@ func (r *Repository) Leave(_ context.Context, tenant identity.TenantID, user ide
 		r.members = append(r.members, team.Member{Tenant: tenant, User: user, JoinedAt: at, LeftAt: &at})
 	} else if !r.members[i].Out() && !r.members[i].JoinedAt.After(at) {
 		r.members[i].LeftAt = &at
+	}
+	return nil
+}
+
+// MarkRole implements team.Repository.
+func (r *Repository) MarkRole(_ context.Context, tenant identity.TenantID, user identity.UserID, at time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if i := r.member(tenant, user); i >= 0 {
+		r.members[i].RoleChangedAt = &at
 	}
 	return nil
 }

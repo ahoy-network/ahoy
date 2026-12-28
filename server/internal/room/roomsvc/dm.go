@@ -93,7 +93,7 @@ func (s *Service) createDM(ctx context.Context, tenant identity.TenantID, who ro
 // its owner, who may always read what is said to it.
 func (s *Service) otherSide(ctx context.Context, r room.Room, user identity.UserID, input room.OpenDM) ([]room.Member, error) {
 	if input.Workspace.IsZero() {
-		p, err := s.people.Get(ctx, r.Tenant, input.User)
+		p, err := s.here(ctx, r.Tenant, input.User)
 		if err != nil {
 			return nil, err
 		}

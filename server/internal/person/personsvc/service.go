@@ -178,3 +178,8 @@ func (s *Service) GetMany(ctx context.Context, tenant identity.TenantID, users [
 func (s *Service) List(ctx context.Context, tenant identity.TenantID, page query.Pagination) (query.Paginated[person.Person], error) {
 	return s.repo.List(ctx, tenant, page.Normalize())
 }
+
+// SetAway records whether someone left the team.
+func (s *Service) SetAway(ctx context.Context, tenant identity.TenantID, user identity.UserID, away bool) error {
+	return s.repo.SetAway(ctx, tenant, user, away)
+}

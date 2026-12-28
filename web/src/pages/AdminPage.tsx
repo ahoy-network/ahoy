@@ -4,34 +4,67 @@ import { useState } from 'react'
 import { useAuth } from '@/auth/context'
 import { ServerLogo } from '@/components/Avatar'
 import { ConfirmButton } from '@/components/ConfirmButton'
-import { FormError } from '@/components/Field'
+import { Field, FormError } from '@/components/Field'
 import { FileRules } from '@/components/FileRules'
 import { PictureField } from '@/components/PictureField'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
-import { deleteOwnerless, fetchOwnerless, transferOwnerless, type OwnerlessRoom } from '@/lib/api'
+import { accountKey, deleteOwnerless, fetchOwnerless, renameServer, transferOwnerless, type OwnerlessRoom } from '@/lib/api'
 import { Permission } from '@/lib/permissions'
 import { nameOf, roomKeys } from '@/lib/rooms'
+import { serverPath } from '@/lib/server'
 
+/** The server itself: its name, its logo and its rules. */
 export function AdminPage() {
   const { me, can } = useAuth()
+  if (!me) return null
   return (
-    <div className="space-y-6">
-      <h2 className="text-base font-semibold">Admin</h2>
-      {me && can(Permission.AdminAccess) && (
-        <section aria-labelledby="server-logo" className="space-y-3">
-          <h3 id="server-logo" className="font-semibold">
-            Logo of {me.tenant.name}
-          </h3>
-          <PictureField kind="team" id={me.tenant.id} label="Logo">
-            <ServerLogo id={me.tenant.id} name={me.tenant.name} size={56} />
-          </PictureField>
-        </section>
-      )}
-      {can(Permission.AdminAccess) && <FileRules />}
+    <div className="space-y-8">
+      <section aria-labelledby="server-identity" className="space-y-4">
+        <h2 id="server-identity" className="font-semibold">
+          Identity
+        </h2>
+        <PictureField kind="team" id={me.tenant.id} label="Logo">
+          <ServerLogo id={me.tenant.id} name={me.tenant.name} size={56} />
+        </PictureField>
+        <Name key={me.tenant.name} current={me.tenant.name} />
+      </section>
+      <FileRules />
       {can(Permission.RoomAdmin) && <Ownerless />}
     </div>
+  )
+}
+
+function Name({ current }: { current: string }) {
+  const client = useQueryClient()
+  const { me } = useAuth()
+  const [name, setName] = useState(current)
+  const save = useMutation({
+    mutationFn: () => renameServer(name.trim()),
+    onSuccess: () =>
+      Promise.all([client.invalidateQueries({ queryKey: ['me'] }), client.invalidateQueries({ queryKey: accountKey })]),
+  })
+  const changed = !!name.trim() && name.trim() !== current
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (changed) save.mutate()
+      }}
+    >
+      <Field label="Name" hint={`Its address stays ${window.location.host}${serverPath('/', me?.tenant.slug)}.`}>
+        {(props) => <Input {...props} className="max-w-sm" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}
+      </Field>
+      {changed && (
+        <Button type="submit" size="sm" disabled={save.isPending}>
+          {save.isPending ? 'Saving…' : 'Save'}
+        </Button>
+      )}
+      <FormError error={save.error} />
+    </form>
   )
 }
 
@@ -40,7 +73,7 @@ function Ownerless() {
   return (
     <section className="space-y-4">
       <div className="space-y-1">
-        <h3 className="font-semibold">Channels without an owner</h3>
+        <h2 className="font-semibold">Channels without an owner</h2>
         <p className="text-muted-foreground">
           Their owner left the server. Give each one to someone in it, or delete it. You cannot read what is said there, and
           what you do is recorded.

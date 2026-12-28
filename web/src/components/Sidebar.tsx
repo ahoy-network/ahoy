@@ -4,7 +4,8 @@ import { useState, type ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
-import { Avatar, ServerLogo } from '@/components/Avatar'
+import { Avatar } from '@/components/Avatar'
+import { ServerMenu } from '@/components/ServerMenu'
 import { fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type RoomMember, type Unread } from '@/lib/api'
 import { firstName, presenceOf, useTeamAgents, type Presence } from '@/lib/agents'
 import { useOpenDM } from '@/lib/dm'
@@ -61,7 +62,6 @@ export function Sidebar({ full = false }: { full?: boolean }) {
   const waits = new Set(useDrafts().data?.filter(isReady).map((d) => d.room.id))
   const draftIn = (...rooms: (Room | undefined)[]) => rooms.some((r) => r && waits.has(r.id))
   const search = usePalette()
-  const server = me?.tenant.name || 'Ahoy'
   const name = useMyName()
 
   return (
@@ -71,9 +71,8 @@ export function Sidebar({ full = false }: { full?: boolean }) {
         full ? 'min-h-0 w-full flex-1' : 'w-[248px]',
       )}
     >
-      <div className="flex h-8 items-center gap-2 pl-1.5">
-        <ServerLogo id={me?.tenant.id} name={server} />
-        <b className="min-w-0 flex-1 truncate font-semibold">{server}</b>
+      <div className="flex h-8 items-center gap-2 max-md:h-10">
+        <ServerMenu />
         <ThemeButton />
       </div>
       {reads && (

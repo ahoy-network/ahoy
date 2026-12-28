@@ -17,14 +17,14 @@ import (
 
 var (
 	_ team.Invitations = (*Directory)(nil)
-	_ team.Onboarding  = (*Directory)(nil)
+	_ team.Enrollment  = (*Directory)(nil)
 )
 
 // Invite implements team.Invitations.
 func (d *Directory) Invite(ctx context.Context, tenant identity.TenantID, email string) (team.Invited, error) {
 	role := d.opts.Roles[permission.RoleMember]
 	if role == "" {
-		return team.Invited{}, errx.Business("Ahoy does not know its roles in iamkit; run `ahoy-server bootstrap`")
+		return team.Invited{}, errNoRoles()
 	}
 	var out team.Invited
 	err := d.call(ctx, tenant, "invite people", func(env apiclient.Environment, org string) error {
@@ -94,7 +94,7 @@ func (d *Directory) AcceptedBy(ctx context.Context, tenant identity.TenantID, id
 	return user, errx.Wrap(err, "iamkit: invitation accepted by someone without a valid id", errx.TypeExternal)
 }
 
-// Preview implements team.Onboarding. A token of an organization
+// Preview implements team.Enrollment. A token of an organization
 // that is no team of Ahoy is not valid here.
 func (d *Directory) Preview(ctx context.Context, token string) (team.Preview, error) {
 	p, err := d.auth.PreviewInvitation(ctx, token)
@@ -116,18 +116,26 @@ func (d *Directory) Preview(ctx context.Context, token string) (team.Preview, er
 	}, nil
 }
 
-// Accept implements team.Onboarding.
-func (d *Directory) Accept(ctx context.Context, input team.Acceptance) error {
+// Accept implements team.Enrollment.
+func (d *Directory) Accept(ctx context.Context, input team.Acceptance) (team.Accepted, error) {
 	if err := input.Validate(); err != nil {
-		return err
+		return team.Accepted{}, err
 	}
 	if _, err := d.Preview(ctx, input.Token); err != nil {
-		return err
+		return team.Accepted{}, err
 	}
-	_, err := d.auth.AcceptInvitation(ctx, authclient.InvitationAcceptance{
+	got, err := d.auth.AcceptInvitation(ctx, authclient.InvitationAcceptance{
 		Token: input.Token, Name: strings.TrimSpace(input.Name), Password: input.Password,
 	})
-	return onboardingError(err, "accept an invitation")
+	if err != nil {
+		return team.Accepted{}, onboardingError(err, "accept an invitation")
+	}
+	user, err := identity.ParseUserID(got.UserID)
+	if err != nil {
+		return team.Accepted{}, errx.Wrap(err, "iamkit: invitation accepted by someone without a valid id", errx.TypeExternal)
+	}
+	org, err := identity.ParseOrganizationID(got.OrganizationID)
+	return team.Accepted{User: user, Organization: org}, errx.Wrap(err, "iamkit: organization without a valid id", errx.TypeExternal)
 }
 
 func errorIs(err error, t errx.Type) bool {

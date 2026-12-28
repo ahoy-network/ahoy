@@ -67,7 +67,7 @@ describe('login page', () => {
 })
 
 describe('app shell sidebar', () => {
-  it('lists the sections, and the settings behind the gear without Admin', async () => {
+  it('lists the sections, and the account and inbox behind the gear', async () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()) })
     renderApp('/team')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
@@ -80,14 +80,6 @@ describe('app shell sidebar', () => {
     for (const label of ['Account', 'Inbox']) {
       expect(within(settings).getByRole('link', { name: label })).toBeInTheDocument()
     }
-    expect(within(settings).queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument()
-  })
-
-  it('shows Admin with ahoy:admin:access', async () => {
-    mockFetch({ 'GET /api/v1/me': json(admin) })
-    renderApp('/me')
-    const settings = await screen.findByRole('navigation', { name: 'Settings' })
-    expect(within(settings).getByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/admin')
   })
 
   it('navigates between sections', async () => {
@@ -123,18 +115,18 @@ describe('app shell sidebar', () => {
   })
 })
 
-describe('permission-gated Admin page', () => {
+describe('the settings of the server', () => {
   it('renders for admins', async () => {
     mockFetch({ 'GET /api/v1/me': json(admin) })
     renderApp('/admin')
-    expect(await screen.findByRole('heading', { name: 'Admin' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Server settings' })).toBeInTheDocument()
   })
 
   it('is refused by URL for users without the permission', async () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()) })
     renderApp('/admin')
     expect(await screen.findByRole('alert')).toHaveTextContent('Not allowed')
-    expect(screen.queryByRole('heading', { name: 'Admin' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Server settings' })).not.toBeInTheDocument()
   })
 })
 

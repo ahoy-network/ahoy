@@ -306,3 +306,30 @@ func TestADeletedAgentLeavesEveryRoomAndItsOwnDM(t *testing.T) {
 		t.Fatalf("what it said keeps its name: %+v", agent)
 	}
 }
+
+func TestForgetPersonTakesThemOutOfEveryRoom(t *testing.T) {
+	w := newWorld(t, platformoss.UnlimitedPlans{}, everyone...)
+	r := w.room(room.VisibilityTeam)
+	member, owner := w.users["member"], w.users["owner"]
+	for _, who := range []string{"member", "owner"} {
+		_, err := w.svc.AddAgent(ctx, w.tenant, w.users[who], r.ID, room.AddAgent{Workspace: w.agent(who)})
+		w.ok(err)
+	}
+	dm, err := w.svc.OpenDM(ctx, w.tenant, member, room.OpenDM{User: owner})
+	w.ok(err)
+	for range 2 { // the event may be delivered again
+		w.ok(w.svc.ForgetPerson(ctx, w.tenant, member))
+		w.ok(w.svc.ForgetPerson(ctx, w.tenant, owner))
+	}
+	there, err := w.repo.MembersOf(ctx, w.tenant, []identity.RoomID{r.ID})
+	w.ok(err)
+	for _, m := range there {
+		if m.User == member || (m.User == owner && m.Kind == room.KindAgent) {
+			t.Errorf("still there: %+v", m)
+		}
+	}
+	if m := w.member(r.ID, "owner"); m.Role != room.RoleOwner {
+		t.Errorf("what they own waits for an administrator: %+v", m)
+	}
+	w.member(dm.ID, "member") // direct messages stay
+}

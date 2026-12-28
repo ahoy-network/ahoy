@@ -28,6 +28,7 @@ type Deps struct {
 	Authorizer auth.Authorizer
 	Tenants    platform.TenantResolver
 	Places     team.Places
+	Teams      team.Commands
 	Box        *secretbox.Box
 	Log        *slog.Logger
 
@@ -51,5 +52,5 @@ func New(d Deps) Module {
 	}
 	svc := authsvc.New(d.Provider, d.Verifier, repo, d.Tenants, d.Tx, d.Events,
 		authsvc.Options{SessionTTL: d.SessionTTL, PostLogoutURL: d.PostLogoutURL}, d.Log)
-	return Module{Commands: svc, Queries: svc, HTTP: authhttp.New(svc, svc, d.Authorizer, d.Places, d.Box, d.HTTP, d.Log)}
+	return Module{Commands: svc, Queries: svc, HTTP: authhttp.New(svc, svc, d.Authorizer, d.Places, d.Teams, d.Box, d.HTTP, d.Log)}
 }

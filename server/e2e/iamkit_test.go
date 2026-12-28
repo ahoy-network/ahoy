@@ -121,6 +121,7 @@ func startIamkit(t *testing.T, bin, dbURL string) (baseURL, managementKey string
 		"JWT_ISSUER="+baseURL,
 		"OIDC_HMAC_SECRET="+strings.Repeat("h", 40),
 		"CORS_ALLOWED_ORIGINS="+publicURL,
+		"RATE_LIMIT_PER_MINUTE=1000", // a whole team's minutes go by in seconds
 	)
 
 	logFile, err := os.Create(filepath.Join(dir, "iamkit.log"))
@@ -974,7 +975,7 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 	}
 
 	// ── The same account in another team ───────────────────────────────
-	assertAnotherTeam(t, iamclient.New(iamURL, mgmtKey).Environment(first.EnvironmentID), iamURL, pool, first, ahoy, session, room.ID)
+	assertAnotherTeam(t, cfg, iamclient.New(iamURL, mgmtKey).Environment(first.EnvironmentID), pool, first, ahoy, session, room.ID)
 
 	// ── Logout ends the session ────────────────────────────────────────
 	lo := ahoy("POST", "/auth/logout", origin, "", session)
@@ -988,11 +989,12 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 
 type request func(method, path string, headers map[string]string, body string, cookies ...*http.Cookie) *http.Response
 
-// assertAnotherTeam checks that one account is in two teams with one session,
-// whichever it signed in to, and that nothing of one is reached from the other.
-func assertAnotherTeam(t *testing.T, env iamclient.Environment, iamURL string, pool *pgxpool.Pool, first iam.Result, ahoy request, session *http.Cookie, room string) {
+// assertAnotherTeam creates a second team from Ahoy and follows it until its
+// last person deletes it: one session serves both, whichever it signed in to,
+// and nothing of one is reached from the other.
+func assertAnotherTeam(t *testing.T, cfg config.Config, env iamclient.Environment, pool *pgxpool.Pool, first iam.Result, ahoy request, session *http.Cookie, room string) {
 	t.Helper()
-	ctx := context.Background()
+	ctx, origin := context.Background(), map[string]string{"Origin": publicURL}
 	cookie := func(res *http.Response, name string) *http.Cookie {
 		for _, c := range res.Cookies() {
 			if c.Name == name {
@@ -1001,23 +1003,14 @@ func assertAnotherTeam(t *testing.T, env iamclient.Environment, iamURL string, p
 		}
 		return nil
 	}
-	labs, err := env.CreateOrganization(ctx, "Labs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, `INSERT INTO teams (tenant_id, organization_id, slug, name, created_at) VALUES (gen_random_uuid(), $1, 'labs', 'Labs', now())`, labs.ID); err != nil {
-		t.Fatal(err)
-	}
-	if res := ahoy("GET", "/api/v1/s/labs/me", nil, "", session); res.StatusCode != 404 {
-		t.Fatalf("a team the owner is not in: %d", res.StatusCode)
-	}
-	if err := env.AddMember(ctx, iamclient.Membership{OrganizationID: labs.ID, UserID: first.OwnerUserID}); err != nil {
-		t.Fatal(err)
-	}
-	if err := env.AssignRole(ctx, iamclient.RoleAssignment{
-		OrganizationID: labs.ID, UserID: first.OwnerUserID, RoleID: first.Roles[permission.RoleMember],
-	}); err != nil {
-		t.Fatal(err)
+	expect := func(want int, method, path, body string, session *http.Cookie) *http.Response {
+		t.Helper()
+		res := ahoy(method, path, origin, body, session)
+		if res.StatusCode != want {
+			raw, _ := io.ReadAll(res.Body)
+			t.Fatalf("%s %s %s: %d %s, want %d", method, path, body, res.StatusCode, raw, want)
+		}
+		return res
 	}
 	where := func(path string, session *http.Cookie) string {
 		var m struct{ Tenant struct{ Slug string } }
@@ -1025,45 +1018,151 @@ func assertAnotherTeam(t *testing.T, env iamclient.Environment, iamURL string, p
 		_ = json.NewDecoder(res.Body).Decode(&m)
 		return fmt.Sprint(res.StatusCode, " ", m.Tenant.Slug)
 	}
-	if got := where("/api/v1/s/labs/me", session); got != "200 labs" {
-		t.Fatalf("the other team with the same session: %s", got)
-	}
-	if res := ahoy("GET", "/api/v1/s/labs/rooms/"+room, nil, "", session); res.StatusCode != 404 {
-		t.Fatalf("a room of the first team from the other: %d", res.StatusCode)
-	}
-	if res := ahoy("PUT", "/api/v1/s/labs/files/policy", map[string]string{"Origin": publicURL}, `{}`, session); res.StatusCode != 403 {
-		t.Fatalf("an owner of the first team is only a member of the other: %d", res.StatusCode)
-	}
-	eventually(t, "the owner to have a profile in the other team", func() bool {
-		var people struct{ Items []struct{ ID, Handle string } }
+	people := func(session *http.Cookie) []string {
+		var out struct{ Items []struct{ ID string } }
 		res := ahoy("GET", "/api/v1/s/labs/people", nil, "", session)
-		_ = json.NewDecoder(res.Body).Decode(&people)
-		return res.StatusCode == 200 && len(people.Items) == 1 && people.Items[0].ID == first.OwnerUserID && people.Items[0].Handle != ""
-	})
+		_ = json.NewDecoder(res.Body).Decode(&out)
+		ids := []string{}
+		for _, p := range out.Items {
+			ids = append(ids, p.ID)
+		}
+		return ids
+	}
+	roles := func(session *http.Cookie) map[string]string {
+		t.Helper()
+		var out struct {
+			Items []struct {
+				ID   string `json:"user_id"`
+				Role string
+			}
+		}
+		_ = json.NewDecoder(expect(200, "GET", "/api/v1/s/labs/team/members", "", session).Body).Decode(&out)
+		got := map[string]string{}
+		for _, m := range out.Items {
+			got[m.ID] = m.Role
+		}
+		return got
+	}
 
+	var account struct {
+		MayCreate bool `json:"may_create"`
+	}
+	_ = json.NewDecoder(expect(200, "GET", "/api/v1/account", "", session).Body).Decode(&account)
+	if !account.MayCreate {
+		t.Fatal("the owner of the first team should be able to create others")
+	}
+	expect(404, "GET", "/api/v1/s/labs/me", "", session)
+	expect(201, "POST", "/api/v1/account/teams", `{"name":"Labs"}`, session)
+	if got := where("/api/v1/s/labs/me", session); got != "200 labs" {
+		t.Fatalf("the new team with the same session: %s", got)
+	}
+	expect(404, "GET", "/api/v1/s/labs/rooms/"+room, "", session)
+	eventually(t, "the owner to have a profile in the new team", func() bool { return len(people(session)) == 1 })
 	homeSlug := strings.TrimPrefix(where("/api/v1/me", session), "200 ")
+	var labs string
+	if err := pool.QueryRow(ctx, `SELECT organization_id FROM teams WHERE slug = 'labs'`).Scan(&labs); err != nil {
+		t.Fatal(err)
+	}
 
 	// Signing in through either organization opens both teams.
-	again := ahoy("GET", "/auth/login", nil, "")
-	b := newBrowser(t)
-	choice := b.signInAt(b.do("GET", again.Header.Get("Location"), nil).Location, ownerEmail, ownerPassword)
-	if choice.Status != 200 || !strings.Contains(choice.Body, labs.ID) {
-		t.Fatalf("iamkit should ask for an organization: %d %s", choice.Status, choice.Body)
+	signIn := func(email, password, organization string) *http.Cookie {
+		t.Helper()
+		again := ahoy("GET", "/auth/login", nil, "")
+		b := newBrowser(t)
+		page := b.signInAt(b.do("GET", again.Header.Get("Location"), nil).Location, email, password)
+		if organization != "" {
+			if page.Status != 200 || !strings.Contains(page.Body, organization) || !strings.Contains(page.Body, "Choose a server") {
+				t.Fatalf("iamkit should ask for a server: %d %s", page.Status, page.Body)
+			}
+			page = b.do("POST", cfg.IAM.URL+"/hosted/login/organization", url.Values{"ticket": {page.field("ticket")}, "organization_id": {organization}})
+		}
+		back, err := url.Parse(page.Location)
+		if err != nil || back.Query().Get("code") == "" {
+			t.Fatalf("after signing in: %d %q %s", page.Status, page.Location, page.Body)
+		}
+		cb := ahoy("GET", "/auth/callback?"+back.RawQuery, nil, "", cookie(again, "ahoy_login"))
+		got := cookie(cb, "ahoy_session")
+		if got == nil {
+			t.Fatalf("no session: %d %s", cb.StatusCode, cb.Header.Get("Location"))
+		}
+		return got
 	}
-	chosen := b.do("POST", iamURL+"/hosted/login/organization", url.Values{"ticket": {choice.field("ticket")}, "organization_id": {labs.ID}})
-	back, err := url.Parse(chosen.Location)
-	if err != nil || back.Query().Get("code") == "" {
-		t.Fatalf("after choosing: %d %q %s", chosen.Status, chosen.Location, chosen.Body)
-	}
-	cb := ahoy("GET", "/auth/callback?"+back.RawQuery, nil, "", cookie(again, "ahoy_login"))
-	other := cookie(cb, "ahoy_session")
-	if other == nil {
-		t.Fatalf("no session: %d %s", cb.StatusCode, cb.Header.Get("Location"))
-	}
+	other := signIn(ownerEmail, ownerPassword, labs)
 	for path, want := range map[string]string{"/api/v1/me": "200 labs", "/api/v1/s/labs/me": "200 labs", "/api/v1/s/" + homeSlug + "/me": "200 " + homeSlug} {
 		if got := where(path, other); got != want {
 			t.Fatalf("%s signed in through the other organization: %s, want %s", path, got, want)
 		}
+	}
+
+	// Someone who is only in the new team, as a member and then as more.
+	const bobEmail = "bob@ahoy.test"
+	bob, err := env.CreateUser(ctx, iamclient.CreateUser{Email: bobEmail, Name: "Bob", Password: ownerPassword})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bring := func() {
+		t.Helper()
+		issued, err := env.Invite(ctx, labs, iamclient.InvitationInput{Email: bobEmail, RoleIDs: []string{first.Roles[permission.RoleMember]}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		expect(204, "POST", "/auth/invitation/accept", `{"token":"`+issued.Token+`"}`, session)
+	}
+	bring()
+	theirs := signIn(bobEmail, ownerPassword, "")
+	expect(404, "GET", "/api/v1/s/"+homeSlug+"/me", "", theirs)
+	expect(403, "POST", "/api/v1/account/teams", `{"name":"Mine"}`, theirs)
+	expect(403, "PATCH", "/api/v1/s/labs/team", `{"name":"Mine"}`, theirs)
+	if got := roles(session); len(got) != 2 || got[bob.ID] != "member" || got[first.OwnerUserID] != "owner" {
+		t.Fatalf("roles: %v", got)
+	}
+	expect(204, "PATCH", "/api/v1/s/labs/team/members/"+bob.ID, `{"role":"admin"}`, session)
+	expect(204, "PATCH", "/api/v1/s/labs/team", `{"name":"Labs of Bob"}`, theirs) // with the token of a member
+	expect(204, "PATCH", "/api/v1/s/labs/team/members/"+bob.ID, `{"role":"member"}`, session)
+	expect(403, "PATCH", "/api/v1/s/labs/team", `{"name":"Mine"}`, theirs)
+
+	// Taken out: at once, and iamkit forgets the roles. Then back.
+	eventually(t, "both to have a profile", func() bool { return len(people(session)) == 2 })
+	expect(204, "DELETE", "/api/v1/s/labs/team/members/"+bob.ID, "", session)
+	expect(404, "GET", "/api/v1/me", "", theirs)
+	eventually(t, "the team not to list who left", func() bool { return len(people(session)) == 1 })
+	held, err := env.RoleAssignments(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range held {
+		if h.UserID == bob.ID {
+			t.Fatalf("still holds a role: %+v", h)
+		}
+	}
+	bring()
+	theirs = signIn(bobEmail, ownerPassword, "")
+	if got := where("/api/v1/me", theirs); got != "200 labs" {
+		t.Fatalf("whoever returned: %s", got)
+	}
+	eventually(t, "whoever returned to be listed", func() bool { return len(people(session)) == 2 })
+
+	// The owner hands it over, and the last person deletes it.
+	expect(400, "POST", "/api/v1/s/labs/team/leave", `{}`, session)
+	expect(204, "POST", "/api/v1/s/labs/team/leave", `{"heir":"`+bob.ID+`"}`, session)
+	expect(404, "GET", "/api/v1/s/labs/me", "", session)
+	if got := roles(theirs); len(got) != 1 || got[bob.ID] != "owner" {
+		t.Fatalf("roles once handed over: %v", got)
+	}
+	expect(409, "POST", "/api/v1/s/labs/team/leave", `{}`, theirs)
+	expect(204, "POST", "/api/v1/s/labs/team/leave", `{"delete":true}`, theirs)
+	expect(404, "GET", "/api/v1/me", "", theirs)
+	eventually(t, "what the deleted team had to go", func() bool {
+		var n int
+		err := pool.QueryRow(ctx, `SELECT count(*) FROM people p JOIN teams t USING (tenant_id) WHERE t.slug = 'labs'`).Scan(&n)
+		return err == nil && n == 0
+	})
+
+	// Provisioning finds the first team by what it is, not by its name.
+	expect(204, "PATCH", "/api/v1/team", `{"name":"Renamed"}`, session)
+	again, err := bootstrap.Provision(ctx, cfg, pool, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil || again.OrganizationID != first.OrganizationID || again.OwnerUserID != first.OwnerUserID {
+		t.Fatalf("provisioning after a new name: %+v %v", again, err)
 	}
 }
 

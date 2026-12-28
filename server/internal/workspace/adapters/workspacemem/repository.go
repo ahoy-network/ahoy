@@ -103,7 +103,7 @@ func (r *Repository) Update(_ context.Context, w workspace.Workspace) error {
 	}
 	for i, x := range r.rows {
 		if x.Tenant == w.Tenant && x.Owner == w.Owner && x.ID == w.ID && !x.Deleted() {
-			w.Handle, w.CreatedAt, w.DeletedAt = x.Handle, x.CreatedAt, nil
+			w.Handle, w.CreatedAt, w.DeletedAt, w.OwnerAway = x.Handle, x.CreatedAt, nil, x.OwnerAway
 			r.rows[i] = w
 			return nil
 		}
@@ -171,7 +171,7 @@ func (r *Repository) ListVisible(_ context.Context, tenant identity.TenantID, vi
 	page = page.Normalize()
 	var match []workspace.Workspace
 	for _, x := range r.rows {
-		if x.Tenant == tenant && !x.Deleted() && (x.Owner == viewer || x.Visibility.VisibleToTeam()) {
+		if x.Tenant == tenant && !x.Deleted() && (x.Owner == viewer || !x.OwnerAway && x.Visibility.VisibleToTeam()) {
 			match = append(match, x)
 		}
 	}
@@ -197,9 +197,21 @@ func (r *Repository) FindVisible(_ context.Context, tenant identity.TenantID, id
 		return workspace.Workspace{}, r.Err
 	}
 	for _, x := range r.rows {
-		if x.Tenant == tenant && x.ID == id && !x.Deleted() && x.Visibility.VisibleToTeam() {
+		if x.Tenant == tenant && x.ID == id && !x.Deleted() && !x.OwnerAway && x.Visibility.VisibleToTeam() {
 			return x, nil
 		}
 	}
 	return workspace.Workspace{}, errx.NotFound("workspace not found")
+}
+
+// SetOwnerAway implements workspace.Repository.
+func (r *Repository) SetOwnerAway(_ context.Context, tenant identity.TenantID, owner identity.UserID, away bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i, x := range r.rows {
+		if x.Tenant == tenant && x.Owner == owner {
+			r.rows[i].OwnerAway = away
+		}
+	}
+	return r.Err
 }

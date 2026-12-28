@@ -7,7 +7,9 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
+	"github.com/ahoy-network/ahoy/server/internal/team"
 )
 
 // SingleTenant resolves every organization to one fixed tenant, for tests.
@@ -44,6 +46,26 @@ func (UnlimitedPlans) Current(context.Context, identity.TenantID) (platform.Plan
 
 // Allow implements platform.Plans.
 func (UnlimitedPlans) Allow(context.Context, identity.TenantID, platform.Resource, int) error {
+	return nil
+}
+
+// AdminFounders lets whoever administers the first team create others.
+type AdminFounders struct {
+	First identity.TenantID
+	Teams team.Queries
+}
+
+var _ platform.Founders = AdminFounders{}
+
+// Allow implements platform.Founders.
+func (f AdminFounders) Allow(ctx context.Context, user identity.UserID) error {
+	st, err := f.Teams.Standing(ctx, f.First, user)
+	if err != nil {
+		return err
+	}
+	if !st.Has(permission.AdminAccess) {
+		return errx.Forbidden("only an administrator of the first server can create others")
+	}
 	return nil
 }
 

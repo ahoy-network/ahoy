@@ -60,7 +60,7 @@ func (p *Provisioner) Ensure(ctx context.Context, spec iam.Spec, stored iam.Resu
 	}
 	env := p.client.Environment(res.EnvironmentID)
 
-	if res.OrganizationID, err = organization(ctx, env, spec.Organization); err != nil {
+	if res.OrganizationID, err = organization(ctx, env, spec.Organization, stored.OrganizationID); err != nil {
 		return res, err
 	}
 	if res.ApplicationID, err = application(ctx, env, spec); err != nil {
@@ -80,6 +80,9 @@ func (p *Provisioner) Ensure(ctx context.Context, spec iam.Spec, stored iam.Resu
 		return res, err
 	}
 	if err := signIn(ctx, env); err != nil {
+		return res, err
+	}
+	if err := texts(ctx, env); err != nil {
 		return res, err
 	}
 	if err := brand(ctx, env, spec.Brand); err != nil {
@@ -176,10 +179,17 @@ func (p *Provisioner) environment(ctx context.Context, project, name string) (st
 	return c.ID, step(err, "create environment")
 }
 
-func organization(ctx context.Context, env iamclient.Environment, name string) (string, error) {
+// organization returns the one already in use, whatever its name is now, or the
+// one with that name.
+func organization(ctx context.Context, env iamclient.Environment, name, stored string) (string, error) {
 	list, err := env.Organizations(ctx)
 	if err != nil {
 		return "", step(err, "list organizations")
+	}
+	for _, x := range list {
+		if x.ID == stored {
+			return x.ID, nil
+		}
 	}
 	for _, x := range list {
 		if x.Name == name {
@@ -337,6 +347,19 @@ func oauthClient(ctx context.Context, env iamclient.Environment, res iam.Result,
 }
 
 func owner(ctx context.Context, env iamclient.Environment, res iam.Result, spec iam.Spec) (string, error) {
+	roleID, ok := res.Roles[permission.RoleOwner]
+	if !ok {
+		return "", errx.Internal(fmt.Sprintf("role %q was not provisioned", permission.RoleOwner))
+	}
+	held, err := env.RoleAssignments(ctx)
+	if err != nil {
+		return "", step(err, "list role assignments")
+	}
+	for _, h := range held {
+		if h.OrganizationID == res.OrganizationID && h.RoleID == roleID {
+			return h.UserID, nil // the ownership may have been handed over
+		}
+	}
 	users, err := env.Users(ctx)
 	if err != nil {
 		return "", step(err, "list users")
@@ -363,10 +386,6 @@ func owner(ctx context.Context, env iamclient.Environment, res iam.Result, spec 
 	}
 	if err := env.AddMember(ctx, iamclient.Membership{OrganizationID: res.OrganizationID, UserID: id}); err != nil && !conflict(err) {
 		return "", step(err, "add owner to organization")
-	}
-	roleID, ok := res.Roles[permission.RoleOwner]
-	if !ok {
-		return "", errx.Internal(fmt.Sprintf("role %q was not provisioned", permission.RoleOwner))
 	}
 	if err := env.AssignRole(ctx, iamclient.RoleAssignment{OrganizationID: res.OrganizationID, UserID: id, RoleID: roleID}); err != nil && !conflict(err) {
 		return "", step(err, "assign owner role")

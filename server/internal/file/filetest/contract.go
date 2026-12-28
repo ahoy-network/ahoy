@@ -142,4 +142,16 @@ func RunStorageContract(t *testing.T, s file.Storage) {
 	ok(t, s.Delete(ctx, tenant, id))
 	_, err = s.Open(ctx, tenant, id)
 	notFound(t, err)
+
+	other := identity.NewTenantID()
+	for _, x := range []identity.TenantID{tenant, other} {
+		ok(t, s.Write(ctx, x, id, 0, []byte("hello")))
+	}
+	ok(t, s.DeleteAll(ctx, tenant))
+	ok(t, s.DeleteAll(ctx, tenant))
+	_, err = s.Open(ctx, tenant, id)
+	notFound(t, err)
+	in, err = s.Open(ctx, other, id)
+	ok(t, err)
+	ok(t, in.Close())
 }

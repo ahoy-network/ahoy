@@ -7,15 +7,22 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
 	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
 	"github.com/ahoy-network/ahoy/server/internal/platform/platformmodule"
+	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamfake"
 )
 
 func TestCommunityEdition(t *testing.T) {
 	ctx := context.Background()
 	tenant := platform.Tenant{ID: identity.NewTenantID(), Name: "Solo"}
-	m := platformmodule.New(platformoss.SingleTenant{Tenant: tenant})
+	boss, member := identity.NewUserID(), identity.NewUserID()
+	directory := teamfake.New(boss, member)
+	if err := directory.SetRole(ctx, tenant.ID, boss, permission.RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+	m := platformmodule.New(platformoss.SingleTenant{Tenant: tenant}, platformoss.AdminFounders{First: tenant.ID, Teams: directory})
 
 	if m.Edition != platform.EditionCommunity {
 		t.Fatalf("edition %q", m.Edition)
@@ -24,6 +31,15 @@ func TestCommunityEdition(t *testing.T) {
 		got, err := m.Tenants.Resolve(ctx, identity.NewOrganizationID())
 		if err != nil || got != tenant {
 			t.Fatalf("resolve: %+v %v", got, err)
+		}
+	}
+	if err := m.Founders.Allow(ctx, boss); err != nil {
+		t.Fatalf("an administrator creates teams: %v", err)
+	}
+	for _, user := range []identity.UserID{member, identity.NewUserID()} {
+		var refused *errx.Error
+		if err := m.Founders.Allow(ctx, user); !errors.As(err, &refused) || refused.Code != "FORBIDDEN" {
+			t.Fatalf("anyone else does not: %v", err)
 		}
 	}
 	if s, err := m.Billing.Status(ctx, tenant.ID); err != nil || s.State != "none" {

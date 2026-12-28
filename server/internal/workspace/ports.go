@@ -14,6 +14,9 @@ type Commands interface {
 	// Delete takes the workspace away for good and frees its handle. What it
 	// said stays, under its name. Deleting it again is NotFound.
 	Delete(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) error
+	// SetOwnerAway hides the workspaces of someone who left the team, or shows
+	// them again.
+	SetOwnerAway(ctx context.Context, tenant identity.TenantID, owner identity.UserID, away bool) error
 }
 
 // Queries are the read operations offered to handlers and other modules.
@@ -58,4 +61,6 @@ type Repository interface {
 	ListVisible(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, page query.Pagination) (query.Paginated[Workspace], error)
 	// FindVisible returns NotFound unless the workspace is visible to the team.
 	FindVisible(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID) (Workspace, error)
+	// SetOwnerAway takes the workspaces of an owner out of what the team sees.
+	SetOwnerAway(ctx context.Context, tenant identity.TenantID, owner identity.UserID, away bool) error
 }
