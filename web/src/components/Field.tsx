@@ -18,7 +18,7 @@ export function Field({
   const id = useId()
   return (
     <div className="space-y-1.5">
-      <label htmlFor={id} className="text-sm font-medium">
+      <label htmlFor={id} className="block text-[13px] font-medium">
         {label}
       </label>
       {children({ id, 'aria-describedby': hint ? `${id}-hint` : undefined })}

@@ -72,7 +72,7 @@ func (r *Repository) Lock(_ context.Context, tenant identity.TenantID, in identi
 		r.streams[in] = s
 	}
 	if s.Tenant != tenant {
-		return message.Stream{}, errx.NotFound("room not found")
+		return message.Stream{}, errx.NotFound("conversation not found")
 	}
 	return s, nil
 }

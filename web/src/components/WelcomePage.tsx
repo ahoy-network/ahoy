@@ -9,13 +9,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
  */
 export function WelcomePage({ title, text, children }: { title: string; text?: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-sidebar bg-[url(/sea.svg)] bg-cover bg-center p-6">
-      <Card className="w-full max-w-sm gap-7 rounded-2xl py-10 shadow-lg">
-        <CardHeader className="items-center px-8 text-center">
-          <span className="mb-3 grid size-14 place-items-center rounded-2xl bg-primary text-primary-foreground">
-            <Anchor className="size-7" aria-hidden />
+    <div className="flex min-h-screen items-center justify-center bg-sidebar p-6">
+      <Card className="w-full max-w-sm gap-6 py-8">
+        <CardHeader className="px-8">
+          <span className="mb-4 grid size-9 place-items-center rounded-lg bg-primary text-primary-foreground">
+            <Anchor className="size-5" aria-hidden />
           </span>
-          <CardTitle className="text-2xl">{title}</CardTitle>
+          <CardTitle className="text-lg leading-6">{title}</CardTitle>
           {text && <CardDescription>{text}</CardDescription>}
         </CardHeader>
         <CardContent className="space-y-4 px-8">{children}</CardContent>

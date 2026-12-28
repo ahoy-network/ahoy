@@ -20,8 +20,8 @@ export function MePage() {
   if (!me) return null
 
   return (
-    <div className="max-w-2xl space-y-6">
-      <h1 className="text-2xl font-semibold">Me</h1>
+    <div className="space-y-6">
+      <h2 className="text-base font-semibold">Me</h2>
       <Card>
         <CardHeader>
           <CardTitle>Account</CardTitle>
@@ -41,12 +41,12 @@ export function MePage() {
       <MachinesCard />
       <Card>
         <CardHeader>
-          <CardTitle>Tenant</CardTitle>
+          <CardTitle>Server</CardTitle>
         </CardHeader>
         <CardContent>
           <dl>
             <Row label="Name">{me.tenant.name}</Row>
-            <Row label="Tenant ID">
+            <Row label="Server ID">
               <code>{me.tenant.id}</code>
             </Row>
             <Row label="Edition">{me.edition}</Row>
@@ -59,7 +59,7 @@ export function MePage() {
         </CardHeader>
         <CardContent>
           {me.permissions.length === 0 ? (
-            <p className="text-sm text-muted-foreground">You have no permissions in this tenant.</p>
+            <p className="text-sm text-muted-foreground">You have no permissions in this server.</p>
           ) : (
             <ul aria-label="Permissions" className="flex flex-wrap gap-2">
               {me.permissions.map((p) => (

@@ -32,7 +32,7 @@ export function PagedList<T extends { id: string }>({
       )}
       {query.isSuccess && items.length === 0 && <p className="text-muted-foreground">{empty}</p>}
       {items.length > 0 && (
-        <ul aria-label={label} className="divide-y rounded-xl border">
+        <ul aria-label={label} className="divide-y rounded-lg border">
           {items.map((item) => (
             <li key={item.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
               {children(item)}

@@ -8,6 +8,7 @@ import { ConfirmButton } from '@/components/ConfirmButton'
 import { Diff } from '@/components/context/Diff'
 import { useDecide } from '@/components/context/hooks'
 import { FormError } from '@/components/Field'
+import { Page } from '@/components/Page'
 import { PagedList } from '@/components/PagedList'
 import { Button } from '@/components/ui/button'
 import {
@@ -43,60 +44,58 @@ export function WaitingPage() {
   const none = settled && looked && needy.length === 0 && (!asks || total(messages) === 0) && total(proposals) === 0
 
   return (
-    <div className="max-w-3xl space-y-8">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold">Waiting for you</h1>
-        <p className="text-muted-foreground">What needs your decision to go on.</p>
-      </div>
-      {notes.length > 0 && (
-        <ul aria-label="Decided" className="space-y-1 text-sm text-muted-foreground">
-          {notes.map((n, i) => (
-            <li key={i}>{n}</li>
-          ))}
-        </ul>
-      )}
-      {none && (
-        <div className="rounded-xl border px-6 py-10 text-center">
-          <p className="font-semibold">All caught up</p>
-          <p className="text-sm text-muted-foreground">Nothing is waiting for your decision.</p>
-        </div>
-      )}
-      {needy.length === 0 && <FormError error={error} />}
-      {needy.length > 0 && (
-        <section aria-label="Agents" className="space-y-3">
-          <h2 className="text-xs font-semibold tracking-[.04em] text-faint uppercase">Your agents</h2>
-          <ul className="divide-y rounded-xl border">
-            {needy.map((a) => (
-              <li key={a.id} className="flex items-center gap-3 px-4 py-3">
-                <Avatar user={a.owner_id} name={a.name || a.handle} kind="agent" size={28} presence="waiting" />
-                <p className="min-w-0 text-sm">
-                  <Link to={`/agents/${a.id}`} className="font-semibold hover:underline">
-                    {a.name || a.handle}
-                  </Link>{' '}
-                  needs you. Answer it{a.session?.tool ? ` in ${a.session.tool}` : ' in its own program'}.
-                </p>
-              </li>
+    <Page title="Waiting for you" about="What needs your decision to go on.">
+      <div className="space-y-8">
+        {notes.length > 0 && (
+          <ul aria-label="Decided" className="space-y-1 text-[13px] text-muted-foreground">
+            {notes.map((n, i) => (
+              <li key={i}>{n}</li>
             ))}
           </ul>
-        </section>
-      )}
-      {asks && (total(messages) > 0 || messages.isError) && (
-        <section aria-label="Messages" className="space-y-3">
-          <h2 className="text-xs font-semibold tracking-[.04em] text-faint uppercase">Messages to your agents</h2>
-          <PagedList query={messages} label="Messages to approve" empty="">
-            {(item) => <Ask item={item} onDecided={note} />}
-          </PagedList>
-        </section>
-      )}
-      {(total(proposals) > 0 || proposals.isError) && (
-        <section aria-label="Context" className="space-y-3">
-          <h2 className="text-xs font-semibold tracking-[.04em] text-faint uppercase">Context of rooms</h2>
-          <PagedList query={proposals} label="Proposals to approve" empty="">
-            {(p) => <Proposal proposal={p} onDecided={note} />}
-          </PagedList>
-        </section>
-      )}
-    </div>
+        )}
+        {none && (
+          <div>
+            <p className="font-semibold">All caught up</p>
+            <p className="text-muted-foreground">Nothing is waiting for your decision.</p>
+          </div>
+        )}
+        {needy.length === 0 && <FormError error={error} />}
+        {needy.length > 0 && (
+          <section aria-label="Agents" className="space-y-3">
+            <h2 className="font-semibold">Your agents</h2>
+            <ul className="divide-y rounded-lg border">
+              {needy.map((a) => (
+                <li key={a.id} className="flex items-center gap-3 px-4 py-3">
+                  <Avatar user={a.owner_id} name={a.name || a.handle} kind="agent" size={28} presence="waiting" />
+                  <p className="min-w-0 text-sm">
+                    <Link to={`/agents/${a.id}`} className="font-semibold hover:underline">
+                      {a.name || a.handle}
+                    </Link>{' '}
+                    needs you. Answer it{a.session?.tool ? ` in ${a.session.tool}` : ' in its own program'}.
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {asks && (total(messages) > 0 || messages.isError) && (
+          <section aria-label="Messages" className="space-y-3">
+            <h2 className="font-semibold">Messages to your agents</h2>
+            <PagedList query={messages} label="Messages to approve" empty="">
+              {(item) => <Ask item={item} onDecided={note} />}
+            </PagedList>
+          </section>
+        )}
+        {(total(proposals) > 0 || proposals.isError) && (
+          <section aria-label="Context" className="space-y-3">
+            <h2 className="font-semibold">Context of channels</h2>
+            <PagedList query={proposals} label="Proposals to approve" empty="">
+              {(p) => <Proposal proposal={p} onDecided={note} />}
+            </PagedList>
+          </section>
+        )}
+      </div>
+    </Page>
   )
 }
 

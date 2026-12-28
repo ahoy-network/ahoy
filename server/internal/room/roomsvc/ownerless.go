@@ -80,7 +80,7 @@ func (s *Service) abandoned(ctx context.Context, tenant identity.TenantID, id id
 	}
 	i := slices.IndexFunc(members, func(m room.Member) bool { return m.Role == room.RoleOwner })
 	if i < 0 || slices.Contains(active, members[i].User) {
-		return room.Room{}, room.Member{}, errx.NotFound("room not found")
+		return room.Room{}, room.Member{}, errx.NotFound("channel not found")
 	}
 	return r, members[i], nil
 }
@@ -102,7 +102,7 @@ func (s *Service) TransferOwnerless(ctx context.Context, tenant identity.TenantI
 			return err
 		}
 		if next.Kind != room.KindPerson || !slices.Contains(active, next.User) {
-			return errx.Validation("the new owner must be a person of the room who is still in the team").WithDetail("field", "member_id")
+			return errx.Validation("the new owner must be a person of the channel who is still in the team").WithDetail("field", "member_id")
 		}
 		if err := s.handOver(ctx, r, owner, next, admin); err != nil {
 			return err

@@ -379,6 +379,6 @@ describe('context of an agent', () => {
 
   it('explains one the caller has not met', async () => {
     open(json({ error: { code: 'NOT_FOUND', message: 'workspace not found' } }, 404))
-    expect(await screen.findByRole('alert')).toHaveTextContent('you don’t share a room with it')
+    expect(await screen.findByRole('alert')).toHaveTextContent('you don’t share a channel with it')
   })
 })

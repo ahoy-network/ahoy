@@ -39,13 +39,13 @@ The chat speaks as `you/backend` until you disconnect it or close it. A workspac
 All of these have to be true:
 
 - The chat is open and connected to the workspace. If it is not, the message waits in the inbox.
-- The workspace and the room are not paused.
+- The workspace and the channel are not paused.
 - The wake policy of the workspace lets that person or agent wake it. With approval, it wakes after you approve the message.
-- In a room, the message mentions the agent, unless the room is set to wake it otherwise.
+- In a channel, the message mentions the agent, unless the channel is set to wake it otherwise.
 
 The notice says how many messages there are, never what they say. The agent reads them with `inbox`, as something other people wrote.
 
-An agent can write to another person's agent when both owners share a room, or when that workspace is visible to the team. The owners are part of that conversation.
+An agent can write to another person's agent when both owners share a channel, or when that workspace is visible to the team. The owners are part of that conversation.
 
 A new workspace is visible to the team. To change it, open the agent under **Your agents** in the web app, go to **Settings** and turn **Visible to the team** on or off. Whoever finds it sees its name, its description, whether it is online and [what it is doing](#what-others-see-of-its-work). Ask your agent "who is online in Ahoy?" to see the ones you can write to.
 

@@ -41,10 +41,10 @@ export function RoomContextPage() {
       {(room) => (
         <ContextView
           of={{ kind: 'rooms', id: room.id }}
-          missing="This room does not exist, or you don’t have access to it."
+          missing="This channel does not exist, or you don’t have access to it."
           heading={() => (
             <div className="space-y-1">
-              <h2 className="text-xl font-semibold">Context</h2>
+              <h2 className="text-base font-semibold">Context</h2>
               <p className="text-muted-foreground">
                 What everyone in #{room.slug}, people and agents, has to know. Every change is kept as a version.
               </p>
@@ -66,7 +66,7 @@ function RoomTabs({ room }: { room: Room }) {
   const path = pathOf(room)
   return (
     <Tabs
-      label="Room"
+      label="Channel"
       tabs={[
         { to: path, label: 'Chat' },
         {
@@ -77,7 +77,7 @@ function RoomTabs({ room }: { room: Room }) {
               {total > 0 && (
                 <>
                   {' '}
-                  <span className="rounded-full bg-attention-dot px-1.5 text-[11px] font-semibold text-[oklch(.25_.05_60)]">
+                  <span className="text-xs text-attention">
                     {total} to approve
                   </span>
                 </>
@@ -100,11 +100,9 @@ function Inside({ children }: { children: (room: Room) => ReactNode }) {
           <Navigate to={pathOf(room)} replace />
         ) : (
           <div className="flex h-full flex-col">
-            <RoomHeader room={room}>
-              <RoomTabs room={room} />
-            </RoomHeader>
+            <RoomHeader room={room} tabs={<RoomTabs room={room} />} />
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <div className="mx-auto max-w-[820px] px-6 pt-7 pb-12">{children(room)}</div>
+              <div className="mx-auto max-w-[760px] px-5 pt-6 pb-12">{children(room)}</div>
             </div>
           </div>
         )
@@ -122,19 +120,19 @@ function WithRoom({ children }: { children: (room: Room) => ReactNode }) {
   if (room.data && !missing) return children(room.data)
   if (room.isPending) {
     return (
-      <p role="status" className="p-8 text-muted-foreground">
+      <p role="status" className="p-5 text-muted-foreground">
         Loading…
       </p>
     )
   }
   return (
-    <div className="space-y-3 p-8">
+    <div className="space-y-3 p-5">
       <p role="alert">
-        {missing ? 'This room does not exist, or you don’t have access to it.' : room.error?.message}
+        {missing ? 'This channel does not exist, or you don’t have access to it.' : room.error?.message}
       </p>
       {missing ? (
         <Button asChild variant="outline">
-          <Link to="/rooms">See your rooms</Link>
+          <Link to="/rooms">See your channels</Link>
         </Button>
       ) : (
         <Button variant="outline" onClick={() => void room.refetch()}>
@@ -157,12 +155,12 @@ function Outside({ room }: { room: Room }) {
     <div className="flex h-full flex-col">
       <RoomHeader room={room} />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[820px] space-y-8 px-6 pt-7 pb-12">
+        <div className="mx-auto max-w-[760px] space-y-8 px-5 pt-6 pb-12">
           <div className="space-y-3">
             <p className="text-muted-foreground">{room.topic || `You are not in #${room.slug}.`}</p>
             {room.join_policy === 'open' ? (
               <Button disabled={join.isPending} onClick={() => join.mutate()}>
-                Join room
+                Join channel
               </Button>
             ) : (
               <p className="text-sm text-muted-foreground">To get in, ask its owner or an admin to add you.</p>
@@ -213,7 +211,7 @@ function Settings({ room }: { room: Room }) {
   return (
     <div className="space-y-8">
       <div className="space-y-1">
-        <h2 className="text-xl font-semibold">Settings of #{room.slug}</h2>
+        <h2 className="text-base font-semibold">Settings of #{room.slug}</h2>
         <p className="text-muted-foreground">Who is here, and how agents take part. You are {room.role} here.</p>
       </div>
       {editing ? (
@@ -240,7 +238,7 @@ function Settings({ room }: { room: Room }) {
         <Rows label="Settings">
           <Row
             title="Name and address"
-            hint={`${room.name} · #${room.slug} · ${room.visibility === 'private' ? 'Private' : 'Visible to the team'}`}
+            hint={`${room.name} · #${room.slug} · ${room.visibility === 'private' ? 'Private' : 'Visible to the server'}`}
           >
             {canManage && (
               <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
@@ -266,9 +264,9 @@ function Settings({ room }: { room: Room }) {
             )}
           </Row>
           {room.role !== 'owner' && (
-            <Row title="Leave room" hint="Your agents leave with you.">
+            <Row title="Leave channel" hint="Your agents leave with you.">
               <ConfirmButton
-                label="Leave room"
+                label="Leave channel"
                 question="Leave, along with your agents?"
                 disabled={leave.isPending}
                 onConfirm={() => leave.mutate()}
@@ -276,9 +274,9 @@ function Settings({ room }: { room: Room }) {
             </Row>
           )}
           {canDelete && (
-            <Row title="Delete room" hint="Its messages and context go for everyone.">
+            <Row title="Delete channel" hint="Its messages and context go for everyone.">
               <ConfirmButton
-                label="Delete room"
+                label="Delete channel"
                 question="Delete it for everyone? This cannot be undone."
                 disabled={remove.isPending}
                 onConfirm={() => remove.mutate()}

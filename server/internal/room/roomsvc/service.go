@@ -91,9 +91,9 @@ func outside(r room.Room, err error) error {
 	case !isNotFound(err):
 		return err
 	case r.Visibility == room.VisibilityPrivate:
-		return errx.NotFound("room not found")
+		return errx.NotFound("conversation not found")
 	default:
-		return errx.Forbidden("you are not a member of this room")
+		return errx.Forbidden("you are not a member of this channel")
 	}
 }
 
@@ -101,7 +101,7 @@ func outside(r room.Room, err error) error {
 func (s *Service) authorize(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, action room.Action) (room.Room, room.Member, error) {
 	r, me, err := s.enter(ctx, tenant, user, id)
 	if err == nil && !r.Can(me.Role, action) {
-		err = errx.Forbidden("your role in this room does not allow it")
+		err = errx.Forbidden("your role in this conversation does not allow it")
 	}
 	return r, me, err
 }
@@ -206,7 +206,7 @@ func (s *Service) Transfer(ctx context.Context, tenant identity.TenantID, user i
 			return err
 		}
 		if next.Kind != room.KindPerson || next.ID == me.ID {
-			return errx.Validation("the new owner must be another person of the room").WithDetail("field", "member_id")
+			return errx.Validation("the new owner must be another person of the channel").WithDetail("field", "member_id")
 		}
 		if err := s.handOver(ctx, r, me, next, user); err != nil {
 			return err
@@ -242,7 +242,7 @@ func (s *Service) Join(ctx context.Context, tenant identity.TenantID, user ident
 			return err
 		}
 		if r.JoinPolicy != room.JoinOpen {
-			return errx.Forbidden("this room is by invitation: ask someone who manages it to add you")
+			return errx.Forbidden("this channel is by invitation: ask someone who manages it to add you")
 		}
 		m := s.person(r, user, tenant, room.RoleMember, user)
 		if err := s.repo.AddMember(ctx, m); err != nil {
@@ -355,7 +355,7 @@ func (s *Service) ChangeRole(ctx context.Context, tenant identity.TenantID, user
 			return err
 		}
 		if m.Role == room.RoleOwner {
-			return errx.Conflict("the owner's role changes only by transferring the room")
+			return errx.Conflict("the owner's role changes only by transferring the channel")
 		}
 		if m.Kind == room.KindAgent {
 			if err := room.ValidateAgentRole(input.Role); err != nil {
@@ -392,7 +392,7 @@ func (s *Service) RemoveMember(ctx context.Context, tenant identity.TenantID, us
 			return err
 		}
 		if m.User != user && !r.Can(me.Role, room.ActionManage) {
-			return errx.Forbidden("your role in this room does not allow it")
+			return errx.Forbidden("your role in this conversation does not allow it")
 		}
 		return s.remove(ctx, r, m, user)
 	})
@@ -404,7 +404,7 @@ func (s *Service) remove(ctx context.Context, r room.Room, m room.Member, by ide
 		return errx.Conflict("nobody can leave a direct message")
 	}
 	if m.Role == room.RoleOwner {
-		return errx.Conflict("the owner must transfer the room before leaving it")
+		return errx.Conflict("the owner must transfer the channel before leaving it")
 	}
 	gone := []room.Member{m}
 	if m.Kind == room.KindPerson {

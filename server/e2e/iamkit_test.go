@@ -288,7 +288,7 @@ func assertSignIn(t *testing.T, cfg config.Config, pool *pgxpool.Pool, authorize
 	login := b.do("GET", b.do("GET", authorizeURL, nil).Location, nil)
 	ticket := login.field("ticket")
 	if login.Status != 200 || ticket == "" || strings.Contains(login.Body, "passkey") ||
-		!strings.Contains(login.Body, "Ahoy") || !strings.Contains(login.Body, "#2068cb") {
+		!strings.Contains(login.Body, "Ahoy") || !strings.Contains(login.Body, iam.NewBrand("").Light.Primary) {
 		t.Fatalf("sign-in page: %d %s", login.Status, login.Body)
 	}
 	form := url.Values{"ticket": {ticket}, "email": {ownerEmail}}

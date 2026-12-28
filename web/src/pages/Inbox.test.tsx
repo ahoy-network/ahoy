@@ -72,7 +72,7 @@ describe('inbox page', () => {
     await waitFor(() => expect(screen.queryByRole('link', { name: /Waiting for you/ })).not.toBeInTheDocument())
 
     await userEvent.click(screen.getByRole('button', { name: 'Pending' }))
-    expect(await entry()).toHaveTextContent('Does not wake it: agents are paused in the room.')
+    expect(await entry()).toHaveTextContent('Does not wake it: agents are paused in the channel.')
     expect(screen.getByRole('button', { name: 'Mark as done' })).toBeInTheDocument()
   })
 

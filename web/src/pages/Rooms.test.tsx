@@ -79,24 +79,24 @@ describe('rooms page', () => {
       'GET /api/v1/rooms?joined=false&offset=0': list({ ...launch, id: 'r-2', name: 'Lounge', slug: 'lounge', role: '' as const }),
     })
     renderApp('/rooms')
-    const mine = await screen.findByRole('list', { name: 'Your rooms' })
+    const mine = await screen.findByRole('list', { name: 'Your channels' })
     expect(within(mine).getByRole('link', { name: 'Launch' })).toHaveAttribute('href', '/rooms/r-1')
     expect(within(mine).getByText('owner')).toBeInTheDocument()
     expect(within(mine).getByText('2 people · 1 agent')).toBeInTheDocument()
-    const others = await screen.findByRole('list', { name: 'Other rooms in the team' })
+    const others = await screen.findByRole('list', { name: 'Other channels in the server' })
     expect(within(others).getByRole('link', { name: 'Lounge' })).toBeInTheDocument()
   })
 
   it('creates a room, deriving its address from the name, and opens it', async () => {
     const { fetch } = mockFetch({ ...room(), 'POST /api/v1/rooms': json(launch, 201) })
     renderApp('/rooms')
-    await userEvent.click(await screen.findByRole('button', { name: 'New room' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'New channel' }))
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Lanzamiento Q3 ñandú!')
     expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('lanzamiento-q3-nandu')
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Who can find it' }), 'team')
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'How people get in' }), 'open')
-    await userEvent.click(screen.getByRole('button', { name: 'Create room' }))
-    expect(await screen.findByRole('heading', { name: 'Launch' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Create channel' }))
+    expect(await screen.findByRole('heading', { name: '#launch' })).toBeInTheDocument()
     expect(sent(fetch, 'POST')).toEqual({
       slug: 'lanzamiento-q3-nandu',
       name: 'Lanzamiento Q3 ñandú!',
@@ -111,25 +111,25 @@ describe('rooms page', () => {
   it('going back to private also closes the door', async () => {
     const { fetch } = mockFetch({
       ...room(),
-      'POST /api/v1/rooms': json({ error: { code: 'CONFLICT', message: 'there is already a room #x' } }, 409),
+      'POST /api/v1/rooms': json({ error: { code: 'CONFLICT', message: 'there is already a channel #x' } }, 409),
     })
     renderApp('/rooms')
-    await userEvent.click(await screen.findByRole('button', { name: 'New room' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'New channel' }))
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'x')
     const visibility = screen.getByRole('combobox', { name: 'Who can find it' })
     await userEvent.selectOptions(visibility, 'team')
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'How people get in' }), 'open')
     await userEvent.selectOptions(visibility, 'private')
-    await userEvent.click(screen.getByRole('button', { name: 'Create room' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('there is already a room #x')
+    await userEvent.click(screen.getByRole('button', { name: 'Create channel' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('there is already a channel #x')
     expect(sent(fetch, 'POST')).toMatchObject({ visibility: 'private', join_policy: 'invite' })
   })
 
   it('does not offer to create without the permission', async () => {
     mockFetch(room(makeMe({ permissions: READ })))
     renderApp('/rooms')
-    expect(await screen.findByText('You are not in any room yet.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'New room' })).not.toBeInTheDocument()
+    expect(await screen.findByText('You are not in any channel yet.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New channel' })).not.toBeInTheDocument()
   })
 })
 
@@ -154,11 +154,11 @@ describe('room page', () => {
     const annRow = await row('Ann')
     expect(within(annRow).queryByRole('combobox')).not.toBeInTheDocument()
     expect(within(annRow).queryByRole('button')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Leave room' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Leave channel' })).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Delete room' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Delete room' }))
-    expect(await screen.findByRole('heading', { name: 'Rooms' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Delete channel' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Delete channel' }))
+    expect(await screen.findByRole('heading', { name: 'Channels' })).toBeInTheDocument()
     expect(calls).toContain('DELETE /api/v1/rooms/r-1')
   })
 
@@ -227,9 +227,9 @@ describe('room page', () => {
     expect(screen.queryByRole('combobox', { name: 'Role of Desk' })).not.toBeInTheDocument()
     expect(screen.queryByRole('form', { name: 'Add person' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Edit settings' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Delete room' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete channel' })).not.toBeInTheDocument()
     expect(await screen.findByText('Create a workspace to bring your agent.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Leave room' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Leave channel' })).toBeInTheDocument()
     await userEvent.click(within(desk).getByRole('button', { name: 'Remove' }))
     await userEvent.click(within(desk).getByRole('button', { name: 'Remove' }))
     expect(calls).toContain('DELETE /api/v1/rooms/r-1/members/m-3')
@@ -247,9 +247,9 @@ describe('room page', () => {
       },
     })
     renderApp('/rooms/r-1/settings')
-    await userEvent.click(await screen.findByRole('button', { name: 'Join room' }))
-    expect(await screen.findByRole('navigation', { name: 'Room' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Join room' })).not.toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Join channel' }))
+    expect(await screen.findByRole('navigation', { name: 'Channel' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Join channel' })).not.toBeInTheDocument()
   })
 
   it('edits the settings and shows a refusal without losing what was typed', async () => {
@@ -257,7 +257,7 @@ describe('room page', () => {
     const { fetch } = mockFetch({
       ...room(),
       'PATCH /api/v1/rooms/r-1': () =>
-        refuse ? json({ error: { code: 'CONFLICT', message: 'there is already a room #ship' } }, 409) : json(launch),
+        refuse ? json({ error: { code: 'CONFLICT', message: 'there is already a channel #ship' } }, 409) : json(launch),
     })
     renderApp('/rooms/r-1/settings')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit settings' }))
@@ -265,7 +265,7 @@ describe('room page', () => {
     await userEvent.clear(address)
     await userEvent.type(address, 'ship')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('there is already a room #ship')
+    expect(await screen.findByRole('alert')).toHaveTextContent('there is already a channel #ship')
     expect(address).toHaveValue('ship')
     expect(sent(fetch, 'PATCH')).toMatchObject({ slug: 'ship', name: 'Launch' })
     refuse = false
@@ -276,10 +276,10 @@ describe('room page', () => {
   it('does not tell a hidden room from a missing one', async () => {
     mockFetch({
       ...room(),
-      'GET /api/v1/rooms/r-1': json({ error: { code: 'NOT_FOUND', message: 'room not found' } }, 404),
+      'GET /api/v1/rooms/r-1': json({ error: { code: 'NOT_FOUND', message: 'channel not found' } }, 404),
     })
     renderApp('/rooms/r-1/settings')
     expect(await screen.findByRole('alert')).toHaveTextContent('does not exist, or you don’t have access')
-    expect(screen.getByRole('link', { name: 'See your rooms' })).toHaveAttribute('href', '/rooms')
+    expect(screen.getByRole('link', { name: 'See your channels' })).toHaveAttribute('href', '/rooms')
   })
 })

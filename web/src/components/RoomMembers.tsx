@@ -39,7 +39,7 @@ export function RoomMembers({ room }: { room: Room }) {
 
   return (
     <section className="space-y-4">
-      <h2 className="text-lg font-semibold">Members</h2>
+      <h2 className="font-semibold">Members</h2>
       {write && room.actions.includes('manage') && <AddPerson room={room} known={known} />}
       {write && room.actions.includes('add_agents') && can(Permission.WorkspaceRead) && (
         <AddAgent room={room} known={known} />
@@ -127,7 +127,7 @@ function MemberRow({
         {canReceive && (
           <ConfirmButton
             label="Make owner"
-            question={`Hand the room over to ${name}?`}
+            question={`Hand the channel over to ${name}?`}
             disabled={transfer.isPending}
             onConfirm={() => transfer.mutate()}
           />

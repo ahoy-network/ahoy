@@ -32,10 +32,10 @@ export function Section({ of, current, canEdit }: { of: ContextOf; current: Cont
   }
 
   return (
-    <section aria-label={title} className="space-y-3 rounded-xl border p-4">
+    <section aria-label={title} className="space-y-3 rounded-lg border p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="text-lg font-semibold">{title}</h2>
+          <h2 className="font-semibold">{title}</h2>
           <p className="text-sm text-muted-foreground">{hint}</p>
         </div>
         <div className="flex gap-2">

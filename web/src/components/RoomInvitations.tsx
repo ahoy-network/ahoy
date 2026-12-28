@@ -31,7 +31,7 @@ const DELIVERY: Record<NonNullable<IssuedInvitation['delivery']>, string> = {
   sent: 'The email is on its way. You can also share this link with them.',
   failed: 'The email could not be sent. Share this link with them.',
   skipped: 'No email is sent from here. Share this link with them.',
-  pending: 'They already had an invitation to the team, and it still works. They will enter this room as well.',
+  pending: 'They already had an invitation to the server, and it still works. They will enter this channel as well.',
 }
 
 /** The invitations of a room, for whoever manages it. */
@@ -49,7 +49,7 @@ export function RoomInvitations({ room }: { room: Room }) {
 
   return (
     <section className="space-y-4">
-      <h2 className="text-lg font-semibold">Invitations</h2>
+      <h2 className="font-semibold">Invitations</h2>
       <LinkForm room={room} onMade={onMade} />
       {can(Permission.PeopleInvite) && <EmailForm room={room} onMade={onMade} />}
       {made && <Made key={made.id} invitation={made} />}
@@ -100,7 +100,7 @@ function LinkForm({ room, onMade }: { room: Room; onMade: (i: IssuedInvitation) 
         make.mutate()
       }}
     >
-      <p className="text-sm text-muted-foreground">A link lets people of the team in, and nobody else.</p>
+      <p className="text-sm text-muted-foreground">A link lets people of the server in, and nobody else.</p>
       <div className="flex flex-wrap items-end gap-2">
         <RoleField value={role} onChange={setRole} />
         <Field label="Works for">
@@ -157,7 +157,7 @@ function EmailForm({ room, onMade }: { room: Room; onMade: (i: IssuedInvitation)
       }}
     >
       <p className="text-sm text-muted-foreground">
-        Someone who is not in the team joins it as a member, and enters this room.
+        Someone who is not in the server joins it as a member, and enters this channel.
       </p>
       <div className="flex flex-wrap items-end gap-2">
         <Field label="Email">
@@ -186,7 +186,7 @@ function Made({ invitation: { kind, token, email, delivery } }: { invitation: Is
   const [copied, setCopied] = useState<boolean | null>(null)
   const url = token && inviteUrl({ kind, token })
   return (
-    <div role="status" className="space-y-2 rounded-xl border bg-muted p-4 text-sm">
+    <div role="status" className="space-y-2 rounded-lg border bg-muted p-4 text-sm">
       <p>
         {email && <strong>{email}: </strong>}
         {delivery ? DELIVERY[delivery] : 'The link is ready.'} {url && 'Copy it now: it is not shown again.'}

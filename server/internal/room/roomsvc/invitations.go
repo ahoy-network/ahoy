@@ -87,7 +87,7 @@ func (s *Service) InviteByEmail(ctx context.Context, tenant identity.TenantID, u
 			return err
 		}
 		if slices.ContainsFunc(waiting, func(i room.Invitation) bool { return i.Room == id && i.Open(s.now()) }) {
-			return errx.Conflict("this person is already invited to the room: revoke that invitation to make another").WithDetail("field", "email")
+			return errx.Conflict("this person is already invited to the channel: revoke that invitation to make another").WithDetail("field", "email")
 		}
 		return nil
 	}
@@ -138,7 +138,7 @@ func (s *Service) Invitations(ctx context.Context, tenant identity.TenantID, use
 		return none, outside(r, err)
 	}
 	if !r.Can(me.Role, room.ActionManage) {
-		return none, errx.Forbidden("your role in this room does not allow it")
+		return none, errx.Forbidden("your role in this channel does not allow it")
 	}
 	res, err := s.repo.OpenInvitations(ctx, tenant, id, s.now(), page.Normalize())
 	if err != nil {

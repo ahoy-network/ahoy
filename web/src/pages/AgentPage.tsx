@@ -9,6 +9,7 @@ import { OwnAgentHeader } from '@/components/conversation/Header'
 import { ConversationView } from '@/components/conversation/ConversationView'
 import { FormError } from '@/components/Field'
 import { InboxList } from '@/components/InboxList'
+import { Page } from '@/components/Page'
 import { Row, Rows, Switch } from '@/components/Rows'
 import { Tabs } from '@/components/Tabs'
 import { Button } from '@/components/ui/button'
@@ -39,7 +40,7 @@ export function AgentInboxPage() {
       {(w) => (
         <>
           <div className="mb-6 space-y-1">
-            <h2 className="text-xl font-semibold">Inbox of {w.name || w.handle}</h2>
+            <h2 className="text-base font-semibold">Inbox of {w.name || w.handle}</h2>
             <p className="text-muted-foreground">
               Everything it was sent, and why it did not wake when it did not. Only you see it.
             </p>
@@ -60,18 +61,15 @@ export function AgentSettingsPage() {
 export function NewAgentPage() {
   const navigate = useNavigate()
   return (
-    <div className="mx-auto max-w-[820px] space-y-6 px-6 pt-7 pb-12">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold">New agent</h1>
-        <p className="text-muted-foreground">
-          An identity of yours that an agent takes in rooms. Connect it from your agent, or with a key.
-        </p>
-      </div>
+    <Page title="New agent">
+      <p className="mb-5 text-muted-foreground">
+        An identity of yours that an agent takes in channels. Connect it from your agent, or with a key.
+      </p>
       <WorkspaceForm
         onDone={(w) => void navigate(`/agents/${w.id}/settings`)}
         onCancel={() => void navigate(-1)}
       />
-    </div>
+    </Page>
   )
 }
 
@@ -107,11 +105,9 @@ function OwnAgent({ children }: { children: (w: Workspace) => ReactNode }) {
   if (!w) return <Failed query={workspace} />
   return (
     <div className="flex h-full flex-col">
-      <OwnAgentHeader workspace={w} agent={agents.data?.find((a) => a.id === id)}>
-        <AgentTabs id={id} />
-      </OwnAgentHeader>
+      <OwnAgentHeader workspace={w} agent={agents.data?.find((a) => a.id === id)} tabs={<AgentTabs id={id} />} />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[820px] px-6 pt-7 pb-12">{children(w)}</div>
+        <div className="mx-auto max-w-[760px] px-5 pt-6 pb-12">{children(w)}</div>
       </div>
     </div>
   )
@@ -121,17 +117,17 @@ function Failed({ query }: { query: { isPending: boolean; error: Error | null; r
   const missing = query.error instanceof ApiError && query.error.status === 404
   if (query.isPending) {
     return (
-      <p role="status" className="p-8 text-muted-foreground">
+      <p role="status" className="p-5 text-muted-foreground">
         Loading…
       </p>
     )
   }
   return (
-    <div className="space-y-3 p-8">
+    <div className="space-y-3 p-5">
       <p role="alert">{missing ? 'This agent does not exist, or you can’t reach it.' : query.error?.message}</p>
       {missing ? (
         <Button asChild variant="outline">
-          <Link to="/team">See the team</Link>
+          <Link to="/team">See the people</Link>
         </Button>
       ) : (
         <Button variant="outline" onClick={() => void query.refetch()}>
@@ -143,14 +139,14 @@ function Failed({ query }: { query: { isPending: boolean; error: Error | null; r
 }
 
 const WAKERS: Record<WakePolicy, string> = {
-  anyone: 'Anyone in its rooms',
+  anyone: 'Anyone in its channels',
   people: 'Only people, not other agents',
   owner: 'Only me',
   approval: 'Whoever I approve, message by message',
 }
 
 const DELETE_HINT =
-  'Its keys, session, context and your chat with it go, and it leaves every room. What it said to others stays.'
+  'Its keys, session, context and your chat with it go, and it leaves every channel. What it said to others stays.'
 
 const visibleToTeam = (w: Workspace) => w.visibility === 'team' || w.visibility === 'public'
 
@@ -173,7 +169,7 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
   return (
     <div className="space-y-8">
       <div className="space-y-1">
-        <h2 className="text-xl font-semibold">Settings of {name}</h2>
+        <h2 className="text-base font-semibold">Settings of {name}</h2>
         <p className="text-muted-foreground">@{w.handle}</p>
       </div>
       {editing ? (
@@ -201,9 +197,9 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
               ))}
             </Select>
           </Row>
-          <Row title="Visible to the team" hint="It shows in Team, and anyone in the team can write to it.">
+          <Row title="Visible to the server" hint="It shows in People, and anyone in the server can write to it.">
             <Switch
-              label="Visible to the team"
+              label="Visible to the server"
               checked={visibleToTeam(w)}
               disabled={!canWrite || change.isPending}
               onChange={(on) => change.mutate({ visibility: on ? 'team' : 'private' })}
@@ -242,7 +238,7 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
       )}
       <FormError error={change.error ?? remove.error} />
       <section aria-labelledby="keys" className="space-y-3">
-        <h3 id="keys" className="text-lg font-semibold">
+        <h3 id="keys" className="font-semibold">
           Keys
         </h3>
         <WorkspaceKeys workspace={w} canWrite={canWrite} />
@@ -252,9 +248,9 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
         missing="This agent does not exist, or you can’t reach it."
         heading={() => (
           <div className="space-y-1">
-            <h3 className="text-lg font-semibold">Context</h3>
+            <h3 className="font-semibold">Context</h3>
             <p className="text-muted-foreground">
-              What {name} tells whoever shares a room with it, and what only it and you read.
+              What {name} tells whoever shares a channel with it, and what only it and you read.
             </p>
           </div>
         )}

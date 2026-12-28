@@ -48,7 +48,7 @@ export function InvitePage() {
         <Accept key={invite.token} token={invite.token} />
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">This link is for people of the team. Sign in to enter the room.</p>
+          <p className="text-sm text-muted-foreground">This link is for people of the server. Sign in to enter the channel.</p>
           <SignIn />
         </>
       )}
@@ -84,7 +84,7 @@ function Enter({ invite }: { invite: Invite }) {
         You are signed in to {me?.tenant.name} as {me?.user.email}.
       </p>
       <Button className="w-full" size="lg" disabled={enter.isPending} onClick={() => enter.mutate()}>
-        Enter the room
+        Enter the channel
       </Button>
       <FormError error={enter.error ?? signOut.error} />
       {enter.isError && invite.kind === 'email' && (
@@ -115,7 +115,7 @@ function Accept({ token }: { token: string }) {
   if (accept.isSuccess) {
     return (
       <>
-        <p role="status">You are in the team. Sign in to enter the room.</p>
+        <p role="status">You are in the server. Sign in to enter the channel.</p>
         <SignIn />
       </>
     )
@@ -187,7 +187,7 @@ function Accept({ token }: { token: string }) {
         </>
       )}
       <Button type="submit" className="w-full" size="lg" disabled={accept.isPending}>
-        Join the team
+        Join the server
       </Button>
       <FormError error={accept.error} />
     </form>

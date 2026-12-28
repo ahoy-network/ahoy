@@ -171,7 +171,7 @@ func target(c fiber.Ctx) (identity.Principal, identity.RoomID, error) {
 	}
 	id, err := identity.ParseRoomID(c.Params("id"))
 	if err != nil {
-		return p, id, errx.NotFound("room not found")
+		return p, id, errx.NotFound("conversation not found")
 	}
 	return p, id, nil
 }

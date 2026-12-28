@@ -106,7 +106,7 @@ func (r *Repository) Create(_ context.Context, x room.Room) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.slugTaken(x) {
-		return errx.Conflict("there is already a room #"+x.Slug).WithDetail("field", "slug")
+		return errx.Conflict("there is already a channel #"+x.Slug).WithDetail("field", "slug")
 	}
 	if x.Kind == room.KindDM && r.dm(x.Tenant, x.DMKey) >= 0 {
 		return errx.Conflict("the direct message already exists")
@@ -121,10 +121,10 @@ func (r *Repository) Update(_ context.Context, x room.Room) error {
 	defer r.mu.Unlock()
 	i := r.room(x.Tenant, x.ID)
 	if i < 0 {
-		return errx.NotFound("room not found")
+		return errx.NotFound("conversation not found")
 	}
 	if r.slugTaken(x) {
-		return errx.Conflict("there is already a room #"+x.Slug).WithDetail("field", "slug")
+		return errx.Conflict("there is already a channel #"+x.Slug).WithDetail("field", "slug")
 	}
 	r.rooms[i].Settings, r.rooms[i].UpdatedAt = x.Settings, x.UpdatedAt
 	return nil
@@ -136,7 +136,7 @@ func (r *Repository) Delete(_ context.Context, tenant identity.TenantID, id iden
 	defer r.mu.Unlock()
 	i := r.room(tenant, id)
 	if i < 0 {
-		return errx.NotFound("room not found")
+		return errx.NotFound("conversation not found")
 	}
 	r.rooms = slices.Delete(r.rooms, i, i+1)
 	r.members = slices.DeleteFunc(r.members, func(m room.Member) bool { return m.Room == id })
@@ -166,7 +166,7 @@ func (r *Repository) Find(_ context.Context, tenant identity.TenantID, id identi
 	defer r.mu.Unlock()
 	i := r.room(tenant, id)
 	if i < 0 {
-		return room.Room{}, errx.NotFound("room not found")
+		return room.Room{}, errx.NotFound("conversation not found")
 	}
 	return r.rooms[i], nil
 }
@@ -218,7 +218,7 @@ func (r *Repository) View(_ context.Context, tenant identity.TenantID, viewer id
 			return v, nil
 		}
 	}
-	return room.View{}, errx.NotFound("room not found")
+	return room.View{}, errx.NotFound("conversation not found")
 }
 
 // List implements room.Repository.
@@ -237,11 +237,11 @@ func (r *Repository) AddMember(_ context.Context, m room.Member) error {
 	defer r.mu.Unlock()
 	for _, x := range r.members {
 		if x.Room == m.Room && x.Kind == m.Kind && x.Workspace == m.Workspace && (m.Kind == room.KindAgent || x.User == m.User) {
-			return errx.Conflict("already in the room")
+			return errx.Conflict("already in the conversation")
 		}
 	}
 	if m.Role == room.RoleOwner && r.hasOwner(m.Room, m.ID) {
-		return errx.Conflict("the room already has an owner")
+		return errx.Conflict("the channel already has an owner")
 	}
 	r.members = append(r.members, m)
 	return nil
@@ -342,7 +342,7 @@ func (r *Repository) UpdateRole(_ context.Context, tenant identity.TenantID, id 
 		return errx.NotFound("member not found")
 	}
 	if role == room.RoleOwner && r.hasOwner(r.members[i].Room, id) {
-		return errx.Conflict("the room already has an owner")
+		return errx.Conflict("the channel already has an owner")
 	}
 	r.members[i].Role = role
 	return nil

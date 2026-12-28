@@ -49,7 +49,7 @@ export function RequirePermission({ permission }: { permission: string }) {
   if (!auth.can(permission)) {
     return (
       <div role="alert" className="space-y-1">
-        <h1 className="text-xl font-semibold">Not allowed</h1>
+        <h1 className="text-base font-semibold">Not allowed</h1>
         <p className="text-muted-foreground">You don’t have permission to view this page.</p>
       </div>
     )

@@ -159,7 +159,7 @@ func target(c fiber.Ctx) (place, error) {
 	}
 	id, err := identity.ParseRoomID(c.Params("id"))
 	if err != nil {
-		return place{}, errx.NotFound("room not found")
+		return place{}, errx.NotFound("conversation not found")
 	}
 	return place{tenant: p.Tenant, who: room.Participant{User: p.User}, room: id}, nil
 }

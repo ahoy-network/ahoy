@@ -107,7 +107,7 @@ func (s Settings) Validate() error {
 		return errx.Validation("join policy must be invite or open").WithDetail("field", "join_policy")
 	}
 	if s.Visibility == VisibilityPrivate && s.JoinPolicy == JoinOpen {
-		return errx.Validation("nobody can find a private room to join it: use the invite join policy").WithDetail("field", "join_policy")
+		return errx.Validation("nobody can find a private channel to join it: use the invite join policy").WithDetail("field", "join_policy")
 	}
 	if s.WakeMode != WakeOnMention && s.WakeMode != WakeAlways && s.WakeMode != WakeInbox {
 		return errx.Validation("wake mode must be mention, always or inbox").WithDetail("field", "wake_mode")

@@ -99,14 +99,14 @@ func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, in iden
 		`INSERT INTO message_streams (room_id, tenant_id) VALUES ($1, $2) ON CONFLICT (room_id) DO NOTHING`, in, tenant)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23503" { // the room is gone
-		return message.Stream{}, errx.NotFound("room not found")
+		return message.Stream{}, errx.NotFound("conversation not found")
 	}
 	if err != nil {
 		return message.Stream{}, errx.Wrap(err, "open conversation", errx.TypeInternal)
 	}
 	s, err := r.stream(ctx, tenant, in, ` FOR UPDATE`)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return s, errx.NotFound("room not found")
+		return s, errx.NotFound("conversation not found")
 	}
 	return s, errx.Wrap(err, "lock conversation", errx.TypeInternal)
 }

@@ -29,8 +29,16 @@ export function Details({ room, subject }: { room: Room; subject: Subject }) {
   return (
     <aside
       aria-label="Details"
-      className="fixed inset-y-0 right-0 z-30 flex w-full flex-col overflow-y-auto border-l bg-panel shadow-overlay [--ring:var(--bg-panel)] sm:w-[340px] xl:static xl:z-auto xl:shrink-0 xl:shadow-none"
+      className="fixed inset-y-0 right-0 z-30 flex w-full flex-col overflow-y-auto border-l bg-background shadow-overlay sm:w-[312px] xl:static xl:z-auto xl:shrink-0 xl:shadow-none"
     >
+      <header className="flex h-12 shrink-0 items-center justify-between border-b pr-2 pl-5">
+        <h2 className="font-semibold">{subject.kind === 'person' ? 'Profile' : 'Details'}</h2>
+        <Button asChild variant="ghost" size="icon">
+          <Link to="?" aria-label="Close details">
+            <X aria-hidden />
+          </Link>
+        </Button>
+      </header>
       {subject.kind === 'agent' ? (
         <AgentDetails subject={subject} />
       ) : subject.kind === 'person' ? (
@@ -39,16 +47,6 @@ export function Details({ room, subject }: { room: Room; subject: Subject }) {
         <Members room={room} />
       )}
     </aside>
-  )
-}
-
-function Close() {
-  return (
-    <Button asChild variant="ghost" size="icon" className="absolute top-2.5 right-2.5">
-      <Link to="?" aria-label="Close details">
-        <X aria-hidden />
-      </Link>
-    </Button>
   )
 }
 
@@ -66,21 +64,24 @@ function Top({
   children?: ReactNode
 }) {
   return (
-    <div className="relative border-b px-5 pt-7 pb-5 text-center">
-      <Close />
-      <div className="mb-3 flex justify-center">{lead}</div>
-      <h2 className="text-[19px] font-semibold break-words">{title}</h2>
-      {badge && <div className="mt-1.5 flex justify-center">{badge}</div>}
-      {status && <StatusText status={status} className="mt-1" />}
-      {children && <div className="mt-3 flex justify-center">{children}</div>}
+    <div className="border-b px-5 py-4">
+      <div className="flex items-center gap-3.5">
+        {lead}
+        <div className="min-w-0">
+          <h3 className="text-base leading-[22px] font-semibold break-words">{title}</h3>
+          {badge}
+          {status && <StatusText status={status} />}
+        </div>
+      </div>
+      {children && <div className="mt-3.5">{children}</div>}
     </div>
   )
 }
 
 function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className="border-b px-5 py-3.5">
-      <h3 className="mb-2 text-xs font-semibold tracking-[.04em] text-faint uppercase">{title}</h3>
+    <section aria-label={title} className="border-b px-5 py-4">
+      <h4 className="mb-1.5 text-[13px] text-faint">{title}</h4>
       {children}
     </section>
   )
@@ -91,7 +92,6 @@ function StatusText({ status, className }: { status: Status; className?: string 
     <p
       className={cn(
         'text-[13px] text-muted-foreground',
-        status.tone === 'online' && 'text-online',
         status.tone === 'attention' && 'text-attention',
         className,
       )}
@@ -117,7 +117,7 @@ function Members({ room }: { room: Room }) {
   return (
     <>
       <Top
-        lead={<Avatar user="" name="" kind="room" size={64} />}
+        lead={null}
         title={room.kind === 'room' ? `#${room.slug}` : titleOf(room)}
         status={status ? { text: status } : undefined}
       />
@@ -234,12 +234,12 @@ function AgentDetails({ subject }: { subject: Extract<Subject, { kind: 'agent' }
             user={member.user_id}
             name={nameOf(member)}
             kind="agent"
-            size={72}
+            size={48}
             presence={agent && presenceOf(agent)}
           />
         }
         title={nameOf(member)}
-        badge={<AgentBadge user={member.user_id} owner={owner} mine={mine} />}
+        badge={<AgentBadge owner={owner} mine={mine} />}
         status={agent ? agentStatus(agent, owner) : { text: `@${member.handle}` }}
       >
         {mine && (
@@ -285,13 +285,13 @@ function PersonDetails({ subject }: { subject: Extract<Subject, { kind: 'person'
   return (
     <>
       <Top
-        lead={<Avatar user={member.user_id} name={name} size={72} />}
+        lead={<Avatar user={member.user_id} name={name} size={64} />}
         title={name}
         status={person ? { text: `Seen ${ago(person.last_seen_at)}` } : undefined}
       />
       <Part title={`${firstName(name)}’s agents`}>
         {theirs.length === 0 ? (
-          <p className="text-sm text-muted-foreground">None the team can see.</p>
+          <p className="text-sm text-muted-foreground">None that you can see.</p>
         ) : (
           <ul className="space-y-0.5">
             {theirs.map((a) => (

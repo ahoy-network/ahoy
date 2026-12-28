@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Anchor, Hand, LogOut, Moon, Plus, Search, Settings, Sun, UsersRound } from 'lucide-react'
+import { Inbox, LogOut, Moon, Plus, Search, Settings, Sun, UsersRound } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 
@@ -16,12 +16,14 @@ import { useWaitingCount } from '@/lib/waiting'
 
 const row = (active: boolean, extra?: string | false) =>
   cn(
-    'flex h-[34px] w-full items-center gap-2.5 rounded-md px-2 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground max-md:h-11 max-md:text-base',
-    active && 'bg-selected text-foreground',
+    'flex h-7 w-full items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground hover:bg-hover hover:text-foreground max-md:h-11 max-md:text-[15px]',
+    active && 'bg-selected text-foreground hover:bg-selected',
     extra,
   )
 
-/** Everything the caller has in the team, each in one place. On a phone it is a page of its own: `full`. */
+const tool = 'grid size-7 shrink-0 place-items-center rounded-md text-faint hover:bg-hover hover:text-foreground max-md:size-10'
+
+/** Everything the caller has in the server, each in one place. On a phone it is a page of its own: `full`. */
 export function Sidebar({ full = false }: { full?: boolean }) {
   const { me, can, logout } = useAuth()
   const reads = can(Permission.RoomRead)
@@ -40,71 +42,60 @@ export function Sidebar({ full = false }: { full?: boolean }) {
     if (own?.workspace_id) withAgent.set(own.workspace_id, dm)
     else direct.push(dm)
   }
-  const online = agents.data?.filter((a) => a.session?.online).length ?? 0
   const search = usePalette()
+  const server = me?.tenant.name || 'Ahoy'
 
   return (
     <aside
       className={cn(
-        'flex shrink-0 flex-col bg-sidebar [--ring:var(--bg-side)]',
-        full ? 'min-h-0 w-full flex-1' : 'w-[272px] border-r',
+        'flex shrink-0 flex-col bg-sidebar px-2 pt-2 [--ring:var(--bg-app)]',
+        full ? 'min-h-0 w-full flex-1' : 'w-[248px]',
       )}
     >
-      <div className="flex items-center gap-2.5 px-3.5 pt-3.5 pb-2.5">
-        <span className="grid size-[30px] place-items-center rounded-[9px] bg-primary text-primary-foreground">
-          <Anchor className="size-4" aria-hidden />
+      <div className="flex h-8 items-center gap-2 pl-1.5">
+        <span
+          aria-hidden
+          className="grid size-5 shrink-0 place-items-center rounded-[5px] bg-primary text-[11px] leading-none font-semibold text-primary-foreground"
+        >
+          {[...server][0]?.toUpperCase()}
         </span>
-        <b className="min-w-0 flex-1 truncate text-base font-semibold">{me?.tenant.name || 'Ahoy'}</b>
+        <b className="min-w-0 flex-1 truncate font-semibold">{server}</b>
         <ThemeButton />
       </div>
       {reads && (
-        <div className="px-2.5 pb-2">
-          <button
-            type="button"
-            className="flex h-9 w-full items-center gap-2 rounded-md bg-hover px-2.5 text-sm text-faint hover:text-muted-foreground"
-            onClick={search}
-          >
-            <Search className="size-4" aria-hidden />
-            Go to…
-            <kbd className="ml-auto rounded border bg-raised px-1.5 font-sans text-[11px] max-md:hidden" aria-label="Command K">
-              ⌘K
-            </kbd>
-          </button>
-        </div>
+        <button
+          type="button"
+          className="mt-2 mb-2.5 flex h-[30px] w-full shrink-0 items-center gap-2 rounded-md border bg-background px-2 text-[13px] text-faint hover:border-input max-md:h-10 max-md:text-[15px]"
+          onClick={search}
+        >
+          <Search className="size-3.5" aria-hidden />
+          Go to…
+          <kbd className="ml-auto font-sans text-[11px] font-medium max-md:hidden" aria-label="Command K">
+            ⌘K
+          </kbd>
+        </button>
       )}
-      <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto px-2 pt-0.5 pb-3">
+      <nav aria-label="Main" className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {reads && <Waiting />}
         {reads && (
           <NavLink to="/team" className={({ isActive }) => row(isActive)}>
-            <span className="grid w-6 place-items-center">
-              <UsersRound className="size-[18px]" aria-hidden />
+            <span className="grid w-[18px] shrink-0 place-items-center">
+              <UsersRound className="size-[15px]" aria-hidden />
             </span>
-            <span className="truncate">Team</span>
-            {online > 0 && <span className="ml-auto text-xs text-faint">{online} online</span>}
+            People
           </NavLink>
         )}
-        {can(Permission.WorkspaceRead) && (
-          <Section title="Your agents" add={can(Permission.WorkspaceWrite) ? { to: '/agents/new', label: 'New agent' } : undefined}>
-            {mine.map((a) => (
-              <Entry
-                key={a.id}
-                to={`/agents/${a.id}`}
-                lead={<Avatar user={a.owner_id} name={a.name || a.handle} kind="agent" size={24} presence={presenceOf(a)} />}
-                label={a.name || a.handle}
-                unread={withAgent.get(a.id) && pending.get(withAgent.get(a.id)!.id)}
-                doing={presenceOf(a)}
-                direct
-              />
-            ))}
-          </Section>
-        )}
         {reads && (
-          <Section title="Rooms" add={{ to: '/rooms', label: 'Find or create a room' }}>
+          <Section title="Channels" add={{ to: '/rooms', label: 'Find or create a channel' }}>
             {rooms.data?.map((r) => (
               <Entry
                 key={r.id}
                 to={pathOf(r)}
-                lead={<span aria-hidden className="w-6 text-center text-lg font-medium text-faint">#</span>}
+                lead={
+                  <span aria-hidden className="w-[18px] shrink-0 text-center text-[15px] text-faint">
+                    #
+                  </span>
+                }
                 label={r.slug}
                 unread={pending.get(r.id)}
               />
@@ -118,26 +109,30 @@ export function Sidebar({ full = false }: { full?: boolean }) {
             ))}
           </Section>
         )}
+        {can(Permission.WorkspaceRead) && (
+          <Section title="Your agents" add={can(Permission.WorkspaceWrite) ? { to: '/agents/new', label: 'New agent' } : undefined}>
+            {mine.map((a) => (
+              <Entry
+                key={a.id}
+                to={`/agents/${a.id}`}
+                lead={<Avatar user={a.owner_id} name={a.name || a.handle} kind="agent" size={18} />}
+                label={a.name || a.handle}
+                unread={withAgent.get(a.id) && pending.get(withAgent.get(a.id)!.id)}
+                doing={presenceOf(a)}
+                direct
+              />
+            ))}
+          </Section>
+        )}
       </nav>
-      <div className="flex items-center gap-2.5 border-t px-3.5 py-2.5">
-        <Avatar user={user} name={me?.user.name || me?.user.email || '?'} size={30} />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{me?.user.name || me?.user.email}</span>
-        <Link
-          to="/me"
-          aria-label="Settings"
-          title="Settings"
-          className="grid size-[34px] place-items-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground"
-        >
-          <Settings className="size-[18px]" aria-hidden />
+      <div className="-mx-2 flex items-center gap-1 border-t p-2">
+        <Avatar user={user} name={me?.user.name || me?.user.email || '?'} size={24} className="ml-1.5" />
+        <span className="ml-1 min-w-0 flex-1 truncate text-[13px] font-medium">{me?.user.name || me?.user.email}</span>
+        <Link to="/me" aria-label="Settings" title="Settings" className={tool}>
+          <Settings className="size-4" aria-hidden />
         </Link>
-        <button
-          type="button"
-          aria-label="Sign out"
-          title="Sign out"
-          className="grid size-[34px] place-items-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground"
-          onClick={() => void logout()}
-        >
-          <LogOut className="size-[18px]" aria-hidden />
+        <button type="button" aria-label="Sign out" title="Sign out" className={tool} onClick={() => void logout()}>
+          <LogOut className="size-4" aria-hidden />
         </button>
       </div>
     </aside>
@@ -152,10 +147,10 @@ function ThemeButton() {
       type="button"
       aria-label={theme === 'dark' ? 'Use the light theme' : 'Use the dark theme'}
       title="Theme"
-      className="grid size-[34px] place-items-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground"
+      className={tool}
       onClick={() => setTheme(toggleTheme())}
     >
-      <Icon className="size-[18px]" aria-hidden />
+      <Icon className="size-4" aria-hidden />
     </button>
   )
 }
@@ -165,39 +160,35 @@ function Waiting() {
   const count = useWaitingCount()
   if (!count) return null
   return (
-    <NavLink
-      to="/waiting"
-      className={({ isActive }) =>
-        row(isActive, cn('font-semibold text-attention hover:text-attention', isActive && 'bg-attention-soft'))
-      }
-    >
-      <span className="grid w-6 place-items-center">
-        <Hand className="size-[18px]" aria-hidden />
+    <NavLink to="/waiting" className={({ isActive }) => row(isActive, 'font-semibold text-foreground')}>
+      <span className="grid w-[18px] shrink-0 place-items-center">
+        <Inbox className="size-[15px]" aria-hidden />
       </span>
-      <span className="truncate">Waiting for you</span>{' '}
-      <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-attention-dot px-1.5 text-xs font-semibold text-[oklch(.25_.05_60)] tabular-nums">
-        {count > 99 ? '99+' : count}
-      </span>
+      <span className="truncate">Waiting for you</span> <Count value={count} />
     </NavLink>
   )
+}
+
+function Count({ value }: { value: number }) {
+  return <span className="ml-auto shrink-0 pl-1 text-xs font-semibold tabular-nums">{value > 99 ? '99+' : value}</span>
 }
 
 type Add = { label: string } & ({ to: string } | { onClick: () => void })
 
 function Section({ title, add, children }: { title: string; add?: Add; children: ReactNode }) {
-  const plus = 'grid size-[22px] place-items-center rounded-md hover:bg-hover hover:text-foreground'
+  const plus = 'grid size-6 place-items-center rounded-md hover:bg-hover hover:text-foreground max-md:size-10'
   return (
     <section aria-label={title}>
-      <h2 className="mx-2 mt-[18px] mb-1 flex items-center justify-between text-xs font-semibold tracking-[.04em] text-faint uppercase">
+      <h2 className="mt-4 flex h-6 items-center justify-between pr-1 pl-2 text-xs font-medium text-faint">
         {title}
         {add &&
           ('to' in add ? (
             <Link to={add.to} aria-label={add.label} title={add.label} className={plus}>
-              <Plus className="size-4" aria-hidden />
+              <Plus className="size-3.5" aria-hidden />
             </Link>
           ) : (
             <button type="button" aria-label={add.label} title={add.label} className={plus} onClick={add.onClick}>
-              <Plus className="size-4" aria-hidden />
+              <Plus className="size-3.5" aria-hidden />
             </button>
           ))}
       </h2>
@@ -217,25 +208,31 @@ interface EntryProps {
   doing?: Presence
 }
 
+const DOING: Record<Presence, string> = {
+  online: 'online',
+  working: 'working',
+  waiting: 'needs you',
+  key: 'online',
+  paused: 'paused',
+  offline: 'offline',
+}
+
 function Entry({ to, lead, label, unread, direct, doing }: EntryProps) {
   const count = direct ? unread?.messages : unread?.mentions
   return (
     <NavLink to={to} className={({ isActive }) => row(isActive, unread && 'font-semibold text-foreground')}>
       {lead}
       <span className="min-w-0 truncate">{label}</span>{' '}
-      {doing === 'waiting' && <span className="ml-auto shrink-0 text-xs font-semibold text-attention">needs you</span>}
-      {doing === 'working' && <span className="ml-auto shrink-0 text-xs font-normal text-faint">working</span>}{' '}
+      {doing && !count && (
+        <span className={cn('ml-auto shrink-0 text-xs font-normal text-faint', doing === 'waiting' && 'font-medium text-attention')}>
+          {DOING[doing]}
+        </span>
+      )}{' '}
       {unread && !count && <span className="sr-only">unread</span>}
       {!!count && (
-        <span
-          className={cn(
-            'grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground tabular-nums',
-            doing !== 'waiting' && doing !== 'working' && 'ml-auto',
-          )}
-        >
-          {count > 99 ? '99+' : count}{' '}
-          <span className="sr-only">{direct ? 'unread' : 'mentions'}</span>
-        </span>
+        <>
+          <Count value={count} /> <span className="sr-only">{direct ? 'unread' : 'mentions'}</span>
+        </>
       )}
     </NavLink>
   )
@@ -246,9 +243,9 @@ function DirectEntry({ dm, unread }: { dm: Room; unread?: Unread }) {
   const others = othersIn(dm)
   const [first] = others
   const lead = first ? (
-    <Avatar user={first.user_id} name={nameOf(first)} kind={first.kind} size={24} />
+    <Avatar user={first.user_id} name={nameOf(first)} kind={first.kind} size={18} />
   ) : (
-    <Avatar user="" name="?" size={24} />
+    <Avatar user="" name="?" size={18} />
   )
   const owner = others.length === 1 && first?.kind === 'agent' ? ownerOf(dm, first) : undefined
   const label = owner ? (

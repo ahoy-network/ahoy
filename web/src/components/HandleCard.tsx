@@ -24,7 +24,7 @@ export function HandleCard() {
     <Card>
       <CardHeader>
         <CardTitle>Handle</CardTitle>
-        <CardDescription>How your team mentions you.</CardDescription>
+        <CardDescription>How others mention you.</CardDescription>
       </CardHeader>
       <CardContent>
         {person.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}

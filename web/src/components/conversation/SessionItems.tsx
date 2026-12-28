@@ -112,17 +112,17 @@ function By({
       </time>
     )
   return (
-    <li className={cn('group flex gap-3 px-4 py-1 sm:px-6', !follows && 'mt-3')}>
+    <li className={cn('group flex gap-2.5 px-5 py-1', !follows && 'mt-2.5')}>
       {follows ? (
-        <span className="flex h-5 w-9 shrink-0 justify-end whitespace-nowrap">{time('text-[11px] text-transparent group-hover:text-faint')}</span>
+        <span className="flex h-5 w-8 shrink-0 justify-end whitespace-nowrap">{time('text-[11px] text-transparent group-hover:text-faint')}</span>
       ) : (
-        <Avatar user={who.me} name={agent ? who.agent : who.name} kind={agent ? 'agent' : 'person'} size={36} />
+        <Avatar user={who.me} name={agent ? who.agent : who.name} kind={agent ? 'agent' : 'person'} />
       )}
       <div className="min-w-0 flex-1 space-y-1">
         {!follows && (
-          <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+          <p className="flex flex-wrap items-baseline gap-x-1.5">
             <span className="truncate font-semibold">{agent ? who.agent : 'You'}</span>
-            {agent && <AgentBadge user={who.me} owner="you" mine />}
+            {agent && <AgentBadge owner="you" mine />}
             {time('text-xs text-faint')}
           </p>
         )}
@@ -141,7 +141,7 @@ function Event({ icon, at, tone, children }: { icon: ReactNode; at: string; tone
   return (
     <li
       className={cn(
-        'flex items-start gap-2 py-1.5 pr-4 pl-16 text-[13px] sm:pr-6 sm:pl-[72px] text-muted-foreground [&>svg]:mt-0.5 [&>svg]:size-3.5 [&>svg]:shrink-0',
+        'flex items-start gap-2 py-1.5 pr-5 pl-[62px] text-[13px] text-muted-foreground [&>svg]:mt-0.5 [&>svg]:size-3.5 [&>svg]:shrink-0',
         tone,
       )}
     >
@@ -245,7 +245,7 @@ function Tool({ tool: t, busy }: { tool: SessionEntry; busy: boolean }) {
 /** What the session is, before what is loaded of it. */
 export function SessionStart({ title }: { title: string }) {
   return (
-    <p className="flex items-center gap-2 px-4 pt-5 pb-2 text-[13px] text-muted-foreground sm:px-6">
+    <p className="flex items-center gap-2 px-5 pt-5 pb-2 text-[13px] text-muted-foreground">
       <Lock aria-hidden className="size-3.5 shrink-0" />
       <span className="min-w-0 break-words">
         {title ? `Session “${title}” on your machine.` : 'The session on your machine.'} Only you see it.
@@ -306,13 +306,13 @@ export function NoSession({ agent, session }: { agent: TeamAgent; session: Sessi
     )
   } else {
     return (
-      <p role="status" className="px-4 py-4 text-muted-foreground sm:px-6">
+      <p role="status" className="px-5 py-4 text-muted-foreground">
         Asking your machine for the session…
       </p>
     )
   }
   return (
-    <div className="mx-4 my-3 rounded-lg border bg-panel px-4 py-3 text-sm sm:mx-6">
+    <div className="mx-5 my-3 rounded-lg border px-4 py-3 text-[13px]">
       <p className="font-medium">{title}</p>
       <p className="text-muted-foreground">{text} What you write to it through Ahoy is below.</p>
     </div>

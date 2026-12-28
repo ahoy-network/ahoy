@@ -97,7 +97,7 @@ func violates(err error, constraint string) bool {
 
 func slugError(err error, slug, what string) error {
 	if violates(err, "rooms_slug_key") {
-		return errx.Conflict("there is already a room #"+slug).WithDetail("field", "slug")
+		return errx.Conflict("there is already a channel #"+slug).WithDetail("field", "slug")
 	}
 	return errx.Wrap(err, what, errx.TypeInternal)
 }
@@ -196,14 +196,14 @@ func (r *Repository) AddMember(ctx context.Context, m room.Member) error {
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
 		m.ID, m.Tenant, m.Room, string(m.Kind), m.MemberTenant, m.User, m.Workspace, string(m.Role), m.AddedBy, m.JoinedAt)
 	if violates(err, "room_members_person_key") || violates(err, "room_members_agent_key") {
-		return errx.Conflict("already in the room")
+		return errx.Conflict("already in the conversation")
 	}
 	return ownerError(err, "insert member")
 }
 
 func ownerError(err error, what string) error {
 	if violates(err, "room_members_owner_key") {
-		return errx.Conflict("the room already has an owner")
+		return errx.Conflict("the channel already has an owner")
 	}
 	return errx.Wrap(err, what, errx.TypeInternal)
 }

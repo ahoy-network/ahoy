@@ -63,27 +63,25 @@ describe('team page', () => {
     expect(first).toHaveTextContent('Ann @ann')
     expect(first).toHaveTextContent('You')
     expect(await within(first!).findByText('Online · claude-code')).toBeInTheDocument()
-    expect(within(first!).getByText('your agent')).toBeInTheDocument()
     expect(within(first!).getByRole('link', { name: 'Open Desk' })).toHaveAttribute('href', '/agents/w-1')
 
     expect(second).toHaveTextContent('Seen 3 hours ago')
-    expect(within(second!).getByText('Bob’s agent')).toBeInTheDocument()
     expect(within(second!).getByText('Offline · 2 hours ago · Bob decides what reaches it')).toBeInTheDocument()
     expect(within(second!).getByRole('button', { name: 'Message Laptop' })).toBeInTheDocument()
 
     expect(third).toHaveTextContent('cy @cy')
     expect(third).toHaveTextContent('Seen yesterday')
-    expect(screen.getByText(/1 agent online\./)).toBeInTheDocument()
+    expect(screen.getByText('1 agent online')).toBeInTheDocument()
   })
 
   it('finds people and agents, and shows only who is online', async () => {
     serve([ann, bob], [desk, laptop])
     renderApp('/team')
     await screen.findByText('Laptop')
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Search the team' }), 'lap')
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search people and agents' }), 'lap')
     expect(screen.getByText('Laptop')).toBeInTheDocument()
     expect(screen.queryByText('Desk')).not.toBeInTheDocument()
-    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search the team' }))
+    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search people and agents' }))
 
     await userEvent.click(screen.getByRole('button', { name: 'Online' }))
     expect(screen.getByText('Desk')).toBeInTheDocument()
@@ -138,14 +136,14 @@ describe('team page', () => {
     const { calls } = mockFetch({ 'GET /api/v1/me': json(makeMe({ permissions: ['ahoy:workspace:read'] })) })
     renderApp('/team')
     expect(await screen.findByRole('alert')).toHaveTextContent('Not allowed')
-    expect(screen.queryByRole('link', { name: 'Team' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'People' })).not.toBeInTheDocument()
     expect(calls.filter((c) => c.includes('/people') || c.includes('/team/'))).toEqual([])
   })
 
   it('sends the old address of the people here', async () => {
     serve([ann], [])
     renderApp('/people')
-    expect(await screen.findByRole('heading', { name: 'Team' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'People' })).toBeInTheDocument()
   })
 })
 

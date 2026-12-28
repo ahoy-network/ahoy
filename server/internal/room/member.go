@@ -100,7 +100,7 @@ func (c ChangeRole) Validate() error { return validateRole(c.Role) }
 
 func validateRole(r Role) error {
 	if r == RoleOwner {
-		return errx.Validation("ownership moves only by transferring the room").WithDetail("field", "role")
+		return errx.Validation("ownership moves only by transferring the channel").WithDetail("field", "role")
 	}
 	if !r.Valid() {
 		return errx.Validation("role must be admin, member or observer").WithDetail("field", "role")

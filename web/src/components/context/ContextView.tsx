@@ -28,7 +28,7 @@ export function ContextView({
     const canEdit = can(Permission.ContextWrite) && doc.data.actions.includes('edit')
     const canDecide = can(Permission.ContextWrite) && doc.data.actions.includes('decide')
     return (
-      <div className="max-w-3xl space-y-6">
+      <div className="space-y-6">
         {heading(doc.data)}
         {of.kind === 'rooms' && <Proposals of={of} sections={doc.data.sections} canDecide={canDecide} />}
         {doc.data.sections.map((s) => (

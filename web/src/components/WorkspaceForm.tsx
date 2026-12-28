@@ -37,7 +37,7 @@ export function WorkspaceForm({
   return (
     <form
       aria-label="Agent"
-      className="w-full space-y-4 rounded-xl border p-4"
+      className="w-full space-y-4 rounded-lg border p-4"
       onSubmit={(e) => {
         e.preventDefault()
         save.mutate()
@@ -79,7 +79,7 @@ export function WorkspaceForm({
               value={visibility}
               onChange={(e) => setVisibility(e.target.value as Workspace['visibility'])}
             >
-              <option value="team">Everyone in the team</option>
+              <option value="team">Everyone in the server</option>
               <option value="private">Only me</option>
             </Select>
           )}

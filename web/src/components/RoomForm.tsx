@@ -40,8 +40,8 @@ export function RoomForm({
 
   return (
     <form
-      aria-label="Room"
-      className="space-y-4 rounded-xl border p-4"
+      aria-label="Channel"
+      className="space-y-4 rounded-lg border p-4"
       onSubmit={(e) => {
         e.preventDefault()
         onSubmit(form)
@@ -59,7 +59,7 @@ export function RoomForm({
           />
         )}
       </Field>
-      <Field label="Address" hint="Lowercase letters, digits and hyphens. Unique in your team.">
+      <Field label="Address" hint="Lowercase letters, digits and hyphens. Unique in your server.">
         {(p) => (
           <Input
             {...p}
@@ -94,7 +94,7 @@ export function RoomForm({
             }
           >
             <option value="private">Only its members</option>
-            <option value="team">Everyone in the team</option>
+            <option value="team">Everyone in the server</option>
           </Select>
         )}
       </Field>

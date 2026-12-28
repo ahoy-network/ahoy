@@ -110,15 +110,15 @@ export function Timeline({
           </Button>
         </div>
       )}
-      <div className="mx-auto mb-auto w-full max-w-[868px] pb-4">
+      <div className="mx-auto mb-auto w-full max-w-[840px] pb-3">
         {children}
         {(!stretch || stretch.status === 'loading') && (
-          <p role="status" className="px-6 py-4 text-muted-foreground">
+          <p role="status" className="px-5 py-4 text-muted-foreground">
             Loading…
           </p>
         )}
         {stretch?.error && (
-          <div className="space-y-3 px-6 py-4">
+          <div className="space-y-3 px-5 py-4">
             <p role="alert">{stretch.error.message}</p>
             {!ready && (
               <Button
@@ -131,7 +131,7 @@ export function Timeline({
           </div>
         )}
         {ready && (session?.loadEarlier || stretch.more) && (
-          <div className="px-6 py-4">
+          <div className="px-5 py-4">
             <Button
               variant="outline"
               size="sm"
@@ -147,7 +147,7 @@ export function Timeline({
         )}
         {ready && (session || !stretch.more) && start}
         {ready && empty && rows.length === 0 && outbox.length === 0 && !writing && (
-          <p className="px-6 py-4 text-muted-foreground">{empty}</p>
+          <p className="px-5 py-4 text-muted-foreground">{empty}</p>
         )}
         <ol aria-label={label}>
           {rows.map((row, i) => {
@@ -157,8 +157,7 @@ export function Timeline({
             return (
               <Fragment key={row.id}>
                 {newDay && !thread && (
-                  <li className="mt-4 flex items-center gap-3 px-6 text-xs text-muted-foreground">
-                    <span className="h-px flex-1 bg-border" />
+                  <li className="mt-[18px] mb-0.5 flex items-center gap-3 px-5 text-xs font-medium text-faint">
                     {dayOf(row.at)}
                     <span className="h-px flex-1 bg-border" />
                   </li>

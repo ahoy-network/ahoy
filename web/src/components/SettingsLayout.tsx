@@ -1,8 +1,9 @@
-import { NavLink, Outlet } from 'react-router-dom'
+import { Outlet } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
+import { Page } from '@/components/Page'
+import { Tabs } from '@/components/Tabs'
 import { Permission } from '@/lib/permissions'
-import { cn } from '@/lib/utils'
 
 const TABS = [
   { to: '/me', label: 'Account' },
@@ -10,28 +11,12 @@ const TABS = [
   { to: '/admin', label: 'Admin', permission: Permission.AdminAccess },
 ]
 
-/** What the gear opens: the caller's account and inbox, and the team's administration. */
+/** What the gear opens: the caller's account and inbox, and the server's administration. */
 export function SettingsLayout() {
   const { can } = useAuth()
   return (
-    <div className="p-4 sm:p-8">
-      <nav aria-label="Settings" className="mb-8 flex max-w-3xl gap-1 border-b">
-        {TABS.filter((t) => !t.permission || can(t.permission)).map((t) => (
-          <NavLink
-            key={t.to}
-            to={t.to}
-            className={({ isActive }) =>
-              cn(
-                '-mb-px border-b-2 border-transparent px-3 pb-2.5 text-sm font-medium text-muted-foreground hover:text-foreground',
-                isActive && 'border-primary text-foreground',
-              )
-            }
-          >
-            {t.label}
-          </NavLink>
-        ))}
-      </nav>
+    <Page title="Settings" tabs={<Tabs label="Settings" tabs={TABS.filter((t) => !t.permission || can(t.permission))} />}>
       <Outlet />
-    </div>
+    </Page>
   )
 }

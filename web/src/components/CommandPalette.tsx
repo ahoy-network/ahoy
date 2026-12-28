@@ -59,21 +59,21 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
           key: `a:${a.id}`,
           name: a.name || a.handle,
           also: `${a.handle} ${owner}`,
-          lead: <Avatar user={a.owner_id} name={a.name || a.handle} kind="agent" size={28} presence={presenceOf(a)} />,
+          lead: <Avatar user={a.owner_id} name={a.name || a.handle} kind="agent" size={20} presence={presenceOf(a)} />,
           status: agentStatus(a, owner).text,
           kind: a.mine ? 'Your agent' : `${firstName(owner)}’s agent`,
           to: a.mine ? `/agents/${a.id}` : { workspace_id: a.id },
         }
       }),
-    ...(joined.data ?? []).map((r) => roomHit(r, 'Room')),
-    ...(others.data?.items ?? []).map((r) => roomHit(r, 'Room · not in it')),
+    ...(joined.data ?? []).map((r) => roomHit(r, 'Channel')),
+    ...(others.data?.items ?? []).map((r) => roomHit(r, 'Channel · not in it')),
     ...(writes ? (people.data ?? []) : [])
       .filter((p) => p.id !== user)
       .map((p): Hit => ({
         key: `p:${p.id}`,
         name: nameOf(p),
         also: p.handle,
-        lead: <Avatar user={p.id} name={nameOf(p)} size={28} />,
+        lead: <Avatar user={p.id} name={nameOf(p)} size={20} />,
         status: `Seen ${ago(p.last_seen_at)}`,
         kind: 'Person',
         to: { user_id: p.id },
@@ -100,17 +100,17 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-[oklch(.15_.02_262/.4)] px-3 pt-[14vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-[oklch(.15_.005_265/.3)] px-3 pt-[14vh]"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
         role="dialog"
         aria-modal
         aria-label="Go to"
-        className="w-full max-w-[560px] overflow-hidden rounded-xl bg-raised shadow-overlay [--ring:var(--bg-raised)]"
+        className="w-full max-w-[560px] overflow-hidden rounded-[10px] bg-raised shadow-overlay [--ring:var(--bg-raised)]"
       >
-        <label className="flex items-center gap-3 border-b px-[18px] text-faint">
-          <Search className="size-[18px] shrink-0" aria-hidden />
+        <label className="flex items-center gap-2.5 border-b px-4 text-faint">
+          <Search className="size-4 shrink-0" aria-hidden />
           <input
             autoFocus
             role="combobox"
@@ -118,8 +118,8 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             aria-controls="palette-results"
             aria-activedescendant={found[at] && `palette-${found[at].key}`}
             aria-label="Go to"
-            placeholder="Go to a person, agent or room…"
-            className="h-14 min-w-0 flex-1 bg-transparent text-[17px] text-foreground outline-none placeholder:text-faint"
+            placeholder="Go to a person, agent or channel…"
+            className="h-[46px] min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-faint"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value)
@@ -149,16 +149,16 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
               role="option"
               aria-selected={i === at}
               className={cn(
-                'flex h-12 cursor-pointer items-center gap-3 rounded-md px-2.5 text-muted-foreground',
+                'flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-[13px] text-muted-foreground max-md:h-11',
                 i === at && 'bg-hover text-foreground',
               )}
               onMouseMove={() => i !== at && setSelected(i)}
               onClick={() => go(h)}
             >
               {h.lead}
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-foreground">{h.name}</span>
-                <span className="block truncate text-xs">{h.status}</span>
+              <span className="flex min-w-0 flex-1 items-baseline gap-2">
+                <span className="max-w-[60%] shrink-0 truncate font-medium text-foreground">{h.name}</span>
+                <span className="min-w-0 truncate text-faint">{h.status}</span>
               </span>
               <span className="shrink-0 text-xs text-faint">{h.kind}</span>
             </div>
@@ -179,7 +179,7 @@ function roomHit(r: { id: string; slug: string; name: string; topic: string }, k
     name: `#${r.slug}`,
     also: r.name,
     lead: (
-      <span aria-hidden className="grid size-7 place-items-center text-lg font-medium text-faint">
+      <span aria-hidden className="grid size-5 place-items-center text-[15px] text-faint">
         #
       </span>
     ),

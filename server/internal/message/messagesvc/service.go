@@ -63,7 +63,7 @@ func (s *Service) Post(ctx context.Context, tenant identity.TenantID, who room.P
 		return message.View{}, err
 	}
 	if !access.Can(room.ActionPost) {
-		return message.View{}, errx.Forbidden("your role in this room does not allow writing")
+		return message.View{}, errx.Forbidden("your role in this conversation does not allow writing")
 	}
 	m := message.Message{
 		ID: identity.NewMessageID(), Tenant: tenant, Room: in, Thread: input.Thread, Body: message.Clean(input.Body), ClientKey: input.ClientKey,

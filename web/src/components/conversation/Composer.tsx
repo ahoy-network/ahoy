@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Bot, SendHorizontal } from 'lucide-react'
+import { ArrowUp, Bot } from 'lucide-react'
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 
@@ -92,7 +92,7 @@ export function Composer({
 
   return (
     <form
-      className="relative mx-auto w-full max-w-[868px] px-3 pt-1 pb-3 sm:px-6 sm:pb-4"
+      className="relative mx-auto w-full max-w-[840px] px-3 pt-2 pb-3 sm:px-5 sm:pb-4"
       onSubmit={(e) => {
         e.preventDefault()
         send()
@@ -103,7 +103,7 @@ export function Composer({
           id={listId}
           role="listbox"
           aria-label="People and agents to mention"
-          className="absolute inset-x-6 bottom-full z-10 mb-1 rounded-md border bg-card py-1 text-sm shadow-md"
+          className="absolute inset-x-5 bottom-full z-10 mb-1 rounded-lg bg-card p-1 text-[13px] shadow-overlay"
         >
           {options.map((m, i) => (
             <li
@@ -111,7 +111,7 @@ export function Composer({
               id={`${listId}-${i}`}
               role="option"
               aria-selected={m === active}
-              className={cn('flex cursor-pointer items-center gap-2 px-3 py-1.5', m === active && 'bg-accent')}
+              className={cn('flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5', m === active && 'bg-accent')}
               // Before the text box loses the focus.
               onMouseDown={(e) => {
                 e.preventDefault()
@@ -126,7 +126,7 @@ export function Composer({
         </ul>
       )}
       {hint}
-      <div className="flex items-end gap-2 rounded-xl border bg-raised p-2 pl-3 shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30">
+      <div className="flex items-end gap-2 rounded-lg border border-input bg-raised p-1.5 pl-3 focus-within:border-faint">
         <textarea
           ref={input}
           rows={1}
@@ -135,14 +135,14 @@ export function Composer({
           aria-autocomplete="list"
           aria-controls={active && listId}
           aria-activedescendant={active && `${listId}-${options.indexOf(active)}`}
-          className="field-sizing-content max-h-60 min-h-9 min-w-0 flex-1 resize-none bg-transparent py-1.5 text-sm outline-none placeholder:text-faint focus-visible:outline-none"
+          className="field-sizing-content max-h-60 min-h-7 min-w-0 flex-1 resize-none bg-transparent py-1 text-sm outline-none max-md:min-h-10 max-md:py-2.5 placeholder:text-faint focus-visible:outline-none"
           value={text}
           onChange={(e) => write(e.target.value, e.target.selectionStart)}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={onKeyDown}
         />
         <Button type="submit" size="icon" aria-label="Send" disabled={length === 0 || length > MAX}>
-          <SendHorizontal aria-hidden />
+          <ArrowUp aria-hidden />
         </Button>
       </div>
       {length > MAX && (

@@ -60,8 +60,7 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
   return (
     <div className="flex h-full">
       <section aria-label="Conversation" className={cn('flex min-w-0 flex-1 flex-col', thread && 'hidden lg:flex')}>
-        <ConversationHeader room={room} subject={subject}>
-          {tabs}
+        <ConversationHeader room={room} subject={subject} tabs={tabs}>
           <Button asChild variant="ghost" size="icon" className={cn(details && 'bg-selected')}>
             <Link to={details ? '?' : '?details'} aria-label="Details" aria-expanded={details}>
               <PanelRight aria-hidden />
@@ -106,16 +105,31 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
   )
 }
 
-function ConversationHeader({ room, subject, children }: { room: Room; subject: Subject; children?: ReactNode }) {
-  if (room.kind === 'room') return <RoomHeader room={room}>{children}</RoomHeader>
+function ConversationHeader({
+  room,
+  subject,
+  tabs,
+  children,
+}: {
+  room: Room
+  subject: Subject
+  tabs?: ReactNode
+  children?: ReactNode
+}) {
+  if (room.kind === 'room') {
+    return (
+      <RoomHeader room={room} tabs={tabs}>
+        {children}
+      </RoomHeader>
+    )
+  }
   return (
     <Header
-      lead={<Lead subject={subject} size={32} />}
+      lead={<Lead subject={subject} size={24} />}
       title={titleOf(room)}
-      badge={
-        subject.kind === 'agent' && <AgentBadge user={subject.member.user_id} owner={subject.owner} mine={subject.mine} />
-      }
+      badge={subject.kind === 'agent' && <AgentBadge owner={subject.owner} mine={subject.mine} />}
       status={statusOf(room, subject)}
+      tabs={tabs}
     >
       {children}
     </Header>
@@ -186,25 +200,25 @@ function Intro({ room, subject }: { room: Room; subject: Subject }) {
     }
   }
   return (
-    <div className="mx-6 mb-3 border-b pt-8 pb-5">
-      {room.kind === 'room' ? <Avatar user="" name="" kind="room" size={56} /> : <Lead subject={subject} size={56} />}
-      <h2 className="mt-3.5 mb-1.5 flex flex-wrap items-center gap-2.5 text-2xl font-semibold">
-        {title}
-        {subject.kind === 'agent' && (
-          <AgentBadge user={subject.member.user_id} owner={subject.owner} mine={subject.mine} />
+    <div className="flex items-start gap-3 px-5 pt-7 pb-1">
+      {room.kind === 'dm' && <Lead subject={subject} size={48} />}
+      <div className="min-w-0">
+        <h2 className="flex flex-wrap items-baseline gap-x-2 text-base leading-[22px] font-semibold">
+          {title}
+          {subject.kind === 'agent' && <AgentBadge owner={subject.owner} mine={subject.mine} />}
+        </h2>
+        <p className="max-w-[560px] text-[13px] text-muted-foreground">{about}</p>
+        {readers.length > 0 && (
+          <ul aria-label="Who is here" className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5">
+            {readers.map((m) => (
+              <li key={m.id} className="inline-flex items-center gap-1.5 text-[13px]">
+                <Avatar user={m.user_id} name={nameOf(m)} kind={m.kind} size={18} />
+                {nameOf(m)}
+              </li>
+            ))}
+          </ul>
         )}
-      </h2>
-      <p className="max-w-[560px] text-muted-foreground">{about}</p>
-      {readers.length > 0 && (
-        <ul aria-label="Who is here" className="mt-3.5 flex flex-wrap gap-2">
-          {readers.map((m) => (
-            <li key={m.id} className="inline-flex h-7 items-center gap-1.5 rounded-full bg-hover pr-2.5 pl-1 text-[13px]">
-              <Avatar user={m.user_id} name={nameOf(m)} kind={m.kind} size={22} />
-              {nameOf(m)}
-            </li>
-          ))}
-        </ul>
-      )}
+      </div>
     </div>
   )
 }
@@ -221,7 +235,7 @@ function ComposerHint({ subject }: { subject: Subject }) {
   if (!hint) return null
   return (
     <p className="mx-1 mb-2 flex items-center gap-2 text-[13px] text-muted-foreground">
-      <i aria-hidden className={cn('size-2 shrink-0 rounded-full', HINT_DOT[hint.tone])} />
+      <i aria-hidden className={cn('size-[7px] shrink-0 rounded-full', HINT_DOT[hint.tone])} />
       {hint.text}
     </p>
   )
@@ -249,8 +263,8 @@ function Thread({
 
   return (
     <section aria-label="Thread" className="flex w-full min-w-0 flex-col border-l lg:w-96 lg:shrink-0">
-      <header className="flex items-center justify-between border-b px-6 py-3">
-        <h2 className="text-lg font-semibold">Thread</h2>
+      <header className="flex h-12 shrink-0 items-center justify-between border-b pr-2 pl-5">
+        <h2 className="font-semibold">Thread</h2>
         <Button asChild variant="ghost" size="icon">
           <Link to="?" aria-label="Close thread">
             <X aria-hidden />

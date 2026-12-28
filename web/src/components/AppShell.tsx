@@ -6,6 +6,7 @@ import { CommandPalette } from '@/components/CommandPalette'
 import { Sidebar } from '@/components/Sidebar'
 import { useNarrow } from '@/lib/media'
 import { isPaletteKey, PaletteContext } from '@/lib/palette'
+import { cn } from '@/lib/utils'
 import { useLive } from '@/live/context'
 
 // What a phone reaches from its bottom bar; anything else fills the screen and goes back.
@@ -31,9 +32,14 @@ export function AppShell() {
 
   return (
     <PaletteContext.Provider value={search}>
-      <div className="flex h-dvh">
+      <div className="flex h-dvh bg-sidebar">
         {!narrow && <Sidebar />}
-        <main className="flex min-w-0 flex-1 flex-col [--ring:var(--bg-main)]">
+        <main
+          className={cn(
+            'flex min-w-0 flex-1 flex-col bg-background [--ring:var(--bg-main)]',
+            !narrow && 'my-2 mr-2 overflow-hidden rounded-lg border',
+          )}
+        >
           {lost && (
             <p role="status" className="border-b bg-attention-soft px-4 py-2 text-sm text-attention">
               Connection lost. Reconnecting…

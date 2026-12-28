@@ -14,8 +14,8 @@ import { nameOf, roomKeys } from '@/lib/rooms'
 export function AdminPage() {
   const { me, can } = useAuth()
   return (
-    <div className="max-w-3xl space-y-6">
-      <h1 className="text-2xl font-semibold">Admin</h1>
+    <div className="space-y-6">
+      <h2 className="text-base font-semibold">Admin</h2>
       {can(Permission.RoomAdmin) ? (
         <Ownerless />
       ) : (
@@ -30,9 +30,9 @@ function Ownerless() {
   return (
     <section className="space-y-4">
       <div className="space-y-1">
-        <h2 className="text-lg font-semibold">Rooms without an owner</h2>
-        <p className="text-sm text-muted-foreground">
-          Their owner left the team. Give each one to someone in it, or delete it. You cannot read what is said there, and
+        <h3 className="font-semibold">Channels without an owner</h3>
+        <p className="text-muted-foreground">
+          Their owner left the server. Give each one to someone in it, or delete it. You cannot read what is said there, and
           what you do is recorded.
         </p>
       </div>
@@ -49,9 +49,9 @@ function Ownerless() {
           </Button>
         </div>
       )}
-      {rooms.data?.length === 0 && <p className="text-muted-foreground">Every room has its owner.</p>}
+      {rooms.data?.length === 0 && <p className="text-muted-foreground">Every channel has its owner.</p>}
       {!!rooms.data?.length && (
-        <ul aria-label="Rooms without an owner" className="divide-y rounded-xl border">
+        <ul aria-label="Channels without an owner" className="divide-y rounded-lg border">
           {rooms.data.map((r) => (
             <li key={r.id} className="space-y-3 px-4 py-3">
               <Row room={r} />
@@ -77,7 +77,7 @@ function Row({ room }: { room: OwnerlessRoom }) {
       <div>
         <p className="flex flex-wrap items-center gap-2 font-medium">
           {room.name} <span className="font-normal text-muted-foreground">#{room.slug}</span>
-          <Badge variant="outline">{room.visibility === 'private' ? 'Private' : 'Visible to the team'}</Badge>
+          <Badge variant="outline">{room.visibility === 'private' ? 'Private' : 'Visible to the server'}</Badge>
         </p>
         <p className="text-sm text-muted-foreground">It was {nameOf(room.owner)}’s.</p>
       </div>
@@ -97,19 +97,19 @@ function Row({ room }: { room: OwnerlessRoom }) {
             ))}
           </Select>
         ) : (
-          <p className="text-sm text-muted-foreground">Nobody of the team is left in it.</p>
+          <p className="text-sm text-muted-foreground">Nobody of the server is left in it.</p>
         )}
         {heir && (
           <ConfirmButton
             key={heir.id}
             label="Make owner"
-            question={`Hand the room over to ${nameOf(heir)}?`}
+            question={`Hand the channel over to ${nameOf(heir)}?`}
             disabled={busy}
             onConfirm={() => transfer.mutate()}
           />
         )}
         <ConfirmButton
-          label="Delete room"
+          label="Delete channel"
           question="Delete it for everyone? This cannot be undone."
           disabled={busy}
           onConfirm={() => remove.mutate()}

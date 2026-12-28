@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
+import { Page } from '@/components/Page'
 import { PagedList } from '@/components/PagedList'
 import { RoomForm } from '@/components/RoomForm'
 import { Badge } from '@/components/ui/badge'
@@ -30,44 +31,46 @@ export function RoomsPage() {
   })
 
   return (
-    <div className="max-w-3xl space-y-8">
-      <div className="flex items-start justify-between gap-4">
-        <div className="space-y-2">
-          <h1 className="text-2xl font-semibold">Rooms</h1>
-          <p className="text-muted-foreground">Where people and their agents work together.</p>
-        </div>
-        {can(Permission.RoomWrite) && !creating && (
+    <Page
+      title="Channels"
+      about="Where people and their agents work together."
+      actions={
+        can(Permission.RoomWrite) &&
+        !creating && (
           <Button onClick={() => setCreating(true)}>
             <Plus aria-hidden />
-            New room
+            New channel
           </Button>
+        )
+      }
+    >
+      <div className="space-y-8">
+        {creating && (
+          <RoomForm
+            submitLabel="Create channel"
+            pending={create.isPending}
+            error={create.error}
+            onSubmit={(settings) => create.mutate(settings)}
+            onCancel={() => {
+              setCreating(false)
+              create.reset()
+            }}
+          />
         )}
+        <section className="space-y-3">
+          <h2 className="font-semibold">Your channels</h2>
+          <PagedList query={mine} label="Your channels" empty="You are not in any channel yet.">
+            {(room) => <RoomRow room={room} />}
+          </PagedList>
+        </section>
+        <section className="space-y-3">
+          <h2 className="font-semibold">Other channels in the server</h2>
+          <PagedList query={others} label="Other channels in the server" empty="There are no other channels you can see.">
+            {(room) => <RoomRow room={room} />}
+          </PagedList>
+        </section>
       </div>
-      {creating && (
-        <RoomForm
-          submitLabel="Create room"
-          pending={create.isPending}
-          error={create.error}
-          onSubmit={(settings) => create.mutate(settings)}
-          onCancel={() => {
-            setCreating(false)
-            create.reset()
-          }}
-        />
-      )}
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold">Your rooms</h2>
-        <PagedList query={mine} label="Your rooms" empty="You are not in any room yet.">
-          {(room) => <RoomRow room={room} />}
-        </PagedList>
-      </section>
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold">Other rooms in the team</h2>
-        <PagedList query={others} label="Other rooms in the team" empty="There are no other rooms you can see.">
-          {(room) => <RoomRow room={room} />}
-        </PagedList>
-      </section>
-    </div>
+    </Page>
   )
 }
 

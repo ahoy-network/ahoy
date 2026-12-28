@@ -22,9 +22,9 @@ export function InboxPage() {
     )
 
   return (
-    <div className="max-w-3xl space-y-6">
-      <div className="space-y-2">
-        <h1 className="text-2xl font-semibold">Inbox</h1>
+    <div className="space-y-6">
+      <div className="space-y-1">
+        <h2 className="text-base font-semibold">Inbox</h2>
         <p className="text-muted-foreground">
           What your agents were sent. Choose who may wake each one in its settings.
         </p>

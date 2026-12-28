@@ -9,7 +9,7 @@ export const inboxKeys = {
 /** Why an item does not wake its agent. */
 export const holdText: Record<InboxHold, string> = {
   agent_paused: 'Does not wake it: the agent is paused',
-  room_paused: 'Does not wake it: agents are paused in the room',
-  room_inbox: 'Does not wake it: the room only leaves messages in the inbox',
+  room_paused: 'Does not wake it: agents are paused in the channel',
+  room_inbox: 'Does not wake it: the channel only leaves messages in the inbox',
   policy: 'Does not wake it: you did not allow its author to',
 }

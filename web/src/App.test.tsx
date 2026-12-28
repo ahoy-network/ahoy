@@ -17,7 +17,7 @@ describe('route guard', () => {
   it('lets a signed-in user through to the shell', async () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()) })
     renderApp('/rooms')
-    expect(await screen.findByRole('heading', { name: 'Rooms' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Channels' })).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument()
   })
 
@@ -71,8 +71,8 @@ describe('app shell sidebar', () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()) })
     renderApp('/team')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
-    expect(within(nav).getByRole('link', { name: 'Team' })).toHaveAttribute('href', '/team')
-    for (const label of ['Your agents', 'Rooms', 'Direct messages']) {
+    expect(within(nav).getByRole('link', { name: 'People' })).toHaveAttribute('href', '/team')
+    for (const label of ['Your agents', 'Channels', 'Direct messages']) {
       expect(within(nav).getByRole('region', { name: label })).toBeInTheDocument()
     }
     await userEvent.click(screen.getByRole('link', { name: 'Settings' }))
@@ -95,14 +95,14 @@ describe('app shell sidebar', () => {
     renderApp('/me')
     await userEvent.click(await screen.findByRole('link', { name: 'Inbox' }))
     expect(await screen.findByRole('heading', { name: 'Inbox' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('link', { name: 'Find or create a room' }))
-    expect(await screen.findByRole('heading', { name: 'Rooms' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('link', { name: 'Find or create a channel' }))
+    expect(await screen.findByRole('heading', { name: 'Channels' })).toBeInTheDocument()
   })
 
   it('opens on the team, or on the account without it, and shows 404 inside the shell', async () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()) })
     const { unmount } = renderApp('/')
-    expect(await screen.findByRole('heading', { name: 'Team' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'People' })).toBeInTheDocument()
     unmount()
     mockFetch({ 'GET /api/v1/me': json(makeMe({ permissions: ['ahoy:workspace:read'] })) })
     const again = renderApp('/')
@@ -139,7 +139,7 @@ describe('permission-gated Admin page', () => {
 })
 
 describe('me page', () => {
-  it('shows user, tenant and permissions', async () => {
+  it('shows user, server and permissions', async () => {
     mockFetch({ 'GET /api/v1/me': json(admin) })
     renderApp('/me')
     expect(await screen.findByRole('heading', { name: 'Me' })).toBeInTheDocument()

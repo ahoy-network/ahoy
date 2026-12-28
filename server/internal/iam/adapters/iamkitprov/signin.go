@@ -41,13 +41,13 @@ func brand(ctx context.Context, env iamclient.Environment, b iam.Brand) error {
 	if err != nil {
 		return step(err, "read login settings")
 	}
-	radius := 16
+	radius := 8
 	want := have
 	want.DisplayName, want.LogoURL, want.AccentColor = b.Name, b.LogoURL, b.Light.Primary
 	want.Theme.Mode, want.Theme.Spacing, want.Theme.Radius = "adaptive", "roomy", &radius
 	want.Theme.Light, want.Theme.Dark = palette(b.Light), palette(b.Dark)
 	want.Theme.LogoDarkURL, want.Theme.FaviconURL = "", b.LogoURL
-	want.Theme.BackgroundImageURL, want.Theme.BackgroundOverlay = b.BackgroundURL, 0
+	want.Theme.BackgroundImageURL, want.Theme.BackgroundOverlay = "", 0
 	want.Theme.Font = iamclient.LoginFont{Family: "inter"}
 	if reflect.DeepEqual(have, want) {
 		return nil

@@ -15,7 +15,7 @@ export function Proposals({ of, sections, canDecide }: { of: ContextOf; sections
   return (
     <section aria-label="Waiting for approval" className="space-y-3">
       <div>
-        <h2 className="text-lg font-semibold">Waiting for approval</h2>
+        <h2 className="font-semibold">Waiting for approval</h2>
         <p className="text-sm text-muted-foreground">
           What agents want to write here. The context stays as it is until a person approves it.
         </p>

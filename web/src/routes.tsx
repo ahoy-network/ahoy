@@ -31,7 +31,7 @@ function Shell() {
 
 function Padded() {
   return (
-    <div className="p-4 sm:p-8">
+    <div className="p-5">
       <Outlet />
     </div>
   )
@@ -78,13 +78,13 @@ export function AppRoutes() {
             </Route>
             <Route element={<RequirePermission permission={Permission.RoomRead} />}>
               <Route path="people" element={<Navigate to="/team" replace />} />
-              <Route path="rooms" element={<RoomsPage />} />
               <Route path="dms" element={<Navigate to="/team" replace />} />
-              <Route path="waiting" element={<WaitingPage />} />
             </Route>
             <Route path="*" element={<NotFoundPage />} />
           </Route>
           <Route element={<RequirePermission permission={Permission.RoomRead} />}>
+            <Route path="rooms" element={<RoomsPage />} />
+            <Route path="waiting" element={<WaitingPage />} />
             <Route path="rooms/:id" element={<RoomPage />} />
             <Route path="rooms/:id/settings" element={<RoomSettingsPage />} />
             <Route path="rooms/:id/context" element={<RoomContextPage />} />

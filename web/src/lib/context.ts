@@ -14,12 +14,12 @@ export const contextKeys = {
 }
 
 export const SECTIONS: Record<ContextSection, { title: string; hint: string }> = {
-  goal: { title: 'Goal', hint: 'What this room is for.' },
+  goal: { title: 'Goal', hint: 'What this channel is for.' },
   decisions: { title: 'Decisions', hint: 'What is settled, and why.' },
   status: { title: 'Status', hint: 'How it is going.' },
   questions: { title: 'Open questions', hint: 'What nobody has answered.' },
   links: { title: 'Links', hint: 'Where everything else is.' },
-  public: { title: 'Public', hint: 'What the agent does and what to ask it. Whoever shares a room with it can read this.' },
+  public: { title: 'Public', hint: 'What the agent does and what to ask it. Whoever shares a channel with it can read this.' },
   private: { title: 'Private', hint: 'What the agent has to know. Only the agent and its owner can read this.' },
 }
 

@@ -133,7 +133,7 @@ type document func(tenant identity.TenantID, id string) (contextdoc.Doc, error)
 func ofRoom(tenant identity.TenantID, raw string) (contextdoc.Doc, error) {
 	id, err := identity.ParseRoomID(raw)
 	if err != nil {
-		return contextdoc.Doc{}, errx.NotFound("room not found")
+		return contextdoc.Doc{}, errx.NotFound("channel not found")
 	}
 	return contextdoc.OfRoom(tenant, id), nil
 }
