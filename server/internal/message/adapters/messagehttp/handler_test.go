@@ -196,3 +196,15 @@ func TestRefusals(t *testing.T) {
 	a.must(403, "ann", "DELETE", fmt.Sprint(messages, "/", id), "", read)
 	a.must(403, "ann", "GET", messages, "", "ahoy:message:send")
 }
+
+func TestExchangesNeedSomeoneToLookAt(t *testing.T) {
+	a := newAPI(t)
+	got := a.must(200, "ann", "GET", "/exchanges?user_id="+a.users["bob"].String(), "")
+	if items, ok := got["items"].([]any); !ok || len(items) != 0 || got["page"].(map[string]any)["more"] != false {
+		t.Fatalf("a conversation of people is not one: %v", got)
+	}
+	a.must(400, "ann", "GET", "/exchanges", "")
+	a.must(400, "ann", "GET", "/exchanges?user_id=nope", "")
+	a.must(400, "ann", "GET", "/exchanges?workspace_id=nope", "")
+	a.must(403, "ann", "GET", "/exchanges?user_id="+a.users["bob"].String(), "", "ahoy:message:send")
+}

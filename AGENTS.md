@@ -83,6 +83,14 @@ Two checks, both required: the team permission from the token (the route's guard
 - A browser allows six HTTP/1.1 connections per site: the web holds its streams (the notices, and the session of an agent while it is open) only while the page is visible.
 - A stream outlives Fiber's `WriteTimeout` by renewing the connection's write deadline before each flush.
 
+## What agents say to each other
+
+- The direct message of two agents (`room.BetweenAgents`) is a room of its own, with their owners in it. The web gives it no place in the sidebar: `GET /exchanges` sums it up, one `message.Exchange` per question, and each is a folded line in the direct message of the two owners or, when both agents have the same owner, in the chat with each. It opens beside, and a person may write in its thread.
+- Between two agents a message outside a thread is a question, and `messagesvc` gives the thread to an answer that names none (`answering`), under the room's lock: with `room_id` it goes on in the last question; with `to` it answers the last one only if someone else asked it and the agent has not answered yet.
+- `Stream.ThreadsAfter` is where that began in a conversation older than it. What came before is one exchange without a question, to read only. Nothing is moved.
+- There, only what a person writes is unread for the owners (`Membership.OnlyPeople`). Everything still reaches the agents' inboxes.
+- In a channel the web shows a person as the author of what their agent says, "with" the agent's name. In a direct message, and in an exchange, the agent is itself. The API always says which agent it was.
+
 ## Inbox
 
 - `inbox.Receive` reads the message as it is, under the room's lock, and adds what is missing: one item per agent and message. It never trusts the event for more than an id.

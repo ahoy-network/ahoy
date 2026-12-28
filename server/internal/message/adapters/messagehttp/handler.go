@@ -30,6 +30,7 @@ func New(commands message.Commands, queries message.Queries) *Handler {
 // Register mounts the routes on an authenticated router (e.g. /api/v1).
 func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Get("/unread", guard(permission.RoomRead), h.unread)
+	r.Get("/exchanges", guard(permission.RoomRead), h.exchanges)
 	r.Put("/rooms/:id/read", guard(permission.RoomRead), h.markRead)
 	r.Get("/rooms/:id/messages", guard(permission.RoomRead), h.list)
 	r.Post("/rooms/:id/messages", guard(permission.MessageSend), h.post)
@@ -311,6 +312,80 @@ func (h *Handler) markRead(c fiber.Ctx) error {
 		return err
 	}
 	return c.SendStatus(fiber.StatusNoContent)
+}
+
+// Party is the wire representation of who takes part in an exchange.
+type Party struct {
+	UserID      string `json:"user_id"` // the person, or the agent's owner
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	Handle      string `json:"handle"`
+	Name        string `json:"name"`
+	Deleted     bool   `json:"deleted,omitempty"`
+}
+
+// Exchange is the wire representation of what two agents said to each other
+// about one question. Without message_id it is what they said before each
+// question had its thread.
+type Exchange struct {
+	RoomID    string    `json:"room_id"`
+	MessageID string    `json:"message_id,omitempty"`
+	From      Party     `json:"from"`
+	To        []Party   `json:"to"` // empty when the agent was deleted
+	Messages  int       `json:"messages"`
+	Answered  bool      `json:"answered"`
+	Unread    bool      `json:"unread"`
+	At        time.Time `json:"at"`
+	LastAt    time.Time `json:"last_at"`
+}
+
+func partyOf(p message.Party) Party {
+	out := Party{UserID: p.User.String(), Handle: p.Handle, Name: p.Name, Deleted: p.Deleted}
+	if !p.Workspace.IsZero() {
+		out.WorkspaceID = p.Workspace.String()
+	}
+	return out
+}
+
+// exchanges takes either user_id, someone else, or workspace_id, an agent of
+// the caller.
+func (h *Handler) exchanges(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	page, err := httpx.ParsePagination(c)
+	if err != nil {
+		return err
+	}
+	var with message.ExchangesWith
+	if raw := c.Query("user_id"); raw != "" {
+		if with.User, err = identity.ParseUserID(raw); err != nil {
+			return err
+		}
+	}
+	if raw := c.Query("workspace_id"); raw != "" {
+		if with.Workspace, err = identity.ParseWorkspaceID(raw); err != nil {
+			return err
+		}
+	}
+	found, err := h.queries.Exchanges(c.Context(), p.Tenant, p.User, with, page)
+	if err != nil {
+		return err
+	}
+	items := make([]Exchange, len(found.Items))
+	for i, x := range found.Items {
+		items[i] = Exchange{
+			RoomID: x.Room.String(), From: partyOf(x.Asker), To: []Party{}, Messages: x.Messages, Answered: x.Answered, Unread: x.Unread,
+			At: x.At, LastAt: x.LastAt,
+		}
+		if !x.Root.IsZero() {
+			items[i].MessageID = x.Root.String()
+		}
+		for _, to := range x.To {
+			items[i].To = append(items[i].To, partyOf(to))
+		}
+	}
+	return c.JSON(fiber.Map{"items": items, "page": fiber.Map{"more": found.More}})
 }
 
 func (h *Handler) unread(c fiber.Ctx) error {

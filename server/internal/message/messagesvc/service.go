@@ -87,6 +87,11 @@ func (s *Service) Post(ctx context.Context, tenant identity.TenantID, who room.P
 				return err
 			}
 		}
+		if m.Thread.IsZero() && access.Room.BetweenAgents() && !who.Workspace.IsZero() {
+			if m.Thread, err = s.answering(ctx, stream, who, !input.ToSomeone); err != nil {
+				return err
+			}
+		}
 		stream.Seq++
 		stream.Rev++
 		m.Seq, m.Rev, m.CreatedAt = stream.Seq, stream.Rev, s.now()
@@ -286,9 +291,20 @@ func (s *Service) Unread(ctx context.Context, tenant identity.TenantID, user ide
 	if err != nil {
 		return nil, err
 	}
-	in := make([]message.Membership, len(joined))
+	ids, in := make([]identity.RoomID, len(joined)), make([]message.Membership, len(joined))
 	for i, m := range joined {
-		in[i] = message.Membership{Room: m.Room, Since: m.JoinedAt}
+		ids[i] = m.Room
+	}
+	rooms, err := s.rooms.GetMany(ctx, tenant, ids)
+	if err != nil {
+		return nil, err
+	}
+	between := map[identity.RoomID]bool{}
+	for _, r := range rooms {
+		between[r.ID] = r.BetweenAgents()
+	}
+	for i, m := range joined {
+		in[i] = message.Membership{Room: m.Room, Since: m.JoinedAt, OnlyPeople: between[m.Room]}
 	}
 	return s.repo.Unread(ctx, tenant, user, in)
 }

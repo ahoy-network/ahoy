@@ -35,7 +35,7 @@ export interface Speakers {
   busy: boolean
 }
 
-type EntryRow = Exclude<SessionRow, { kind: 'message' }>
+type EntryRow = Extract<SessionRow, { kind: 'entry' | 'tools' }>
 
 /** Something that happened in the agent's own program. */
 export function SessionItem({ row, follows, who }: { row: EntryRow; follows: boolean; who: Speakers }) {

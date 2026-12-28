@@ -3,11 +3,11 @@ import { ArrowDown } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { useAuth } from '@/auth/context'
+import { ExchangeLine } from '@/components/conversation/ExchangeLine'
 import { MessageItem, OutgoingItem } from '@/components/conversation/MessageItem'
 import { SessionItem, Writing, type Speakers } from '@/components/conversation/SessionItems'
 import { Button } from '@/components/ui/button'
-import { fetchEveryMember, type Message } from '@/lib/api'
-import { firstName } from '@/lib/agents'
+import { fetchEveryMember, type Exchange, type Message } from '@/lib/api'
 import type { Conversation, ConversationState } from '@/lib/conversation'
 import { nameOf, roomKeys } from '@/lib/rooms'
 import { byOf, rowsOf, type SessionView } from '@/lib/session'
@@ -37,6 +37,11 @@ export function Timeline({
   empty,
   onEnd,
   toAgent,
+  apart,
+  until,
+  place,
+  exchanges,
+  opened,
   children,
   start,
   session,
@@ -53,6 +58,16 @@ export function Timeline({
   onEnd?: (end: boolean) => void
   /** Everything the caller says here reaches an agent, so their last message says what became of it. */
   toAgent?: boolean
+  /** Agents speak as themselves; see MessageItem. */
+  apart?: boolean
+  /** Leaves out what was said after it. */
+  until?: string
+  /** The page of the conversation, when it is shown in another. */
+  place?: string
+  /** What agents said to each other, to show folded among the messages. */
+  exchanges?: Exchange[]
+  /** The exchange that is open. */
+  opened?: string
   /** Goes before the messages. */
   children?: ReactNode
   /** Goes before the messages once the first one is loaded. */
@@ -73,17 +88,26 @@ export function Timeline({
   }, [sent])
 
   const ready = stretch?.status === 'ready'
-  const messages = ready ? state.messages.filter((m) => m.thread_id === thread && m.seq >= stretch.from) : []
+  const messages = ready
+    ? state.messages.filter(
+        (m) =>
+          m.thread_id === thread && m.seq >= stretch.from && (!until || Date.parse(m.created_at) <= Date.parse(until)),
+      )
+    : []
   const members = useQuery({
     queryKey: roomKeys.everyMember(conversation.room),
     queryFn: () => fetchEveryMember(conversation.room),
   })
   const ownerOf = (m: Message) => {
     const owner = members.data?.find((p) => p.kind === 'person' && p.user_id === m.author.user_id)
-    return owner && firstName(nameOf(owner))
+    return owner && nameOf(owner)
   }
   // Messages from before what is loaded of the session wait while there is more to load.
-  const rows = rowsOf(messages, session && { entries: session.entries, more: !!session.loadEarlier })
+  const rows = rowsOf(
+    messages,
+    session && { entries: session.entries, more: !!session.loadEarlier },
+    ready ? exchanges : [],
+  )
   const writing = session?.doing.text
   const last = rows.at(-1)
   const lastMine = [...messages]
@@ -169,13 +193,16 @@ export function Timeline({
                     me={me}
                     follows={!newDay && previous.kind === 'message' && follows(m, previous.message)}
                     inThread={!!thread}
+                    place={place}
                     canPost={canPost}
                     owner={m.author.kind === 'agent' ? ownerOf(m) : undefined}
+                    apart={apart}
                     receipts={m.id === tracked}
                     viaAhoy={!!session}
                   />
                 )}
-                {row.kind !== 'message' && who && (
+                {row.kind === 'exchange' && <ExchangeLine exchange={row.exchange} open={opened === row.id} />}
+                {(row.kind === 'entry' || row.kind === 'tools') && who && (
                   <SessionItem row={row} follows={!newDay && byOf(previous) === byOf(row)} who={who} />
                 )}
               </Fragment>

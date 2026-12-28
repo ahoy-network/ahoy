@@ -153,6 +153,8 @@ export interface Room extends RoomSettings {
   id: string
   /** A direct message has no slug, name or topic: it is called after who is in it. */
   kind: 'room' | 'dm'
+  /** Of a direct message: who it is between, whoever else reads it. */
+  between?: 'people' | 'mixed' | 'agents'
   /** Of a direct message: everyone else in it. */
   with?: RoomMember[]
   /** The caller's role; empty when they are not a member. */
@@ -520,6 +522,38 @@ export function fetchRooms(joined: boolean, offset = 0): Promise<Paginated<Room>
 
 export const fetchJoinedRooms = () => all<Room>('/api/v1/rooms?joined=true')
 export const fetchDMs = () => all<Room>('/api/v1/dms')
+
+export interface ExchangeParty {
+  /** The person, or the agent's owner. */
+  user_id: string
+  workspace_id?: string
+  handle: string
+  name: string
+  deleted?: boolean
+}
+
+/** What two agents said to each other about one question. */
+export interface Exchange {
+  room_id: string
+  /** The question. Absent in what they said before each one had its thread. */
+  message_id?: string
+  from: ExchangeParty
+  to: ExchangeParty[]
+  messages: number
+  answered: boolean
+  /** A person wrote in it and the caller has not read it. */
+  unread: boolean
+  /** Its place in a timeline. */
+  at: string
+  last_at: string
+}
+
+/** Between the caller's agents and those of someone, or between one agent of the caller and their others. */
+export type ExchangesWith = { user_id: string } | { workspace_id: string }
+
+export function fetchExchanges(of: ExchangesWith, offset = 0): Promise<{ items: Exchange[]; page: { more: boolean } }> {
+  return request('GET', `/api/v1/exchanges?${new URLSearchParams({ ...of, offset: String(offset) })}`)
+}
 
 /** The direct message with a person or an agent, created the first time. */
 export function openDM(who: { user_id: string } | { workspace_id: string }): Promise<Room> {

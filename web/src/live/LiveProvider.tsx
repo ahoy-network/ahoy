@@ -9,6 +9,7 @@ import { agentSessionsKey } from '@/lib/agentSessions'
 import { coalesce } from '@/lib/coalesce'
 import { contextKeys, type ContextDraft } from '@/lib/context'
 import { Conversation } from '@/lib/conversation'
+import { exchangesKey } from '@/lib/exchanges'
 import { inboxKeys } from '@/lib/inbox'
 import { Permission } from '@/lib/permissions'
 import { picturesKey } from '@/lib/pictures'
@@ -25,6 +26,7 @@ class Hub {
   private readonly refreshAgents: () => void
   private readonly refreshActivity: () => void
   private readonly refreshPeople: () => void
+  private readonly refreshExchanges: () => void
 
   constructor(client: QueryClient) {
     this.client = client
@@ -39,6 +41,7 @@ class Hub {
       ]),
     )
     this.refreshActivity = coalesce(() => client.invalidateQueries({ queryKey: teamAgentsKey }))
+    this.refreshExchanges = coalesce(() => client.invalidateQueries({ queryKey: exchangesKey }))
     this.refreshPeople = coalesce(() =>
       Promise.all([client.invalidateQueries({ queryKey: ['people'] }), client.invalidateQueries({ queryKey: picturesKey })]),
     )
@@ -47,7 +50,10 @@ class Hub {
   readonly conversation = (room: string): Conversation => {
     let found = this.conversations.get(room)
     if (!found) {
-      found = new Conversation(room, this.refreshUnread)
+      found = new Conversation(room, () => {
+        this.refreshUnread()
+        this.refreshExchanges()
+      })
       this.conversations.set(room, found)
     }
     return found
@@ -62,6 +68,7 @@ class Hub {
         this.refreshContext()
         this.refreshAgents()
         this.refreshPeople()
+        this.refreshExchanges()
         for (const c of this.conversations.values()) c.hear()
       },
       rooms: () => {
@@ -80,6 +87,7 @@ class Hub {
       },
       messages: (room, rev) => {
         this.refreshUnread()
+        this.refreshExchanges()
         this.conversations.get(room)?.hear(rev)
       },
       lost,

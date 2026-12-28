@@ -12,6 +12,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -123,14 +124,14 @@ func (r *Repository) Stream(ctx context.Context, tenant identity.TenantID, in id
 func (r *Repository) stream(ctx context.Context, tenant identity.TenantID, in identity.RoomID, lock string) (message.Stream, error) {
 	s := message.Stream{Tenant: tenant, Room: in}
 	err := database.Q(ctx, r.pool).QueryRow(ctx,
-		`SELECT seq, rev FROM message_streams WHERE tenant_id = $1 AND room_id = $2`+lock, tenant, in).Scan(&s.Seq, &s.Rev)
+		`SELECT seq, rev, threads_after FROM message_streams WHERE tenant_id = $1 AND room_id = $2`+lock, tenant, in).Scan(&s.Seq, &s.Rev, &s.ThreadsAfter)
 	return s, err
 }
 
 // UpdateStream implements message.Repository.
 func (r *Repository) UpdateStream(ctx context.Context, s message.Stream) error {
-	return r.exec(ctx, "update conversation", `UPDATE message_streams SET seq = $3, rev = $4 WHERE tenant_id = $1 AND room_id = $2`,
-		s.Tenant, s.Room, s.Seq, s.Rev)
+	return r.exec(ctx, "update conversation", `UPDATE message_streams SET seq = $3, rev = $4, threads_after = $5 WHERE tenant_id = $1 AND room_id = $2`,
+		s.Tenant, s.Room, s.Seq, s.Rev, s.ThreadsAfter)
 }
 
 // Add implements message.Repository.
@@ -217,6 +218,45 @@ func (r *Repository) Changes(ctx context.Context, tenant identity.TenantID, in i
 	return found, more, nil
 }
 
+// Exchanges implements message.Repository. A deleted message still says who
+// asked, but one with nothing else left is not an exchange.
+func (r *Repository) Exchanges(ctx context.Context, tenant identity.TenantID, reader identity.UserID, rooms []identity.RoomID, page query.Pagination) ([]message.Exchange, bool, error) {
+	page = page.Normalize()
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `WITH said AS (
+			SELECT m.*, CASE WHEN coalesce(q.seq, m.seq) > s.threads_after THEN coalesce(q.id, m.id) END AS root,
+				m.author_workspace_id IS NULL AND m.author_user_id <> $2 AND m.seq > coalesce(r.seq, 0) AS unread
+			FROM messages m
+			JOIN message_streams s ON s.tenant_id = $1 AND s.room_id = m.room_id
+			LEFT JOIN messages q ON q.tenant_id = $1 AND q.id = m.thread_root_id
+			LEFT JOIN message_reads r ON r.tenant_id = $1 AND r.room_id = m.room_id AND r.user_id = $2
+			WHERE m.tenant_id = $1 AND m.room_id = ANY($3::uuid[]))
+		SELECT room_id, root, (array_agg(author_user_id ORDER BY seq))[1], (array_agg(author_workspace_id ORDER BY seq))[1],
+			count(*) FILTER (WHERE deleted_at IS NULL),
+			count(DISTINCT author_workspace_id) FILTER (WHERE deleted_at IS NULL),
+			coalesce(bool_or(unread) FILTER (WHERE deleted_at IS NULL), false),
+			CASE WHEN root IS NULL THEN max(created_at) ELSE min(created_at) END AS at, max(created_at)
+		FROM said GROUP BY room_id, root HAVING bool_or(deleted_at IS NULL)
+		ORDER BY at DESC, room_id, root LIMIT $4 OFFSET $5`,
+		tenant, reader, identity.Strings(rooms), page.Limit+1, page.Offset)
+	if err != nil {
+		return nil, false, errx.Wrap(err, "list exchanges", errx.TypeInternal)
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (message.Exchange, error) {
+		var x message.Exchange
+		var agents int
+		err := row.Scan(&x.Room, &x.Root, &x.From.User, &x.From.Workspace, &x.Messages, &agents, &x.Unread, &x.At, &x.LastAt)
+		x.Answered = agents > 1 || agents == 1 && x.From.Workspace.IsZero()
+		return x, err
+	})
+	if err != nil {
+		return nil, false, errx.Wrap(err, "list exchanges", errx.TypeInternal)
+	}
+	if len(out) > page.Limit {
+		return out[:page.Limit], true, nil
+	}
+	return out, false, nil
+}
+
 // MarkRead implements message.Repository.
 func (r *Repository) MarkRead(ctx context.Context, tenant identity.TenantID, in identity.RoomID, user identity.UserID, seq int64) error {
 	return r.exec(ctx, "mark read", `INSERT INTO message_reads (room_id, tenant_id, user_id, seq)
@@ -226,17 +266,18 @@ func (r *Repository) MarkRead(ctx context.Context, tenant identity.TenantID, in 
 
 // Unread implements message.Repository.
 func (r *Repository) Unread(ctx context.Context, tenant identity.TenantID, user identity.UserID, rooms []message.Membership) ([]message.Unread, error) {
-	ids, since := make([]identity.RoomID, len(rooms)), make([]time.Time, len(rooms))
+	ids, since, people := make([]identity.RoomID, len(rooms)), make([]time.Time, len(rooms)), make([]bool, len(rooms))
 	for i, x := range rooms {
-		ids[i], since[i] = x.Room, x.Since
+		ids[i], since[i], people[i] = x.Room, x.Since, x.OnlyPeople
 	}
 	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT m.room_id, count(*), count(*) FILTER (WHERE EXISTS (
 			SELECT 1 FROM message_mentions x WHERE x.message_id = m.id AND x.user_id = $2 AND x.workspace_id IS NULL))
-		FROM unnest($3::uuid[], $4::timestamptz[]) AS joined(room_id, since)
+		FROM unnest($3::uuid[], $4::timestamptz[], $5::boolean[]) AS joined(room_id, since, only_people)
 		LEFT JOIN message_reads r ON r.tenant_id = $1 AND r.room_id = joined.room_id AND r.user_id = $2
 		JOIN messages m ON m.room_id = joined.room_id AND m.seq > coalesce(r.seq, 0) AND m.created_at > joined.since
 		WHERE m.tenant_id = $1 AND m.deleted_at IS NULL AND NOT (m.author_user_id = $2 AND m.author_workspace_id IS NULL)
-		GROUP BY m.room_id ORDER BY m.room_id`, tenant, user, identity.Strings(ids), since)
+			AND NOT (joined.only_people AND m.author_workspace_id IS NOT NULL)
+		GROUP BY m.room_id ORDER BY m.room_id`, tenant, user, identity.Strings(ids), since, people)
 	if err != nil {
 		return nil, errx.Wrap(err, "count unread", errx.TypeInternal)
 	}

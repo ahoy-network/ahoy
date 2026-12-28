@@ -12,6 +12,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 )
 
@@ -175,7 +176,8 @@ func (r *Repository) Unread(_ context.Context, tenant identity.TenantID, user id
 		read := r.reads[reader{x.Room, user}]
 		r.mu.Unlock()
 		found := r.filter(tenant, x.Room, func(m message.Message) bool {
-			return m.Seq > read && m.CreatedAt.After(x.Since) && m.DeletedAt == nil && m.Author.Participant != me
+			return m.Seq > read && m.CreatedAt.After(x.Since) && m.DeletedAt == nil && m.Author.Participant != me &&
+				(!x.OnlyPeople || m.Author.Workspace.IsZero())
 		})
 		if len(found) == 0 {
 			continue
@@ -190,4 +192,65 @@ func (r *Repository) Unread(_ context.Context, tenant identity.TenantID, user id
 	}
 	slices.SortFunc(out, func(a, b message.Unread) int { return strings.Compare(a.Room.String(), b.Room.String()) })
 	return out, nil
+}
+
+// Exchanges implements message.Repository.
+func (r *Repository) Exchanges(_ context.Context, tenant identity.TenantID, who identity.UserID, rooms []identity.RoomID, page query.Pagination) ([]message.Exchange, bool, error) {
+	page = page.Normalize()
+	out := []message.Exchange{}
+	for _, in := range rooms {
+		out = append(out, r.exchangesIn(tenant, who, in)...)
+	}
+	slices.SortFunc(out, func(a, b message.Exchange) int {
+		return cmp.Or(b.At.Compare(a.At), strings.Compare(a.Room.String(), b.Room.String()), strings.Compare(a.Root.String(), b.Root.String()))
+	})
+	out = out[min(page.Offset, len(out)):]
+	return out[:min(page.Limit, len(out))], len(out) > page.Limit, nil
+}
+
+func (r *Repository) exchangesIn(tenant identity.TenantID, user identity.UserID, in identity.RoomID) []message.Exchange {
+	said := r.filter(tenant, in, func(message.Message) bool { return true })
+	slices.SortFunc(said, func(a, b message.Message) int { return cmp.Compare(a.Seq, b.Seq) })
+	r.mu.Lock()
+	read, after := r.reads[reader{in, user}], r.streams[in].ThreadsAfter
+	r.mu.Unlock()
+	seq := map[identity.MessageID]int64{}
+	found, agents := map[identity.MessageID]*message.Exchange{}, map[identity.MessageID]map[identity.WorkspaceID]bool{}
+	for _, m := range said {
+		seq[m.ID] = m.Seq
+		root := m.ID
+		if !m.Thread.IsZero() {
+			root = m.Thread
+		}
+		if seq[root] <= after {
+			root = identity.MessageID{}
+		}
+		x := found[root]
+		if x == nil {
+			x = &message.Exchange{Room: in, Root: root, From: m.Author.Participant, At: m.CreatedAt}
+			found[root], agents[root] = x, map[identity.WorkspaceID]bool{}
+		}
+		x.LastAt = m.CreatedAt
+		if root.IsZero() {
+			x.At = m.CreatedAt
+		}
+		if m.DeletedAt != nil {
+			continue
+		}
+		x.Messages++
+		if w := m.Author.Workspace; w.IsZero() {
+			x.Unread = x.Unread || m.Author.User != user && m.Seq > read
+		} else {
+			agents[root][w] = true
+		}
+	}
+	out := []message.Exchange{}
+	for root, x := range found {
+		n := len(agents[root])
+		x.Answered = n > 1 || n == 1 && x.From.Workspace.IsZero()
+		if x.Messages > 0 {
+			out = append(out, *x)
+		}
+	}
+	return out
 }

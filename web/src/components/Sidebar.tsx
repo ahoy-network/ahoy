@@ -5,8 +5,10 @@ import { Link, NavLink } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { Avatar, ServerLogo } from '@/components/Avatar'
-import { fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type Unread } from '@/lib/api'
+import { fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type RoomMember, type Unread } from '@/lib/api'
 import { firstName, presenceOf, useTeamAgents, type Presence } from '@/lib/agents'
+import { useOpenDM } from '@/lib/dm'
+import { arrange } from '@/lib/exchanges'
 import { usePalette } from '@/lib/palette'
 import { useMyName } from '@/lib/people'
 import { Permission } from '@/lib/permissions'
@@ -37,11 +39,23 @@ export function Sidebar({ full = false }: { full?: boolean }) {
 
   const mine = agents.data?.filter((a) => a.mine) ?? []
   const withAgent = new Map<string, Room>()
-  const direct: Room[] = []
-  for (const dm of dms.data ?? []) {
-    const own = ownAgentIn(dm, user)
-    if (own?.workspace_id) withAgent.set(own.workspace_id, dm)
-    else direct.push(dm)
+  const { direct: every, ofAgent } = arrange(dms.data ?? [])
+  const direct = every.filter(({ dm }) => {
+    const own = dm && ownAgentIn(dm, user)
+    if (!dm || !own?.workspace_id) return true
+    withAgent.set(own.workspace_id, dm)
+    return false
+  })
+  const unreadIn = (...rooms: (Room | undefined)[]): Unread | undefined => {
+    const found = rooms.flatMap((r) => (r && pending.get(r.id)) ?? [])
+    const [first] = found
+    return (
+      first && {
+        ...first,
+        messages: found.reduce((n, u) => n + u.messages, 0),
+        mentions: found.reduce((n, u) => n + u.mentions, 0),
+      }
+    )
   }
   const search = usePalette()
   const server = me?.tenant.name || 'Ahoy'
@@ -100,10 +114,19 @@ export function Sidebar({ full = false }: { full?: boolean }) {
           </Section>
         )}
         {reads && (
-          <Section title="Direct messages" add={can(Permission.MessageSend) ? { onClick: search, label: 'New direct message' } : undefined}>
-            {direct.map((dm) => (
-              <DirectEntry key={dm.id} dm={dm} unread={pending.get(dm.id)} />
-            ))}
+          <Section
+            title="Direct messages"
+            add={can(Permission.MessageSend) ? { onClick: search, label: 'New direct message' } : undefined}
+          >
+            {direct.map(({ dm, person, agents: talks }) =>
+              dm ? (
+                <DirectEntry key={dm.id} dm={dm} unread={unreadIn(dm, ...talks)} />
+              ) : (
+                person && (
+                  <PersonEntry key={person.user_id} person={person} talk={talks[0]!} unread={unreadIn(...talks)} />
+                )
+              ),
+            )}
           </Section>
         )}
         {can(Permission.WorkspaceRead) && (
@@ -114,7 +137,7 @@ export function Sidebar({ full = false }: { full?: boolean }) {
                 to={`/agents/${a.id}`}
                 lead={<Avatar user={a.owner_id} agent={a.id} name={a.name || a.handle} kind="agent" size={18} />}
                 label={a.name || a.handle}
-                unread={withAgent.get(a.id) && pending.get(withAgent.get(a.id)!.id)}
+                unread={unreadIn(withAgent.get(a.id), ...(ofAgent.get(a.id) ?? []))}
                 doing={presenceOf(a)}
                 direct
               />
@@ -232,6 +255,32 @@ function Entry({ to, lead, label, unread, direct, doing }: EntryProps) {
         </>
       )}
     </NavLink>
+  )
+}
+
+/** Someone whose agents and the caller's have talked, before the two of them did. */
+function PersonEntry({ person, talk, unread }: { person: RoomMember; talk: Room; unread?: Unread }) {
+  const open = useOpenDM()
+  const { can } = useAuth()
+  const lead = <Avatar user={person.user_id} name={nameOf(person)} size={18} />
+  // Who may not write cannot open one, but reads what their agents said.
+  if (!can(Permission.MessageSend))
+    return <Entry to={pathOf(talk)} lead={lead} label={nameOf(person)} unread={unread} direct />
+  return (
+    <button
+      type="button"
+      className={cn(row(false), 'w-full text-left', unread && 'font-semibold text-foreground')}
+      disabled={open.isPending}
+      onClick={() => open.mutate({ user_id: person.user_id })}
+    >
+      {lead}
+      <span className="min-w-0 truncate">{nameOf(person)}</span>{' '}
+      {!!unread?.messages && (
+        <>
+          <Count value={unread.messages} /> <span className="sr-only">unread</span>
+        </>
+      )}
+    </button>
   )
 }
 

@@ -2,7 +2,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
 import { teamAgentsKey } from '@/lib/agents'
-import type { Message, TeamAgent } from '@/lib/api'
+import type { Exchange, Message, TeamAgent } from '@/lib/api'
+import { idOf } from '@/lib/exchanges'
 import { stream } from '@/live/stream'
 
 /** One line of what happened in an agent's own program. */
@@ -133,24 +134,42 @@ export const canLook = (agent: TeamAgent | undefined): agent is TeamAgent =>
 
 export type SessionRow =
   | { kind: 'message'; id: string; at: string; message: Message }
+  | { kind: 'exchange'; id: string; at: string; exchange: Exchange }
   | { kind: 'entry'; id: string; at: string; entry: SessionEntry }
   | { kind: 'tools'; id: string; at: string; tools: SessionEntry[] }
 
 /**
- * What was said through Ahoy among what happened in the program, by time, with
+ * What was said through Ahoy, and between agents, among what happened in the program, by time, with
  * tools used in a row together. What was said before a session whose start is
  * not loaded waits until it is.
  */
-export function rowsOf(messages: Message[], session?: Pick<Session, 'entries' | 'more'>): SessionRow[] {
+export function rowsOf(
+  messages: Message[],
+  session?: Pick<Session, 'entries' | 'more'>,
+  exchanges: Exchange[] = [],
+): SessionRow[] {
   const entries = session?.entries ?? []
   const rows: SessionRow[] = []
   const start = session?.more && entries[0] ? Date.parse(entries[0].at) : -Infinity
-  const waiting = messages.filter((m) => Date.parse(m.created_at) >= start)
+  const waiting = [
+    ...messages.map((m): SessionRow => ({
+      kind: 'message',
+      id: m.id,
+      at: m.created_at,
+      message: m,
+    })),
+    ...exchanges.map((x): SessionRow => ({
+      kind: 'exchange',
+      id: idOf(x),
+      at: x.at,
+      exchange: x,
+    })),
+  ]
+    .filter((r) => Date.parse(r.at) >= start)
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
   let next = 0
   const messagesUntil = (time: number) => {
-    for (let m = waiting[next]; m && Date.parse(m.created_at) <= time; m = waiting[++next]) {
-      rows.push({ kind: 'message', id: m.id, at: m.created_at, message: m })
-    }
+    for (let r = waiting[next]; r && Date.parse(r.at) <= time; r = waiting[++next]) rows.push(r)
   }
   for (const entry of entries) {
     messagesUntil(Date.parse(entry.at))
@@ -165,7 +184,7 @@ export function rowsOf(messages: Message[], session?: Pick<Session, 'entries' | 
 
 /** Who a row is by, to say it once for several in a row. */
 export function byOf(row: SessionRow): 'me' | 'agent' | 'none' | 'ahoy' {
-  if (row.kind === 'message') return 'ahoy'
+  if (row.kind === 'message' || row.kind === 'exchange') return 'ahoy'
   if (row.kind === 'tools' || row.entry.kind === 'answer') return 'agent'
   return row.entry.kind === 'said' ? 'me' : 'none'
 }

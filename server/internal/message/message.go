@@ -53,6 +53,9 @@ type Stream struct {
 	Room   identity.RoomID
 	Seq    int64
 	Rev    int64
+	// ThreadsAfter matters between two agents: only after it does each question
+	// have its thread.
+	ThreadsAfter int64
 }
 
 // Action is something a participant may do with a message.
@@ -109,6 +112,9 @@ type Post struct {
 	Thread    identity.MessageID // zero to start outside a thread
 	ClientKey string             // sending the same one again returns the first message
 	Tool      string             // set by the transport an agent uses, never by a request body
+	// ToSomeone says that an agent wrote to someone, not in a conversation it
+	// was reading. To another agent it then starts a question, with its thread.
+	ToSomeone bool
 }
 
 // Validate checks the input.
@@ -151,6 +157,8 @@ type Range struct {
 type Membership struct {
 	Room  identity.RoomID
 	Since time.Time
+	// OnlyPeople leaves out what agents say there.
+	OnlyPeople bool
 }
 
 // Unread is what someone has not read in a room.

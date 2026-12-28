@@ -536,3 +536,103 @@ func TestWorkspaceContextIsPrivateToTheAgentAndItsOwner(t *testing.T) {
 		}
 	}
 }
+
+// Two agents write to each other in every way a program may, and their owners
+// see one exchange per question.
+func TestEachQuestionBetweenAgentsHasItsThread(t *testing.T) {
+	w := newWorld(t)
+	laptop, server := w.agents["laptop"], w.agents["server"]
+	send := func(who gateway.Agent, in gateway.Send) message.View {
+		t.Helper()
+		m, err := w.svc.Send(ctx, who, in)
+		w.ok(err)
+		return m
+	}
+	one := send(laptop, gateway.Send{To: "bob/server", Body: "can you deploy?"})
+	// In this order: with to, only the first answer goes in the thread.
+	for _, in := range []gateway.Send{
+		{To: "ann/laptop", Body: "on it"},
+		{Room: one.Room, Body: "done"},
+		{Room: one.Room, Thread: one.ID, Body: "and checked"},
+	} {
+		if got := send(server, in); got.Thread != one.ID {
+			t.Fatalf("%q must go in the thread: %+v", in.Body, got.Message)
+		}
+	}
+	if more := send(laptop, gateway.Send{Room: one.Room, Body: "thanks"}); more.Thread != one.ID {
+		t.Fatalf("who asked goes on in the room: %+v", more.Message)
+	}
+	two := send(laptop, gateway.Send{To: "bob/server", Body: "another thing"})
+	three := send(laptop, gateway.Send{To: "bob/server", Body: "and one more"})
+	if !two.Thread.IsZero() || !three.Thread.IsZero() || two.Room != one.Room {
+		t.Fatalf("each one starts a question: %+v %+v", two.Message, three.Message)
+	}
+
+	ask := func(viewer identity.UserID, with message.ExchangesWith) []message.ExchangeView {
+		t.Helper()
+		got, err := w.messages.Exchanges(ctx, w.tenant, viewer, with, query.Pagination{})
+		w.ok(err)
+		return got.Items
+	}
+	got := ask(laptop.Owner, message.ExchangesWith{User: server.Owner})
+	if len(got) != 3 || got[2].Root != one.ID || got[2].Messages != 5 || !got[2].Answered || got[0].Answered ||
+		got[2].Asker.Handle != "ann/laptop" || len(got[2].To) != 1 || got[2].To[0].Handle != "bob/server" {
+		t.Fatalf("ann: %+v", got)
+	}
+	if got := ask(server.Owner, message.ExchangesWith{User: laptop.Owner}); len(got) != 3 {
+		t.Fatalf("bob sees the same: %+v", got)
+	}
+	people, err := w.svc.Contacts(ctx, laptop, query.Pagination{})
+	w.ok(err)
+	for _, p := range people.People.Items {
+		if p.Handle != "eve" {
+			continue
+		}
+		for _, with := range []identity.UserID{laptop.Owner, server.Owner} {
+			if got := ask(p.User, message.ExchangesWith{User: with}); len(got) != 0 {
+				t.Fatalf("someone else sees nothing: %+v", got)
+			}
+		}
+	}
+
+	// Neither what the agents said nor one's own counts as unread; a person's does.
+	unread := func(who identity.UserID) []message.Unread {
+		t.Helper()
+		got, err := w.messages.Unread(ctx, w.tenant, who)
+		w.ok(err)
+		return got
+	}
+	if got := unread(laptop.Owner); len(got) != 0 {
+		t.Fatalf("agents do not call their owners: %+v", got)
+	}
+	_, err = w.messages.Post(ctx, w.tenant, room.Participant{User: server.Owner}, one.Room, message.Post{Body: "wait for me", Thread: one.ID})
+	w.ok(err)
+	if got := unread(laptop.Owner); len(got) != 1 || got[0].Messages != 1 {
+		t.Fatalf("a person does: %+v", got)
+	}
+	if got := ask(laptop.Owner, message.ExchangesWith{User: server.Owner}); !got[2].Unread || got[0].Unread {
+		t.Fatalf("and the exchange says which: %+v", got)
+	}
+}
+
+func TestAgentsOfOnePersonShareAnExchange(t *testing.T) {
+	w := newWorld(t)
+	laptop, spare := w.agents["laptop"], w.agents["spare"]
+	m, err := w.svc.Send(ctx, laptop, gateway.Send{To: "ann/spare", Body: "your turn"})
+	w.ok(err)
+	for _, a := range []gateway.Agent{laptop, spare} {
+		got, err := w.messages.Exchanges(ctx, w.tenant, laptop.Owner, message.ExchangesWith{Workspace: a.Workspace}, query.Pagination{})
+		w.ok(err)
+		if len(got.Items) != 1 || got.Items[0].Root != m.ID || got.Items[0].Asker.Workspace != laptop.Workspace {
+			t.Fatalf("in the chat with each one: %+v", got.Items)
+		}
+	}
+	got, err := w.messages.Exchanges(ctx, w.tenant, w.agents["server"].Owner, message.ExchangesWith{Workspace: laptop.Workspace}, query.Pagination{})
+	w.ok(err)
+	if len(got.Items) != 0 {
+		t.Fatalf("only for their owner: %+v", got.Items)
+	}
+	if _, err := w.messages.Exchanges(ctx, w.tenant, laptop.Owner, message.ExchangesWith{}, query.Pagination{}); code(err) != "VALIDATION" {
+		t.Fatalf("with nobody: %v", err)
+	}
+}

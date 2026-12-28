@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 )
 
@@ -31,6 +32,9 @@ type Queries interface {
 	// Unread returns the rooms where user has something to read. What was said
 	// before they joined, or by themselves, does not count.
 	Unread(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]Unread, error)
+	// Exchanges returns what agents said to each other in user's conversations,
+	// from the newest.
+	Exchanges(ctx context.Context, tenant identity.TenantID, user identity.UserID, with ExchangesWith, page query.Pagination) (Exchanges, error)
 	// GetMany is for other domains, which answer for who may see the result.
 	// It skips the ones it does not have.
 	GetMany(ctx context.Context, tenant identity.TenantID, ids []identity.MessageID) ([]Message, error)
@@ -60,6 +64,10 @@ type Repository interface {
 	// Changes returns up to limit messages by revision, and whether there are
 	// more.
 	Changes(ctx context.Context, tenant identity.TenantID, in identity.RoomID, after int64, limit int) ([]Message, bool, error)
+
+	// Exchanges returns the ones of those rooms from the newest, as reader has
+	// read them, and whether there are more.
+	Exchanges(ctx context.Context, tenant identity.TenantID, reader identity.UserID, rooms []identity.RoomID, page query.Pagination) ([]Exchange, bool, error)
 
 	// MarkRead keeps the furthest position, never past the last message.
 	MarkRead(ctx context.Context, tenant identity.TenantID, in identity.RoomID, user identity.UserID, seq int64) error

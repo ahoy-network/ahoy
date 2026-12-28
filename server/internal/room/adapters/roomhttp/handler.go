@@ -62,7 +62,8 @@ type Room struct {
 	Actions      []room.Action `json:"actions"` // what that role allows
 	People       int           `json:"people"`
 	Agents       int           `json:"agents"`
-	With         []Member      `json:"with,omitempty"` // of a direct message: everyone else in it
+	Between      string        `json:"between,omitempty"` // of a direct message: people, agents, or mixed
+	With         []Member      `json:"with,omitempty"`    // of a direct message: everyone else in it
 	CreatedAt    time.Time     `json:"created_at"`
 	UpdatedAt    time.Time     `json:"updated_at"`
 
@@ -136,7 +137,7 @@ func toWire(v room.View) Room {
 		ID: v.ID.String(), Kind: string(v.Kind), Slug: v.Slug, Name: v.Name, Topic: v.Topic,
 		Visibility: string(v.Visibility), JoinPolicy: string(v.JoinPolicy), WakeMode: string(v.WakeMode), AgentsPaused: v.AgentsPaused,
 		Role: string(v.Role), Actions: v.Allowed(v.Role), People: v.People, Agents: v.Agents, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
-		ContextRequiresApproval: v.ContextRequiresApproval,
+		ContextRequiresApproval: v.ContextRequiresApproval, Between: string(v.Between()),
 	}
 	for _, p := range v.With {
 		out.With = append(out.With, memberToWire(p))

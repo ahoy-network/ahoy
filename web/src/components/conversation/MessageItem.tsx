@@ -7,6 +7,7 @@ import { ConfirmButton } from '@/components/ConfirmButton'
 import { Receipts } from '@/components/conversation/Receipts'
 import { FormError } from '@/components/Field'
 import { Button } from '@/components/ui/button'
+import { firstName } from '@/lib/agents'
 import { deleteMessage, editMessage, type Message } from '@/lib/api'
 import type { Conversation, Outgoing } from '@/lib/conversation'
 import { piecesOf } from '@/lib/mentions'
@@ -24,9 +25,13 @@ interface Props {
   /** Follows another by the same author, so it does not say who again. */
   follows?: boolean
   inThread?: boolean
+  /** The page where its thread opens, when it is not this one. */
+  place?: string
   canPost: boolean
-  /** Of an agent's message: its owner's first name. */
+  /** Of an agent's message: its owner's name. */
   owner?: string
+  /** An agent speaks as itself, as in a chat with it. Elsewhere its person speaks, with it. */
+  apart?: boolean
   /** Says what became of it in the inboxes of the agents it reached. */
   receipts?: boolean
   /** It is among what was said elsewhere, so it says that it came through Ahoy. */
@@ -39,8 +44,10 @@ export const MessageItem = memo(function MessageItem({
   me,
   follows,
   inThread,
+  place = '',
   canPost,
   owner,
+  apart,
   receipts,
   viaAhoy,
 }: Props) {
@@ -52,6 +59,9 @@ export const MessageItem = memo(function MessageItem({
   const { author, actions, replies } = message
   const at = new Date(message.created_at)
   const agent = author.kind === 'agent'
+  const asPerson = agent && !apart
+  const person = owner ?? author.handle.split('/')[0]
+  const mine = author.user_id === me
 
   return (
     <li
@@ -69,16 +79,30 @@ export const MessageItem = memo(function MessageItem({
           {clock.format(at)}
         </time>
       ) : (
-        <Avatar user={author.user_id} agent={author.workspace_id} name={nameOf(author)} kind={author.kind} />
+        <Avatar
+          user={author.user_id}
+          agent={author.workspace_id}
+          name={asPerson ? person || '?' : nameOf(author)}
+          kind={asPerson ? 'person' : author.kind}
+        />
       )}
       <div className="min-w-0 flex-1">
         {!follows && (
           <p className="flex flex-wrap items-baseline gap-x-1.5">
             <span title={author.handle ? `@${author.handle}` : undefined} className="truncate font-semibold">
-              {author.user_id === me && !agent ? 'You' : nameOf(author)}
+              {mine && (!agent || asPerson) ? 'You' : asPerson ? person || 'Unknown' : nameOf(author)}
             </span>{' '}
-            {agent && <AgentBadge owner={owner ?? 'its owner'} mine={author.user_id === me} />}{' '}
-            <time dateTime={message.created_at} title={full.format(at)} className="ml-0.5 shrink-0 text-xs text-faint tabular-nums">
+            {asPerson && (
+              <span title="Written by their agent" className="shrink-0 text-[13px] text-muted-foreground">
+                with {nameOf(author)}
+              </span>
+            )}
+            {agent && apart && <AgentBadge owner={person ? firstName(person) : 'its owner'} mine={mine} />}{' '}
+            <time
+              dateTime={message.created_at}
+              title={full.format(at)}
+              className="ml-0.5 shrink-0 text-xs text-faint tabular-nums"
+            >
               {clock.format(at)}
             </time>
             {viaAhoy && <span className="shrink-0 text-xs text-faint">via Ahoy</span>}
@@ -91,7 +115,10 @@ export const MessageItem = memo(function MessageItem({
         )}
         {receipts && !message.deleted_at && <Receipts message={message} />}
         {!inThread && replies > 0 && (
-          <Link to={`?thread=${message.id}`} className="text-[13px] font-medium text-link underline-offset-4 hover:underline">
+          <Link
+            to={`${place}?thread=${message.id}`}
+            className="text-[13px] font-medium text-link underline-offset-4 hover:underline"
+          >
             {replies} {replies === 1 ? 'reply' : 'replies'}
           </Link>
         )}
@@ -100,7 +127,7 @@ export const MessageItem = memo(function MessageItem({
         <div className="absolute -top-4 right-2 flex items-center gap-0.5 rounded-md border bg-card p-0.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:static pointer-coarse:mt-1 pointer-coarse:w-fit pointer-coarse:opacity-100">
           {!inThread && canPost && (
             <Button asChild variant="ghost" size="sm">
-              <Link to={`?thread=${message.id}`}>Reply</Link>
+              <Link to={`${place}?thread=${message.id}`}>Reply</Link>
             </Button>
           )}
           {actions.includes('edit') && canPost && (

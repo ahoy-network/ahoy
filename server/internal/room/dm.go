@@ -46,6 +46,48 @@ func pair(a, b string) string {
 	return strings.Join(both, ":")
 }
 
+// BetweenAgents reports whether r is the direct message of two agents. Their
+// owners are in it, but it is not addressed to them.
+func (r Room) BetweenAgents() bool { return r.Between() == BetweenAgents }
+
+// Between says who a direct message is between, whoever else reads it.
+type Between string
+
+// Betweens.
+const (
+	BetweenPeople Between = "people"
+	BetweenMixed  Between = "mixed" // a person and an agent
+	BetweenAgents Between = "agents"
+)
+
+// Between is empty for a room.
+func (r Room) Between() Between {
+	kind, _, _ := strings.Cut(r.DMKey, ":")
+	return map[string]Between{"people": BetweenPeople, "agent": BetweenMixed, "agents": BetweenAgents}[kind]
+}
+
+// OtherOwner is the person who reads a direct message between agents besides
+// the viewer; zero when both agents are the viewer's.
+func (v View) OtherOwner() identity.UserID {
+	for _, p := range v.With {
+		if p.Kind == KindPerson {
+			return p.User
+		}
+	}
+	return identity.UserID{}
+}
+
+// AgentsIn returns the agents of a direct message.
+func (v View) AgentsIn() []Participant {
+	var out []Participant
+	for _, p := range v.With {
+		if p.Kind == KindAgent {
+			out = append(out, p.Participant())
+		}
+	}
+	return out
+}
+
 // NewDM builds the room of a direct message. Nobody owns or manages it.
 func NewDM(tenant identity.TenantID, key string, at time.Time) Room {
 	return Room{

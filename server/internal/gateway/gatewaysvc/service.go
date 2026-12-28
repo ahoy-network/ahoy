@@ -266,7 +266,7 @@ func (s *Service) Send(ctx context.Context, a gateway.Agent, input gateway.Send)
 	if err := s.require(ctx, a, permission.MessageSend); err != nil {
 		return message.View{}, err
 	}
-	post := message.Post{Body: input.Body, Thread: input.Thread, ClientKey: input.ClientKey, Tool: a.Tool}
+	post := message.Post{Body: input.Body, Thread: input.Thread, ClientKey: input.ClientKey, Tool: a.Tool, ToSomeone: input.To != ""}
 	in := input.Room
 	if input.To != "" {
 		// Checked here too, so a refused text leaves no empty conversation.

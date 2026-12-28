@@ -17,8 +17,9 @@ export function makeMessage(seq: number, overrides: Partial<Message> = {}): Mess
   }
 }
 
-/** The messages of room r-1 as the server keeps them, answering fetch. */
+/** The messages of a room, r-1 unless said, as the server keeps them, answering fetch. */
 export class FakeRoom {
+  private readonly id: string
   messages: Message[] = []
   rev = 0
   read = 0
@@ -32,6 +33,10 @@ export class FakeRoom {
   /** What became of each message in the agents' inboxes, by message id. */
   receipts: Record<string, Receipt[]> = {}
   readonly requests: string[] = []
+
+  constructor(id = 'r-1') {
+    this.id = id
+  }
 
   /** Someone else, by default, says something. */
   say(body: string, overrides: Partial<Message> = {}): Message {
@@ -50,7 +55,7 @@ export class FakeRoom {
   /** Answers the requests about messages; undefined for any other. */
   answer(method: string, path: string, body: unknown): Response | undefined {
     const url = new URL(path, 'http://ahoy.test')
-    const [, rest] = url.pathname.split('/api/v1/rooms/r-1/')
+    const [, rest] = url.pathname.split(`/api/v1/rooms/${this.id}/`)
     if (!rest || !/^(messages|read)/.test(rest)) return undefined
     this.requests.push(`${method} ${rest}${url.search}`)
     if (this.offline) throw new TypeError('Failed to fetch')

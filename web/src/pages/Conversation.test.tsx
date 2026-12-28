@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import type { Paginated, Room, RoomMember, TeamAgent, Unread } from '@/lib/api'
+import type { Exchange, Paginated, Room, RoomMember, TeamAgent, Unread } from '@/lib/api'
 import { FakeEventSource } from '@/test/eventSource'
 import { FakeRoom } from '@/test/room'
 import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
@@ -118,6 +118,27 @@ const opened = async () => {
 }
 
 describe('conversation', () => {
+  it('shows a person as the author of what their agent says in a room', async () => {
+    const { talk } = serve()
+    talk.say('from the agent', {
+      author: {
+        kind: 'agent',
+        user_id: 'u-2',
+        workspace_id: 'w-2',
+        handle: 'bob/laptop',
+        name: 'Laptop',
+      },
+    })
+    talk.say('from the person')
+    renderApp('/rooms/r-1')
+    await box()
+    const said = await shown('from the agent')
+    expect(await within(said).findByText('Bob')).toHaveAttribute('title', '@bob/laptop')
+    expect(within(said).getByText('with Laptop')).toBeInTheDocument()
+    // The next one is the person's own, so it says who again.
+    expect(within(await shown('from the person')).getByText('Bob')).toBeInTheDocument()
+  })
+
   it('shows what is said, sends with Enter and marks it read', async () => {
     const { talk } = serve()
     talk.say('hello there')
@@ -429,6 +450,187 @@ describe('direct messages', () => {
     renderApp('/team')
     expect(await screen.findByRole('list', { name: 'People' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Message Bob' })).not.toBeInTheDocument()
+  })
+})
+
+describe('what agents say to each other', () => {
+  const desk: RoomMember = {
+    ...ann,
+    id: 'm-4',
+    kind: 'agent',
+    workspace_id: 'w-1',
+    handle: 'ann/desk',
+    name: 'Desk',
+  }
+  const partyOf = (m: RoomMember) => ({
+    user_id: m.user_id,
+    workspace_id: m.workspace_id,
+    handle: m.handle,
+    name: m.name,
+  })
+  const asked: Exchange = {
+    room_id: 'r-9',
+    message_id: 'msg-1',
+    from: partyOf(desk),
+    to: [partyOf(bot)],
+    messages: 2,
+    answered: true,
+    unread: false,
+    at: '2026-01-02T12:00:00Z',
+    last_at: '2026-01-02T12:05:00Z',
+  }
+
+  /** The direct message with Bob, r-1, and the one of the two agents, r-9. */
+  function between(exchanges: Exchange[], setup: Setup = {}) {
+    const people = { ...dm('r-1', bob), between: 'people' as const }
+    const agents = { ...dm('r-9', desk, bob, bot), between: 'agents' as const }
+    const served = serve({ room: people, dms: [people, agents], ...setup })
+    const talk = new FakeRoom('r-9')
+    const looked: string[] = []
+    const rest = globalThis.fetch
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+      const path = String(input)
+      if (path.startsWith('/api/v1/exchanges')) {
+        looked.push(path.split('?')[1]!)
+        return Promise.resolve(json({ items: exchanges, page: { more: false } }))
+      }
+      if (path === '/api/v1/rooms/r-9') return Promise.resolve(json(agents))
+      if (path.startsWith('/api/v1/rooms/r-9/members')) return Promise.resolve(list(ann, desk, bob, bot))
+      const answer = talk.answer(init?.method ?? 'GET', path, init?.body && JSON.parse(String(init.body)))
+      return answer ? Promise.resolve(answer) : rest(input, init)
+    })
+    return { ...served, between: talk, looked }
+  }
+
+  it('is a line in the direct message of their owners, that opens beside it', async () => {
+    const { talk, between: said, looked } = between([asked])
+    talk.say('hello there', { created_at: '2026-01-02T13:00:00Z' })
+    said.say('is the refund ready?', {
+      author: { kind: 'agent', ...partyOf(desk) },
+    })
+    said.say('tomorrow', {
+      thread_id: 'msg-1',
+      author: { kind: 'agent', ...partyOf(bot) },
+    })
+    const user = userEvent.setup()
+    renderApp('/dms/r-1')
+
+    const line = await screen.findByRole('link', {
+      name: /Your Desk to Bob’s Laptop · 2 messages/,
+    })
+    expect(looked[0]).toBe('user_id=u-2&offset=0')
+    const rows = within(messages()).getAllByRole('listitem')
+    expect(rows.findIndex((r) => r.contains(line))).toBeLessThan(
+      rows.findIndex((r) => r.textContent?.includes('hello there')),
+    )
+    expect(screen.queryByText('is the refund ready?')).toBeNull()
+
+    await user.click(line)
+    const panel = await screen.findByRole('region', { name: 'Between agents' })
+    expect(await within(panel).findByText('is the refund ready?')).toBeVisible()
+    expect(await within(panel).findByText('tomorrow')).toBeVisible()
+    expect(within(panel).getByText('Laptop answered on its own, without Bob reviewing it.')).toBeVisible()
+    expect(within(panel).getByText('Bob reads this too.')).toBeVisible()
+
+    await user.type(within(panel).getByRole('textbox', { name: 'Write in this thread' }), 'I will call you{Enter}')
+    await waitFor(() =>
+      expect(said.messages.at(-1)).toMatchObject({
+        body: 'I will call you',
+        thread_id: 'msg-1',
+      }),
+    )
+    expect(talk.messages).toHaveLength(1)
+    await user.click(within(panel).getByRole('link', { name: 'Close' }))
+    expect(screen.queryByRole('region', { name: 'Between agents' })).toBeNull()
+  })
+
+  it('says when nobody answered yet, and when a person wrote', async () => {
+    between([{ ...asked, messages: 1, answered: false, unread: true }])
+    renderApp('/dms/r-1')
+    expect(
+      await screen.findByRole('link', {
+        name: /1 message · no answer yet.*New from a person/,
+      }),
+    ).toBeVisible()
+  })
+
+  it('shows what is from before the threads to read, with the whole conversation at hand', async () => {
+    const { between: said } = between([{ ...asked, message_id: undefined, at: '2026-01-02T12:05:00Z' }])
+    said.say('an old question', { created_at: '2026-01-02T12:00:00Z' })
+    said.say('a new question', { created_at: '2026-01-02T12:30:00Z' })
+    renderApp('/dms/r-1?exchange=r-9')
+    const panel = await screen.findByRole('region', { name: 'Between agents' })
+    expect(await within(panel).findByText('an old question')).toBeVisible()
+    await waitFor(() => expect(within(panel).queryByText('a new question')).toBeNull())
+    expect(within(panel).queryByRole('textbox')).toBeNull()
+    expect(within(panel).getByRole('link', { name: 'Open the whole conversation' })).toHaveAttribute('href', '/dms/r-9')
+  })
+
+  it('has no place of its own in the sidebar, and counts in the one of its owners', async () => {
+    between([], {
+      unread: [
+        { room_id: 'r-1', messages: 1, mentions: 0 },
+        { room_id: 'r-9', messages: 2, mentions: 0 },
+      ],
+    })
+    renderApp('/dms/r-1')
+    const dms = await screen.findByRole('region', { name: 'Direct messages' })
+    expect(await within(dms).findByRole('link', { name: 'Bob 3 unread' })).toHaveAttribute('href', '/dms/r-1')
+    expect(within(dms).getAllByRole('link')).toHaveLength(1)
+  })
+
+  it('brings its owner to the sidebar before the two people have written', async () => {
+    const { sent } = between([], {
+      dms: [{ ...dm('r-9', desk, bob, bot), between: 'agents' }],
+    })
+    const user = userEvent.setup()
+    renderApp('/team')
+    const dms = await screen.findByRole('region', { name: 'Direct messages' })
+    await user.click(await within(dms).findByRole('button', { name: 'Bob' }))
+    await waitFor(() =>
+      expect(sent.find((s) => s.key === 'POST /api/v1/dms')?.body).toEqual({
+        user_id: 'u-2',
+      }),
+    )
+  })
+
+  it('of two agents of mine is in the chat with each', async () => {
+    const spare = {
+      ...desk,
+      id: 'm-5',
+      workspace_id: 'w-3',
+      handle: 'ann/spare',
+      name: 'Spare',
+    }
+    const mixed = { ...dm('r-1', desk), between: 'mixed' as const }
+    const { looked } = between([{ ...asked, to: [partyOf(spare)] }], {
+      room: mixed,
+      dms: [mixed, { ...dm('r-9', desk, spare), between: 'agents' }],
+      agents: [
+        agent({
+          id: 'w-1',
+          owner_id: 'u-1',
+          handle: 'desk',
+          name: 'Desk',
+          mine: true,
+        }),
+        agent({
+          id: 'w-3',
+          owner_id: 'u-1',
+          handle: 'spare',
+          name: 'Spare',
+          mine: true,
+        }),
+      ],
+      unread: [{ room_id: 'r-9', messages: 1, mentions: 0 }],
+    })
+    renderApp('/dms/r-1')
+    expect(await screen.findByRole('link', { name: /Your Desk to your Spare/ })).toBeVisible()
+    expect(looked[0]).toBe('workspace_id=w-1&offset=0')
+    const mine = screen.getByRole('region', { name: 'Your agents' })
+    expect(await within(mine).findByRole('link', { name: /Spare.*1 unread/ })).toBeVisible()
+    expect(within(mine).getByRole('link', { name: /Desk.*1 unread/ })).toBeVisible()
+    expect(within(screen.getByRole('region', { name: 'Direct messages' })).queryAllByRole('link')).toHaveLength(0)
   })
 })
 

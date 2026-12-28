@@ -12,6 +12,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 )
 
@@ -82,7 +83,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		s, err = repo.Lock(ctx, tenant, in)
 		ok(t, err)
 		same(t, "first lock", s, empty)
-		s.Seq, s.Rev = 3, 7
+		s.Seq, s.Rev, s.ThreadsAfter = 3, 7, 2
 		ok(t, repo.UpdateStream(ctx, s))
 		got, err := repo.Lock(ctx, tenant, in)
 		ok(t, err)
@@ -222,6 +223,50 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		same(t, "another tenant's changes", len(found), 0)
 	})
 
+	t.Run("exchanges", func(t *testing.T) {
+		repo, in := open(t)
+		desk := room.Participant{User: bob.User, Workspace: identity.NewWorkspaceID()}
+		before := []message.Message{say(in, 1, bot, "old question"), say(in, 2, desk, "old answer")}
+		asked, alone, byAnn, gone := say(in, 3, desk, "one"), say(in, 5, bot, "two"), say(in, 6, ann, "a person asks"), say(in, 9, bot, "")
+		answer, said, late := say(in, 4, bot, "answer"), say(in, 7, bob, "from bob"), say(in, 8, bot, "to ann's")
+		answer.Thread, said.Thread, late.Thread = asked.ID, asked.ID, byAnn.ID
+		gone.DeletedAt = &gone.CreatedAt
+		for _, m := range append(before, asked, answer, alone, byAnn, said, late, gone) {
+			ok(t, repo.Add(ctx, m))
+		}
+		ok(t, repo.UpdateStream(ctx, message.Stream{Tenant: tenant, Room: in, Seq: 9, Rev: 9, ThreadsAfter: 2}))
+
+		when := func(seq int64) time.Time { return at.Add(time.Duration(seq) * time.Minute) }
+		want := []message.Exchange{
+			{Room: in, Root: byAnn.ID, From: ann, Messages: 2, Answered: true, At: when(6), LastAt: when(8)},
+			{Room: in, Root: alone.ID, From: bot, Messages: 1, At: when(5), LastAt: when(5)},
+			{Room: in, Root: asked.ID, From: desk, Messages: 3, Answered: true, Unread: true, At: when(3), LastAt: when(7)},
+			{Room: in, From: bot, Messages: 2, Answered: true, At: when(2), LastAt: when(2)},
+		}
+		list := func(tn identity.TenantID, page query.Pagination) ([]message.Exchange, bool) {
+			t.Helper()
+			got, more, err := repo.Exchanges(ctx, tn, ann.User, []identity.RoomID{in}, page)
+			ok(t, err)
+			for i := range got {
+				got[i].At, got[i].LastAt = got[i].At.UTC(), got[i].LastAt.UTC()
+			}
+			return got, more
+		}
+		got, more := list(tenant, query.Pagination{})
+		same(t, "all", got, want)
+		same(t, "no more", more, false)
+		got, more = list(tenant, query.Pagination{Limit: 2, Offset: 1})
+		same(t, "a page", got, want[1:3])
+		same(t, "more", more, true)
+		ok(t, repo.MarkRead(ctx, tenant, in, ann.User, 9))
+		if got, _ = list(tenant, query.Pagination{}); got[2].Unread {
+			t.Fatal("it was read")
+		}
+		if got, _ = list(other, query.Pagination{}); len(got) != 0 {
+			t.Fatalf("another tenant: %+v", got)
+		}
+	})
+
 	t.Run("unread", func(t *testing.T) {
 		repo, addRoom := newRepo(t)
 		in, quiet := identity.NewRoomID(), identity.NewRoomID()
@@ -265,6 +310,9 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		check("all read", bob, tenant)
 		ok(t, repo.Add(ctx, say(in, 7, ann, "new")))
 		check("what comes next", bob, tenant, message.Unread{Room: in, Messages: 1})
+		joined[0].OnlyPeople = true
+		ok(t, repo.Add(ctx, say(in, 8, bot, "an agent again")))
+		check("only what people say", bob, tenant, message.Unread{Room: in, Messages: 1})
 		none, err := repo.Unread(ctx, tenant, bob.User, nil)
 		ok(t, err)
 		same(t, "in no room", len(none), 0)

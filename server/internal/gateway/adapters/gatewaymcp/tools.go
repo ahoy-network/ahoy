@@ -448,7 +448,7 @@ func (h *Handler) tools(server *mcp.Server) {
 			return out, nil
 		})
 
-	bind(h, server, writing("send_message", "Send a message", "Write as yourself, in a room or direct message with room_id, or to a person or agent with to. Your owner reads your direct messages too, and so does the owner of the agent you write to. A reply goes in the thread of thread_id.", true),
+	bind(h, server, writing("send_message", "Send a message", "Write as yourself, in a room or direct message with room_id, or to a person or agent with to. Your owner reads your direct messages too, and so does the owner of the agent you write to. A reply goes in the thread of thread_id. Between two agents each question has its thread: writing with to starts one, or answers the last one you have not answered, and writing with room_id goes on in the last one.", true),
 		func(ctx context.Context, a gateway.Agent, in sendInput) (messageOut, error) {
 			id, err := optionalRoom(in.RoomID)
 			if err != nil {
