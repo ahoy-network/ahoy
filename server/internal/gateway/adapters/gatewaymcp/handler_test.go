@@ -18,6 +18,8 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/agentsession/agentsessionsvc"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc/adapters/contextdocmem"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc/contextdocsvc"
+	"github.com/ahoy-network/ahoy/server/internal/draft/adapters/draftmem"
+	"github.com/ahoy-network/ahoy/server/internal/draft/draftsvc"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
 	"github.com/ahoy-network/ahoy/server/internal/gateway/adapters/gatewaymcp"
@@ -77,23 +79,25 @@ func (t *slowTeam) Active(context.Context, identity.TenantID) ([]identity.UserID
 }
 
 type rig struct {
-	t        *testing.T
-	url      string
-	keys     *workspacekeysvc.Service
-	machines *machinesvc.Service
-	sessions *agentsessionsvc.Service
-	team     *slowTeam
-	messages *messagesvc.Service
-	inbox    *inboxsvc.Service
-	live     *livesvc.Service
-	rooms    *roomsvc.Service
-	views    *sessionviewsvc.Service
-	tenant   identity.TenantID
-	owner    identity.UserID
-	other    identity.UserID
-	ws       workspace.Workspace
-	room     room.Room
-	secret   room.Room
+	drafts     *draftsvc.Service
+	workspaces *workspacesvc.Service
+	t          *testing.T
+	url        string
+	keys       *workspacekeysvc.Service
+	machines   *machinesvc.Service
+	sessions   *agentsessionsvc.Service
+	team       *slowTeam
+	messages   *messagesvc.Service
+	inbox      *inboxsvc.Service
+	live       *livesvc.Service
+	rooms      *roomsvc.Service
+	views      *sessionviewsvc.Service
+	tenant     identity.TenantID
+	owner      identity.UserID
+	other      identity.UserID
+	ws         workspace.Workspace
+	room       room.Room
+	secret     room.Room
 }
 
 func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
@@ -127,15 +131,16 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	ok(err)
 	messages := messagesvc.New(messagesvc.Deps{Repository: messagemem.New(), Rooms: rooms, Tx: txn.Inline{}, Events: quiet})
 	items := inboxsvc.New(inboxsvc.Deps{Repository: inboxmem.New(), Messages: messages, Rooms: rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
+	r.drafts = draftsvc.New(draftsvc.Deps{Repository: draftmem.New(), Messages: messages, Posting: messages, Rooms: rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	docs := contextdocsvc.New(contextdocsvc.Deps{Repository: contextdocmem.New(), Rooms: rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	r.keys = workspacekeysvc.New(workspacekeysvc.Deps{Repository: workspacekeymem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	r.sessions = agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	r.messages, r.inbox, r.live, r.rooms = messages, items, livesvc.New(nil, rooms, log), rooms
-	r.views = sessionviewsvc.New(workspaces)
+	r.workspaces, r.views = workspaces, sessionviewsvc.New(workspaces)
 	svc := gatewaysvc.New(gatewaysvc.Deps{
 		Team: r.team, Sessions: r.sessions, Presence: r.sessions, Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
-		Inbox: items, InboxCommands: items, Contexts: docs, Writing: docs, Live: r.live, Notices: silent{}, Watching: r.views, Showing: r.views,
+		Inbox: items, InboxCommands: items, Drafts: r.drafts, Drafting: r.drafts, Contexts: docs, Writing: docs, Live: r.live, Notices: silent{}, Watching: r.views, Showing: r.views,
 	})
 	machines := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
 	r.machines = machines
@@ -356,12 +361,12 @@ func TestAnAgentTakesPartThroughTheSDKClient(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"whoami", "list_contacts", "send_message", "inbox", "read_thread", "room_history", "get_context", "update_context", "create_workspace", "attach_workspace", "detach_workspace"} {
+	for _, name := range []string{"whoami", "list_contacts", "send_message", "prepare_reply", "inbox", "read_thread", "room_history", "get_context", "update_context", "create_workspace", "attach_workspace", "detach_workspace"} {
 		if !have[name] {
 			t.Fatalf("tool %s is missing: %v", name, have)
 		}
 	}
-	if len(tools.Tools) != 11 {
+	if len(tools.Tools) != 12 {
 		t.Fatalf("%d tools", len(tools.Tools))
 	}
 

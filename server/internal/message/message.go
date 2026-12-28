@@ -43,6 +43,10 @@ type Message struct {
 	CreatedAt   time.Time
 	EditedAt    *time.Time
 	DeletedAt   *time.Time
+	// PreparedWith is the agent of the author that helped them write it.
+	PreparedWith identity.WorkspaceID
+	// Reviewed says that the owner of the agent that wrote it sent it.
+	Reviewed bool
 }
 
 // Stream holds the counters of a room's conversation. Seq is the position of
@@ -94,6 +98,7 @@ func (m Message) Can(a room.Access, action Action) bool { return slices.Contains
 type View struct {
 	Message
 	By      room.Named
+	With    room.Named // the agent of PreparedWith; empty without one
 	Actions []Action
 }
 
@@ -115,6 +120,15 @@ type Post struct {
 	// ToSomeone says that an agent wrote to someone, not in a conversation it
 	// was reading. To another agent it then starts a question, with its thread.
 	ToSomeone bool
+	// PreparedWith and Reviewed are of a message that was a draft.
+	PreparedWith identity.WorkspaceID
+	Reviewed     bool
+}
+
+// Answer is what a message of an agent answers.
+type Answer struct {
+	To     Message            // of someone other than its owner
+	Thread identity.MessageID // where the answer goes; zero outside a thread
 }
 
 // Validate checks the input.

@@ -11,6 +11,7 @@ import { Timeline } from '@/components/conversation/Timeline'
 import { Button } from '@/components/ui/button'
 import { fetchEveryMember, fetchRoom, type Exchange } from '@/lib/api'
 import { useEveryone, useTeamAgents } from '@/lib/agents'
+import { useDrafts } from '@/lib/drafts'
 import { called, capital } from '@/lib/exchanges'
 import { Permission } from '@/lib/permissions'
 import { nameOf, roomKeys } from '@/lib/rooms'
@@ -67,6 +68,8 @@ export function ExchangePanel({ id, exchange }: { id: string; exchange?: Exchang
 
   const first = root ? state.messages.find((m) => m.id === root) : undefined
   const owner = members.data?.find((m) => m.kind === 'person' && m.user_id === first?.author.user_id)
+  const drafts = useDrafts().data?.filter((d) => d.message.id === root)
+  const answer = [...state.messages].reverse().find((m) => m.thread_id === root && !!root && m.author.workspace_id === exchange?.to[0]?.workspace_id)
   const canPost = can(Permission.MessageSend) && !!room.data?.actions.includes('post')
   const reader = members.data?.find((m) => m.kind === 'person' && m.user_id !== user)
 
@@ -98,7 +101,7 @@ export function ExchangePanel({ id, exchange }: { id: string; exchange?: Exchang
               </li>
             ))}
           </ul>
-          <Note exchange={exchange} />
+          <Note exchange={exchange} reviewed={answer?.reviewed} />
         </div>
       )}
       {room.isError ? (
@@ -127,6 +130,7 @@ export function ExchangePanel({ id, exchange }: { id: string; exchange?: Exchang
                 inThread
                 canPost={canPost}
                 apart
+                drafts={drafts}
               />
             </ul>
           )}
@@ -149,7 +153,7 @@ export function ExchangePanel({ id, exchange }: { id: string; exchange?: Exchang
 }
 
 /** Whether the answer was looked at by a person, or why there is none. */
-function Note({ exchange: x }: { exchange: Exchange }) {
+function Note({ exchange: x, reviewed }: { exchange: Exchange; reviewed?: boolean }) {
   const agents = useTeamAgents().data
   const people = useEveryone().data
   const [to] = x.to
@@ -160,7 +164,8 @@ function Note({ exchange: x }: { exchange: Exchange }) {
   if (x.answered) {
     if (!x.from.workspace_id) return null
     const owner = people?.find((p) => p.id === to.user_id)
-    text = mine
+    if (reviewed) text = mine ? `You reviewed what ${nameOf(to)} answered.` : `${owner?.name || 'Its owner'} reviewed what ${nameOf(to)} answered.`
+    else text = mine
       ? `${nameOf(to)} answered on its own. You can correct it here.`
       : `${nameOf(to)} answered on its own, without ${owner?.name || 'its owner'} reviewing it.`
   } else if (agent && !agent.session?.online)

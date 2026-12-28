@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import type { Exchange, Paginated, Room, RoomMember, TeamAgent, Unread } from '@/lib/api'
+import type { Draft, Exchange, Paginated, Room, RoomMember, TeamAgent, Unread } from '@/lib/api'
 import { FakeEventSource } from '@/test/eventSource'
 import { FakeRoom } from '@/test/room'
 import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
@@ -631,6 +631,139 @@ describe('what agents say to each other', () => {
     expect(await within(mine).findByRole('link', { name: /Spare.*1 unread/ })).toBeVisible()
     expect(within(mine).getByRole('link', { name: /Desk.*1 unread/ })).toBeVisible()
     expect(within(screen.getByRole('region', { name: 'Direct messages' })).queryAllByRole('link')).toHaveLength(0)
+  })
+})
+
+describe('preparing an answer with an agent', () => {
+  const desk = agent({ id: 'w-1', owner_id: 'u-1', handle: 'desk', name: 'Desk', mine: true })
+  const draft = (over: Partial<Draft> = {}): Draft => ({
+    id: 'd-1',
+    origin: 'asked',
+    state: 'asked',
+    body: '',
+    agent: { workspace_id: 'w-1', handle: 'ann/desk', name: 'Desk' },
+    room: { id: 'r-1', kind: 'dm', slug: '', name: '', between: 'people' },
+    message: {
+      id: 'msg-1',
+      author: { kind: 'person', user_id: 'u-2', handle: 'bob', name: 'Bob' },
+      body: 'how is it going?',
+      created_at: '2026-01-02T12:00:00Z',
+    },
+    created_at: '2026-01-02T12:00:00Z',
+    updated_at: '2026-01-02T12:00:00Z',
+    ...over,
+  })
+
+  /** The server with its drafts, which the test changes. */
+  function drafting(setup: Setup, drafts: Draft[] = []) {
+    const served = serve({ agents: [desk], ...setup })
+    const kept = { drafts, calls: [] as string[] }
+    const rest = globalThis.fetch
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET'
+      if (path.startsWith('/api/v1/drafts?')) return Promise.resolve(list(...kept.drafts))
+      if (!/draft/.test(path)) return rest(path, init)
+      kept.calls.push(`${method} ${path} ${typeof init?.body === 'string' ? init.body : ''}`.trim())
+      if (method === 'DELETE') {
+        kept.drafts = []
+        return Promise.resolve(new Response(null, { status: 204 }))
+      }
+      if (path.endsWith('/send')) {
+        const { body } = JSON.parse(init?.body as string) as { body: string }
+        served.talk.say(body, {
+          author: { kind: 'person', user_id: 'u-1', handle: 'ann', name: 'Ann' },
+          prepared_with: { workspace_id: 'w-1', handle: 'ann/desk', name: 'Desk' },
+        })
+        kept.drafts = []
+        return Promise.resolve(json({ room_id: 'r-1', message_id: 'msg-2' }))
+      }
+      kept.drafts = [draft()]
+      return Promise.resolve(json(kept.drafts[0], 201))
+    })
+    return { ...served, kept }
+  }
+
+  it('is offered on what someone writes to me, and the answer goes when I send it', async () => {
+    const direct = { ...dm('r-1', bob), between: 'people' as const }
+    const { talk, kept } = drafting({ room: direct, dms: [direct] })
+    talk.say('how is it going?')
+    const user = userEvent.setup()
+    renderApp('/dms/r-1')
+
+    await user.click(await screen.findByRole('button', { name: 'Prepare with an agent' }))
+    const choice = screen.getByRole('group', { name: 'Prepare with an agent' })
+    expect(choice).toHaveTextContent('It reads only this message, and you send the answer.')
+    await user.click(within(choice).getByRole('button', { name: 'Desk offline' }))
+    expect(kept.calls).toEqual(['POST /api/v1/rooms/r-1/messages/msg-1/draft {"workspace_id":"w-1"}'])
+    expect(await screen.findByText('Desk is offline. It will prepare the answer when you connect it.')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Prepare with an agent' })).toBeNull()
+
+    kept.drafts = [draft({ state: 'ready', body: 'Going well.' })]
+    act(() => FakeEventSource.last.say('inbox'))
+    const card = await screen.findByRole('group', { name: 'Draft of Desk' })
+    expect(card).toHaveTextContent('Only you see it')
+    expect(await screen.findByRole('link', { name: 'Bob draft' })).toBeVisible()
+    const text = within(card).getByRole('textbox', { name: 'Answer' })
+    expect(text).toHaveValue('Going well.')
+    await user.type(text, ' Thanks!')
+    await user.click(within(card).getByRole('button', { name: 'Send' }))
+    expect(kept.calls.at(-1)).toBe('POST /api/v1/drafts/d-1/send {"body":"Going well. Thanks!"}')
+    expect(await shown('Going well. Thanks!')).toHaveTextContent('You with Desk')
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Draft of Desk' })).toBeNull())
+  })
+
+  it('keeps what I changed of it, and forgets it when I discard it', async () => {
+    const direct = { ...dm('r-1', bob), between: 'people' as const }
+    const { talk, kept } = drafting({ room: direct, dms: [direct] }, [draft({ state: 'ready', body: 'Fine.' })])
+    talk.say('how is it going?')
+    const user = userEvent.setup()
+    renderApp('/dms/r-1')
+    const card = await screen.findByRole('group', { name: 'Draft of Desk' })
+    await user.click(within(card).getByRole('button', { name: 'Discard' }))
+    expect(kept.calls).toEqual(['DELETE /api/v1/drafts/d-1'])
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Draft of Desk' })).toBeNull())
+    expect(talk.messages).toHaveLength(1)
+    expect(await screen.findByRole('button', { name: 'Prepare with an agent' })).toBeVisible()
+  })
+
+  it('is in plain sight in a channel only for what calls me', async () => {
+    const { talk } = drafting({})
+    talk.say('for everyone')
+    renderApp('/rooms/r-1')
+    await box()
+    const everyone = await shown('for everyone')
+    // At hand means among what one may do with the message, which shows on hover.
+    const atHand = (li: HTMLElement) =>
+      within(within(li).getByRole('link', { name: 'Reply' }).parentElement!).queryByRole('button', { name: 'Prepare with an agent' })
+    await waitFor(() => expect(atHand(everyone)).not.toBeNull())
+    act(() => {
+      talk.say('and you @ann?', { mentions: [{ user_id: 'u-1', handle: 'ann' }] })
+      FakeEventSource.last.open()
+    })
+    const mine = (await screen.findByText('@ann')).closest('li') as HTMLLIElement
+    expect(within(mine).getByRole('button', { name: 'Prepare with an agent' })).toBeVisible()
+    expect(atHand(mine)).toBeNull()
+  })
+
+  it('is not offered without an agent of mine, nor in a chat with one', async () => {
+    const direct = { ...dm('r-1', bob), between: 'people' as const }
+    const { talk } = drafting({ room: direct, dms: [direct], agents: [agent({})] })
+    talk.say('hello')
+    renderApp('/dms/r-1')
+    await screen.findByText('hello')
+    expect(screen.queryByRole('button', { name: 'Prepare with an agent' })).toBeNull()
+  })
+
+  it('shows, under what it answers, what my agent wants to answer', async () => {
+    const { talk } = drafting({}, [
+      draft({ id: 'd-2', origin: 'review', state: 'ready', body: 'Since noon.' }),
+      draft({ origin: 'review', state: 'ready', body: 'It is up.' }),
+    ])
+    talk.say('is it up?')
+    renderApp('/rooms/r-1')
+    const cards = await screen.findAllByRole('group', { name: 'Draft of Desk' })
+    expect(cards[0]).toHaveTextContent('Sent as Desk, reviewed by you.')
+    expect(cards.map((c) => within(c).getByRole<HTMLTextAreaElement>('textbox').value)).toEqual(['It is up.', 'Since noon.'])
   })
 })
 

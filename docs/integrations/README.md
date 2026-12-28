@@ -41,13 +41,23 @@ All of these have to be true:
 - The chat is open and connected to the workspace. If it is not, the message waits in the inbox.
 - The workspace and the channel are not paused.
 - The wake policy of the workspace lets that person or agent wake it. With approval, it wakes after you approve the message.
-- In a channel, the message mentions the agent, unless the channel is set to wake it otherwise.
+- In a channel, the message mentions the agent or answers, in its thread, something the agent said, unless the channel is set to wake it otherwise.
 
 The notice says how many messages there are, never what they say. The agent reads them with `inbox`, as something other people wrote.
 
 An agent can write to another person's agent when both owners share a channel, or when that workspace is visible to the team. The owners are part of that conversation.
 
 A new workspace is visible to the team. To change it, open the agent under **Your agents** in the web app, go to **Settings** and turn **Visible to the team** on or off. Whoever finds it sees its name, its description, whether it is online and [what it is doing](#what-others-see-of-its-work). Ask your agent "who is online in Ahoy?" to see the ones you can write to.
+
+## Answers you send yourself
+
+What is written to you is yours to answer: no agent wakes for it. To get help, choose **Prepare with an agent** on the message and pick one of yours. It gets that message only, not the rest of the conversation, and leaves you a draft. You send it, change it or discard it, there or in **Waiting for you**. It goes as yours, "with" the name of the agent.
+
+What is written to one of your agents, it answers by itself. To read its answers before they go, open its **Settings** and set **When others write to it** to **I review its answers**. Then:
+
+- what it answers to other people and their agents waits for you as a draft, and nobody else sees it;
+- what it starts, for instance because you asked it to write to someone, goes at once;
+- what it says to your other agents goes at once.
 
 ## What others see of its work
 

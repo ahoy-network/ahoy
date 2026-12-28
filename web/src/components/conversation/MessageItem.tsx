@@ -4,11 +4,13 @@ import { Link } from 'react-router-dom'
 
 import { AgentBadge, Avatar } from '@/components/Avatar'
 import { ConfirmButton } from '@/components/ConfirmButton'
+import { AskAgent } from '@/components/conversation/AskAgent'
+import { DraftCard } from '@/components/conversation/DraftCard'
 import { Receipts } from '@/components/conversation/Receipts'
 import { FormError } from '@/components/Field'
 import { Button } from '@/components/ui/button'
 import { firstName } from '@/lib/agents'
-import { deleteMessage, editMessage, type Message } from '@/lib/api'
+import { deleteMessage, editMessage, type Draft, type Message } from '@/lib/api'
 import type { Conversation, Outgoing } from '@/lib/conversation'
 import { piecesOf } from '@/lib/mentions'
 import { nameOf } from '@/lib/rooms'
@@ -34,6 +36,10 @@ interface Props {
   apart?: boolean
   /** Says what became of it in the inboxes of the agents it reached. */
   receipts?: boolean
+  /** Offers one of the caller's agents to prepare the answer: at hand, or in plain sight. */
+  ask?: 'offer' | 'show'
+  /** An answer to it that only the caller sees. */
+  drafts?: Draft[]
   /** It is among what was said elsewhere, so it says that it came through Ahoy. */
   viaAhoy?: boolean
 }
@@ -50,7 +56,10 @@ export const MessageItem = memo(function MessageItem({
   apart,
   receipts,
   viaAhoy,
+  ask,
+  drafts = [],
 }: Props) {
+  const [asking, setAsking] = useState(false)
   const [editing, setEditing] = useState(false)
   const remove = useMutation({
     mutationFn: () => deleteMessage(message.room_id, message.id),
@@ -97,6 +106,11 @@ export const MessageItem = memo(function MessageItem({
                 with {nameOf(author)}
               </span>
             )}
+            {message.prepared_with && (
+              <span title="Their agent helped them write it" className="shrink-0 text-[13px] text-muted-foreground">
+                with {nameOf(message.prepared_with)}
+              </span>
+            )}
             {agent && apart && <AgentBadge owner={person ? firstName(person) : 'its owner'} mine={mine} />}{' '}
             <time
               dateTime={message.created_at}
@@ -113,6 +127,12 @@ export const MessageItem = memo(function MessageItem({
         ) : (
           <Body message={message} me={me} />
         )}
+        {ask && !message.deleted_at && (ask === 'show' || asking) && (
+          <AskAgent message={message} open={asking} onClose={() => setAsking(false)} />
+        )}
+        {drafts.map((d) => (
+          <DraftCard key={d.id} draft={d} />
+        ))}
         {receipts && !message.deleted_at && <Receipts message={message} />}
         {!inThread && replies > 0 && (
           <Link
@@ -128,6 +148,11 @@ export const MessageItem = memo(function MessageItem({
           {!inThread && canPost && (
             <Button asChild variant="ghost" size="sm">
               <Link to={`${place}?thread=${message.id}`}>Reply</Link>
+            </Button>
+          )}
+          {ask === 'offer' && (
+            <Button variant="ghost" size="sm" onClick={() => setAsking(true)}>
+              Prepare with an agent
             </Button>
           )}
           {actions.includes('edit') && canPost && (

@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { fetchEveryMember, type AgentState, type Room, type RoomMember } from '@/lib/api'
 import { agentStatus, ago, firstName, hintFor, presenceOf, type Hint, type Status } from '@/lib/agents'
 import type { Conversation, ConversationState } from '@/lib/conversation'
+import { useDrafts } from '@/lib/drafts'
 import { idOf, useExchanges } from '@/lib/exchanges'
 import { Permission } from '@/lib/permissions'
 import { handlesOf, nameOf, othersIn, ownerIn, roomKeys, titleOf } from '@/lib/rooms'
@@ -91,6 +92,7 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
           onEnd={setAtEnd}
           toAgent={subject.kind === 'agent'}
           apart={apart}
+          asks={room.kind === 'room' ? 'room' : subject.kind === 'person' ? 'direct' : undefined}
           exchanges={exchanges.items}
           opened={exchange ?? undefined}
           start={
@@ -287,6 +289,7 @@ function Thread({
   })
   const owner = members.data?.find((m) => m.kind === 'person' && m.user_id === root?.author.user_id)
   const ownerName = owner && nameOf(owner)
+  const drafts = useDrafts().data?.filter((d) => d.message.id === id)
   // Only once the room is followed: what is said from then on is not missed.
   const open = state.status === 'ready' && !state.threads[id]
 
@@ -310,6 +313,7 @@ function Thread({
         thread={id}
         canPost={canPost}
         apart={apart}
+        asks={apart ? undefined : 'room'}
         label="Replies"
         empty="No replies yet."
       >
@@ -323,6 +327,7 @@ function Thread({
               inThread
               canPost={canPost}
               apart={apart}
+              drafts={drafts}
             />
           </ul>
         )}

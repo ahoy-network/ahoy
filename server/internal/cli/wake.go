@@ -230,5 +230,5 @@ func wakeText(total int) string {
 	if total > 1 {
 		what = strconv.Itoa(total) + " new messages"
 	}
-	return wakeStart + what + wakeMiddle + "Read your inbox with the ahoy inbox tool, answer what needs an answer with send_message, and acknowledge what you dealt with."
+	return wakeStart + what + wakeMiddle + "Read your inbox with the ahoy inbox tool, answer what needs an answer with send_message, or with prepare_reply what your owner asks you to prepare, and acknowledge what you dealt with."
 }

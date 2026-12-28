@@ -8,10 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/live"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
 )
 
 // wake asks /mcp/wake from a chat.
@@ -124,5 +126,66 @@ func TestWhoMayAskToBeWoken(t *testing.T) {
 	r.team.left.Store(true)
 	if status, body := r.wake(http.MethodGet, desk, id, ""); status != http.StatusForbidden {
 		t.Errorf("an owner who left: %d %s", status, body)
+	}
+}
+
+// What the owner asks an agent to prepare wakes it like a message, and stays
+// with the owner.
+func TestAnAgentPreparesWhatItsOwnerAsks(t *testing.T) {
+	r := newRig(t, 30*time.Second, 0)
+	desk, id := r.desk(), identity.NewAgentSessionID().String()
+	s := r.chat(desk, id)
+	t.Cleanup(func() { _ = s.Close() })
+	must(t, s, "attach_workspace", map[string]any{"handle": "laptop"})
+	if _, err := r.rooms.AddPerson(ctx, r.tenant, r.owner, r.room.ID, room.AddPerson{User: r.other, Role: room.RoleMember}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := r.messages.Post(ctx, r.tenant, room.Participant{User: r.other}, r.room.ID, message.Post{Body: "@ann how is it going?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := r.drafts.Ask(ctx, r.tenant, r.owner, r.room.ID, m.ID, draft.Ask{Workspace: r.ws.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	items, _ := r.waking(desk, id)
+	if len(items) != 1 {
+		t.Fatalf("it wakes: %v", items)
+	}
+	if status, body := r.wake(http.MethodPost, desk, id, `{"items":["`+items[0]+`"]}`); status != http.StatusNoContent {
+		t.Fatalf("confirm: %d %s", status, body)
+	}
+	if items, _ = r.waking(desk, id); len(items) != 0 {
+		t.Fatalf("woken twice: %v", items)
+	}
+	if status, _ := r.wake(http.MethodPost, desk, id, `{"items":["draft:nope"]}`); status != http.StatusBadRequest {
+		t.Fatalf("a bad id: %d", status)
+	}
+
+	asked := must(t, s, "inbox", nil)["to_prepare"].([]any)
+	if one := asked[0].(map[string]any); len(asked) != 1 || one["id"] != d.ID.String() || one["body"] != "@ann how is it going?" || one["by"].(map[string]any)["handle"] != "bob" {
+		t.Fatalf("to prepare: %v", asked)
+	}
+	if got := must(t, s, "prepare_reply", map[string]any{"id": d.ID.String(), "body": "well"}); got["waits_for_owner"] != true {
+		t.Fatalf("prepared: %v", got)
+	}
+	if _, failed := call(t, s, "prepare_reply", map[string]any{"id": d.ID.String(), "body": "again"}); !strings.Contains(failed, "already with your owner") {
+		t.Fatalf("twice: %q", failed)
+	}
+	if _, failed := call(t, s, "prepare_reply", map[string]any{"id": "nope", "body": "x"}); !strings.Contains(failed, "to_prepare") {
+		t.Fatalf("a bad id: %q", failed)
+	}
+	if left := must(t, s, "inbox", nil)["to_prepare"]; left != nil {
+		t.Fatalf("nothing left: %v", left)
+	}
+
+	yes := true
+	if _, err := r.workspaces.Update(ctx, r.tenant, r.owner, r.ws.ID, workspace.Update{ReviewAnswers: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	held := must(t, s, "send_message", map[string]any{"room_id": r.room.ID.String(), "thread_id": m.ID.String(), "body": "well too"})
+	if held["waits_for_owner"] != true || held["id"] != "" {
+		t.Fatalf("an answer waits: %v", held)
 	}
 }

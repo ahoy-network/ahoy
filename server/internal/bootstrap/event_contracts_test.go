@@ -18,6 +18,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/auth"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
+	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
@@ -73,6 +74,11 @@ func eventSamples() []event.Event {
 		},
 		Tenant: tenant, Workspace: ws, Owner: user, Tool: "claude-code", AttachedAt: at, ExpiresAt: at,
 	}
+	prepared := draft.Draft{
+		ID:     must(identity.ParseDraftID("12121212-1212-4212-8212-121212121212")),
+		Tenant: tenant, Owner: user, Workspace: ws, Room: launch.ID, Message: must(identity.ParseMessageID("88888888-8888-4888-8888-888888888888")),
+		Origin: draft.OriginAsked, State: draft.StateReady, CreatedAt: at, UpdatedAt: at,
+	}
 	said := message.Message{
 		ID:     must(identity.ParseMessageID("88888888-8888-4888-8888-888888888888")),
 		Tenant: tenant, Room: launch.ID, Seq: 4, Rev: 9,
@@ -105,6 +111,10 @@ func eventSamples() []event.Event {
 		contextdoc.NewChanged(contextdoc.OfRoom(tenant, launch.ID), goal, contextdoc.Access{Label: launch.Label()}),
 		contextdoc.NewProposed(contextdoc.OfRoom(tenant, launch.ID), proposal, contextdoc.Access{Label: launch.Label()}),
 		contextdoc.NewProposalDecided(contextdoc.OfRoom(tenant, launch.ID), approved, contextdoc.Access{Label: launch.Label(), Tenant: tenant}),
+		draft.NewAsked(prepared),
+		draft.NewReady(prepared),
+		draft.NewSent(prepared),
+		draft.NewDropped(prepared),
 		inbox.NewReceived(item, event.Actor{Tenant: tenant, User: bob}),
 		inbox.NewDecided(item, inbox.ActionApprove),
 		inbox.NewReopened(item, event.Actor{Tenant: tenant, User: bob}),

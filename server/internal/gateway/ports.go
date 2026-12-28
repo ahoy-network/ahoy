@@ -6,6 +6,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
+	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/message"
@@ -41,9 +42,9 @@ type Commands interface {
 	// It notes that the session is alive. One in no workspace waits too: it may
 	// be attached meanwhile.
 	Wait(ctx context.Context, c Connection, upTo time.Duration) (Waking, error)
-	// Woken notes that the agent of the session was told of those items, so
+	// Woken notes that the agent of the session was told of those things, so
 	// they do not wake it again. A session in no workspace changes nothing.
-	Woken(ctx context.Context, c Connection, items []identity.InboxItemID) error
+	Woken(ctx context.Context, c Connection, heard Heard) error
 	// Report notes what the agent of the session is doing, and tells whoever
 	// may see the workspace that it changed. A session in no workspace changes
 	// nothing.
@@ -54,10 +55,13 @@ type Commands interface {
 	// Show passes what there is to see of the session to its owner. It is a
 	// Conflict when they are not looking any more.
 	Show(ctx context.Context, c Connection, update sessionview.Update) error
-	// Deliver notes that the agent read those items by itself.
-	Deliver(ctx context.Context, agent Agent, items []identity.InboxItemID) error
-	// Send opens the direct message with who it is for when there is none.
-	Send(ctx context.Context, agent Agent, input Send) (message.View, error)
+	// Deliver notes that the agent read those things by itself.
+	Deliver(ctx context.Context, agent Agent, heard Heard) error
+	// Send opens the direct message with who it is for when there is none. An
+	// answer of an agent whose owner reviews them waits for the owner.
+	Send(ctx context.Context, agent Agent, input Send) (Sent, error)
+	// Prepare leaves the owner the answer they asked the agent for.
+	Prepare(ctx context.Context, agent Agent, id identity.DraftID, body string) error
 	// Acknowledge closes the items one by one: one that is not the agent's is
 	// reported, and the others are closed anyway.
 	Acknowledge(ctx context.Context, agent Agent, items []identity.InboxItemID) (Closed, error)
@@ -76,6 +80,8 @@ type Queries interface {
 	// Inbox returns what was sent to the agent, from the newest. State is
 	// pending, the default, or acked.
 	Inbox(ctx context.Context, agent Agent, state inbox.State, page query.Pagination) (query.Paginated[inbox.View], error)
+	// Asked returns what the owner asked the agent to prepare, from the newest.
+	Asked(ctx context.Context, agent Agent, page query.Pagination) (query.Paginated[draft.View], error)
 	// History returns the last messages before a position, oldest first.
 	History(ctx context.Context, agent Agent, in identity.RoomID, r Range) (message.Page, error)
 	// Thread returns a message, or the root of the thread it is in, with replies.

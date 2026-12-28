@@ -21,6 +21,7 @@ type Reason string
 const (
 	ReasonMention Reason = "mention" // it mentions the agent
 	ReasonDM      Reason = "dm"      // it was said in a direct message with the agent
+	ReasonReply   Reason = "reply"   // it answers, in its thread, something the agent said in a room
 	ReasonAlways  Reason = "always"  // the room sends everything to its agents
 )
 

@@ -55,6 +55,7 @@ type Agent struct {
 	Visibility    string    `json:"visibility,omitempty"`
 	WakePolicy    string    `json:"wake_policy,omitempty"`
 	ShowSession   *bool     `json:"show_session,omitempty"`
+	ReviewAnswers *bool     `json:"review_answers,omitempty"`
 	Session       *Presence `json:"session"`
 }
 
@@ -90,7 +91,7 @@ func (d *Directory) list(c fiber.Ctx) error {
 			Paused: w.Paused, NeedsApproval: w.WakePolicy == workspace.WakeApproval, Mine: w.Owner == p.User,
 		}
 		if a.Mine {
-			a.Visibility, a.WakePolicy, a.ShowSession = string(w.Visibility), string(w.WakePolicy), &w.ShowSession
+			a.Visibility, a.WakePolicy, a.ShowSession, a.ReviewAnswers = string(w.Visibility), string(w.WakePolicy), &w.ShowSession, &w.ReviewAnswers
 		}
 		if s, ok := byWorkspace[w.ID]; ok {
 			a.Session = &Presence{Online: s.Online, LastSeenAt: s.LastSeen(), Via: s.Via(), Tool: s.Tool}

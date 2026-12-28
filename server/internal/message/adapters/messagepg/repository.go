@@ -32,7 +32,7 @@ func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 // moment.
 const tenantMessages = `SELECT m.id, m.tenant_id, m.room_id, m.seq, m.rev, m.thread_root_id,
 	m.author_tenant_id, m.author_user_id, m.author_workspace_id, m.author_tool, m.body, coalesce(m.client_key, ''),
-	m.replies, m.last_reply_at, m.created_at, m.edited_at, m.deleted_at,
+	m.replies, m.last_reply_at, m.created_at, m.edited_at, m.deleted_at, m.prepared_with, m.reviewed,
 	(SELECT json_agg(json_build_object('user', x.user_id, 'workspace', coalesce(x.workspace_id::text, ''), 'handle', x.handle) ORDER BY x.position)
 		FROM message_mentions x WHERE x.message_id = m.id)
 	FROM messages m WHERE m.tenant_id = $1`
@@ -44,7 +44,7 @@ func scanMessage(row pgx.CollectableRow) (message.Message, error) {
 	var mentions []byte
 	if err := row.Scan(&m.ID, &m.Tenant, &m.Room, &m.Seq, &m.Rev, &m.Thread,
 		&m.Author.Tenant, &m.Author.User, &m.Author.Workspace, &m.Author.Tool, &m.Body, &m.ClientKey,
-		&m.Replies, &m.LastReplyAt, &m.CreatedAt, &m.EditedAt, &m.DeletedAt, &mentions); err != nil || mentions == nil {
+		&m.Replies, &m.LastReplyAt, &m.CreatedAt, &m.EditedAt, &m.DeletedAt, &m.PreparedWith, &m.Reviewed, &mentions); err != nil || mentions == nil {
 		return m, err
 	}
 	var stored []struct {
@@ -138,10 +138,10 @@ func (r *Repository) UpdateStream(ctx context.Context, s message.Stream) error {
 func (r *Repository) Add(ctx context.Context, m message.Message) error {
 	if err := r.exec(ctx, "insert message", `INSERT INTO messages
 		(id, tenant_id, room_id, seq, rev, thread_root_id, author_tenant_id, author_user_id, author_workspace_id, author_tool,
-		 body, client_key, replies, last_reply_at, created_at, edited_at, deleted_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,nullif($12, ''),$13,$14,$15,$16,$17)`,
+		 body, client_key, replies, last_reply_at, created_at, edited_at, deleted_at, prepared_with, reviewed)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,nullif($12, ''),$13,$14,$15,$16,$17,$18,$19)`,
 		m.ID, m.Tenant, m.Room, m.Seq, m.Rev, m.Thread, m.Author.Tenant, m.Author.User, m.Author.Workspace, m.Author.Tool,
-		m.Body, m.ClientKey, m.Replies, m.LastReplyAt, m.CreatedAt, m.EditedAt, m.DeletedAt); err != nil {
+		m.Body, m.ClientKey, m.Replies, m.LastReplyAt, m.CreatedAt, m.EditedAt, m.DeletedAt, m.PreparedWith, m.Reviewed); err != nil {
 		return err
 	}
 	return r.addMentions(ctx, m)

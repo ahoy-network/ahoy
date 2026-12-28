@@ -7,6 +7,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/audit"
 	"github.com/ahoy-network/ahoy/server/internal/auth"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
+	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
@@ -25,7 +26,7 @@ import (
 func subscribe(
 	bus *event.Bus, people person.Commands, trail audit.Commands, rooms room.Commands, inboxes inbox.Commands,
 	sessions agentsession.Commands, keys workspacekey.Commands, contexts contextdoc.Commands, notices live.Commands,
-	workspaces workspace.Queries, pictures picture.Commands,
+	workspaces workspace.Queries, pictures picture.Commands, drafts draft.Commands,
 ) {
 	event.SubscribeAll(bus, "audit.record", func(ctx context.Context, e event.Event) error {
 		return trail.Record(ctx, audit.Entry{
@@ -64,6 +65,9 @@ func subscribe(
 	event.Subscribe(bus, message.EventDeleted, 1, "inbox.message_deleted", func(ctx context.Context, e event.Event, p message.Deleted) error {
 		return inboxes.Withdraw(ctx, e.Tenant, p.Room, p.Message)
 	})
+	event.Subscribe(bus, message.EventDeleted, 1, "draft.message_deleted", func(ctx context.Context, e event.Event, p message.Deleted) error {
+		return drafts.Withdraw(ctx, e.Tenant, p.Message)
+	})
 	event.Subscribe(bus, room.EventMemberRemoved, 1, "inbox.room_member_removed", func(ctx context.Context, e event.Event, p room.MemberRemoved) error {
 		if p.Workspace.IsZero() {
 			return nil // a person has no inbox; their agents leave with their own event
@@ -92,6 +96,9 @@ func subscribe(
 	event.Subscribe(bus, workspace.EventDeleted, 1, "contextdoc.workspace_deleted", func(ctx context.Context, e event.Event, p workspace.Deleted) error {
 		return contexts.ForgetWorkspace(ctx, e.Tenant, p.Workspace)
 	})
+	event.Subscribe(bus, workspace.EventDeleted, 1, "draft.workspace_deleted", func(ctx context.Context, e event.Event, p workspace.Deleted) error {
+		return drafts.ForgetAgent(ctx, e.Tenant, p.Workspace)
+	})
 	event.Subscribe(bus, workspace.EventDeleted, 1, "picture.workspace_deleted", func(ctx context.Context, e event.Event, p workspace.Deleted) error {
 		return pictures.ForgetAgent(ctx, e.Tenant, p.Workspace)
 	})
@@ -112,6 +119,12 @@ func subscribe(
 			return err
 		}
 		return sessions.EndWorkspace(ctx, e.Tenant, p.Owner, p.Workspace)
+	})
+	event.Subscribe(bus, draft.EventAsked, 1, "draft.asked_of_deleted", func(ctx context.Context, e event.Event, p draft.Moved) error {
+		if deleted, err := gone(ctx, e.Tenant, p.Workspace); err != nil || !deleted {
+			return err
+		}
+		return drafts.ForgetAgent(ctx, e.Tenant, p.Workspace)
 	})
 	event.Subscribe(bus, room.EventMemberAdded, 1, "room.deleted_agent_added", func(ctx context.Context, e event.Event, p room.MemberAdded) error {
 		if p.Kind != room.KindAgent {
@@ -160,6 +173,18 @@ func subscribe(
 	arrived := func(ctx context.Context, e event.Event, owner identity.UserID) error {
 		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicInbox, Users: []identity.UserID{owner}})
 	}
+	event.Subscribe(bus, draft.EventAsked, 1, "live.draft_asked", func(ctx context.Context, e event.Event, p draft.Moved) error {
+		return arrived(ctx, e, p.Owner)
+	})
+	event.Subscribe(bus, draft.EventReady, 1, "live.draft_ready", func(ctx context.Context, e event.Event, p draft.Moved) error {
+		return arrived(ctx, e, p.Owner)
+	})
+	event.Subscribe(bus, draft.EventSent, 1, "live.draft_sent", func(ctx context.Context, e event.Event, p draft.Moved) error {
+		return arrived(ctx, e, p.Owner)
+	})
+	event.Subscribe(bus, draft.EventDropped, 1, "live.draft_dropped", func(ctx context.Context, e event.Event, p draft.Moved) error {
+		return arrived(ctx, e, p.Owner)
+	})
 	event.Subscribe(bus, inbox.EventReceived, 1, "live.inbox_received", func(ctx context.Context, e event.Event, p inbox.Received) error {
 		return arrived(ctx, e, p.Owner)
 	})

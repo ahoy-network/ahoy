@@ -75,6 +75,17 @@ type Message struct {
 	CreatedAt   time.Time        `json:"created_at"`
 	EditedAt    *time.Time       `json:"edited_at,omitempty"`
 	DeletedAt   *time.Time       `json:"deleted_at,omitempty"`
+	// PreparedWith is the author's agent that helped them write it.
+	PreparedWith *Helper `json:"prepared_with,omitempty"`
+	Reviewed     bool    `json:"reviewed,omitempty"` // the agent's owner sent it
+}
+
+// Helper is the wire representation of an agent that helped a person write.
+type Helper struct {
+	WorkspaceID string `json:"workspace_id"`
+	Handle      string `json:"handle"`
+	Name        string `json:"name"`
+	Deleted     bool   `json:"deleted,omitempty"`
 }
 
 // Page is where a list of messages is in the conversation.
@@ -119,7 +130,10 @@ func toWire(v message.View) Message {
 		ID: v.ID.String(), RoomID: v.Room.String(), Seq: v.Seq, Rev: v.Rev, Body: v.Body, Mentions: []Mention{}, ClientKey: v.ClientKey,
 		Author:  Author{Kind: string(room.KindPerson), UserID: v.Author.User.String(), Handle: v.By.Handle, Name: v.By.Name, Tool: v.Author.Tool, Deleted: v.By.Deleted},
 		Replies: v.Replies, LastReplyAt: v.LastReplyAt, Actions: v.Actions,
-		CreatedAt: v.CreatedAt, EditedAt: v.EditedAt, DeletedAt: v.DeletedAt,
+		CreatedAt: v.CreatedAt, EditedAt: v.EditedAt, DeletedAt: v.DeletedAt, Reviewed: v.Reviewed,
+	}
+	if !v.PreparedWith.IsZero() {
+		out.PreparedWith = &Helper{WorkspaceID: v.PreparedWith.String(), Handle: v.With.Handle, Name: v.With.Name, Deleted: v.With.Deleted}
 	}
 	if !v.Thread.IsZero() {
 		out.ThreadID = v.Thread.String()

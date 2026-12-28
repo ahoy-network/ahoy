@@ -1,0 +1,101 @@
+package messagesvc
+
+import (
+	"context"
+	"slices"
+
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/room"
+)
+
+// Answering returns the message that input, of an agent, would answer.
+func (s *Service) Answering(ctx context.Context, tenant identity.TenantID, agent room.Participant, in identity.RoomID, input message.Post) (message.Answer, bool, error) {
+	var none message.Answer
+	if err := input.Validate(); err != nil {
+		return none, false, err
+	}
+	access, err := s.rooms.Access(ctx, tenant, agent, in)
+	if err != nil {
+		return none, false, err
+	}
+	if !access.Can(room.ActionPost) {
+		return none, false, errx.Forbidden("your role in this conversation does not allow writing")
+	}
+	if input.ClientKey != "" {
+		if _, err := s.repo.FindByKey(ctx, tenant, in, agent, input.ClientKey); err == nil || !isNotFound(err) {
+			return none, false, err // it was already said
+		}
+	}
+	thread, between := input.Thread, access.Room.BetweenAgents()
+	stream, err := s.repo.Stream(ctx, tenant, in)
+	if err != nil {
+		return none, false, err
+	}
+	if thread.IsZero() && between {
+		if thread, err = s.answering(ctx, stream, agent, !input.ToSomeone); err != nil {
+			return none, false, err
+		}
+	}
+	var said []message.Message
+	switch {
+	case !thread.IsZero():
+		said, err = s.threadOf(ctx, tenant, in, thread)
+	case access.Room.Kind == room.KindRoom:
+		said, err = s.toAgent(ctx, stream, access.Room, agent)
+	case between && input.ToSomeone:
+		return none, false, nil // it starts a question
+	default:
+		said, _, err = s.repo.List(ctx, tenant, in, message.Range{Limit: query.MaxLimit})
+		if between {
+			said = slices.DeleteFunc(said, func(m message.Message) bool { return m.Seq > stream.ThreadsAfter })
+		}
+	}
+	if err != nil {
+		return none, false, err
+	}
+	for _, m := range slices.Backward(said) {
+		if m.DeletedAt == nil && m.Author.User != agent.User {
+			return message.Answer{To: m, Thread: thread}, true, nil
+		}
+	}
+	return none, false, nil
+}
+
+// threadOf returns a message and its last replies.
+func (s *Service) threadOf(ctx context.Context, tenant identity.TenantID, in identity.RoomID, id identity.MessageID) ([]message.Message, error) {
+	root, err := s.repo.Find(ctx, tenant, in, id)
+	if err != nil {
+		return nil, err
+	}
+	if !root.Thread.IsZero() {
+		return nil, errx.Validation("reply to the message that started the thread").WithDetail("field", "thread_id")
+	}
+	replies, _, err := s.repo.List(ctx, tenant, in, message.Range{Thread: id, Limit: query.MaxLimit})
+	return append([]message.Message{root}, replies...), err
+}
+
+// toAgent returns what was lately said to agent in a room, in a thread or not,
+// that it has not answered.
+func (s *Service) toAgent(ctx context.Context, stream message.Stream, r room.Room, agent room.Participant) ([]message.Message, error) {
+	lately, _, err := s.repo.Changes(ctx, stream.Tenant, stream.Room, max(0, stream.Rev-query.MaxLimit), query.MaxLimit)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(lately, func(a, b message.Message) int { return int(a.Seq - b.Seq) })
+	mine := map[identity.MessageID]bool{}
+	for _, m := range lately {
+		mine[m.ID] = m.Author.Participant == agent
+	}
+	return slices.DeleteFunc(slices.Clone(lately), func(m message.Message) bool {
+		if r.WakeMode != room.WakeAlways && !mine[m.Thread] &&
+			!slices.ContainsFunc(m.Mentions, func(x message.Mention) bool { return x.Participant == agent }) {
+			return true
+		}
+		return slices.ContainsFunc(lately, func(o message.Message) bool {
+			return mine[o.ID] && o.Seq > m.Seq && (o.Thread.IsZero() || o.Thread == m.Thread || o.Thread == m.ID)
+		})
+	}), nil
+}

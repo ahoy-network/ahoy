@@ -16,6 +16,7 @@ const laptop: Workspace = {
   wake_policy: 'anyone',
   paused: false,
   show_session: true,
+  review_answers: false,
   created_at: '2026-01-02T12:00:00Z',
   updated_at: '2026-01-02T12:00:00Z',
 }
@@ -111,7 +112,13 @@ describe('the settings of an agent of mine', () => {
     expect(await screen.findByRole('switch', { name: 'Visible to the server', checked: true })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('switch', { name: 'Paused' }))
     expect(await screen.findByRole('switch', { name: 'Paused', checked: true })).toBeInTheDocument()
-    expect(sent(fetch, 'PATCH')).toEqual([{ wake_policy: 'approval' }, { visibility: 'team' }, { paused: true }])
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'When others write to it' }), 'review')
+    expect(sent(fetch, 'PATCH')).toEqual([
+      { wake_policy: 'approval' },
+      { visibility: 'team' },
+      { paused: true },
+      { review_answers: true },
+    ])
   })
 
   it('edit its name without offering to change its handle, and explain a refusal', async () => {

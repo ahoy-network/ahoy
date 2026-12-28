@@ -1,0 +1,47 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+import { useAuth } from '@/auth/context'
+import { askForDraft, dropDraft, fetchEveryDraft, sendDraft, type Draft } from '@/lib/api'
+import { inboxKeys } from '@/lib/inbox'
+import { Permission } from '@/lib/permissions'
+import { useLive } from '@/live/context'
+
+const oldestFirst = (drafts: Draft[]) => [...drafts].reverse()
+
+/** Answers that the caller's agents prepare for them, or that wait for them to send, from the oldest. */
+export function useDrafts() {
+  const { can } = useAuth()
+  // Under the keys that a notice about inboxes already refreshes.
+  return useQuery({ queryKey: inboxKeys.drafts, queryFn: fetchEveryDraft, select: oldestFirst, enabled: can(Permission.RoomRead) })
+}
+
+/** Whether it is for the caller to decide: an agent has written it. */
+export const isReady = (d: Draft) => d.state !== 'asked'
+
+/** Asks an agent of the caller to prepare the answer to a message. */
+export function useAsk(room: string, message: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (agent: string) => askForDraft(room, message, agent),
+    onSuccess: () => client.invalidateQueries({ queryKey: inboxKeys.drafts }),
+  })
+}
+
+/** What the caller does with a draft. Its text outlives the page while they change it. */
+export function useDraft(draft: Draft) {
+  const client = useQueryClient()
+  const conversation = useLive().conversation(draft.room.id)
+  const place = `draft:${draft.id}`
+  const settle = () => client.invalidateQueries({ queryKey: inboxKeys.drafts })
+  const done = async () => {
+    conversation.drafts.delete(place)
+    conversation.hear()
+    await settle()
+  }
+  return {
+    text: conversation.drafts.get(place) ?? draft.body,
+    keep: (text: string) => void conversation.drafts.set(place, text),
+    send: useMutation({ mutationFn: (body: string) => sendDraft(draft.id, body), onSuccess: done, onError: settle }),
+    drop: useMutation({ mutationFn: () => dropDraft(draft.id), onSuccess: done, onError: settle }),
+  }
+}

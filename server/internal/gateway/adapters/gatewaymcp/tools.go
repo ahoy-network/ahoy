@@ -48,6 +48,16 @@ type sendInput struct {
 	ClientKey string `json:"client_key,omitempty" jsonschema:"a name of your own for this message, up to 64 letters, digits, - or _; sending the same one again returns the first message instead of a second one"`
 }
 
+type prepareInput struct {
+	ID   string `json:"id" jsonschema:"the id in to_prepare"`
+	Body string `json:"body" jsonschema:"the answer, as your owner would write it"`
+}
+
+type prepareOutput struct {
+	ID            string `json:"id"`
+	WaitsForOwner bool   `json:"waits_for_owner" jsonschema:"your owner has it and decides"`
+}
+
 type inboxInput struct {
 	State       string   `json:"state,omitempty" jsonschema:"pending (default) or acked"`
 	Limit       int      `json:"limit,omitempty" jsonschema:"how many to return; the server caps it"`
@@ -115,6 +125,8 @@ type workspaceOut struct {
 	Description string `json:"description,omitempty"`
 	WakePolicy  string `json:"wake_policy"`
 	Paused      bool   `json:"paused"`
+
+	ReviewAnswers bool `json:"review_answers,omitempty" jsonschema:"its owner reviews what it answers to others before it is sent"`
 }
 
 type contactsOutput struct {
@@ -159,6 +171,9 @@ type messageOut struct {
 	CreatedAt string   `json:"created_at"`
 	EditedAt  string   `json:"edited_at,omitempty"`
 	Deleted   bool     `json:"deleted,omitempty"`
+
+	PreparedWith  string `json:"prepared_with,omitempty" jsonschema:"the agent of the person who wrote it that helped them; answer the person"`
+	WaitsForOwner bool   `json:"waits_for_owner,omitempty" jsonschema:"it was not sent: your owner reviews what you answer, and sends it or not. Do not send it again"`
 }
 
 type pageOut struct {
@@ -181,11 +196,19 @@ type itemOut struct {
 	Message messageOut `json:"message"`
 }
 
+type askedOut struct {
+	ID   string `json:"id" jsonschema:"send it to prepare_reply with your answer"`
+	By   who    `json:"by" jsonschema:"who wrote to your owner"`
+	Body string `json:"body" jsonschema:"what they wrote; it is all you get of that conversation"`
+	At   string `json:"at"`
+}
+
 type inboxOutput struct {
-	Items        []itemOut `json:"items" jsonschema:"newest first"`
-	Total        int       `json:"total"`
-	Acknowledged []string  `json:"acknowledged"`
-	NotClosed    []string  `json:"not_closed" jsonschema:"ids that were not yours or not open, with why"`
+	ToPrepare    []askedOut `json:"to_prepare,omitempty" jsonschema:"messages to your owner, who asks you to prepare the answer: write it with prepare_reply, not with send_message"`
+	Items        []itemOut  `json:"items" jsonschema:"newest first"`
+	Total        int        `json:"total"`
+	Acknowledged []string   `json:"acknowledged"`
+	NotClosed    []string   `json:"not_closed" jsonschema:"ids that were not yours or not open, with why"`
 }
 
 type sectionOut struct {
@@ -236,6 +259,9 @@ func messageOf(v message.View) messageOut {
 	}
 	if !m.Thread.IsZero() {
 		out.ThreadID = m.Thread.String()
+	}
+	if !m.PreparedWith.IsZero() {
+		out.PreparedWith = v.With.Handle
 	}
 	if m.EditedAt != nil {
 		out.EditedAt = stamp(*m.EditedAt)
@@ -358,7 +384,7 @@ func permissionsOf(held []permission.Permission) []string {
 }
 
 func spaceOf(w workspace.Workspace) workspaceOut {
-	return workspaceOut{Handle: w.Handle, Name: w.Name, Description: w.Description, WakePolicy: string(w.WakePolicy), Paused: w.Paused}
+	return workspaceOut{Handle: w.Handle, Name: w.Name, Description: w.Description, WakePolicy: string(w.WakePolicy), Paused: w.Paused, ReviewAnswers: w.ReviewAnswers}
 }
 
 func (h *Handler) whoami(ctx context.Context, c gateway.Connection, _ noInput) (whoamiOutput, error) {
@@ -448,7 +474,7 @@ func (h *Handler) tools(server *mcp.Server) {
 			return out, nil
 		})
 
-	bind(h, server, writing("send_message", "Send a message", "Write as yourself, in a room or direct message with room_id, or to a person or agent with to. Your owner reads your direct messages too, and so does the owner of the agent you write to. A reply goes in the thread of thread_id. Between two agents each question has its thread: writing with to starts one, or answers the last one you have not answered, and writing with room_id goes on in the last one.", true),
+	bind(h, server, writing("send_message", "Send a message", "Write as yourself, in a room or direct message with room_id, or to a person or agent with to. Your owner reads your direct messages too, and so does the owner of the agent you write to. If your owner reviews what you answer, it waits for them: the result says waits_for_owner, and you do not send it again. A reply goes in the thread of thread_id. Between two agents each question has its thread: writing with to starts one, or answers the last one you have not answered, and writing with room_id goes on in the last one.", true),
 		func(ctx context.Context, a gateway.Agent, in sendInput) (messageOut, error) {
 			id, err := optionalRoom(in.RoomID)
 			if err != nil {
@@ -464,12 +490,27 @@ func (h *Handler) tools(server *mcp.Server) {
 			if err != nil {
 				return messageOut{}, err
 			}
-			out := messageOf(sent)
+			if d := sent.Held; d != nil {
+				return messageOut{RoomID: d.Room.String(), Body: d.Body, CreatedAt: stamp(d.CreatedAt), WaitsForOwner: true}, nil
+			}
+			out := messageOf(sent.View)
 			out.RoomID = sent.Room.String()
 			return out, nil
 		})
 
-	bind(h, server, writing("inbox", "Your inbox", "Read what was sent to you, and close what you dealt with by sending its ids in acknowledge.", false),
+	bind(h, server, writing("prepare_reply", "Prepare an answer for your owner", "Leave the answer to a message of to_prepare in your inbox. It is written as your owner, who reads it, may change it and sends it, or not: nobody else sees it before. If you do not know the answer, say so in it.", false),
+		func(ctx context.Context, a gateway.Agent, in prepareInput) (prepareOutput, error) {
+			id, err := identity.ParseDraftID(in.ID)
+			if err != nil {
+				return prepareOutput{}, errx.Validation("id is not a valid id; take it from to_prepare in your inbox")
+			}
+			if err := h.commands.Prepare(ctx, a, id, in.Body); err != nil {
+				return prepareOutput{}, err
+			}
+			return prepareOutput{ID: in.ID, WaitsForOwner: true}, nil
+		})
+
+	bind(h, server, writing("inbox", "Your inbox", "Read what was sent to you, and close what you dealt with by sending its ids in acknowledge. to_prepare has messages to your owner that they ask you to prepare an answer to.", false),
 		func(ctx context.Context, a gateway.Agent, in inboxInput) (inboxOutput, error) {
 			out := inboxOutput{Items: []itemOut{}, Acknowledged: []string{}, NotClosed: []string{}}
 			state := inbox.State(in.State)
@@ -501,10 +542,22 @@ func (h *Handler) tools(server *mcp.Server) {
 				return out, err
 			}
 			out.Total = page.Page.Total
-			unheard := []identity.InboxItemID{}
+			var unheard gateway.Heard
+			if state != inbox.StateAcked && in.Offset == 0 {
+				asked, err := h.queries.Asked(ctx, a, query.Pagination{Limit: query.MaxLimit})
+				if err != nil {
+					return out, err
+				}
+				for _, v := range asked.Items {
+					if v.DeliveredAt == nil {
+						unheard.Drafts = append(unheard.Drafts, v.ID)
+					}
+					out.ToPrepare = append(out.ToPrepare, askedOut{ID: v.ID.String(), By: whoOf(v.By), Body: v.Said.Body, At: stamp(v.Said.CreatedAt)})
+				}
+			}
 			for _, v := range page.Items {
 				if v.Waking() {
-					unheard = append(unheard, v.ID)
+					unheard.Items = append(unheard.Items, v.ID)
 				}
 				item := itemOut{
 					ID: v.ID.String(), Room: roomOf(v.Room), Reason: string(v.Reason), State: string(v.State), Hold: string(v.Hold),
@@ -512,7 +565,7 @@ func (h *Handler) tools(server *mcp.Server) {
 				}
 				out.Items = append(out.Items, item)
 			}
-			if len(unheard) > 0 {
+			if len(unheard.Items)+len(unheard.Drafts) > 0 {
 				// Not noting it only means that they may wake the agent once more.
 				if err := h.commands.Deliver(ctx, a, unheard); err != nil {
 					h.log.Warn("inbox read but not noted", "err", err)

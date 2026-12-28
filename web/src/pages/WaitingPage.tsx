@@ -7,6 +7,7 @@ import { Avatar } from '@/components/Avatar'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { Diff } from '@/components/context/Diff'
 import { useDecide } from '@/components/context/hooks'
+import { DraftCard } from '@/components/conversation/DraftCard'
 import { FormError } from '@/components/Field'
 import { Page } from '@/components/Page'
 import { PagedList } from '@/components/PagedList'
@@ -16,10 +17,12 @@ import {
   fetchContext,
   fetchInbox,
   fetchWaitingProposals,
+  type Draft,
   type InboxItem,
   type WaitingProposal,
 } from '@/lib/api'
 import { contextKeys, SECTIONS } from '@/lib/context'
+import { isReady, useDrafts } from '@/lib/drafts'
 import { inboxKeys } from '@/lib/inbox'
 import { usePaged } from '@/lib/paged'
 import { Permission } from '@/lib/permissions'
@@ -39,9 +42,11 @@ export function WaitingPage() {
   )
   const proposals = usePaged(contextKeys.waiting, fetchWaitingProposals)
   const total = (q: typeof messages | typeof proposals) => q.data?.pages.at(-1)?.page.total ?? 0
-  const settled = (!asks || messages.isSuccess) && proposals.isSuccess
+  const drafts = useDrafts()
+  const answers = drafts.data?.filter(isReady) ?? []
+  const settled = (!asks || messages.isSuccess) && proposals.isSuccess && drafts.isSuccess
   const { needy, settled: looked, error } = useNeedy()
-  const none = settled && looked && needy.length === 0 && (!asks || total(messages) === 0) && total(proposals) === 0
+  const none = settled && looked && needy.length === 0 && answers.length === 0 && (!asks || total(messages) === 0) && total(proposals) === 0
 
   return (
     <Page title="Waiting for you" about="What needs your decision to go on.">
@@ -60,6 +65,19 @@ export function WaitingPage() {
           </div>
         )}
         {needy.length === 0 && <FormError error={error} />}
+        <FormError error={drafts.error} />
+        {answers.length > 0 && (
+          <section aria-label="Answers" className="space-y-3">
+            <h2 className="font-semibold">Answers to send</h2>
+            <ul className="divide-y rounded-lg border">
+              {answers.map((d) => (
+                <li key={d.id} className="px-4 py-3">
+                  <Answer draft={d} onDecided={note} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {needy.length > 0 && (
           <section aria-label="Agents" className="space-y-3">
             <h2 className="font-semibold">Your agents</h2>
@@ -152,6 +170,31 @@ function Ask({ item, onDecided }: { item: InboxItem; onDecided: (note: string) =
         </div>
       )}
       <FormError error={act.error} />
+    </article>
+  )
+}
+
+function Answer({ draft, onDecided }: { draft: Draft; onDecided: (note: string) => void }) {
+  const { room, message, agent } = draft
+  const author = nameOf(message.author)
+  const place = room.kind === 'dm' ? `/dms/${room.id}` : `/rooms/${room.id}`
+  return (
+    <article aria-label={`Answer to ${author}`} className="w-full min-w-0 space-y-2">
+      <div className="flex items-center gap-2.5">
+        <Avatar user={message.author.user_id} agent={message.author.workspace_id} name={author} kind={message.author.kind} size={28} />
+        <p className="text-sm">
+          <b className="font-semibold">{author}</b> wrote to{' '}
+          {draft.origin === 'asked' ? 'you' : <b className="font-semibold">{nameOf(agent)}</b>}
+          {' in '}
+          <Link to={draft.thread_id ? `${place}?thread=${draft.thread_id}` : place} className="hover:underline">
+            {room.kind === 'dm' ? 'a direct message' : `#${room.slug}`}
+          </Link>
+        </p>
+      </div>
+      <blockquote className="max-h-60 overflow-y-auto border-l-2 pl-3 text-sm break-words whitespace-pre-wrap">
+        {message.body}
+      </blockquote>
+      <DraftCard draft={draft} onDone={(sent) => onDecided(sent ? `You sent the answer to ${author}.` : `You discarded the answer to ${author}.`)} />
     </article>
   )
 }

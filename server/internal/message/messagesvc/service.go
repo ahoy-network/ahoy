@@ -67,7 +67,8 @@ func (s *Service) Post(ctx context.Context, tenant identity.TenantID, who room.P
 	}
 	m := message.Message{
 		ID: identity.NewMessageID(), Tenant: tenant, Room: in, Thread: input.Thread, Body: message.Clean(input.Body), ClientKey: input.ClientKey,
-		Author: message.Author{Tenant: access.Member.MemberTenant, Participant: who, Tool: input.Tool},
+		Author:       message.Author{Tenant: access.Member.MemberTenant, Participant: who, Tool: input.Tool},
+		PreparedWith: input.PreparedWith, Reviewed: input.Reviewed,
 	}
 	if m.Mentions, err = s.mentions(ctx, tenant, in, m.Body); err != nil {
 		return message.View{}, err
@@ -335,6 +336,9 @@ func (s *Service) views(ctx context.Context, access room.Access, found []message
 	who := make([]room.Participant, len(found))
 	for i, m := range found {
 		who[i] = m.Author.Participant
+		if !m.PreparedWith.IsZero() {
+			who = append(who, helperOf(m))
+		}
 	}
 	names, err := s.rooms.Names(ctx, access.Room.Tenant, who)
 	if err != nil {
@@ -343,6 +347,13 @@ func (s *Service) views(ctx context.Context, access room.Access, found []message
 	out := make([]message.View, len(found))
 	for i, m := range found {
 		out[i] = message.View{Message: m, By: names[who[i]], Actions: m.Allowed(access)}
+		if !m.PreparedWith.IsZero() {
+			out[i].With = names[helperOf(m)]
+		}
 	}
 	return out, nil
+}
+
+func helperOf(m message.Message) room.Participant {
+	return room.Participant{User: m.Author.User, Workspace: m.PreparedWith}
 }

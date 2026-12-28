@@ -4,6 +4,7 @@ import { useAuth } from '@/auth/context'
 import { presenceOf, useTeamAgents } from '@/lib/agents'
 import { countWaiting, countWaitingProposals, type TeamAgent } from '@/lib/api'
 import { contextKeys } from '@/lib/context'
+import { isReady, useDrafts } from '@/lib/drafts'
 import { inboxKeys } from '@/lib/inbox'
 import { Permission } from '@/lib/permissions'
 
@@ -19,7 +20,7 @@ export function useNeedy(): { needy: TeamAgent[]; settled: boolean; error: Error
   }
 }
 
-/** How many things wait for the caller: messages to their agents, proposals for a context and agents that stopped. */
+/** How many things wait for the caller: answers to send, messages to their agents, proposals for a context and agents that stopped. */
 export function useWaitingCount(): number {
   const { can } = useAuth()
   const messages = useQuery({
@@ -28,5 +29,6 @@ export function useWaitingCount(): number {
     enabled: can(Permission.WorkspaceRead),
   })
   const proposals = useQuery({ queryKey: contextKeys.waitingCount, queryFn: countWaitingProposals })
-  return (messages.data ?? 0) + (proposals.data ?? 0) + useNeedy().needy.length
+  const drafts = useDrafts().data?.filter(isReady).length ?? 0
+  return drafts + (messages.data ?? 0) + (proposals.data ?? 0) + useNeedy().needy.length
 }

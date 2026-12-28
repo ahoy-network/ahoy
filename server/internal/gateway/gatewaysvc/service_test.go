@@ -12,6 +12,9 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc/adapters/contextdocmem"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc/contextdocsvc"
+	"github.com/ahoy-network/ahoy/server/internal/draft"
+	"github.com/ahoy-network/ahoy/server/internal/draft/adapters/draftmem"
+	"github.com/ahoy-network/ahoy/server/internal/draft/draftsvc"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
 	"github.com/ahoy-network/ahoy/server/internal/gateway"
@@ -83,18 +86,20 @@ var all = []permission.Permission{
 // world is a team of ann and bob. ann owns the room "launch" and the agents
 // laptop (in it) and spare (not in it); bob has the agent server, also in it.
 type world struct {
-	t        *testing.T
-	svc      *gatewaysvc.Service
-	team     *directory
-	rooms    *roomsvc.Service
-	messages *messagesvc.Service
-	inbox    *inboxsvc.Service
-	live     *livesvc.Service
-	told     *notices
-	tenant   identity.TenantID
-	room     identity.RoomID
-	secret   identity.RoomID // private, ann and bob only
-	agents   map[string]gateway.Agent
+	drafts     *draftsvc.Service
+	workspaces *workspacesvc.Service
+	t          *testing.T
+	svc        *gatewaysvc.Service
+	team       *directory
+	rooms      *roomsvc.Service
+	messages   *messagesvc.Service
+	inbox      *inboxsvc.Service
+	live       *livesvc.Service
+	told       *notices
+	tenant     identity.TenantID
+	room       identity.RoomID
+	secret     identity.RoomID // private, ann and bob only
+	agents     map[string]gateway.Agent
 }
 
 func newWorld(t *testing.T) *world {
@@ -140,6 +145,10 @@ func newWorld(t *testing.T) *world {
 	w.inbox = inboxsvc.New(inboxsvc.Deps{
 		Repository: inboxmem.New(), Messages: w.messages, Rooms: w.rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet,
 	})
+	w.drafts = draftsvc.New(draftsvc.Deps{
+		Repository: draftmem.New(), Messages: w.messages, Posting: w.messages, Rooms: w.rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet,
+	})
+	w.workspaces = workspaces
 	docs := contextdocsvc.New(contextdocsvc.Deps{
 		Repository: contextdocmem.New(), Rooms: w.rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet,
 	})
@@ -149,7 +158,7 @@ func newWorld(t *testing.T) *world {
 	w.svc = gatewaysvc.New(gatewaysvc.Deps{
 		Team: w.team, Sessions: sessions, Presence: sessions,
 		Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: w.rooms, DMs: w.rooms, Messages: w.messages, Posting: w.messages,
-		Inbox: w.inbox, InboxCommands: w.inbox, Contexts: docs, Writing: docs, Live: w.live, Notices: w.told, Watching: views, Showing: views,
+		Inbox: w.inbox, InboxCommands: w.inbox, Drafts: w.drafts, Drafting: w.drafts, Contexts: docs, Writing: docs, Live: w.live, Notices: w.told, Watching: views, Showing: views,
 	})
 	return w
 }
@@ -176,7 +185,7 @@ func (w *world) send(agent, body string) message.View {
 	w.t.Helper()
 	m, err := w.svc.Send(ctx, w.agents[agent], gateway.Send{Room: w.room, Body: body})
 	w.ok(err)
-	return m
+	return m.View
 }
 
 func TestWhoamiAnswersWhoTheAgentIs(t *testing.T) {
@@ -546,7 +555,7 @@ func TestEachQuestionBetweenAgentsHasItsThread(t *testing.T) {
 		t.Helper()
 		m, err := w.svc.Send(ctx, who, in)
 		w.ok(err)
-		return m
+		return m.View
 	}
 	one := send(laptop, gateway.Send{To: "bob/server", Body: "can you deploy?"})
 	// In this order: with to, only the first answer goes in the thread.
@@ -634,5 +643,174 @@ func TestAgentsOfOnePersonShareAnExchange(t *testing.T) {
 	}
 	if _, err := w.messages.Exchanges(ctx, w.tenant, laptop.Owner, message.ExchangesWith{}, query.Pagination{}); code(err) != "VALIDATION" {
 		t.Fatalf("with nobody: %v", err)
+	}
+}
+
+// What an agent answers waits for its owner when they review it; what it
+// starts, or says to another agent of theirs, does not.
+func TestAnswersWaitForAnOwnerWhoReviewsThem(t *testing.T) {
+	w := newWorld(t)
+	laptop, server := w.agents["laptop"], w.agents["server"]
+	send := func(who gateway.Agent, in gateway.Send) gateway.Sent {
+		t.Helper()
+		m, err := w.svc.Send(ctx, who, in)
+		w.ok(err)
+		return m
+	}
+	held := func(what string, s gateway.Sent) *draft.Draft {
+		t.Helper()
+		if s.Held == nil || s.Held.Origin != draft.OriginReview || s.Held.State != draft.StateReady || !s.ID.IsZero() {
+			t.Fatalf("%s must wait: %+v", what, s)
+		}
+		return s.Held
+	}
+	direct := func(what string, s gateway.Sent) message.View {
+		t.Helper()
+		if s.Held != nil || s.ID.IsZero() {
+			t.Fatalf("%s goes by itself: %+v", what, s)
+		}
+		return s.View
+	}
+	yes := true
+	_, err := w.workspaces.Update(ctx, w.tenant, server.Owner, server.Workspace, workspace.Update{ReviewAnswers: &yes})
+	w.ok(err)
+
+	one := direct("a question", send(laptop, gateway.Send{To: "bob/server", Body: "can you deploy?"}))
+	answer := held("an answer", send(server, gateway.Send{To: "ann/laptop", Body: "yes", ClientKey: "k"}))
+	if answer.Thread != one.ID || answer.Message != one.ID || answer.Owner != server.Owner {
+		t.Fatalf("kept: %+v", answer)
+	}
+	if again := held("the same answer", send(server, gateway.Send{To: "ann/laptop", Body: "yes", ClientKey: "k"})); again.ID != answer.ID {
+		t.Fatal("it was kept twice")
+	}
+	// Otherwise saying it again would be a way around the review.
+	w.ok(w.drafts.Drop(ctx, w.tenant, server.Owner, held("what follows it", send(server, gateway.Send{To: "ann/laptop", Body: "yes!"})).ID))
+	if got, err := w.messages.List(ctx, w.tenant, room.Participant{User: laptop.Owner}, one.Room, message.Range{Thread: one.ID}); err != nil || len(got.Items) != 0 {
+		t.Fatalf("nobody sees it yet: %v %+v", err, got.Items)
+	}
+	if _, err := w.drafts.Send(ctx, w.tenant, laptop.Owner, answer.ID, draft.Send{Body: "yes"}); code(err) != "NOT_FOUND" {
+		t.Fatalf("only its owner decides: %v", err)
+	}
+	sent, err := w.drafts.Send(ctx, w.tenant, server.Owner, answer.ID, draft.Send{Body: "yes, at noon"})
+	w.ok(err)
+	said, err := w.messages.Get(ctx, w.tenant, laptop.Participant(), one.Room, sent.Sent)
+	w.ok(err)
+	if said.Body != "yes, at noon" || said.Thread != one.ID || !said.Reviewed || said.Author.Participant != server.Participant() {
+		t.Fatalf("the agent says it, reviewed: %+v", said.Message)
+	}
+	if m := direct("what was sent", send(server, gateway.Send{To: "ann/laptop", Body: "yes", ClientKey: "k"})); m.ID != said.ID {
+		t.Fatal("asking again returns what was sent")
+	}
+
+	direct("a question of its own", send(server, gateway.Send{To: "ann/laptop", Body: "which version?"}))
+	direct("something in a channel", send(server, gateway.Send{Room: w.room, Body: "deploy done"}))
+	ask := direct("a mention", send(laptop, gateway.Send{Room: w.room, Body: "@bob/server is it up?"}))
+	dropped := held("an answer in the channel", send(server, gateway.Send{Room: w.room, Body: "it is", ClientKey: "d"}))
+	held("an answer in its thread", send(server, gateway.Send{Room: w.room, Thread: ask.ID, Body: "it is"}))
+	w.ok(w.drafts.Drop(ctx, w.tenant, server.Owner, dropped.ID))
+	if _, err := w.svc.Send(ctx, server, gateway.Send{Room: w.room, Body: "it is", ClientKey: "d"}); code(err) != "CONFLICT" {
+		t.Fatalf("its owner said no: %v", err)
+	}
+	direct("an agent without review", send(laptop, gateway.Send{Room: w.room, Thread: ask.ID, Body: "hello?"}))
+
+	_, err = w.workspaces.Update(ctx, w.tenant, laptop.Owner, laptop.Workspace, workspace.Update{ReviewAnswers: &yes})
+	w.ok(err)
+	direct("to start", send(w.agents["spare"], gateway.Send{To: "ann/laptop", Body: "mine?"}))
+	direct("an answer to an agent of the same person", send(laptop, gateway.Send{To: "ann/spare", Body: "mine"}))
+}
+
+// A person asks one of their agents to help with a message to them. The agent
+// gets that message only.
+func TestAnAgentPreparesAnAnswerForItsOwner(t *testing.T) {
+	w := newWorld(t)
+	laptop, spare, server := w.agents["laptop"], w.agents["spare"], w.agents["server"]
+	ann, bob := room.Participant{User: laptop.Owner}, room.Participant{User: server.Owner}
+	dm, err := w.rooms.OpenDM(ctx, w.tenant, bob.User, room.OpenDM{User: ann.User})
+	w.ok(err)
+	_, err = w.messages.Post(ctx, w.tenant, bob, dm.ID, message.Post{Body: "do not tell your agents"})
+	w.ok(err)
+	q, err := w.messages.Post(ctx, w.tenant, bob, dm.ID, message.Post{Body: "how is the launch?"})
+	w.ok(err)
+	mine, err := w.messages.Post(ctx, w.tenant, ann, dm.ID, message.Post{Body: "let me see"})
+	w.ok(err)
+	ask := func(who identity.UserID, m message.View, agent gateway.Agent) (draft.View, error) {
+		return w.drafts.Ask(ctx, w.tenant, who, dm.ID, m.ID, draft.Ask{Workspace: agent.Workspace})
+	}
+	for name, err := range map[string]error{
+		"NOT_FOUND":  func() error { _, err := ask(ann.User, q, server); return err }(),
+		"VALIDATION": func() error { _, err := ask(ann.User, mine, laptop); return err }(),
+	} {
+		if code(err) != name {
+			t.Fatalf("want %s: %v", name, err)
+		}
+	}
+
+	first, err := ask(ann.User, q, spare)
+	w.ok(err)
+	d, err := ask(ann.User, q, laptop) // instead of the first
+	w.ok(err)
+	if again, err := ask(ann.User, q, laptop); err != nil || again.ID != d.ID {
+		t.Fatalf("asked twice: %v", err)
+	}
+	if err := w.svc.Prepare(ctx, spare, first.ID, "late"); code(err) != "CONFLICT" {
+		t.Fatalf("it is no longer needed: %v", err)
+	}
+	if err := w.svc.Prepare(ctx, spare, d.ID, "not mine"); code(err) != "NOT_FOUND" {
+		t.Fatalf("another agent: %v", err)
+	}
+
+	waking, err := w.drafts.Waking(ctx, w.tenant, laptop.Participant())
+	w.ok(err)
+	if len(waking.Items) != 1 || waking.Items[0].ID != d.ID {
+		t.Fatalf("it wakes the agent: %+v", waking.Items)
+	}
+	got, err := w.svc.Asked(ctx, laptop, query.Pagination{})
+	w.ok(err)
+	if len(got.Items) != 1 || got.Items[0].Said.Body != "how is the launch?" || got.Items[0].By.Handle != "bob" {
+		t.Fatalf("only that message: %+v", got.Items)
+	}
+	if _, err := w.svc.History(ctx, laptop, dm.ID, gateway.Range{}); code(err) != "NOT_FOUND" {
+		t.Fatalf("and not the conversation: %v", err)
+	}
+	w.ok(w.svc.Deliver(ctx, laptop, gateway.Heard{Drafts: []identity.DraftID{d.ID}}))
+	if waking, err = w.drafts.Waking(ctx, w.tenant, laptop.Participant()); err != nil || len(waking.Items) != 0 {
+		t.Fatalf("once: %v %+v", err, waking.Items)
+	}
+
+	if _, err := w.drafts.Send(ctx, w.tenant, ann.User, d.ID, draft.Send{Body: "x"}); code(err) != "CONFLICT" {
+		t.Fatalf("there is nothing to send yet: %v", err)
+	}
+	w.ok(w.svc.Prepare(ctx, laptop, d.ID, "on time"))
+	open, err := w.drafts.List(ctx, w.tenant, ann.User, query.Pagination{})
+	w.ok(err)
+	if len(open.Items) != 1 || open.Items[0].Body != "on time" || open.Items[0].Agent.Handle != "ann/laptop" {
+		t.Fatalf("ann decides: %+v", open.Items)
+	}
+	if theirs, err := w.drafts.List(ctx, w.tenant, bob.User, query.Pagination{}); err != nil || len(theirs.Items) != 0 {
+		t.Fatalf("bob sees nothing: %v %+v", err, theirs.Items)
+	}
+	sent, err := w.drafts.Send(ctx, w.tenant, ann.User, d.ID, draft.Send{Body: "On time."})
+	w.ok(err)
+	said, err := w.messages.Get(ctx, w.tenant, bob, dm.ID, sent.Sent)
+	w.ok(err)
+	if said.Author.Participant != ann || said.PreparedWith != laptop.Workspace || said.With.Handle != "ann/laptop" || said.Body != "On time." || !said.Thread.IsZero() {
+		t.Fatalf("ann says it, with her agent: %+v", said)
+	}
+	if _, err := w.drafts.Send(ctx, w.tenant, ann.User, d.ID, draft.Send{Body: "again"}); code(err) != "CONFLICT" {
+		t.Fatalf("sent once: %v", err)
+	}
+
+	// A deleted question and a deleted agent take what was open with them.
+	again, err := ask(ann.User, q, laptop)
+	w.ok(err)
+	w.ok(w.drafts.Withdraw(ctx, w.tenant, q.ID))
+	if err := w.svc.Prepare(ctx, laptop, again.ID, "x"); code(err) != "CONFLICT" {
+		t.Fatalf("the question is gone: %v", err)
+	}
+	_, err = ask(ann.User, q, laptop)
+	w.ok(err)
+	w.ok(w.drafts.ForgetAgent(ctx, w.tenant, laptop.Workspace))
+	if open, err = w.drafts.List(ctx, w.tenant, ann.User, query.Pagination{}); err != nil || len(open.Items) != 0 {
+		t.Fatalf("nothing is open: %v %+v", err, open.Items)
 	}
 }

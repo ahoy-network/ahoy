@@ -44,38 +44,48 @@ func (s *Service) Wait(ctx context.Context, c gateway.Connection, upTo time.Dura
 func mayWake(s live.Signals) bool { return s.Sync || s.Inbox || s.Rooms || s.Agents }
 
 func (s *Service) waking(ctx context.Context, c gateway.Connection) (gateway.Waking, error) {
-	none := gateway.Waking{Items: []identity.InboxItemID{}}
+	none := gateway.Waking{Heard: gateway.Heard{Items: []identity.InboxItemID{}}}
 	a, ok, err := s.Speaker(ctx, c)
 	if err != nil || !ok {
 		return none, err
 	}
 	page, err := s.inbox.Waking(ctx, a.Tenant, a.Owner, a.Workspace)
-	if err != nil || len(page.Items) == 0 {
+	if err != nil {
+		return none, err
+	}
+	asked, err := s.drafts.Waking(ctx, a.Tenant, a.Participant())
+	if err != nil || len(page.Items)+len(asked.Items) == 0 {
 		return none, err
 	}
 	if err := s.require(ctx, a, permission.WorkspaceRead); err != nil {
 		return none, err
 	}
-	out := gateway.Waking{Items: make([]identity.InboxItemID, len(page.Items)), Total: page.Page.Total}
-	for i, item := range page.Items {
-		out.Items[i] = item.ID
+	out := gateway.Waking{Total: page.Page.Total + asked.Page.Total}
+	for _, item := range page.Items {
+		out.Items = append(out.Items, item.ID)
+	}
+	for _, d := range asked.Items {
+		out.Drafts = append(out.Drafts, d.ID)
 	}
 	return out, nil
 }
 
-// Woken notes that the agent of a session was told of those items.
-func (s *Service) Woken(ctx context.Context, c gateway.Connection, items []identity.InboxItemID) error {
+// Woken notes that the agent of a session was told of those things.
+func (s *Service) Woken(ctx context.Context, c gateway.Connection, heard gateway.Heard) error {
 	a, ok, err := s.Speaker(ctx, c)
 	if err != nil || !ok {
 		return err
 	}
-	return s.Deliver(ctx, a, items)
+	return s.Deliver(ctx, a, heard)
 }
 
-// Deliver notes that the agent heard of those items.
-func (s *Service) Deliver(ctx context.Context, a gateway.Agent, items []identity.InboxItemID) error {
+// Deliver notes that the agent heard of those things.
+func (s *Service) Deliver(ctx context.Context, a gateway.Agent, heard gateway.Heard) error {
 	if err := s.require(ctx, a, permission.WorkspaceRead); err != nil {
 		return err
 	}
-	return s.inboxCommands.Deliver(ctx, a.Tenant, a.Owner, a.Workspace, items)
+	if err := s.inboxCommands.Deliver(ctx, a.Tenant, a.Owner, a.Workspace, heard.Items); err != nil {
+		return err
+	}
+	return s.drafting.Deliver(ctx, a.Tenant, a.Participant(), heard.Drafts)
 }

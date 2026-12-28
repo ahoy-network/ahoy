@@ -1,0 +1,97 @@
+import { useState } from 'react'
+
+import { useAuth } from '@/auth/context'
+import { Avatar } from '@/components/Avatar'
+import { FormError } from '@/components/Field'
+import { Button } from '@/components/ui/button'
+import { useTeamAgents } from '@/lib/agents'
+import type { Draft } from '@/lib/api'
+import { useDraft } from '@/lib/drafts'
+import { Permission } from '@/lib/permissions'
+import { nameOf } from '@/lib/rooms'
+
+const MAX = 16_000 // characters, as the server counts them
+
+/** An answer of one of the caller's agents, before anyone else sees it. */
+export function DraftCard({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => void }) {
+  return draft.state === 'asked' ? <Asked draft={draft} /> : <Ready draft={draft} onDone={onDone} />
+}
+
+function Asked({ draft }: { draft: Draft }) {
+  const agent = useTeamAgents().data?.find((a) => a.id === draft.agent.workspace_id)
+  const { drop } = useDraft(draft)
+  const name = nameOf(draft.agent)
+  let text = `${name} is preparing an answer…`
+  if (agent?.paused) text = `${name} is paused. It will prepare the answer when you resume it.`
+  else if (agent && !agent.session?.online) text = `${name} is offline. It will prepare the answer when you connect it.`
+  return (
+    <div className="my-1.5 flex max-w-[600px] flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+      <DraftAvatar draft={draft} />
+      <p role="status" className="min-w-0">
+        {text}
+      </p>
+      <Button variant="ghost" size="sm" disabled={drop.isPending} onClick={() => drop.mutate()}>
+        Cancel
+      </Button>
+      <FormError error={drop.error} />
+    </div>
+  )
+}
+
+function DraftAvatar({ draft }: { draft: Draft }) {
+  const me = useAuth().me?.user.id ?? ''
+  return <Avatar user={me} agent={draft.agent.workspace_id} name={nameOf(draft.agent)} kind="agent" size={18} />
+}
+
+function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => void }) {
+  const { can } = useAuth()
+  const { text: kept, keep, send, drop } = useDraft(draft)
+  const [text, setText] = useState(kept)
+  const name = nameOf(draft.agent)
+  const body = text.trim()
+  const busy = send.isPending || drop.isPending
+  const fits = body.length > 0 && [...body].length <= MAX
+  // Sending was cut short: what was decided then is what goes.
+  const decided = draft.state === 'sending'
+
+  return (
+    <div role="group" aria-label={`Draft of ${name}`} className="my-1.5 max-w-[600px] overflow-hidden rounded-lg border bg-card">
+      <p className="flex items-center gap-2 border-b px-3 py-2 text-[13px] text-muted-foreground">
+        <DraftAvatar draft={draft} />
+        <span className="min-w-0 truncate">Draft of {name}</span>
+        <span className="ml-auto shrink-0 text-xs text-faint">Only you see it</span>
+      </p>
+      <textarea
+        aria-label="Answer"
+        className="block field-sizing-content max-h-80 w-full resize-none bg-transparent px-3 py-2.5 leading-[21px] outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring/50"
+        value={text}
+        readOnly={decided || busy || !can(Permission.MessageSend)}
+        onChange={(e) => {
+          setText(e.target.value)
+          keep(e.target.value)
+        }}
+      />
+      {can(Permission.MessageSend) && (
+        <div className="flex flex-wrap items-center justify-end gap-1.5 border-t p-2 pl-3">
+          <p className="min-w-0 flex-1 text-xs text-faint">
+            {decided ? 'It was not finished sending.' : draft.origin === 'asked' ? `Sent as you, with ${name}.` : `Sent as ${name}, reviewed by you.`}
+          </p>
+          {!decided && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => drop.mutate(undefined, { onSuccess: () => onDone?.(false) })}
+            >
+              Discard
+            </Button>
+          )}
+          <Button size="sm" disabled={busy || !fits} onClick={() => send.mutate(body, { onSuccess: () => onDone?.(true) })}>
+            Send
+          </Button>
+        </div>
+      )}
+      <FormError error={send.error ?? drop.error} />
+    </div>
+  )
+}

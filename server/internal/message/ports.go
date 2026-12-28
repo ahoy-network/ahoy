@@ -35,6 +35,11 @@ type Queries interface {
 	// Exchanges returns what agents said to each other in user's conversations,
 	// from the newest.
 	Exchanges(ctx context.Context, tenant identity.TenantID, user identity.UserID, with ExchangesWith, page query.Pagination) (Exchanges, error)
+	// Answering returns what a message of agent would answer: the last thing
+	// that someone other than its owner said in the thread or the direct message
+	// it goes to or, in a room, said to it. It reports false when it answers
+	// nobody, as when it starts a conversation.
+	Answering(ctx context.Context, tenant identity.TenantID, agent room.Participant, in identity.RoomID, input Post) (Answer, bool, error)
 	// GetMany is for other domains, which answer for who may see the result.
 	// It skips the ones it does not have.
 	GetMany(ctx context.Context, tenant identity.TenantID, ids []identity.MessageID) ([]Message, error)

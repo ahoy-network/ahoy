@@ -8,6 +8,7 @@ import { Avatar, ServerLogo } from '@/components/Avatar'
 import { fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type RoomMember, type Unread } from '@/lib/api'
 import { firstName, presenceOf, useTeamAgents, type Presence } from '@/lib/agents'
 import { useOpenDM } from '@/lib/dm'
+import { isReady, useDrafts } from '@/lib/drafts'
 import { arrange } from '@/lib/exchanges'
 import { usePalette } from '@/lib/palette'
 import { useMyName } from '@/lib/people'
@@ -57,6 +58,8 @@ export function Sidebar({ full = false }: { full?: boolean }) {
       }
     )
   }
+  const waits = new Set(useDrafts().data?.filter(isReady).map((d) => d.room.id))
+  const draftIn = (...rooms: (Room | undefined)[]) => rooms.some((r) => r && waits.has(r.id))
   const search = usePalette()
   const server = me?.tenant.name || 'Ahoy'
   const name = useMyName()
@@ -109,6 +112,7 @@ export function Sidebar({ full = false }: { full?: boolean }) {
                 }
                 label={r.slug}
                 unread={pending.get(r.id)}
+                draft={draftIn(r)}
               />
             ))}
           </Section>
@@ -120,7 +124,7 @@ export function Sidebar({ full = false }: { full?: boolean }) {
           >
             {direct.map(({ dm, person, agents: talks }) =>
               dm ? (
-                <DirectEntry key={dm.id} dm={dm} unread={unreadIn(dm, ...talks)} />
+                <DirectEntry key={dm.id} dm={dm} unread={unreadIn(dm, ...talks)} draft={draftIn(dm, ...talks)} />
               ) : (
                 person && (
                   <PersonEntry key={person.user_id} person={person} talk={talks[0]!} unread={unreadIn(...talks)} />
@@ -139,6 +143,7 @@ export function Sidebar({ full = false }: { full?: boolean }) {
                 label={a.name || a.handle}
                 unread={unreadIn(withAgent.get(a.id), ...(ofAgent.get(a.id) ?? []))}
                 doing={presenceOf(a)}
+                draft={draftIn(...(ofAgent.get(a.id) ?? []))}
                 direct
               />
             ))}
@@ -226,6 +231,8 @@ interface EntryProps {
   direct?: boolean
   /** What an agent of the caller is doing. */
   doing?: Presence
+  /** An answer waits there for the caller to send it. */
+  draft?: boolean
 }
 
 const DOING: Record<Presence, string> = {
@@ -237,13 +244,14 @@ const DOING: Record<Presence, string> = {
   offline: 'offline',
 }
 
-function Entry({ to, lead, label, unread, direct, doing }: EntryProps) {
+function Entry({ to, lead, label, unread, direct, doing, draft }: EntryProps) {
   const count = direct ? unread?.messages : unread?.mentions
   return (
     <NavLink to={to} className={({ isActive }) => row(isActive, unread && 'font-semibold text-foreground')}>
       {lead}
       <span className="min-w-0 truncate">{label}</span>{' '}
-      {doing && !count && (
+      {draft && !count && <span className="ml-auto shrink-0 text-xs font-medium text-attention">draft</span>}{' '}
+      {doing && !count && !draft && (
         <span className={cn('ml-auto shrink-0 text-xs font-normal text-faint', doing === 'waiting' && 'font-medium text-attention')}>
           {DOING[doing]}
         </span>
@@ -285,7 +293,7 @@ function PersonEntry({ person, talk, unread }: { person: RoomMember; talk: Room;
 }
 
 /** A person, someone's agent as "backend · Ana", or several. */
-function DirectEntry({ dm, unread }: { dm: Room; unread?: Unread }) {
+function DirectEntry({ dm, unread, draft }: { dm: Room; unread?: Unread; draft?: boolean }) {
   const others = othersIn(dm)
   const [first] = others
   const lead = first ? (
@@ -301,5 +309,5 @@ function DirectEntry({ dm, unread }: { dm: Room; unread?: Unread }) {
   ) : (
     titleOf(dm)
   )
-  return <Entry to={pathOf(dm)} lead={lead} label={label} unread={unread} direct />
+  return <Entry to={pathOf(dm)} lead={lead} label={label} unread={unread} draft={draft} direct />
 }

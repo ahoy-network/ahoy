@@ -3,6 +3,7 @@ package gatewaymcp
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
@@ -20,6 +21,9 @@ const (
 	defaultWait = 20 * time.Second
 	// maxWoken is the longest confirmation read.
 	maxWoken = 1 << 16
+	// draftPrefix tells what the owner asks for from what was sent to the
+	// agent. The program sends both back as they came.
+	draftPrefix = "draft:"
 )
 
 // wakeOut says how much there is, never what: the agent reads it with inbox.
@@ -57,9 +61,12 @@ func (h *Handler) wait(w http.ResponseWriter, r *http.Request, c gateway.Connect
 		h.refuse(w, "wake", err)
 		return
 	}
-	out := wakeOut{Items: make([]string, len(found.Items)), Total: found.Total}
-	for i, id := range found.Items {
-		out.Items[i] = id.String()
+	out := wakeOut{Items: make([]string, 0, len(found.Items)+len(found.Drafts)), Total: found.Total}
+	for _, id := range found.Items {
+		out.Items = append(out.Items, id.String())
+	}
+	for _, id := range found.Drafts {
+		out.Items = append(out.Items, draftPrefix+id.String())
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -72,20 +79,36 @@ func (h *Handler) woken(w http.ResponseWriter, r *http.Request, c gateway.Connec
 		http.Error(w, "send the items as they came", http.StatusBadRequest)
 		return
 	}
-	ids := make([]identity.InboxItemID, len(in.Items))
-	for i, raw := range in.Items {
-		id, err := identity.ParseInboxItemID(raw)
-		if err != nil {
-			http.Error(w, "send the items as they came", http.StatusBadRequest)
-			return
-		}
-		ids[i] = id
+	heard, err := heardOf(in.Items)
+	if err != nil {
+		http.Error(w, "send the items as they came", http.StatusBadRequest)
+		return
 	}
-	if err := h.commands.Woken(r.Context(), c, ids); err != nil {
+	if err := h.commands.Woken(r.Context(), c, heard); err != nil {
 		h.refuse(w, "wake", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func heardOf(items []string) (gateway.Heard, error) {
+	var out gateway.Heard
+	for _, raw := range items {
+		if asked, ok := strings.CutPrefix(raw, draftPrefix); ok {
+			id, err := identity.ParseDraftID(asked)
+			if err != nil {
+				return out, err
+			}
+			out.Drafts = append(out.Drafts, id)
+			continue
+		}
+		id, err := identity.ParseInboxItemID(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Items = append(out.Items, id)
+	}
+	return out, nil
 }
 
 // refuse answers a request beside the protocol that could not be served.

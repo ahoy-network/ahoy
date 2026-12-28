@@ -90,9 +90,13 @@ func (s *Service) receive(ctx context.Context, tenant identity.TenantID, id iden
 		if err != nil {
 			return err
 		}
+		root, err := s.rootOf(ctx, m)
+		if err != nil {
+			return err
+		}
 		reasons, ids := map[identity.WorkspaceID]inbox.Reason{}, []identity.WorkspaceID{}
 		for _, a := range members {
-			if reason := reasonFor(a.Member, r, m, mentionsOnly); reason != "" {
+			if reason := reasonFor(a.Member, r, m, root, mentionsOnly); reason != "" {
 				reasons[a.Workspace] = reason
 				ids = append(ids, a.Workspace)
 			}
@@ -168,8 +172,18 @@ func (s *Service) reopen(ctx context.Context, m message.Message, r room.Room, au
 	return nil
 }
 
-// reasonFor is why m is for a member of r; empty when it is not.
-func reasonFor(a room.Member, r room.Room, m message.Message, mentionsOnly bool) inbox.Reason {
+// rootOf returns who said what m replies to; nobody outside a thread.
+func (s *Service) rootOf(ctx context.Context, m message.Message) (room.Participant, error) {
+	if m.Thread.IsZero() {
+		return room.Participant{}, nil
+	}
+	root, _, err := s.message(ctx, m.Tenant, m.Thread)
+	return root.Author.Participant, err
+}
+
+// reasonFor is why m, which replies to something root said, is for a member of
+// r; empty when it is not.
+func reasonFor(a room.Member, r room.Room, m message.Message, root room.Participant, mentionsOnly bool) inbox.Reason {
 	if a.Kind != room.KindAgent || a.Participant() == m.Author.Participant {
 		return ""
 	}
@@ -182,6 +196,9 @@ func reasonFor(a room.Member, r room.Room, m message.Message, mentionsOnly bool)
 	}
 	if r.Kind == room.KindDM {
 		return inbox.ReasonDM
+	}
+	if a.Participant() == root {
+		return inbox.ReasonReply
 	}
 	if r.WakeMode == room.WakeAlways {
 		return inbox.ReasonAlways

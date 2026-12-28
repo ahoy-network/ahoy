@@ -35,17 +35,18 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 
 // Workspace is the wire representation.
 type Workspace struct {
-	ID          string    `json:"id"`
-	OwnerID     string    `json:"owner_id"`
-	Handle      string    `json:"handle"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	Visibility  string    `json:"visibility"`
-	WakePolicy  string    `json:"wake_policy"`
-	Paused      bool      `json:"paused"`
-	ShowSession bool      `json:"show_session"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID            string    `json:"id"`
+	OwnerID       string    `json:"owner_id"`
+	Handle        string    `json:"handle"`
+	Name          string    `json:"name"`
+	Description   string    `json:"description"`
+	Visibility    string    `json:"visibility"`
+	WakePolicy    string    `json:"wake_policy"`
+	Paused        bool      `json:"paused"`
+	ShowSession   bool      `json:"show_session"`
+	ReviewAnswers bool      `json:"review_answers"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 // CreateRequest is the body of POST /workspaces.
@@ -59,18 +60,19 @@ type CreateRequest struct {
 // UpdateRequest is the body of PATCH /workspaces/:id. Absent fields do not
 // change; the handle never does.
 type UpdateRequest struct {
-	Name        *string               `json:"name"`
-	Description *string               `json:"description"`
-	Visibility  *workspace.Visibility `json:"visibility"`
-	WakePolicy  *workspace.WakePolicy `json:"wake_policy"`
-	Paused      *bool                 `json:"paused"`
-	ShowSession *bool                 `json:"show_session"`
+	Name          *string               `json:"name"`
+	Description   *string               `json:"description"`
+	Visibility    *workspace.Visibility `json:"visibility"`
+	WakePolicy    *workspace.WakePolicy `json:"wake_policy"`
+	Paused        *bool                 `json:"paused"`
+	ShowSession   *bool                 `json:"show_session"`
+	ReviewAnswers *bool                 `json:"review_answers"`
 }
 
 func toWire(w workspace.Workspace) Workspace {
 	return Workspace{
 		ID: w.ID.String(), OwnerID: w.Owner.String(), Handle: w.Handle, Name: w.Name,
-		Description: w.Description, Visibility: string(w.Visibility), WakePolicy: string(w.WakePolicy), Paused: w.Paused, ShowSession: w.ShowSession,
+		Description: w.Description, Visibility: string(w.Visibility), WakePolicy: string(w.WakePolicy), Paused: w.Paused, ShowSession: w.ShowSession, ReviewAnswers: w.ReviewAnswers,
 		CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 	}
 }

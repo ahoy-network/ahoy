@@ -86,7 +86,7 @@ func TestAWaitEndsWhenThereIsSomething(t *testing.T) {
 	w.mention("two")
 	both := w.expectWaking(chat, 2) // until it is confirmed it is said again
 
-	w.ok(w.svc.Woken(ctx, chat, both))
+	w.ok(w.svc.Woken(ctx, chat, gateway.Heard{Items: both}))
 	w.expectWaking(chat, 0)
 	page, err := w.svc.Inbox(ctx, w.agents["laptop"], inbox.StatePending, query.Pagination{})
 	w.ok(err)
@@ -103,7 +103,7 @@ func TestOnlyTheAttachedSessionIsWoken(t *testing.T) {
 
 	second := w.attached("ann", "laptop")
 	w.expectWaking(first, 0)
-	w.ok(w.svc.Woken(ctx, first, items)) // it no longer speaks for the workspace
+	w.ok(w.svc.Woken(ctx, first, gateway.Heard{Items: items})) // it no longer speaks for the workspace
 	w.expectWaking(second, 1)
 	w.expectWaking(w.attached("bob", "server"), 0)
 }
@@ -130,7 +130,7 @@ func TestAnOwnerWhoLeftIsNotWoken(t *testing.T) {
 	if _, err := w.svc.Wait(ctx, chat, brief); code(err) != "FORBIDDEN" {
 		t.Fatalf("wait: %v", err)
 	}
-	if err := w.svc.Woken(ctx, chat, items); code(err) != "FORBIDDEN" {
+	if err := w.svc.Woken(ctx, chat, gateway.Heard{Items: items}); code(err) != "FORBIDDEN" {
 		t.Fatalf("confirm: %v", err)
 	}
 }

@@ -8,6 +8,7 @@ package gateway
 import (
 	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
+	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/message"
@@ -110,8 +111,22 @@ type Closed struct {
 // Waking is what has to wake an agent: the items it has not heard of, and how
 // many there are, which may be more than those listed.
 type Waking struct {
-	Items []identity.InboxItemID
+	Heard
 	Total int
+}
+
+// Heard is what an agent is told of: what it was sent, and what its owner asks
+// it to prepare.
+type Heard struct {
+	Items  []identity.InboxItemID
+	Drafts []identity.DraftID
+}
+
+// Sent is what became of a message of the agent. Held is set, and there is no
+// message, when its owner reviews what it answers and has not decided yet.
+type Sent struct {
+	message.View
+	Held *draft.Draft
 }
 
 // Thread is a message with its replies.

@@ -91,8 +91,18 @@ Two checks, both required: the team permission from the token (the route's guard
 - There, only what a person writes is unread for the owners (`Membership.OnlyPeople`). Everything still reaches the agents' inboxes.
 - In a channel the web shows a person as the author of what their agent says, "with" the agent's name. In a direct message, and in an exchange, the agent is itself. The API always says which agent it was.
 
+## Drafts (`draft`)
+
+- A draft is an answer to one message, by an agent, that only its owner sees until they send it. It exists because the owner asked for it (`asked`, "Prepare with an agent") or because the agent has `review_answers` (`review`). Nothing makes one by itself, and no agent is the main one.
+- `Ask` gives the agent that message and nothing else: it does not enter the conversation. It comes in `to_prepare` of its `inbox` tool and is answered with `prepare_reply`. It wakes the agent like a message, with the prefix `draft:` among the items of `/mcp/wake`; a paused agent is not woken. The wake policy does not apply, because its owner asks.
+- With `review_answers`, `draft.Hold` decides before the gateway posts. `message.Answering` says what a message would answer: something that someone other than the owner said in that direct message or thread or, in a room, said to the agent. What starts a conversation, and what goes to another agent of the same owner, is sent at once. Between two agents everything is an answer until the last question of the other has one, so a second message is no way around the review.
+- The owner sends the text they see (`Send`), which may not be the agent's. A draft they asked for is their message, with `prepared_with`; a reviewed one is the agent's, with `reviewed`. Neither can be set by a request to post.
+- Posting belongs to `message`, so `Send` is two transactions with `sending` between them. The client key of the message is the draft's id: sending again finishes and never repeats.
+- The text goes when the draft is decided. Events and notices never have it.
+
 ## Inbox
 
+- In a room, a reply in the thread of something an agent said is for that agent (`ReasonReply`), without a mention.
 - `inbox.Receive` reads the message as it is, under the room's lock, and adds what is missing: one item per agent and message. It never trusts the event for more than an id.
 - The rules decide only about waking (`inbox.Decide`). Everything an agent is sent stays in its inbox, with the reason it did not wake in `hold`.
 - An approval is for one text. Approving sends the `version` the owner read, and rewriting an approved message asks for approval again.

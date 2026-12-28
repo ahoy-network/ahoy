@@ -206,6 +206,24 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
               ))}
             </Select>
           </Row>
+          <Row
+            title="When others write to it"
+            hint={
+              w.review_answers
+                ? 'It prepares the answer, and you send it. Your other agents get theirs at once.'
+                : 'It answers on its own, and you see the conversation.'
+            }
+          >
+            <Select
+              aria-label="When others write to it"
+              value={w.review_answers ? 'review' : 'alone'}
+              disabled={!canWrite || change.isPending}
+              onChange={(e) => change.mutate({ review_answers: e.target.value === 'review' })}
+            >
+              <option value="alone">Answers on its own</option>
+              <option value="review">I review its answers</option>
+            </Select>
+          </Row>
           <Row title="Visible to the server" hint="It shows in People, and anyone in the server can write to it.">
             <Switch
               label="Visible to the server"

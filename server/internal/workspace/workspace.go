@@ -83,8 +83,11 @@ type Workspace struct {
 	WakePolicy  WakePolicy
 	Paused      bool // nothing wakes it
 	ShowSession bool // the owner may look at its session from the web
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	// ReviewAnswers makes what it answers to others wait for its owner, who
+	// sends it.
+	ReviewAnswers bool
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 	// DeletedAt is set once its owner deleted it. Only GetMany still returns
 	// it, so that what it said keeps a name; its handle is free again.
 	DeletedAt *time.Time
@@ -133,6 +136,8 @@ type Update struct {
 	WakePolicy  *WakePolicy
 	Paused      *bool
 	ShowSession *bool
+
+	ReviewAnswers *bool
 }
 
 // Validate checks the fields that are present.
@@ -168,6 +173,9 @@ func (u Update) Apply(w Workspace) (merged Workspace, changed []string) {
 	if u.ShowSession != nil {
 		merged.ShowSession = *u.ShowSession
 	}
+	if u.ReviewAnswers != nil {
+		merged.ReviewAnswers = *u.ReviewAnswers
+	}
 	if merged.Name != w.Name {
 		changed = append(changed, "name")
 	}
@@ -185,6 +193,9 @@ func (u Update) Apply(w Workspace) (merged Workspace, changed []string) {
 	}
 	if merged.ShowSession != w.ShowSession {
 		changed = append(changed, "show_session")
+	}
+	if merged.ReviewAnswers != w.ReviewAnswers {
+		changed = append(changed, "review_answers")
 	}
 	return merged, changed
 }

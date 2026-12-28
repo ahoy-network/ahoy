@@ -101,6 +101,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		ok(t, repo.Add(ctx, root))
 		m := say(in, 2, bot, "hi @ann and @ann/laptop")
 		m.Thread, m.ClientKey, m.Author.Tool, m.Author.Tenant = root.ID, "k1", "claude-code", other
+		m.PreparedWith, m.Reviewed = identity.NewWorkspaceID(), true
 		m.Mentions = []message.Mention{{Participant: bot, Handle: "ann/laptop"}, {Participant: ann, Handle: "ann"}}
 		ok(t, repo.Add(ctx, m))
 

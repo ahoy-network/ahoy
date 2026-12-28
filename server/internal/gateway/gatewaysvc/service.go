@@ -9,6 +9,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
+	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/gateway"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
@@ -38,6 +39,8 @@ type Deps struct {
 	Posting       message.Commands
 	Inbox         inbox.AgentQueries
 	InboxCommands inbox.AgentCommands
+	Drafts        draft.AgentQueries
+	Drafting      draft.AgentCommands
 	Contexts      contextdoc.Queries
 	Writing       contextdoc.Commands
 	Live          live.Queries
@@ -60,6 +63,8 @@ type Service struct {
 	posting       message.Commands
 	inbox         inbox.AgentQueries
 	inboxCommands inbox.AgentCommands
+	drafts        draft.AgentQueries
+	drafting      draft.AgentCommands
 	contexts      contextdoc.Queries
 	writing       contextdoc.Commands
 	live          live.Queries
@@ -77,7 +82,7 @@ var (
 func New(d Deps) *Service {
 	return &Service{
 		team: d.Team, sessions: d.Sessions, presence: d.Presence, workspaces: d.Workspaces, creating: d.Creating, people: d.People, rooms: d.Rooms, dms: d.DMs, messages: d.Messages,
-		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, contexts: d.Contexts, writing: d.Writing, live: d.Live, notices: d.Notices, watching: d.Watching, showing: d.Showing,
+		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, drafts: d.Drafts, drafting: d.Drafting, contexts: d.Contexts, writing: d.Writing, live: d.Live, notices: d.Notices, watching: d.Watching, showing: d.Showing,
 	}
 }
 
@@ -259,27 +264,57 @@ func (s *Service) others(ctx context.Context, a gateway.Agent, in identity.RoomI
 }
 
 // Send posts as the agent.
-func (s *Service) Send(ctx context.Context, a gateway.Agent, input gateway.Send) (message.View, error) {
+func (s *Service) Send(ctx context.Context, a gateway.Agent, input gateway.Send) (gateway.Sent, error) {
 	if err := input.Validate(); err != nil {
-		return message.View{}, err
+		return gateway.Sent{}, err
 	}
 	if err := s.require(ctx, a, permission.MessageSend); err != nil {
-		return message.View{}, err
+		return gateway.Sent{}, err
 	}
 	post := message.Post{Body: input.Body, Thread: input.Thread, ClientKey: input.ClientKey, Tool: a.Tool, ToSomeone: input.To != ""}
 	in := input.Room
 	if input.To != "" {
 		// Checked here too, so a refused text leaves no empty conversation.
 		if err := post.Validate(); err != nil {
-			return message.View{}, err
+			return gateway.Sent{}, err
 		}
 		dm, err := s.directMessage(ctx, a, input.To)
 		if err != nil {
-			return message.View{}, err
+			return gateway.Sent{}, err
 		}
 		in = dm.ID
 	}
-	return s.posting.Post(ctx, a.Tenant, a.Participant(), in, post)
+	kept, held, err := s.drafting.Hold(ctx, a.Tenant, a.Participant(), in, post)
+	switch {
+	case err != nil:
+		return gateway.Sent{}, err
+	case held && kept.State == draft.StateDropped:
+		return gateway.Sent{}, errx.Conflict("your owner decided not to send this")
+	case held && kept.State == draft.StateSent:
+		m, err := s.messages.Get(ctx, a.Tenant, a.Participant(), in, kept.Sent)
+		return gateway.Sent{View: m}, err
+	case held:
+		return gateway.Sent{Held: &kept}, nil
+	}
+	m, err := s.posting.Post(ctx, a.Tenant, a.Participant(), in, post)
+	return gateway.Sent{View: m}, err
+}
+
+// Asked returns what the owner of the agent asked it to prepare.
+func (s *Service) Asked(ctx context.Context, a gateway.Agent, page query.Pagination) (query.Paginated[draft.View], error) {
+	if err := s.require(ctx, a, permission.WorkspaceRead); err != nil {
+		return query.Paginated[draft.View]{}, err
+	}
+	return s.drafts.Asked(ctx, a.Tenant, a.Participant(), page)
+}
+
+// Prepare leaves the owner of the agent the answer they asked for.
+func (s *Service) Prepare(ctx context.Context, a gateway.Agent, id identity.DraftID, body string) error {
+	if err := s.require(ctx, a, permission.MessageSend); err != nil {
+		return err
+	}
+	_, err := s.drafting.Prepare(ctx, a.Tenant, a.Participant(), id, draft.Written{Body: body, Tool: a.Tool})
+	return err
 }
 
 // directMessage returns the agent's conversation with the person or agent

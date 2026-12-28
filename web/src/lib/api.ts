@@ -61,6 +61,8 @@ export interface Workspace {
   paused: boolean
   /** Its owner may look at its session. */
   show_session: boolean
+  /** What it answers to others waits for its owner, who sends it. */
+  review_answers: boolean
   created_at: string
   updated_at: string
 }
@@ -96,6 +98,7 @@ export interface TeamAgent {
   visibility?: Workspace['visibility']
   wake_policy?: WakePolicy
   show_session?: boolean
+  review_answers?: boolean
   session: (Pick<AgentSession, 'online' | 'last_seen_at' | 'via' | 'tool'> & { state: AgentState }) | null
 }
 
@@ -223,6 +226,29 @@ export interface Message {
   created_at: string
   edited_at?: string
   deleted_at?: string
+  /** The author's agent that helped them write it. */
+  prepared_with?: { workspace_id: string; handle: string; name: string; deleted?: boolean }
+  /** The owner of the agent that wrote it sent it. */
+  reviewed?: boolean
+}
+
+/** An answer of one of the caller's agents that nobody else sees yet. */
+export interface Draft {
+  id: string
+  /** The caller asked for it, or reviews what that agent answers. */
+  origin: 'asked' | 'review'
+  /** sending: it was decided, and sending it was cut short. */
+  state: 'asked' | 'ready' | 'sending'
+  /** Empty until the agent writes it. */
+  body: string
+  agent: { workspace_id: string; handle: string; name: string }
+  room: Pick<Room, 'id' | 'kind' | 'slug' | 'name' | 'between'>
+  /** The thread it goes to. */
+  thread_id?: string
+  /** What it answers. */
+  message: Pick<Message, 'id' | 'author' | 'body' | 'created_at'>
+  created_at: string
+  updated_at: string
 }
 
 export interface MessagePage {
@@ -245,7 +271,7 @@ export type InboxHold = 'agent_paused' | 'room_paused' | 'room_inbox' | 'policy'
 /** A message sent to one of the caller's agents. */
 export interface InboxItem {
   id: string
-  reason: 'mention' | 'dm' | 'always'
+  reason: 'mention' | 'dm' | 'reply' | 'always'
   state: InboxState
   /** Why it does not wake the agent; empty when it does. */
   hold: InboxHold | ''
@@ -478,7 +504,7 @@ export function createWorkspace(
 
 export function updateWorkspace(
   id: string,
-  input: Partial<Pick<Workspace, 'name' | 'description' | 'wake_policy' | 'paused' | 'visibility' | 'show_session'>>,
+  input: Partial<Pick<Workspace, 'name' | 'description' | 'wake_policy' | 'paused' | 'visibility' | 'show_session' | 'review_answers'>>,
 ): Promise<Workspace> {
   return request('PATCH', `/api/v1/workspaces/${id}`, input)
 }
@@ -698,6 +724,18 @@ export function fetchInbox(of: { state: InboxState; agent?: string; offset?: num
   const agent = of.agent ? `&workspace_id=${encodeURIComponent(of.agent)}` : ''
   return request('GET', `/api/v1/inbox?state=${of.state}${agent}&offset=${of.offset ?? 0}`)
 }
+
+export const fetchEveryDraft = () => all<Draft>('/api/v1/drafts')
+
+export function askForDraft(room: string, message: string, agent: string): Promise<Draft> {
+  return request('POST', `${roomPath(room)}/messages/${encodeURIComponent(message)}/draft`, { workspace_id: agent })
+}
+
+export function sendDraft(id: string, body: string): Promise<{ room_id: string; message_id: string }> {
+  return request('POST', `/api/v1/drafts/${encodeURIComponent(id)}/send`, { body })
+}
+
+export const dropDraft = (id: string): Promise<void> => request('DELETE', `/api/v1/drafts/${encodeURIComponent(id)}`)
 
 /** How many messages wait for the caller's approval. */
 export async function countWaiting(): Promise<number> {

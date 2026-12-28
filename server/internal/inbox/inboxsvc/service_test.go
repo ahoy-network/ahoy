@@ -645,3 +645,30 @@ func TestReceiptsAreOnlyForTheAuthorInTheRoom(t *testing.T) {
 		t.Errorf("deleted: %v", err)
 	}
 }
+
+// Who answers, in its thread, something an agent said in a room answers the
+// agent. The rest of the room does not.
+func TestAnAnswerToAnAgentIsForIt(t *testing.T) {
+	w := newWorld(t)
+	post := func(who, body string, thread identity.MessageID) message.View {
+		t.Helper()
+		m, err := w.messages.Post(ctx, w.tenant, w.who[who], w.room, message.Post{Body: body, Thread: thread})
+		w.ok(err)
+		w.ok(w.svc.Receive(ctx, w.tenant, m.ID))
+		return m
+	}
+	said := post("laptop", "deployed", identity.MessageID{})
+	other := post("bob", "nice", identity.MessageID{})
+	post("bob", "which version?", said.ID)
+	post("laptop", "the last one", said.ID)
+	post("ann", "for bob", other.ID)
+
+	got, err := w.svc.List(ctx, w.tenant, w.who["ann"].User, inbox.Filter{}, query.Pagination{})
+	w.ok(err)
+	if len(got.Items) != 1 || got.Items[0].Said.Body != "which version?" || got.Items[0].Reason != inbox.ReasonReply {
+		t.Fatalf("laptop: %+v", got.Items)
+	}
+	if got, err = w.svc.List(ctx, w.tenant, w.who["bob"].User, inbox.Filter{}, query.Pagination{}); err != nil || len(got.Items) != 0 {
+		t.Fatalf("server: %v %+v", err, got.Items)
+	}
+}

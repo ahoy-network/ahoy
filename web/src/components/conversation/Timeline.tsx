@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowDown } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { ExchangeLine } from '@/components/conversation/ExchangeLine'
@@ -8,7 +9,9 @@ import { MessageItem, OutgoingItem } from '@/components/conversation/MessageItem
 import { SessionItem, Writing, type Speakers } from '@/components/conversation/SessionItems'
 import { Button } from '@/components/ui/button'
 import { fetchEveryMember, type Exchange, type Message } from '@/lib/api'
+import { useTeamAgents } from '@/lib/agents'
 import type { Conversation, ConversationState } from '@/lib/conversation'
+import { useDrafts } from '@/lib/drafts'
 import { nameOf, roomKeys } from '@/lib/rooms'
 import { byOf, rowsOf, type SessionView } from '@/lib/session'
 
@@ -23,6 +26,7 @@ function follows(m: Message, previous?: Message): boolean {
     !!previous &&
     previous.author.user_id === m.author.user_id &&
     previous.author.workspace_id === m.author.workspace_id &&
+    previous.prepared_with?.workspace_id === m.prepared_with?.workspace_id &&
     Date.parse(m.created_at) - Date.parse(previous.created_at) < PAUSE
   )
 }
@@ -42,6 +46,7 @@ export function Timeline({
   place,
   exchanges,
   opened,
+  asks,
   children,
   start,
   session,
@@ -68,6 +73,11 @@ export function Timeline({
   exchanges?: Exchange[]
   /** The exchange that is open. */
   opened?: string
+  /**
+   * Offers the caller's agents to prepare answers. Everything others say is for
+   * the caller in the direct message of two people; in a room, what calls them.
+   */
+  asks?: 'direct' | 'room'
   /** Goes before the messages. */
   children?: ReactNode
   /** Goes before the messages once the first one is loaded. */
@@ -77,6 +87,8 @@ export function Timeline({
   who?: Speakers
 }) {
   const me = useAuth().me?.user.id ?? ''
+  // Its drafts are there.
+  const openThread = useSearchParams()[0].get('thread')
   const [away, setAway] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const stretch = thread ? state.threads[thread] : state
@@ -108,6 +120,14 @@ export function Timeline({
     session && { entries: session.entries, more: !!session.loadEarlier },
     ready ? exchanges : [],
   )
+  const drafts = useDrafts().data?.filter((d) => d.room.id === conversation.room)
+  const helped = useTeamAgents(!!asks).data?.some((a) => a.mine) && canPost && !!asks
+  const forMe = (m: Message) => asks === 'direct' || m.mentions.some((x) => x.user_id === me && !x.workspace_id)
+  const unanswered = helped ? [...messages].reverse().find((m) => !m.deleted_at && (m.author.user_id === me || forMe(m))) : undefined
+  const askFor = (m: Message) => {
+    if (!helped || m.author.user_id === me || drafts?.some((d) => d.message.id === m.id && d.origin === 'asked')) return undefined
+    return m === unanswered && m.replies === 0 ? 'show' : 'offer'
+  }
   const writing = session?.doing.text
   const last = rows.at(-1)
   const lastMine = [...messages]
@@ -198,6 +218,8 @@ export function Timeline({
                     owner={m.author.kind === 'agent' ? ownerOf(m) : undefined}
                     apart={apart}
                     receipts={m.id === tracked}
+                    ask={askFor(m)}
+                    drafts={drafts?.filter((d) => d.message.id === m.id && (!!thread || !d.thread_id || d.thread_id !== openThread))}
                     viaAhoy={!!session}
                   />
                 )}

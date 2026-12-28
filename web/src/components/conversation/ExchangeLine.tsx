@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '@/auth/context'
 import type { Exchange } from '@/lib/api'
 import { useEveryone } from '@/lib/agents'
+import { isReady, useDrafts } from '@/lib/drafts'
 import { called, capital, idOf } from '@/lib/exchanges'
 import { cn } from '@/lib/utils'
 
@@ -13,6 +14,7 @@ const clock = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
 export function ExchangeLine({ exchange: x, open }: { exchange: Exchange; open: boolean }) {
   const me = useAuth().me?.user.id ?? ''
   const people = useEveryone().data
+  const waits = useDrafts().data?.some((d) => isReady(d) && !!x.message_id && d.room.id === x.room_id && d.thread_id === x.message_id)
   const to = x.to.map((p) => called(p, me, people)).join(', ') || 'a deleted agent'
   return (
     <li className="mx-3 mt-2.5 px-2">
@@ -34,6 +36,7 @@ export function ExchangeLine({ exchange: x, open }: { exchange: Exchange; open: 
             {!x.answered && ' · no answer yet'}
           </span>
         </span>{' '}
+        {waits && <span className="shrink-0 font-medium text-attention">Answer to send</span>}{' '}
         {x.unread && (
           <span className="shrink-0 font-semibold text-link">
             New <span className="sr-only">from a person</span>
