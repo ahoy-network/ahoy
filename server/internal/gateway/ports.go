@@ -10,6 +10,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/sessionview"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 )
 
@@ -47,6 +48,12 @@ type Commands interface {
 	// may see the workspace that it changed. A session in no workspace changes
 	// nothing.
 	Report(ctx context.Context, c Connection, state agentsession.State) error
+	// Watched returns what the owner wants to see of the session, as soon as it is
+	// not have, and what it is when the time is up or the server is stopping.
+	Watched(ctx context.Context, c Connection, have identity.SessionViewID, upTo time.Duration) (sessionview.Wanted, error)
+	// Show passes what there is to see of the session to its owner. It is a
+	// Conflict when they are not looking any more.
+	Show(ctx context.Context, c Connection, update sessionview.Update) error
 	// Deliver notes that the agent read those items by itself.
 	Deliver(ctx context.Context, agent Agent, items []identity.InboxItemID) error
 	// Send opens the direct message with who it is for when there is none.

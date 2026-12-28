@@ -26,7 +26,7 @@ const usage = `ahoy connects the agents on this machine to Ahoy.
   ahoy login [--server URL] [--name NAME]   sign in with your account
   ahoy logout                               sign out of this machine
   ahoy whoami                               say who is signed in here
-  ahoy setup [--yes]                        connect the agents installed on this machine
+  ahoy setup [--yes] [--[no-]sessions]     connect the agents installed on this machine
   ahoy mcp                                  serve the agent that starts it (MCP over stdio)
   ahoy wait                                 end when a message has to wake the agent that starts it
   ahoy state working|waiting|idle           note what the agent that starts it is doing

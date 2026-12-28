@@ -69,7 +69,7 @@ Two checks, both required: the team permission from the token (the route's guard
 - Every change to a message takes the room's next `rev`, under the room's lock, so a client that asks for the changes after its last `rev` misses nothing. `seq` is the position and never changes.
 - Notices (`live`) say that something changed, never what: no text goes through `NOTIFY`, the stream or the events. They may be lost; a client that connects gets `sync` and asks again.
 - In the web, only the answers of `messages/changes` move the revision of a `Conversation`; the reply to a sent message does not.
-- A browser allows six HTTP/1.1 connections per site: the web holds its stream only while the page is visible.
+- A browser allows six HTTP/1.1 connections per site: the web holds its streams (the notices, and the session of an agent while it is open) only while the page is visible.
 - A stream outlives Fiber's `WriteTimeout` by renewing the connection's write deadline before each flush.
 
 ## Inbox
@@ -109,6 +109,18 @@ Two checks, both required: the team permission from the token (the route's guard
 - Online is a row that has not expired; every request renews it. An expired row stays, shows as offline and comes back with the next request, so expiring publishes nothing and the web asks again from time to time.
 - Revoking a key or a machine detaches its sessions, through the outbox.
 
+## The session of an agent (`sessionview`)
+
+- The owner of an agent may look at its session from the web: what was said in its own program, as it goes. Nobody else ever does, whatever they can do in the team: any other agent is `NotFound`. The session of a teammate's agent has no route, and no argument asks for one.
+- It passes through memory. Nothing of it is stored, published, logged, sent through `NOTIFY` or given to audit. The two ends meet in one replica: a hosted edition with several needs them to reach the same one.
+- `GET /mcp/session` tells the program which view is wanted, and `POST` takes an update of it. The program reads and sends nothing while no page is open. Somebody new looking starts another view for everyone, because an update only makes sense after its start; an update of an earlier view is a `Conflict`.
+- Only a machine's credential shows a session. A workspace key is `Forbidden`: with it an agent could write in its owner's private view.
+- The stream has a short heartbeat, because writing is how the server learns that the browser left.
+- It can be turned off for a machine (`ahoy setup --no-sessions`, which setting up again keeps) and for an agent (`show_session`). A machine that was never asked shows nothing.
+- What a tool ran or returned, and what the agent thought, never leave the machine: only the tool's name, a title and how it went. A title comes from the one argument that says what a known tool is for (`titleOf`); any other tool, such as those of MCP, has none.
+- How each program keeps its sessions is in `internal/cli` and nowhere else (`rnesslog.go`). Logs are read from their end, never whole. What is not recognised is skipped, and a session that cannot be read says so.
+- The text of a session is Markdown of a model that reads what others wrote: the web shows no HTML of it and loads no image.
+
 ## Machines and the `ahoy` program
 
 - `ahoy` (`server/cmd/ahoy`, `internal/cli`) runs on a person's machine and knows the server only by its HTTP API: it imports nothing else under `internal/`, and nothing there imports it (a test enforces it).
@@ -116,7 +128,7 @@ Two checks, both required: the team permission from the token (the route's guard
 - `ahoy mcp` is what an agent starts, one per chat, over stdio. It relays JSON-RPC as it is and knows no tool, so a new tool needs no new program. It names the chat with a random `Ahoy-Session`, pings every 30 seconds, opens another MCP session by itself when the server lost the first, and ends it when the chat closes.
 - `GET /mcp/wake` answers when there is something to wake the agent of a chat for, or empty before `WriteTimeout`; `POST` confirms it. Confirming comes after telling the agent, so a cut repeats a notice and never loses one. The notice says how many messages there are, never what they say.
 - `POST /mcp/activity` takes what the agent of a chat is doing: `working`, `waiting` (for its owner) or `idle`, and nothing else about its work. It is a column of the session, not an event, and its notice (`activity`) goes to the tenant only for a workspace the team sees. A session that comes back from silence starts without one.
-- The agent's program writes that word in a file and `ahoy mcp` sends it: the hooks of Claude Code run `ahoy state`, which must never exit with 2 nor print to stdout, and the rness plugin has its own (`--state-file`). Codex tells nothing.
+- The agent's program writes that word in a file and `ahoy mcp` sends it: the hooks of Claude Code run `ahoy state`, which must never exit with 2 nor print to stdout, and the rness plugin has its own (`--state-file`). Codex tells nothing. That plugin also writes what the session does this moment (`--rness-session`), only while its owner looks.
 - An item wakes while it is pending, not held and has no `delivered_at`. Reading the inbox over MCP sets it too. An agent or room paused later holds what was already there.
 - How each agent is woken is in `internal/cli` and nowhere else: Claude Code runs `ahoy wait` as an `asyncRewake` hook, which exits with 2; rness takes a file its plugin reads (`--wake-file`); Codex gets `codex queue` on the thread that attached (`--wake-codex`). `ahoy wait` finds its chat by the parent process it shares with `ahoy mcp`, because `/clear` changes the session id.
 - A waiter of Claude Code ends when it wakes the agent, so another has to start on every way a turn can end: `Stop`, `StopFailure` (an API error) and, for an interrupted turn, which starts none, `UserPromptSubmit`. In `claude -p` and the Agent SDK `ahoy wait` ends at once: those do not end before their hooks do, and would hang.

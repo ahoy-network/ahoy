@@ -63,12 +63,10 @@ func (r *relay) keepTelling(ctx context.Context, path string) {
 // tell reports whether the server answered, also when it refused: one that does
 // not know of this would refuse again.
 func (r *relay) tell(ctx context.Context, state string) bool {
-	have, err := r.cli.load()
+	server, err := r.server()
 	if err != nil {
 		return true
 	}
-	server := r.cli.api(have.Server, have.Secret)
-	server.chat = r.chat
 	err = server.call(ctx, http.MethodPost, "/mcp/activity", map[string]string{"state": state}, nil)
 	var refused *apiError
 	return err == nil || errors.As(err, &refused) && refused.Status < http.StatusInternalServerError

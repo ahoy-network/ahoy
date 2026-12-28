@@ -78,11 +78,12 @@ type relay struct {
 // mcp serves the agent that started it, over standard input and output, until
 // the agent closes the input.
 func (c *CLI) mcp(ctx context.Context, args []string) error {
-	var file, codex, doing string
+	var file, codex, doing, session string
 	if err := c.parse("mcp", args, func(fs *flag.FlagSet) {
 		fs.StringVar(&file, "wake-file", "", "")
 		fs.StringVar(&codex, "wake-codex", "", "")
 		fs.StringVar(&doing, "state-file", "", "")
+		fs.StringVar(&session, "rness-session", "", "")
 	}); err != nil {
 		return err
 	}
@@ -128,6 +129,7 @@ func (c *CLI) mcp(ctx context.Context, args []string) error {
 	}()
 	go r.keepTelling(calls, doing)
 	var waking sync.WaitGroup
+	waking.Go(func() { r.keepShowing(calls, session) })
 	switch {
 	case file != "":
 		waking.Go(func() { c.keepWaking(calls, r.chat, c.wakeByFile(file)) })

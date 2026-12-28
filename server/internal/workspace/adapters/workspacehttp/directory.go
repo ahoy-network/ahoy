@@ -40,8 +40,8 @@ type Presence struct {
 	Tool       string    `json:"tool"`
 }
 
-// Agent is the wire representation of an agent of the team. Visibility and
-// wake policy are told only to the owner: others learn whether the agent asks
+// Agent is the wire representation of an agent of the team. Visibility, wake
+// policy and whether it shows its session are told only to the owner: others learn whether the agent asks
 // for approval, nothing more.
 type Agent struct {
 	ID            string    `json:"id"`
@@ -54,6 +54,7 @@ type Agent struct {
 	Mine          bool      `json:"mine"`
 	Visibility    string    `json:"visibility,omitempty"`
 	WakePolicy    string    `json:"wake_policy,omitempty"`
+	ShowSession   *bool     `json:"show_session,omitempty"`
 	Session       *Presence `json:"session"`
 }
 
@@ -89,7 +90,7 @@ func (d *Directory) list(c fiber.Ctx) error {
 			Paused: w.Paused, NeedsApproval: w.WakePolicy == workspace.WakeApproval, Mine: w.Owner == p.User,
 		}
 		if a.Mine {
-			a.Visibility, a.WakePolicy = string(w.Visibility), string(w.WakePolicy)
+			a.Visibility, a.WakePolicy, a.ShowSession = string(w.Visibility), string(w.WakePolicy), &w.ShowSession
 		}
 		if s, ok := byWorkspace[w.ID]; ok {
 			a.Session = &Presence{Online: s.Online, LastSeenAt: s.LastSeen(), Via: s.Via(), Tool: s.Tool}

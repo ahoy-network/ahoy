@@ -14,6 +14,8 @@ end
 state.file = state.file or (state.wake:gsub("%.wake$", ".state"))
 state.turns = state.turns or {} -- the sessions in the middle of a turn
 state.held = state.held or {} -- the calls that have not started to run
+state.shown = state.shown or (state.wake:gsub("%.wake$", ".session"))
+state.live = state.live or { what = "", since = 0, text = {}, size = 0 }
 
 local connected = false
 for _, name in ipairs(rness.mcp.servers()) do
@@ -23,7 +25,7 @@ if not connected then
   rness.mcp.connect({
     name = "ahoy",
     command = ahoy,
-    args = { "mcp", "--wake-file", state.wake, "--state-file", state.file },
+    args = { "mcp", "--wake-file", state.wake, "--state-file", state.file, "--rness-session", state.shown },
     background = true,
   })
 end
@@ -32,6 +34,9 @@ end
 rness.hook.on("tool_result", { match = "mcp__ahoy__(attach|detach)_workspace" }, function(ev)
   if ev.result.is_error then return end
   if ev.tool == "mcp__ahoy__attach_workspace" then
+    if state.session ~= ev.session then
+      state.live = { what = "", since = 0, text = {}, size = 0 }
+    end
     state.session = ev.session
   elseif state.session == ev.session then
     state.session, state.held = nil, {}
@@ -97,4 +102,53 @@ rness.timer.every(1, function()
     rness.fs.write(state.file, doing)
     state.doing = doing
   end
+end)
+
+-- What the session does this moment is not in its log, so it goes in one more
+-- file for `ahoy mcp` to read with it, and only while its owner is looking.
+local most = 64 * 1024
+
+local function now(what)
+  local live = state.live
+  if live.what ~= what then live.what, live.since = what, os.time() end
+end
+
+local function blank()
+  state.live.text, state.live.size = {}, 0
+end
+
+rness.hook.on("frame", function(f)
+  if not state.session or f.session ~= state.session then return end
+  local live = state.live
+  if f.type == "delta" then
+    if f.chunk.d == "thinking" then
+      now("thinking")
+    elseif f.chunk.d == "text" then
+      now("writing")
+      if live.size < most then
+        live.text[#live.text + 1] = f.chunk.t
+        live.size = live.size + #f.chunk.t
+      end
+    end
+  elseif f.type == "step_started" then
+    blank()
+    now("thinking")
+  elseif f.type == "step_committed" or f.type == "tool_started" or f.type == "turn_idle" then
+    blank()
+    now("")
+  elseif f.type == "compaction_started" then
+    now("compacting")
+  elseif f.type == "compaction_finished" then
+    now("")
+  end
+end)
+
+rness.timer.every(1, function()
+  if not state.session or not rness.fs.exists(state.shown .. ".watched") then return end
+  local live = state.live
+  local part = state.shown .. ".part"
+  rness.fs.write(part, rness.json.encode({
+    session = state.session, what = live.what, since = live.since, text = table.concat(live.text),
+  }))
+  os.rename(part, state.shown)
 end)

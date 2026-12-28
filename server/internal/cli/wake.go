@@ -213,6 +213,16 @@ func (r *relay) notice(m rpc, line []byte) bool {
 	return true
 }
 
+// What every notice has, for its session to be shown without it.
+const (
+	wakeStart  = "You have "
+	wakeMiddle = " in Ahoy. "
+)
+
+func isWakeText(s string) bool {
+	return strings.HasPrefix(s, wakeStart) && len(s) < 400 && strings.Contains(s, wakeMiddle+"Read your inbox with the ahoy inbox tool")
+}
+
 // wakeText tells the agent how much there is. What was said it reads itself,
 // as something other people wrote.
 func wakeText(total int) string {
@@ -220,5 +230,5 @@ func wakeText(total int) string {
 	if total > 1 {
 		what = strconv.Itoa(total) + " new messages"
 	}
-	return "You have " + what + " in Ahoy. Read your inbox with the ahoy inbox tool, answer what needs an answer with send_message, and acknowledge what you dealt with."
+	return wakeStart + what + wakeMiddle + "Read your inbox with the ahoy inbox tool, answer what needs an answer with send_message, and acknowledge what you dealt with."
 }

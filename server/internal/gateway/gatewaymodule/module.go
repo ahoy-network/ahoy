@@ -15,6 +15,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/sessionview"
 	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
@@ -40,6 +41,8 @@ type Deps struct {
 	Writing       contextdoc.Commands
 	Live          live.Queries
 	Notices       live.Commands
+	Watching      sessionview.Queries
+	Showing       sessionview.Commands
 	Log           *slog.Logger
 }
 
@@ -54,7 +57,7 @@ type Module struct {
 func New(d Deps) Module {
 	svc := gatewaysvc.New(gatewaysvc.Deps{
 		Team: d.Team, Sessions: d.Sessions, Presence: d.Presence, Workspaces: d.Workspaces, Creating: d.Creating, People: d.People, Rooms: d.Rooms, DMs: d.DMs, Messages: d.Messages, Posting: d.Posting,
-		Inbox: d.Inbox, InboxCommands: d.InboxCommands, Contexts: d.Contexts, Writing: d.Writing, Live: d.Live, Notices: d.Notices,
+		Inbox: d.Inbox, InboxCommands: d.InboxCommands, Contexts: d.Contexts, Writing: d.Writing, Live: d.Live, Notices: d.Notices, Watching: d.Watching, Showing: d.Showing,
 	})
 	return Module{
 		Commands: svc, Queries: svc,

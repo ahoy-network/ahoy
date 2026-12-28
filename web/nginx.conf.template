@@ -14,9 +14,9 @@ server {
         return 200 "ok\n";
     }
 
-    # Live notices: one long response, passed on as it is written. The server
-    # sends a heartbeat well within the read timeout.
-    location = /api/v1/stream {
+    # Live notices, and the session of an agent: one long response, passed on as
+    # it is written. The server sends a heartbeat well within the read timeout.
+    location ~ ^/api/v1/(stream|workspaces/[^/]+/session)$ {
         proxy_pass ${AHOY_UPSTREAM};
         proxy_http_version 1.1;
         proxy_set_header Connection "";
@@ -31,9 +31,9 @@ server {
 
     # The agents' endpoint (MCP over Streamable HTTP): a call may last a while
     # and its response is a stream, so nothing is buffered. /mcp/wake answers
-    # when there is something to wake the agent for, and /mcp/activity takes what
-    # the agent is doing.
-    location ~ ^/mcp(/wake|/activity)?$ {
+    # when there is something to wake the agent for, /mcp/activity takes what the
+    # agent is doing, and /mcp/session its session while its owner looks.
+    location ~ ^/mcp(/wake|/activity|/session)?$ {
         proxy_pass ${AHOY_UPSTREAM};
         proxy_http_version 1.1;
         proxy_set_header Connection "";

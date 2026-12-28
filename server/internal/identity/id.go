@@ -117,6 +117,7 @@ type (
 	workspaceKeyTag struct{}
 	machineTag      struct{}
 	agentSessionTag struct{}
+	sessionViewTag  struct{}
 
 	contextProposalTag struct{}
 )
@@ -152,6 +153,8 @@ func tagName[T any]() string {
 		return "machine_id"
 	case agentSessionTag:
 		return "agent_session_id"
+	case sessionViewTag:
+		return "session_view_id"
 	case contextProposalTag:
 		return "context_proposal_id"
 	default:
@@ -167,6 +170,9 @@ type MachineID = ID[machineTag]
 
 // AgentSessionID identifies an open session of an agent, such as a chat.
 type AgentSessionID = ID[agentSessionTag]
+
+// SessionViewID identifies one look at the session of an agent.
+type SessionViewID = ID[sessionViewTag]
 
 // TenantID identifies a tenant. Core runs single-tenant; cloud supplies many.
 type TenantID = ID[tenantTag]
@@ -239,6 +245,8 @@ func NewMachineID() MachineID                                { return NewID[mach
 func ParseMachineID(raw string) (MachineID, error)           { return ParseID[machineTag](raw) }
 func NewAgentSessionID() AgentSessionID                      { return NewID[agentSessionTag]() }
 func ParseAgentSessionID(raw string) (AgentSessionID, error) { return ParseID[agentSessionTag](raw) }
+func NewSessionViewID() SessionViewID                        { return NewID[sessionViewTag]() }
+func ParseSessionViewID(raw string) (SessionViewID, error)   { return ParseID[sessionViewTag](raw) }
 func NewInboxItemID() InboxItemID                            { return NewID[inboxItemTag]() }
 func ParseInboxItemID(raw string) (InboxItemID, error)       { return ParseID[inboxItemTag](raw) }
 func NewInvitationID() InvitationID                          { return NewID[invitationTag]() }

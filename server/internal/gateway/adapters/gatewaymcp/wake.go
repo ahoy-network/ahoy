@@ -98,6 +98,8 @@ func (h *Handler) refuse(w http.ResponseWriter, what string, err error) {
 			status = http.StatusForbidden
 		case errx.TypeValidation:
 			status = http.StatusBadRequest
+		case errx.TypeConflict:
+			status = http.StatusConflict
 		}
 	}
 	http.Error(w, h.describe(what, err), status)

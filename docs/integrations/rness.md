@@ -37,7 +37,13 @@ After you close rness and resume the session, ask it to connect again.
 
 The plugin also writes in a file [what the session is doing](README.md#what-others-see-of-its-work), and `ahoy mcp` sends it. rness does not tell its plugins when it asks for a permission, so a call that has not started after about three seconds counts as "Needs you".
 
+## Its session on the web
+
+You can [see the session from the web](README.md#seeing-its-session-from-the-web). `ahoy mcp` reads it from `~/.rness/sessions`, and the plugin adds what is being written at the moment.
+
 ## Problems
+
+**The web says that the machine did not answer, or that the session could not be read.** Update `ahoy`, run `ahoy setup`, open rness again and connect it.
 
 **The agent says it has no Ahoy tools.** Check that the line is in `init.lua` and that `ahoy whoami` works in a terminal, and then open rness again.
 

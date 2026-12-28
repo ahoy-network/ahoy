@@ -20,6 +20,13 @@ var rnessPlugin string
 // waitTimeout is how many seconds Claude Code lets a waiter run.
 const waitTimeout = 7 * 24 * 60 * 60
 
+// showsSessions is what the person accepts besides.
+const showsSessions = `While you look at one of your agents on the web, this machine will send its
+session: what you and it say, and which tools it uses and what for, not what they
+run or return. Only you can see it, and the server does not keep it.
+Use --no-sessions to leave this out.
+`
+
 // harness is a program people talk to their agent in.
 type harness struct {
 	name    string
@@ -39,9 +46,19 @@ func (c *CLI) harnesses() []harness {
 // setup connects the agents installed on this machine. Doing it again leaves
 // everything as doing it once.
 func (c *CLI) setup(ctx context.Context, args []string) error {
-	var yes bool
-	if err := c.parse("setup", args, func(fs *flag.FlagSet) { fs.BoolVar(&yes, "yes", false, "") }); err != nil {
+	var yes, show, private bool
+	if err := c.parse("setup", args, func(fs *flag.FlagSet) {
+		fs.BoolVar(&yes, "yes", false, "")
+		fs.BoolVar(&show, "sessions", false, "")
+		fs.BoolVar(&private, "no-sessions", false, "")
+	}); err != nil {
 		return err
+	}
+	if show && private {
+		return errUsage
+	}
+	if before, chosen := c.settings(); !show && !private {
+		private = chosen && !before.ShowSessions // setting up again keeps the choice
 	}
 	if _, err := c.path(); err != nil {
 		return err
@@ -67,8 +84,16 @@ func (c *CLI) setup(ctx context.Context, args []string) error {
 	for _, h := range here {
 		c.say("  %s: %s\n", h.name, h.does)
 	}
+	if private {
+		c.say("It will not show their sessions on the web; --sessions turns that on.\n")
+	} else {
+		c.say(showsSessions)
+	}
 	if !yes && !c.agreed() {
 		return errors.New("nothing was changed")
+	}
+	if err := c.saveSettings(settings{ShowSessions: !private}); err != nil {
+		return err
 	}
 	failed := false
 	for _, h := range here {

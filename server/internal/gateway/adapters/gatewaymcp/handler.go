@@ -78,6 +78,8 @@ func New(d Deps) *Handler {
 			h.wake(w, r)
 		case activityPath:
 			h.activity(w, r)
+		case sessionPath:
+			h.session(w, r)
 		default:
 			calls.ServeHTTP(w, r)
 		}
@@ -99,7 +101,7 @@ func withoutStandaloneStream(next http.Handler) http.Handler {
 	})
 }
 
-// Handle serves /mcp, /mcp/wake and /mcp/activity.
+// Handle serves /mcp, /mcp/wake, /mcp/activity and /mcp/session.
 func (h *Handler) Handle() fiber.Handler { return adaptor.HTTPHandler(h.http) }
 
 // verify turns a credential into who is behind it, on every request: a revoked

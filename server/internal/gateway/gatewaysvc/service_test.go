@@ -33,6 +33,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/room/adapters/roommem"
 	"github.com/ahoy-network/ahoy/server/internal/room/roomsvc"
+	"github.com/ahoy-network/ahoy/server/internal/sessionview/sessionviewsvc"
 	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
@@ -144,10 +145,11 @@ func newWorld(t *testing.T) *world {
 	})
 	w.live, w.told = newLive(w.rooms), &notices{}
 	sessions := agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
+	views := sessionviewsvc.New(workspaces)
 	w.svc = gatewaysvc.New(gatewaysvc.Deps{
 		Team: w.team, Sessions: sessions, Presence: sessions,
 		Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: w.rooms, DMs: w.rooms, Messages: w.messages, Posting: w.messages,
-		Inbox: w.inbox, InboxCommands: w.inbox, Contexts: docs, Writing: docs, Live: w.live, Notices: w.told,
+		Inbox: w.inbox, InboxCommands: w.inbox, Contexts: docs, Writing: docs, Live: w.live, Notices: w.told, Watching: views, Showing: views,
 	})
 	return w
 }

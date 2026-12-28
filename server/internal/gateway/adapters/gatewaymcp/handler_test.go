@@ -39,6 +39,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/room/adapters/roommem"
 	"github.com/ahoy-network/ahoy/server/internal/room/roomsvc"
+	"github.com/ahoy-network/ahoy/server/internal/sessionview/sessionviewsvc"
 	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
@@ -86,6 +87,7 @@ type rig struct {
 	inbox    *inboxsvc.Service
 	live     *livesvc.Service
 	rooms    *roomsvc.Service
+	views    *sessionviewsvc.Service
 	tenant   identity.TenantID
 	owner    identity.UserID
 	other    identity.UserID
@@ -130,9 +132,10 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	r.sessions = agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	r.messages, r.inbox, r.live, r.rooms = messages, items, livesvc.New(nil, rooms, log), rooms
+	r.views = sessionviewsvc.New(workspaces)
 	svc := gatewaysvc.New(gatewaysvc.Deps{
 		Team: r.team, Sessions: r.sessions, Presence: r.sessions, Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
-		Inbox: items, InboxCommands: items, Contexts: docs, Writing: docs, Live: r.live, Notices: silent{},
+		Inbox: items, InboxCommands: items, Contexts: docs, Writing: docs, Live: r.live, Notices: silent{}, Watching: r.views, Showing: r.views,
 	})
 	machines := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
 	r.machines = machines
@@ -141,6 +144,7 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	app.All("/mcp", mod.Handle())
 	app.All("/mcp/wake", mod.Handle())
 	app.All("/mcp/activity", mod.Handle())
+	app.All("/mcp/session", mod.Handle())
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	ok(err)
 	go func() { _ = app.Listener(ln, fiber.ListenConfig{DisableStartupMessage: true}) }()

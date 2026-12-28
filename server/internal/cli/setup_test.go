@@ -150,3 +150,34 @@ func TestSetupGoesOnWhenOneAgentFails(t *testing.T) {
 	none, _ := newDesk(t)
 	none.run(t, 1, "setup", "--yes")
 }
+
+func TestSetupAsksToShowSessions(t *testing.T) {
+	for flag, want := range map[string]string{"": "true", "--no-sessions": "false"} {
+		m, _ := newDesk(t, "rness")
+		args := []string{"setup", "--yes"}
+		if flag != "" {
+			args = append(args, flag)
+		}
+		said := m.run(t, 0, args...)
+		if got := readFile(t, filepath.Join(m.Dir, "settings.json")); !strings.Contains(got, `"show_sessions": `+want) {
+			t.Errorf("%q kept %s", flag, got)
+		}
+		if tells := strings.Contains(said, "Only you can see it"); tells != (flag == "") {
+			t.Errorf("%q said %s", flag, said)
+		}
+	}
+	m, _ := newDesk(t, "rness")
+	for _, step := range []struct{ flag, want string }{{"--no-sessions", "false"}, {"--yes", "false"}, {"--sessions", "true"}, {"--yes", "true"}} {
+		m.run(t, 0, "setup", "--yes", step.flag)
+		if got := readFile(t, filepath.Join(m.Dir, "settings.json")); !strings.Contains(got, `"show_sessions": `+step.want) {
+			t.Errorf("after %s it keeps %s", step.flag, got)
+		}
+	}
+	m.run(t, 2, "setup", "--sessions", "--no-sessions")
+	m, _ = newDesk(t, "rness")
+	m.In = strings.NewReader("n\n")
+	m.run(t, 1, "setup")
+	if _, err := os.Stat(filepath.Join(m.Dir, "settings.json")); err == nil {
+		t.Error("it kept a choice nobody made")
+	}
+}

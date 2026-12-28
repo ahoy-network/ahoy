@@ -3,11 +3,6 @@ package livehttp
 
 import (
 	"bufio"
-	"encoding/json"
-	"fmt"
-	"math/rand/v2"
-	"net"
-	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/httpx"
 	"github.com/ahoy-network/ahoy/server/internal/live"
@@ -16,17 +11,7 @@ import (
 )
 
 // Options are the times of a stream. Zero means the default.
-type Options struct {
-	// Heartbeat keeps proxies from closing a quiet stream, finds the ones whose
-	// browser left, and lets the browser notice that it stopped hearing.
-	// It must be shorter than the server's write timeout.
-	Heartbeat time.Duration
-	// Lifetime ends the stream; the browser reconnects by itself, which checks
-	// its session again.
-	Lifetime time.Duration
-}
-
-const writeTimeout = 15 * time.Second
+type Options = httpx.StreamOptions
 
 // Handler serves GET /stream.
 type Handler struct {
@@ -36,12 +21,6 @@ type Handler struct {
 
 // New builds the handler.
 func New(queries live.Queries, opts Options) *Handler {
-	if opts.Heartbeat == 0 {
-		opts.Heartbeat = 20 * time.Second
-	}
-	if opts.Lifetime == 0 {
-		opts.Lifetime = 10 * time.Minute
-	}
 	return &Handler{queries: queries, opts: opts}
 }
 
@@ -62,70 +41,34 @@ func (h *Handler) stream(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	c.Set(fiber.HeaderContentType, "text/event-stream")
-	c.Set(fiber.HeaderCacheControl, "no-cache")
-	c.Set("X-Accel-Buffering", "no") // nginx passes each event at once
-	conn := c.RequestCtx().Conn()
 	sub := h.queries.Subscribe(p.Tenant, p.User)
-	// c is not valid inside: the handler has already returned.
-	return c.SendStreamWriter(func(w *bufio.Writer) {
-		defer sub.Close()
-		h.run(w, conn, sub)
+	return httpx.SendStream(c, httpx.Stream{
+		StreamOptions: h.opts, Ready: sub.Ready(), Done: sub.Done(), Close: sub.Close,
+		Write: func(w *bufio.Writer) { write(w, sub.Take()) },
 	})
-}
-
-// run writes until the browser leaves, the server stops or the time is up.
-func (h *Handler) run(w *bufio.Writer, conn net.Conn, sub live.Subscription) {
-	// Streams opened together, as after a deploy, do not end together.
-	end := time.NewTimer(h.opts.Lifetime + rand.N(h.opts.Lifetime/5+1))
-	defer end.Stop()
-	beat := time.NewTicker(h.opts.Heartbeat)
-	defer beat.Stop()
-	_, _ = w.WriteString("retry: 1000\n\n")
-	for {
-		select {
-		case <-sub.Done():
-			return
-		case <-end.C:
-			return
-		case <-beat.C:
-			event(w, "alive", struct{}{})
-		case <-sub.Ready():
-			write(w, sub.Take())
-		}
-		// The server's write timeout counts from the start of the response.
-		if conn.SetWriteDeadline(time.Now().Add(writeTimeout+h.opts.Heartbeat)) != nil || w.Flush() != nil {
-			return
-		}
-	}
 }
 
 func write(w *bufio.Writer, s live.Signals) {
 	if s.Sync {
-		event(w, "sync", struct{}{})
+		httpx.WriteEvent(w, "sync", struct{}{})
 		return // it covers the rest
 	}
 	if s.Rooms {
-		event(w, "rooms", struct{}{})
+		httpx.WriteEvent(w, "rooms", struct{}{})
 	}
 	if s.Inbox {
-		event(w, "inbox", struct{}{})
+		httpx.WriteEvent(w, "inbox", struct{}{})
 	}
 	if s.Context {
-		event(w, "context", struct{}{})
+		httpx.WriteEvent(w, "context", struct{}{})
 	}
 	if s.Agents {
-		event(w, "agents", struct{}{})
+		httpx.WriteEvent(w, "agents", struct{}{})
 	}
 	if s.Activity {
-		event(w, "activity", struct{}{})
+		httpx.WriteEvent(w, "activity", struct{}{})
 	}
 	for room, rev := range s.Messages {
-		event(w, "messages", Messages{RoomID: room.String(), Rev: rev})
+		httpx.WriteEvent(w, "messages", Messages{RoomID: room.String(), Rev: rev})
 	}
-}
-
-func event(w *bufio.Writer, name string, data any) {
-	raw, _ := json.Marshal(data)
-	_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, raw)
 }

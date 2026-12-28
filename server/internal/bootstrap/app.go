@@ -40,6 +40,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room/roommodule"
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
 	"github.com/ahoy-network/ahoy/server/internal/server"
+	"github.com/ahoy-network/ahoy/server/internal/sessionview/sessionviewmodule"
 	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamhttp"
 	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamiamkit"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacehttp"
@@ -320,17 +321,18 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	machineMod := machinemodule.New(machinemodule.Deps{Pool: pool, Tx: tx, Events: events, SignIns: authMod.Commands, People: personMod.Queries})
 	sessionMod := agentsessionmodule.New(agentsessionmodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries})
 	liveMod := livemodule.New(livemodule.Deps{Pool: pool, Rooms: roomMod.Queries, Log: log})
+	viewMod := sessionviewmodule.New(sessionviewmodule.Deps{Workspaces: wsMod.Queries})
 	gatewayMod := gatewaymodule.New(gatewaymodule.Deps{
 		Team: directory, Sessions: sessionMod.Commands, Presence: sessionMod.Queries, Keys: keyMod.Commands, Machines: machineMod.Commands, Workspaces: wsMod.Queries, Creating: wsMod.Commands, People: personMod.Queries, Rooms: roomMod.Queries,
 		DMs: roomMod.Agents, Messages: messageMod.Queries, Posting: messageMod.Commands, Inbox: inboxMod.Agent.Queries, InboxCommands: inboxMod.Agent.Commands,
-		Contexts: contextMod.Queries, Writing: contextMod.Commands, Live: liveMod.Queries, Notices: liveMod.Commands, Log: log,
+		Contexts: contextMod.Queries, Writing: contextMod.Commands, Live: liveMod.Queries, Notices: liveMod.Commands, Watching: viewMod.Queries, Showing: viewMod.Commands, Log: log,
 	})
 	auditMod := auditmodule.New(auditmodule.Deps{Pool: pool})
 	subscribe(bus, personMod.Commands, auditMod.Commands, roomMod.Commands, inboxMod.Commands, sessionMod.Commands, keyMod.Commands, contextMod.Commands, liveMod.Commands, wsMod.Queries)
 
 	app := server.New(server.Deps{
 		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version, Agents: gatewayMod.MCP.Handle(),
-		Domains: []server.Registrar{wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries), personMod.HTTP, roomMod.HTTP, messageMod.HTTP, inboxMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, sessionMod.HTTP, liveMod.HTTP},
+		Domains: []server.Registrar{wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries), personMod.HTTP, roomMod.HTTP, messageMod.HTTP, inboxMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, sessionMod.HTTP, liveMod.HTTP, viewMod.HTTP},
 		Public:  []server.PublicRegistrar{teamhttp.New(directory), machineMod.HTTP},
 	})
 	ok = true
@@ -341,7 +343,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	running.Go(func() { liveMod.Listen(dctx) })
 	return &App{
 		Fiber: app, Pool: pool, Log: log, cfg: cfg,
-		stopEvents: func() { stop(); running.Wait() }, stopStreams: liveMod.Stop,
+		stopEvents: func() { stop(); running.Wait() }, stopStreams: func() { liveMod.Stop(); viewMod.Stop() },
 	}, nil
 }
 

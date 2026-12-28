@@ -81,7 +81,7 @@ function AgentTabs({ id }: { id: string }) {
     <Tabs
       label="Agent"
       tabs={[
-        { to: path, label: 'Chat' },
+        { to: path, label: 'Session' },
         { to: `${path}/inbox`, label: 'Inbox' },
         { to: `${path}/settings`, label: 'Settings' },
       ]}
@@ -215,6 +215,17 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
               checked={w.paused}
               disabled={!canWrite || change.isPending}
               onChange={(paused) => change.mutate({ paused })}
+            />
+          </Row>
+          <Row
+            title="See its session from the web"
+            hint="Your machine sends it only while you have it open. Only you see it, and the server does not keep it."
+          >
+            <Switch
+              label="See its session from the web"
+              checked={w.show_session}
+              disabled={!canWrite || change.isPending}
+              onChange={(show_session) => change.mutate({ show_session })}
             />
           </Row>
           {canWrite && (

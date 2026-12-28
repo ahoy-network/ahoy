@@ -40,6 +40,8 @@ export interface Workspace {
   wake_policy: WakePolicy
   /** Nothing wakes it until its owner resumes it. */
   paused: boolean
+  /** Its owner may look at its session. */
+  show_session: boolean
   created_at: string
   updated_at: string
 }
@@ -74,6 +76,7 @@ export interface TeamAgent {
   /** Only of the caller's own. */
   visibility?: Workspace['visibility']
   wake_policy?: WakePolicy
+  show_session?: boolean
   session: (Pick<AgentSession, 'online' | 'last_seen_at' | 'via' | 'tool'> & { state: AgentState }) | null
 }
 
@@ -441,7 +444,7 @@ export function createWorkspace(
 
 export function updateWorkspace(
   id: string,
-  input: Partial<Pick<Workspace, 'name' | 'description' | 'wake_policy' | 'paused' | 'visibility'>>,
+  input: Partial<Pick<Workspace, 'name' | 'description' | 'wake_policy' | 'paused' | 'visibility' | 'show_session'>>,
 ): Promise<Workspace> {
   return request('PATCH', `/api/v1/workspaces/${id}`, input)
 }

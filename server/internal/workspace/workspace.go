@@ -82,6 +82,7 @@ type Workspace struct {
 	Visibility  Visibility
 	WakePolicy  WakePolicy
 	Paused      bool // nothing wakes it
+	ShowSession bool // the owner may look at its session from the web
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	// DeletedAt is set once its owner deleted it. Only GetMany still returns
@@ -131,6 +132,7 @@ type Update struct {
 	Visibility  *Visibility
 	WakePolicy  *WakePolicy
 	Paused      *bool
+	ShowSession *bool
 }
 
 // Validate checks the fields that are present.
@@ -163,6 +165,9 @@ func (u Update) Apply(w Workspace) (merged Workspace, changed []string) {
 	if u.Paused != nil {
 		merged.Paused = *u.Paused
 	}
+	if u.ShowSession != nil {
+		merged.ShowSession = *u.ShowSession
+	}
 	if merged.Name != w.Name {
 		changed = append(changed, "name")
 	}
@@ -177,6 +182,9 @@ func (u Update) Apply(w Workspace) (merged Workspace, changed []string) {
 	}
 	if merged.Paused != w.Paused {
 		changed = append(changed, "paused")
+	}
+	if merged.ShowSession != w.ShowSession {
+		changed = append(changed, "show_session")
 	}
 	return merged, changed
 }

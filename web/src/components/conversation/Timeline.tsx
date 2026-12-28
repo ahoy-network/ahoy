@@ -1,19 +1,22 @@
 import { useQuery } from '@tanstack/react-query'
-import { Fragment, useEffect, useRef, type ReactNode } from 'react'
+import { ArrowDown } from 'lucide-react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { useAuth } from '@/auth/context'
 import { MessageItem, OutgoingItem } from '@/components/conversation/MessageItem'
+import { SessionItem, Writing, type Speakers } from '@/components/conversation/SessionItems'
 import { Button } from '@/components/ui/button'
 import { fetchEveryMember, type Message } from '@/lib/api'
 import { firstName } from '@/lib/agents'
 import type { Conversation, ConversationState } from '@/lib/conversation'
 import { nameOf, roomKeys } from '@/lib/rooms'
+import { byOf, rowsOf, type SessionView } from '@/lib/session'
 
 const NEAR = 40 // pixels from the end that still count as being there
 const PAUSE = 5 * 60_000 // after it, a message says again who wrote it
 
 const day = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' })
-const dayOf = (m: Message) => day.format(new Date(m.created_at))
+const dayOf = (at: string) => day.format(new Date(at))
 
 function follows(m: Message, previous?: Message): boolean {
   return (
@@ -36,13 +39,16 @@ export function Timeline({
   toAgent,
   children,
   start,
+  session,
+  who,
 }: {
   conversation: Conversation
   state: ConversationState
   thread?: string
   canPost: boolean
   label: string
-  empty: string
+  /** What to say when there is nothing. */
+  empty?: string
   /** Hears whether the last message is in view. */
   onEnd?: (end: boolean) => void
   /** Everything the caller says here reaches an agent, so their last message says what became of it. */
@@ -51,8 +57,12 @@ export function Timeline({
   children?: ReactNode
   /** Goes before the messages once the first one is loaded. */
   start?: ReactNode
+  /** What happened in the agent's own program, to show with what was said here. */
+  session?: SessionView
+  who?: Speakers
 }) {
   const me = useAuth().me?.user.id ?? ''
+  const [away, setAway] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const stretch = thread ? state.threads[thread] : state
   const outbox = state.outbox.filter((o) => o.thread === thread)
@@ -72,6 +82,10 @@ export function Timeline({
     const owner = members.data?.find((p) => p.kind === 'person' && p.user_id === m.author.user_id)
     return owner && firstName(nameOf(owner))
   }
+  // Messages from before what is loaded of the session wait while there is more to load.
+  const rows = rowsOf(messages, session && { entries: session.entries, more: !!session.loadEarlier })
+  const writing = session?.doing.text
+  const last = rows.at(-1)
   const lastMine = [...messages]
     .reverse()
     .find((m) => m.author.kind === 'person' && m.author.user_id === me && !m.deleted_at)
@@ -83,8 +97,19 @@ export function Timeline({
     <div
       ref={box}
       className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto"
-      onScroll={(e) => onEnd?.(Math.abs(e.currentTarget.scrollTop) < NEAR)}
+      onScroll={(e) => {
+        const end = Math.abs(e.currentTarget.scrollTop) < NEAR
+        setAway(!end)
+        onEnd?.(end)
+      }}
     >
+      {session && away && (
+        <div className="sticky bottom-3 z-10 flex h-0 items-end justify-center">
+          <Button variant="outline" size="sm" className="bg-card shadow-overlay" onClick={() => box.current?.scrollTo({ top: 0 })}>
+            <ArrowDown aria-hidden /> Go to the latest
+          </Button>
+        </div>
+      )}
       <div className="mx-auto mb-auto w-full max-w-[868px] pb-4">
         {children}
         {(!stretch || stretch.status === 'loading') && (
@@ -105,48 +130,59 @@ export function Timeline({
             )}
           </div>
         )}
-        {ready && stretch.more && (
+        {ready && (session?.loadEarlier || stretch.more) && (
           <div className="px-6 py-4">
             <Button
               variant="outline"
               size="sm"
-              disabled={stretch.loadingOlder}
-              onClick={() => void conversation.loadOlder(thread)}
+              disabled={stretch.loadingOlder || session?.loadingEarlier}
+              onClick={() => {
+                session?.loadEarlier?.()
+                if (stretch.more) void conversation.loadOlder(thread)
+              }}
             >
-              Load older messages
+              {session?.loadingEarlier ? 'Loading…' : session ? 'Load earlier' : 'Load older messages'}
             </Button>
           </div>
         )}
-        {ready && !stretch.more && start}
-        {ready && messages.length === 0 && outbox.length === 0 && (
+        {ready && (session || !stretch.more) && start}
+        {ready && empty && rows.length === 0 && outbox.length === 0 && !writing && (
           <p className="px-6 py-4 text-muted-foreground">{empty}</p>
         )}
         <ol aria-label={label}>
-          {messages.map((m, i) => {
-            const previous = messages[i - 1]
-            const newDay = !previous || dayOf(previous) !== dayOf(m)
+          {rows.map((row, i) => {
+            const previous = rows[i - 1]
+            const newDay = !previous || dayOf(previous.at) !== dayOf(row.at)
+            const m = row.kind === 'message' ? row.message : undefined
             return (
-              <Fragment key={m.id}>
+              <Fragment key={row.id}>
                 {newDay && !thread && (
                   <li className="mt-4 flex items-center gap-3 px-6 text-xs text-muted-foreground">
                     <span className="h-px flex-1 bg-border" />
-                    {dayOf(m)}
+                    {dayOf(row.at)}
                     <span className="h-px flex-1 bg-border" />
                   </li>
                 )}
-                <MessageItem
-                  conversation={conversation}
-                  message={m}
-                  me={me}
-                  follows={!newDay && follows(m, previous)}
-                  inThread={!!thread}
-                  canPost={canPost}
-                  owner={m.author.kind === 'agent' ? ownerOf(m) : undefined}
-                  receipts={m.id === tracked}
-                />
+                {m && (
+                  <MessageItem
+                    conversation={conversation}
+                    message={m}
+                    me={me}
+                    follows={!newDay && previous.kind === 'message' && follows(m, previous.message)}
+                    inThread={!!thread}
+                    canPost={canPost}
+                    owner={m.author.kind === 'agent' ? ownerOf(m) : undefined}
+                    receipts={m.id === tracked}
+                    viaAhoy={!!session}
+                  />
+                )}
+                {row.kind !== 'message' && who && (
+                  <SessionItem row={row} follows={!newDay && byOf(previous) === byOf(row)} who={who} />
+                )}
               </Fragment>
             )
           })}
+          {writing && who && <Writing text={writing} follows={!!last && byOf(last) === 'agent'} who={who} />}
           {outbox.map((item) => (
             <OutgoingItem key={item.key} conversation={conversation} item={item} />
           ))}

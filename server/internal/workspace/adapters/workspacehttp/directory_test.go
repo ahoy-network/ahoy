@@ -98,7 +98,7 @@ func TestTheDirectoryTellsWhoIsThereAndOnlyWhatTheCallerMayKnow(t *testing.T) {
 	if asked != permission.RoomRead {
 		t.Fatalf("the route asks for %q", asked)
 	}
-	if m := got["mine"]; m["mine"] != true || m["visibility"] != "private" || m["wake_policy"] != "owner" || m["session"] != nil || m["id"] != mine.ID.String() {
+	if m := got["mine"]; m["mine"] != true || m["visibility"] != "private" || m["wake_policy"] != "owner" || m["show_session"] != true || m["session"] != nil || m["id"] != mine.ID.String() {
 		t.Fatalf("her own: %v", m)
 	}
 	s := got["seen"]
@@ -110,6 +110,9 @@ func TestTheDirectoryTellsWhoIsThereAndOnlyWhatTheCallerMayKnow(t *testing.T) {
 	}
 	if _, has := s["wake_policy"]; has {
 		t.Fatalf("the wake policy of someone else's agent is told: %s", raw)
+	}
+	if _, has := s["show_session"]; has {
+		t.Fatalf("whether someone else's agent shows its session is told: %s", raw)
 	}
 	if got["quiet"]["needs_approval"] != false || got["quiet"]["session"] != nil || got["quiet"]["id"] != quietOne.ID.String() {
 		t.Fatalf("one nobody speaks as: %v", got["quiet"])

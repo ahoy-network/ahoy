@@ -43,6 +43,7 @@ type Workspace struct {
 	Visibility  string    `json:"visibility"`
 	WakePolicy  string    `json:"wake_policy"`
 	Paused      bool      `json:"paused"`
+	ShowSession bool      `json:"show_session"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
@@ -63,12 +64,13 @@ type UpdateRequest struct {
 	Visibility  *workspace.Visibility `json:"visibility"`
 	WakePolicy  *workspace.WakePolicy `json:"wake_policy"`
 	Paused      *bool                 `json:"paused"`
+	ShowSession *bool                 `json:"show_session"`
 }
 
 func toWire(w workspace.Workspace) Workspace {
 	return Workspace{
 		ID: w.ID.String(), OwnerID: w.Owner.String(), Handle: w.Handle, Name: w.Name,
-		Description: w.Description, Visibility: string(w.Visibility), WakePolicy: string(w.WakePolicy), Paused: w.Paused,
+		Description: w.Description, Visibility: string(w.Visibility), WakePolicy: string(w.WakePolicy), Paused: w.Paused, ShowSession: w.ShowSession,
 		CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 	}
 }

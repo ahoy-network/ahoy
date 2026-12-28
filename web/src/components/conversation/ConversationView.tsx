@@ -8,13 +8,15 @@ import { Composer } from '@/components/conversation/Composer'
 import { Details } from '@/components/conversation/Details'
 import { Header, RoomHeader } from '@/components/conversation/Header'
 import { MessageItem } from '@/components/conversation/MessageItem'
+import { DoingLine, NoSession, SessionStart } from '@/components/conversation/SessionItems'
 import { Timeline } from '@/components/conversation/Timeline'
 import { Button } from '@/components/ui/button'
-import type { Room, RoomMember } from '@/lib/api'
+import type { AgentState, Room, RoomMember } from '@/lib/api'
 import { agentStatus, ago, firstName, hintFor, presenceOf, type Hint, type Status } from '@/lib/agents'
 import type { Conversation, ConversationState } from '@/lib/conversation'
 import { Permission } from '@/lib/permissions'
 import { handlesOf, nameOf, othersIn, ownerIn, titleOf } from '@/lib/rooms'
+import { canLook, useSession } from '@/lib/session'
 import { useSubject, type Subject } from '@/lib/subject'
 import { cn } from '@/lib/utils'
 import { useLive } from '@/live/context'
@@ -24,6 +26,8 @@ const onVisibility = (listener: () => void) => {
   return () => document.removeEventListener('visibilitychange', listener)
 }
 const isVisible = () => document.visibilityState === 'visible'
+
+const isBusy = (state: AgentState | undefined) => state === 'working' || state === 'waiting'
 
 /** What is said in a room or a direct message the caller is in. `tabs` are its other views. */
 export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode }) {
@@ -39,6 +43,10 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
   const canPost = can(Permission.MessageSend) && room.actions.includes('post')
   const title = room.kind === 'dm' ? titleOf(room) : `#${room.slug}`
   const subject = useSubject(room)
+  const own = subject.kind === 'agent' && subject.mine ? subject.agent : undefined
+  const session = useSession(canLook(own) ? own.id : undefined)
+  const shown = session.status === 'shown' && canLook(own)
+  const me = useAuth().me?.user
 
   useEffect(() => {
     conversation.start(room.role)
@@ -65,13 +73,29 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
           state={state}
           canPost={canPost}
           label="Messages"
-          empty="Nobody has said anything yet."
+          empty={shown ? 'Nothing has happened in this session yet.' : own ? undefined : 'Nobody has said anything yet.'}
           onEnd={setAtEnd}
           toAgent={subject.kind === 'agent'}
-          start={<Intro room={room} subject={subject} />}
+          start={
+            shown ? (
+              <SessionStart title={session.title} />
+            ) : (
+              <>
+                <Intro room={room} subject={subject} />
+                {own && <NoSession agent={own} session={session} />}
+              </>
+            )
+          }
+          session={shown ? session : undefined}
+          who={shown ? { me: me?.id ?? '', name: me?.name || 'You', agent: titleOf(room), busy: isBusy(own.session?.state) } : undefined}
         />
         {canPost ? (
-          <Composer conversation={conversation} label={`Message ${title}`} hint={<ComposerHint subject={subject} />} />
+          <Composer conversation={conversation} label={`Message ${title}`} hint={
+              <>
+                {shown && <DoingLine agent={own} session={session} />}
+                <ComposerHint subject={subject} />
+              </>
+            } />
         ) : (
           <p className="border-t p-4 text-sm text-muted-foreground">You can read this conversation, but not write in it.</p>
         )}
@@ -143,7 +167,7 @@ function Intro({ room, subject }: { room: Room; subject: Subject }) {
     const what = subject.agent?.description.trim()
     const lead = what ? `${what.replace(/\.$/, '')}. ` : ''
     about = subject.mine ? (
-      `${lead}What you write here reaches its inbox; if it is connected, it wakes up. What you say to it in its own program does not show here.`
+      `${lead}What you write here reaches its inbox; if it is connected, it wakes up.`
     ) : (
       <>
         {lead}This conversation is between you and {subject.owner}’s agent; <b className="font-semibold text-foreground">{subject.owner} reads it too</b>.

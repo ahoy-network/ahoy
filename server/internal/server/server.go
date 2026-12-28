@@ -94,6 +94,7 @@ func New(d Deps) *fiber.App {
 		app.All("/mcp", d.Agents)
 		app.All("/mcp/wake", d.Agents)
 		app.All("/mcp/activity", d.Agents)
+		app.All("/mcp/session", d.Agents)
 	}
 
 	api := app.Group("/api/v1", d.Auth.Authenticate())

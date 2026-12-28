@@ -213,11 +213,14 @@ func TestUpdate(t *testing.T) {
 	if res.StatusCode != 200 || body["name"] != "New" || body["visibility"] != "public" || body["description"] != "d" {
 		t.Fatalf("update: %d %v", res.StatusCode, body)
 	}
-	if body["wake_policy"] != "anyone" || body["paused"] != false {
-		t.Errorf("wake defaults: %v", body)
+	if body["wake_policy"] != "anyone" || body["paused"] != false || body["show_session"] != true {
+		t.Errorf("defaults: %v", body)
 	}
 	if res, body := do(t, app, "PATCH", path, "alice", `{"wake_policy":"approval","paused":true}`); res.StatusCode != 200 || body["wake_policy"] != "approval" || body["paused"] != true {
 		t.Errorf("wake settings: %d %v", res.StatusCode, body)
+	}
+	if res, body := do(t, app, "PATCH", path, "alice", `{"show_session":false}`); res.StatusCode != 200 || body["show_session"] != false || body["paused"] != true {
+		t.Errorf("show session: %d %v", res.StatusCode, body)
 	}
 	if res, _ := do(t, app, "PATCH", path, "alice", `{"wake_policy":"never"}`); res.StatusCode != 400 {
 		t.Errorf("unknown policy: %d", res.StatusCode)

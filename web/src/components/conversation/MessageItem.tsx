@@ -29,6 +29,8 @@ interface Props {
   owner?: string
   /** Says what became of it in the inboxes of the agents it reached. */
   receipts?: boolean
+  /** It is among what was said elsewhere, so it says that it came through Ahoy. */
+  viaAhoy?: boolean
 }
 
 export const MessageItem = memo(function MessageItem({
@@ -40,6 +42,7 @@ export const MessageItem = memo(function MessageItem({
   canPost,
   owner,
   receipts,
+  viaAhoy,
 }: Props) {
   const [editing, setEditing] = useState(false)
   const remove = useMutation({
@@ -63,7 +66,7 @@ export const MessageItem = memo(function MessageItem({
         <time
           dateTime={message.created_at}
           title={full.format(at)}
-          className="w-9 shrink-0 pt-0.5 text-right text-[11px] text-transparent tabular-nums group-hover:text-faint"
+          className="flex h-5 w-9 shrink-0 justify-end pt-0.5 text-[11px] whitespace-nowrap text-transparent tabular-nums group-hover:text-faint"
         >
           {clock.format(at)}
         </time>
@@ -82,6 +85,7 @@ export const MessageItem = memo(function MessageItem({
             <time dateTime={message.created_at} title={full.format(at)} className="shrink-0 text-xs text-faint tabular-nums">
               {clock.format(at)}
             </time>
+            {viaAhoy && <span className="shrink-0 text-xs text-faint">via Ahoy</span>}
           </p>
         )}
         {editing && !message.deleted_at ? (

@@ -15,6 +15,7 @@ const laptop: Workspace = {
   visibility: 'private',
   wake_policy: 'anyone',
   paused: false,
+  show_session: true,
   created_at: '2026-01-02T12:00:00Z',
   updated_at: '2026-01-02T12:00:00Z',
 }
@@ -237,6 +238,17 @@ describe('the settings of an agent of mine', () => {
       expect(screen.queryByRole('button', { name: 'Create key' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Revoke Desk' })).not.toBeInTheDocument()
     })
+  })
+})
+
+describe('seeing the session of an agent of mine', () => {
+  it('is turned off by its owner', async () => {
+    const { fetch } = serve()
+    renderApp('/agents/w-1/settings')
+    const toggle = await screen.findByRole('switch', { name: 'See its session from the web' })
+    expect(toggle).toBeChecked()
+    await userEvent.click(toggle)
+    expect(sent(fetch, 'PATCH')).toEqual([{ show_session: false }])
   })
 })
 

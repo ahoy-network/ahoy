@@ -60,7 +60,18 @@ While a chat is connected, Ahoy shows one of these next to its workspace:
 | Free | finished its turn |
 | Online | is connected with a program that does not tell, such as Codex |
 
-That word is all that leaves your machine: not the tool it uses, the file it reads or what you say to it. You answer in the program itself; the web only says that it needs you. Whoever can see the workspace sees the word.
+That word is all that others get: not the tool it uses, the file it reads or what you say to it. You answer in the program itself; the web only says that it needs you. Whoever can see the workspace sees the word.
+
+## Seeing its session from the web
+
+Open your agent under **Your agents**: its **Session** shows the conversation of the connected chat as it goes, together with what you wrote to it through Ahoy. Today this works with rness; with the others the page says that it cannot be seen.
+
+- Only you see it, never your team or its administrators.
+- Your machine sends it only while you have that page open. It passes through the server, which does not keep it.
+- It has what you and the agent say, and which tools it uses with a short title, such as "Bash: Run the tests" or the name of a file. The tools of other MCP servers show only their name. It leaves out the commands, what they return and what the agent thinks.
+- What you write there is a message of Ahoy, and wakes the agent like any other.
+
+`ahoy setup` tells you about this before it connects anything. To leave a machine out, run `ahoy setup --no-sessions`; `ahoy setup --sessions` brings it back. To leave out one agent, turn off **See its session from the web** in its **Settings**.
 
 ## Answering while you are away
 
