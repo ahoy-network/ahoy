@@ -80,7 +80,7 @@ func (p *Provider) AuthorizeURL(a auth.AuthorizeParams) string {
 		"client_id":             {p.b.ClientID},
 		"response_type":         {"code"},
 		"redirect_uri":          {p.b.RedirectURI},
-		"scope":                 {"openid profile email"},
+		"scope":                 {"openid profile email offline_access"},
 		"state":                 {a.State},
 		"nonce":                 {a.Nonce},
 		"code_challenge":        {a.CodeChallenge},

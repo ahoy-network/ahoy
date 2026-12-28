@@ -439,6 +439,18 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 		t.Fatalf("owner should hold the whole catalog (%d), got %v", len(permission.All()), me.Permissions)
 	}
 
+	// The access token lasts minutes; the session renews it with the refresh token.
+	if _, err := pool.Exec(ctx, `UPDATE auth_sessions SET access_expires_at = now() - interval '1 minute'`); err != nil {
+		t.Fatal(err)
+	}
+	if res := ahoy("GET", "/api/v1/me", nil, "", session); res.StatusCode != 200 {
+		t.Fatalf("me once the access token expired: %d", res.StatusCode)
+	}
+	var renewed bool
+	if err := pool.QueryRow(ctx, `SELECT bool_and(access_expires_at > now()) FROM auth_sessions`).Scan(&renewed); err != nil || !renewed {
+		t.Fatalf("the session renewed its access token: %v %v", renewed, err)
+	}
+
 	// Workspaces through the real permission check.
 	origin := map[string]string{"Origin": publicURL}
 	cr := ahoy("POST", "/api/v1/workspaces", origin, `{"handle":"e2e","name":"E2E workspace"}`, session)

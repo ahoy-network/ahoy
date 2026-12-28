@@ -140,6 +140,7 @@ Two checks, both required: the team permission from the token (the route's guard
 ## IAM (iamkit) rules
 
 - Ahoy is a BFF: browser holds only an httpOnly `ahoy_session` cookie; OAuth code + PKCE happens server-side. API/MCP clients may send `Authorization: Bearer <iamkit access token>`, validated offline via JWKS (or `AHOY_IAMKIT_VALIDATION=introspect`).
+- Sign-in asks for `offline_access`: without it iamkit issues no refresh token and the session ends with the access token (15 minutes). The session renews it on the request that finds it about to expire. iamkit's refresh token lasts 24 hours, so a session idle longer than that ends whatever `AHOY_SESSION_TTL` says.
 - Tenant comes **only** from the token's `organization_id` claim via `platform.TenantResolver`. Never from request input.
 - Authorization goes through the `auth.Authorizer` port (iamkit adapter reads the token's permission claims; `authfake` for tests). The UI hides things by permission but the server is the authority.
 - Use the iamkit **SDK** (`github.com/Abraxas-365/iamkit/sdk`), never hand-rolled HTTP. It is pinned by pseudo-version in `server/go.mod` (iamkit has no tags). Bump deliberately: `go get github.com/Abraxas-365/iamkit/sdk@<sha>` and re-run the e2e test.
