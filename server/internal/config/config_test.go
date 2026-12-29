@@ -26,7 +26,7 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.Env != "dev" || c.HTTPAddr != ":8080" || c.PublicURL != "http://localhost:5173" || !c.AutoMigrate ||
-		c.SessionTTL != 30*24*time.Hour || c.TenantID != config.DefaultTenantID || c.IAM.Validation != "jwks" ||
+		c.SessionTTL != 90*24*time.Hour || c.TenantID != config.DefaultTenantID || c.IAM.Validation != "jwks" ||
 		c.IAM.Audience != "ahoy-api" || c.IAM.Issuer != c.IAM.PublicURL {
 		t.Fatalf("defaults: %+v", c)
 	}

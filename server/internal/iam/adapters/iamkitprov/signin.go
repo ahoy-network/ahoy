@@ -11,7 +11,15 @@ import (
 // noDelivery is the source of an environment that sends no email.
 const noDelivery = "none"
 
-// signIn leaves email and password as the only way in. A forgotten password is
+// How long someone stays signed in, in seconds: without opening Ahoy, and in
+// all. iamkit allows no longer. AHOY_SESSION_TTL can only make it shorter.
+const (
+	sessionIdle = 30 * 24 * 60 * 60
+	sessionMax  = 90 * 24 * 60 * 60
+)
+
+// signIn leaves email and password as the only way in, and keeps people signed
+// in for sessionIdle and sessionMax. A forgotten password is
 // reset with an emailed code, so it is offered only when iamkit sends email.
 // The other rules, like second factors, stay as the operator set them.
 func signIn(ctx context.Context, env iamclient.Environment) error {
@@ -23,10 +31,11 @@ func signIn(ctx context.Context, env iamclient.Environment) error {
 	if err != nil {
 		return step(err, "read email delivery")
 	}
-	passkey := false
+	passkey, idle, longest := false, int64(sessionIdle), int64(sessionMax)
 	want := have
 	want.AllowPassword, want.AllowPasswordReset = true, delivery.Source != noDelivery
 	want.AllowEmailCode, want.AllowSocial, want.AllowPasskey = false, false, &passkey
+	want.SessionIdleTTLSeconds, want.SessionMaxTTLSeconds = &idle, &longest
 	if reflect.DeepEqual(have, want) {
 		return nil
 	}

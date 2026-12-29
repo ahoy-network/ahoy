@@ -124,7 +124,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		AutoMigrate:     boolean("AHOY_AUTO_MIGRATE", true),
 		FilesDir:        get("AHOY_FILES_DIR", "data/files"),
 		SessionSecret:   get("AHOY_SESSION_SECRET", ""),
-		SessionTTL:      duration("AHOY_SESSION_TTL", 30*24*time.Hour),
+		SessionTTL:      duration("AHOY_SESSION_TTL", 90*24*time.Hour),
 		TenantID:        get("AHOY_TENANT_ID", DefaultTenantID),
 		ShutdownTimeout: duration("AHOY_SHUTDOWN_TIMEOUT", 15*time.Second),
 	}

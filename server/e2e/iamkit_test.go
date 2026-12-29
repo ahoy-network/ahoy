@@ -318,6 +318,9 @@ func assertSignIn(t *testing.T, cfg config.Config, pool *pgxpool.Pool, authorize
 		if policy.UpdatedAt == "" || look.UpdatedAt == "" {
 			t.Fatalf("sign-in was not provisioned: %+v %+v", policy, look)
 		}
+		if idle, longest := policy.SessionIdleTTLSeconds, policy.SessionMaxTTLSeconds; idle == nil || longest == nil || *idle != 30*86400 || *longest != 90*86400 {
+			t.Fatalf("the length of a session was not provisioned: %+v", policy)
+		}
 		raw, _ := json.Marshal([]any{policy, look})
 		return string(raw)
 	}
