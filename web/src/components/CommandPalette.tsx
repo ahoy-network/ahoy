@@ -100,16 +100,18 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-[oklch(.15_.005_265/.3)] px-3 pt-[14vh]"
+      // An iPhone paints behind its clock with the colour of what is fixed at the top, without its transparency: on a
+      // phone it is opaque.
+      className="fixed inset-x-0 top-[var(--seen-from,0px)] z-50 flex h-[var(--seen,100%)] items-start justify-center bg-[oklch(.15_.005_265/.3)] px-3 pt-[14vh] pb-3 max-md:bg-sidebar max-md:pt-[calc(env(safe-area-inset-top)+8px)]"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
         role="dialog"
         aria-modal
         aria-label="Go to"
-        className="w-full max-w-[560px] overflow-hidden rounded-[10px] bg-raised shadow-overlay [--ring:var(--bg-raised)]"
+        className="flex max-h-full w-full max-w-[560px] flex-col overflow-hidden rounded-[10px] bg-raised shadow-overlay [--ring:var(--bg-raised)]"
       >
-        <label className="flex items-center gap-2.5 border-b px-4 text-faint">
+        <label className="flex shrink-0 items-center gap-2.5 border-b px-4 text-faint">
           <Search className="size-4 shrink-0" aria-hidden />
           <input
             autoFocus
@@ -140,7 +142,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
           id="palette-results"
           role="listbox"
           aria-label="Results"
-          className="max-h-[52vh] overflow-y-auto p-1.5"
+          className="max-h-[52vh] min-h-0 overflow-y-auto p-1.5"
         >
           {found.map((h, i) => (
             <div

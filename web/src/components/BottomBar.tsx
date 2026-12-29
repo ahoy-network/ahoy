@@ -12,7 +12,7 @@ export function BottomBar() {
   const waiting = useWaitingCount()
   const reads = can(Permission.RoomRead)
   return (
-    <nav aria-label="Sections" className="flex shrink-0 border-t bg-sidebar pb-[env(safe-area-inset-bottom)]">
+    <nav aria-label="Sections" className="flex shrink-0 border-t bg-sidebar pb-(--below)">
       {reads && <Item to="/chats" icon={MessagesSquare} label="Chats" />}
       {reads && <Item to="/team" icon={UsersRound} label="People" />}
       {reads && <Item to="/waiting" icon={Inbox} label="Waiting" count={waiting} />}

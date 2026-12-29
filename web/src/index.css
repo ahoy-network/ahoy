@@ -154,14 +154,32 @@
     outline: 2px solid var(--info);
     outline-offset: 1px;
   }
-  /* A phone zooms into a field whose text is smaller than this. */
+  /* What the line at the bottom of a phone takes. The keyboard covers it. */
+  :root {
+    --below: env(safe-area-inset-bottom, 0px);
+  }
+  :root[data-keyboard] {
+    --below: 0px;
+  }
   @media (max-width: 767px) {
+    /* An iPhone paints behind its clock with the colour of the body. */
+    body:has([data-shell='page']) {
+      background-color: var(--bg-main);
+    }
+    /* A phone zooms into a field whose text is smaller than this. */
     input,
     textarea,
-    select {
+    select,
+    .cm-content {
       font-size: 16px !important;
     }
   }
+}
+
+/* Over the keyboard of a phone, and not behind it. */
+:root[data-keyboard] dialog[open] {
+  margin-top: calc(var(--seen-from, 0px) + env(safe-area-inset-top, 0px) + 8px);
+  max-height: calc(var(--seen) - env(safe-area-inset-top, 0px) - 16px);
 }
 
 /* An identity colour: set --who to the hue inline. */

@@ -121,6 +121,12 @@ server {
         try_files $uri =404;
     }
 
+    # What a phone reads to install the web. nginx does not know its type.
+    location = /manifest.webmanifest {
+        default_type application/manifest+json;
+        add_header Cache-Control "no-cache";
+    }
+
     # SPA: any other path is a client-side route. index.html must not be cached
     # so a new deploy is picked up.
     location / {

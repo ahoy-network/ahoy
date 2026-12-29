@@ -31,7 +31,7 @@ export function Details({ room, subject }: { room: Room; subject: Subject }) {
   return (
     <aside
       aria-label="Details"
-      className="fixed inset-y-0 right-0 z-30 flex w-full flex-col overflow-y-auto border-l bg-background shadow-overlay sm:w-[312px] xl:static xl:z-auto xl:shrink-0 xl:shadow-none"
+      className="fixed inset-y-0 right-0 z-30 flex w-full flex-col overflow-y-auto border-l bg-background shadow-overlay max-xl:pt-[env(safe-area-inset-top)] max-xl:pr-[env(safe-area-inset-right)] max-xl:pb-(--below) max-sm:pl-[env(safe-area-inset-left)] sm:w-[312px] xl:static xl:z-auto xl:shrink-0 xl:shadow-none"
     >
       <header className="flex h-12 shrink-0 items-center justify-between border-b pr-2 pl-5">
         <h2 className="font-semibold">{subject.kind === 'person' ? 'Profile' : 'Details'}</h2>

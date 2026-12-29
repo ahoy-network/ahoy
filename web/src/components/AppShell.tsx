@@ -22,6 +22,7 @@ export function AppShell() {
   const { lost } = useLive()
   const narrow = useNarrow()
   const { pathname } = useLocation()
+  const bar = narrow && TOP.includes(pathname)
   const [searching, setSearching] = useState(false)
   const search = useCallback(() => setSearching(true), [])
   const done = useCallback(() => setSearching(false), [])
@@ -39,13 +40,22 @@ export function AppShell() {
   return (
     <PaletteContext.Provider value={search}>
       <PicturesProvider>
-      <div className="flex h-dvh bg-sidebar">
+      <div
+        data-shell={pathname === '/chats' ? 'list' : 'page'}
+        className={cn(
+          // Away from the clock, the corners, the keyboard and the line at the bottom of a phone.
+          'flex h-[var(--seen,100dvh)] pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]',
+          narrow && pathname !== '/chats' ? 'bg-background' : 'bg-sidebar',
+          !narrow && 'pb-(--below)',
+        )}
+      >
         {!narrow && <ServerRail />}
         {!narrow && <Sidebar />}
         <main
           className={cn(
             'flex min-w-0 flex-1 flex-col bg-background [--ring:var(--bg-main)]',
             !narrow && 'my-2 mr-2 overflow-hidden rounded-lg border',
+            narrow && !bar && 'pb-(--below)',
           )}
         >
           {lost && (
@@ -57,7 +67,7 @@ export function AppShell() {
             {START.includes(pathname) && <Hello />}
             <Outlet />
           </div>
-          {narrow && TOP.includes(pathname) && <BottomBar />}
+          {bar && <BottomBar />}
         </main>
       </div>
       {searching && <CommandPalette onClose={done} />}

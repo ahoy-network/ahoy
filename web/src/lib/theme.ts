@@ -15,8 +15,13 @@ export function currentTheme(): Theme {
   return chosen() ?? (query()?.matches ? 'dark' : 'light')
 }
 
+// --bg-main of each scheme, for what the phone paints around the page.
+const AROUND: Record<Theme, string> = { light: '#ffffff', dark: '#151618' }
+
 function paint() {
-  document.documentElement.classList.toggle('dark', currentTheme() === 'dark')
+  const theme = currentTheme()
+  document.documentElement.classList.toggle('dark', theme === 'dark')
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', AROUND[theme])
 }
 
 /** Paints the page and follows the system while the person has not chosen. */

@@ -1,6 +1,7 @@
 import { useAuth } from '@/auth/context'
 import { AgentsCard } from '@/components/AgentsCard'
 import { HandleCard } from '@/components/HandleCard'
+import { InstallCard } from '@/components/InstallCard'
 import { ProfileCard } from '@/components/ProfileCard'
 import { Row, Rows } from '@/components/Rows'
 import { Section } from '@/components/Section'
@@ -17,6 +18,7 @@ export function MePage() {
       <ProfileCard />
       <HandleCard />
       {can(Permission.WorkspaceRead) && <AgentsCard />}
+      <InstallCard />
       <Section title="Account" about="If you ask for help, whoever runs the server may need these.">
         <Rows label="Account">
           <Row title="Email" hint={me.user.email} />
