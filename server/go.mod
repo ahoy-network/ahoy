@@ -3,7 +3,7 @@ module github.com/ahoy-network/ahoy/server
 go 1.26.6
 
 require (
-	github.com/Abraxas-365/iamkit/sdk v0.0.0-20261229180005-710818496be0
+	github.com/Abraxas-365/iamkit/sdk v0.0.0-20261229180005-d57c9021aa06
 	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/coder/websocket v1.8.17
 	github.com/gofiber/fiber/v3 v3.8.0
