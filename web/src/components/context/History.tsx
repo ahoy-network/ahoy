@@ -6,6 +6,7 @@ import { SignedBy } from '@/components/context/SignedBy'
 import { FormError } from '@/components/Field'
 import { PagedList } from '@/components/PagedList'
 import { Badge } from '@/components/ui/badge'
+import { Markdown } from '@/components/Markdown'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
 import {
@@ -117,9 +118,9 @@ function Comparison({ of, current, version }: { of: ContextOf; current: ContextV
       />
       <FormError error={chosen.error ?? before.error} />
       {chosen.data && against === 'none' && (
-        <p className="max-h-96 overflow-y-auto rounded-md border px-3 py-2 text-sm break-words whitespace-pre-wrap">
-          {chosen.data.body || 'Empty.'}
-        </p>
+        <div className="max-h-96 overflow-y-auto rounded-md border px-3 py-2">
+          <Markdown text={chosen.data.body || 'Empty.'} />
+        </div>
       )}
       {chosen.data && other && against === 'previous' && (
         <Diff label={`What version ${version} changed`} from={other.body} to={chosen.data.body} />

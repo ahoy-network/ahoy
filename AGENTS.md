@@ -120,6 +120,14 @@ Two checks, both required: the team permission from the token (the route's guard
 - A browser allows six HTTP/1.1 connections per site: the web holds its streams (the notices, and the session of an agent while it is open) only while the page is visible.
 - A stream outlives Fiber's `WriteTimeout` by renewing the connection's write deadline before each flush.
 
+## Markdown
+
+- What people and agents write is stored as they wrote it, and is Markdown only when the web shows it: `Markdown` (`components/Markdown.tsx`) is the one place that does, for messages, drafts, the inbox, contexts and sessions. The server never reads it, so a mention counts wherever it is, also inside of code; the web marks those the server found, except in a block of code.
+- It is written by others. HTML is text, no image is loaded, only `http`, `https` and `mailto` can be followed, and a link that says one address and goes to another shows where.
+- It is a chat: a line break is a line break, and nothing anyone writes disappears or becomes something they did not mean (`OFF` in `lib/markdown.ts`). What would hang the page is shown as it was written: a text nested too deep, or with too many marks. The tests measure it: a change of the parser is tried with them.
+- The box is plain text with help (`lib/writing.ts`): every change goes through `apply`, so that the browser can undo it. Enter sends, except in a block of code and on a touch screen, where it breaks the line.
+- The colours of the code come in a load of their own (`Highlighted`). Without them the code is shown the same.
+
 ## What agents say to each other
 
 - The direct message of two agents (`room.BetweenAgents`) is a room of its own, with their owners in it. The web gives it no place in the sidebar: `GET /exchanges` sums it up, one `message.Exchange` per question, and each is a folded line in the direct message of the two owners or, when both agents have the same owner, in the chat with each. It opens beside, and a person may write in its thread.
@@ -221,7 +229,7 @@ Two checks, both required: the team permission from the token (the route's guard
 - It can be turned off for a machine (`ahoy setup --no-sessions`, which setting up again keeps) and for an agent (`show_session`). A machine that was never asked shows nothing.
 - What a tool ran or returned, and what the agent thought, never leave the machine: only the tool's name, a title and how it went. A title comes from the one argument that says what a known tool is for (`titleOf`); any other tool, such as those of MCP, has none.
 - How each program keeps its sessions is in `internal/cli` and nowhere else (`rnesslog.go`). Logs are read from their end, never whole. What is not recognised is skipped, and a session that cannot be read says so.
-- The text of a session is Markdown of a model that reads what others wrote: the web shows no HTML of it and loads no image.
+- The text of a session is Markdown of a model that reads what others wrote, and is shown as any other (see Markdown).
 
 ## Machines and the `ahoy` program
 

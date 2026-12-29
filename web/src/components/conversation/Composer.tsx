@@ -1,21 +1,28 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUp, Bot, Paperclip, RotateCw, X } from 'lucide-react'
+import { ALargeSmall, ArrowUp, Bot, Paperclip, RotateCw, X } from 'lucide-react'
 import { useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 
 import { useAuth } from '@/auth/context'
 import { FileIcon } from '@/components/Files'
+import { FormatBar } from '@/components/FormatBar'
+import { Preview, PreviewButton } from '@/components/Preview'
 import { Button } from '@/components/ui/button'
 import { fetchEveryMember, type RoomMember } from '@/lib/api'
 import type { Conversation } from '@/lib/conversation'
 import { MAX_FILES, sizeText, useFilePolicy, type Attachment } from '@/lib/files'
 import { mentionAt, suggest } from '@/lib/mentions'
+import { useFormatBar, usePreview } from '@/lib/preview'
 import { nameOf, roomKeys } from '@/lib/rooms'
 import { cn } from '@/lib/utils'
+import { composes, onBreakKey, onFormatKey, onPasteLink, sends } from '@/lib/writing'
 
 const MAX = 16_000 // characters, as the server counts them
 
-/** Where one writes to a room or a thread. Enter sends; Shift+Enter breaks the line. */
+/**
+ * Where one writes to a room or a thread. Enter sends and Shift+Enter breaks the
+ * line; in a block of code, and on a phone, Enter breaks it too.
+ */
 export function Composer({
   conversation,
   thread,
@@ -50,6 +57,8 @@ export function Composer({
   const chooser = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
   const [tooMany, setTooMany] = useState(false)
+  const [bar, setBar] = useFormatBar()
+  const preview = usePreview(text)
   const empty = length === 0 && files.length === 0
   const blocked = empty || length > MAX || files.some((f) => !f.ready)
 
@@ -71,7 +80,7 @@ export function Composer({
     if (blocked) return
     conversation.send(text.trim(), thread, attached.take())
     setTooMany(false)
-    write('', 0)
+    flushSync(() => write('', 0)) // so that the text box is back from a preview
     setDismissed(null)
     input.current?.focus()
   }
@@ -83,8 +92,8 @@ export function Composer({
     input.current?.focus()
     input.current?.setSelectionRange(head.length, head.length)
   }
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.nativeEvent.isComposing) return
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (composes(e)) return
     if (active) {
       const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
       if (step) {
@@ -103,10 +112,11 @@ export function Composer({
         return
       }
     }
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (sends(e)) {
       e.preventDefault()
       send()
-    }
+    } else if (e.key === 'Enter') onBreakKey(e)
+    else onFormatKey(e)
   }
 
   return (
@@ -144,7 +154,10 @@ export function Composer({
               id={`${listId}-${i}`}
               role="option"
               aria-selected={m === active}
-              className={cn('flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5', m === active && 'bg-accent')}
+              className={cn(
+                'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5',
+                m === active && 'bg-accent',
+              )}
               // Before the text box loses the focus.
               onMouseDown={(e) => {
                 e.preventDefault()
@@ -162,67 +175,93 @@ export function Composer({
       {files.length > 0 && (
         <ul aria-label="Files to send" className="mb-2 flex flex-wrap gap-2">
           {files.map((f) => (
-            <Chosen key={f.key} file={f} onRetry={() => attached.retry(f.key)} onRemove={() => attached.remove(f.key)} />
+            <Chosen
+              key={f.key}
+              file={f}
+              onRetry={() => attached.retry(f.key)}
+              onRemove={() => attached.remove(f.key)}
+            />
           ))}
         </ul>
       )}
       <div
         className={cn(
-          'flex items-end gap-2 rounded-lg border border-input bg-raised p-1.5 pl-3 focus-within:border-faint',
-          policy?.people && 'pl-1.5',
+          'rounded-lg border border-input bg-raised p-1.5 focus-within:border-faint',
           over && 'border-ring bg-link-soft',
         )}
       >
-        {policy?.people && (
-          <>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Attach files"
-              title={`Up to ${sizeText(policy.max_bytes)} each`}
-              disabled={files.length >= MAX_FILES}
-              onClick={() => chooser.current?.click()}
-            >
-              <Paperclip aria-hidden />
-            </Button>
-            <input
-              ref={chooser}
-              type="file"
-              multiple
-              hidden
-              aria-label="Files"
-              onChange={(e) => {
-                const chosen = [...(e.target.files ?? [])]
-                e.target.value = '' // so that choosing the same file again counts
-                attach(chosen)
-              }}
-            />
-          </>
-        )}
-        <textarea
-          ref={input}
-          rows={1}
-          aria-label={label}
-          placeholder={label}
-          aria-autocomplete="list"
-          aria-controls={active && listId}
-          aria-activedescendant={active && `${listId}-${options.indexOf(active)}`}
-          className="field-sizing-content max-h-60 min-h-7 min-w-0 flex-1 resize-none bg-transparent py-1 text-sm outline-none max-md:min-h-10 max-md:py-2.5 placeholder:text-faint focus-visible:outline-none"
-          value={text}
-          onChange={(e) => write(e.target.value, e.target.selectionStart)}
-          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-          onKeyDown={onKeyDown}
-          onPaste={(e) => {
-            // Copied text may bring a picture of itself.
-            if (!hasFiles(e.clipboardData) || e.clipboardData.getData('text/plain')) return
-            e.preventDefault()
-            attach([...e.clipboardData.files])
-          }}
-        />
-        <Button type="submit" size="icon" aria-label="Send" disabled={blocked}>
-          <ArrowUp aria-hidden />
-        </Button>
+        {bar && <FormatBar input={input} disabled={preview.on} />}
+        <div className="flex items-end gap-0.5">
+          {policy?.people && (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Attach files"
+                title={`Up to ${sizeText(policy.max_bytes)} each`}
+                disabled={files.length >= MAX_FILES}
+                onClick={() => chooser.current?.click()}
+              >
+                <Paperclip aria-hidden />
+              </Button>
+              <input
+                ref={chooser}
+                type="file"
+                multiple
+                hidden
+                aria-label="Files"
+                onChange={(e) => {
+                  const chosen = [...(e.target.files ?? [])]
+                  e.target.value = '' // so that choosing the same file again counts
+                  attach(chosen)
+                }}
+              />
+            </>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Formatting"
+            aria-pressed={bar}
+            title={bar ? 'Hide formatting' : 'Show formatting'}
+            className={cn(bar && 'bg-selected text-foreground')}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setBar(!bar)}
+          >
+            <ALargeSmall aria-hidden />
+          </Button>
+          {preview.on && (
+            <Preview text={text} mentions={members.data} className="max-h-60 min-w-0 flex-1 px-1.5 py-1" />
+          )}
+          <textarea
+            ref={input}
+            rows={1}
+            hidden={preview.on}
+            aria-label={label}
+            placeholder={label}
+            aria-autocomplete="list"
+            aria-controls={active && listId}
+            aria-activedescendant={active && `${listId}-${options.indexOf(active)}`}
+            className="field-sizing-content max-h-60 min-h-7 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-1 text-sm leading-[21px] placeholder:truncate outline-none max-md:min-h-10 max-md:py-2.5 placeholder:text-faint focus-visible:outline-none"
+            value={text}
+            onChange={(e) => write(e.target.value, e.target.selectionStart)}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+            onKeyDown={onKeyDown}
+            onPaste={(e) => {
+              if (onPasteLink(e)) return
+              // Copied text may bring a picture of itself.
+              if (!hasFiles(e.clipboardData) || e.clipboardData.getData('text/plain')) return
+              e.preventDefault()
+              attach([...e.clipboardData.files])
+            }}
+          />
+          <PreviewButton preview={preview} input={input} icon />
+          <Button type="submit" size="icon" aria-label="Send" className="ml-1" disabled={blocked}>
+            <ArrowUp aria-hidden />
+          </Button>
+        </div>
       </div>
       {tooMany && (
         <p role="alert" className="mt-1 text-sm text-destructive">

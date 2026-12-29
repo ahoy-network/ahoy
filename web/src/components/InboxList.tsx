@@ -6,6 +6,7 @@ import { useAuth } from '@/auth/context'
 import { FormError } from '@/components/Field'
 import { Files } from '@/components/Files'
 import { PagedList } from '@/components/PagedList'
+import { Markdown } from '@/components/Markdown'
 import { Button } from '@/components/ui/button'
 import { Segmented } from '@/components/ui/segmented'
 import { actOnInbox, fetchInbox, type InboxAction, type InboxItem, type InboxState } from '@/lib/api'
@@ -97,7 +98,7 @@ function Entry({ item }: { item: InboxItem }) {
           {when.format(at)}
         </time>
       </p>
-      <p className="max-h-60 overflow-y-auto text-sm break-words whitespace-pre-wrap">{message.body}</p>
+      {message.body && <Markdown text={message.body} className="max-h-60 overflow-y-auto" />}
       <Files files={message.files} />
       {item.state === 'pending' && item.hold && (
         <p className="text-sm text-muted-foreground">{holdText[item.hold]}.</p>

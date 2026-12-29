@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '@/auth/context'
 import { AgentBadge, Avatar } from '@/components/Avatar'
 import { MessageButton } from '@/components/MessageButton'
+import { Markdown } from '@/components/Markdown'
 import { Button } from '@/components/ui/button'
 import { fetchContext, fetchEveryMember, type Person, type Room, type RoomMember, type TeamAgent } from '@/lib/api'
 import {
@@ -256,7 +257,7 @@ function AgentDetails({ subject }: { subject: Extract<Subject, { kind: 'agent' }
       </Part>
       {notes?.body && (
         <Part title="Notes">
-          <p className="text-sm break-words whitespace-pre-wrap">{notes.body}</p>
+          <Markdown text={notes.body} />
           {notes.created_at && (
             <p className="mt-1 text-xs text-faint">
               Written by {notes.author ? nameOf(notes.author) : nameOf(member)} · {ago(notes.created_at)}

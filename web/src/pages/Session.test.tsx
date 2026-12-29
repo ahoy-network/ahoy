@@ -116,7 +116,8 @@ describe('the session of an agent of mine', () => {
       ],
     })
     expect(await screen.findByText(/Session “Fix the login” on your machine/)).toHaveTextContent('Only you see it.')
-    expect(screen.getByText('Run the *tests*').closest('li')).toHaveTextContent('You')
+    expect(screen.getByText('Run the', { exact: false, selector: 'p' }).closest('li')).toHaveTextContent('You')
+    expect(screen.getByText('tests').tagName).toBe('EM')
     expect(screen.getByText('it').tagName).toBe('STRONG')
     expect(messages().querySelector('img')).toBeNull()
     expect(screen.getByRole('link', { name: 'pic' })).toHaveAttribute('href', 'https://x.test/p.png')

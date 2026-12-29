@@ -11,12 +11,12 @@ import {
   Square,
   Wrench,
 } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useDeferredValue, useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 import { AgentBadge, Avatar } from '@/components/Avatar'
 import { Ask, ConnectAgent } from '@/components/ConnectAgent'
-import { AgentText } from '@/components/conversation/AgentText'
+import { Markdown } from '@/components/Markdown'
 import type { TeamAgent } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { lasted, toolName, type Doing, type Session, type SessionEntry, type SessionRow } from '@/lib/session'
@@ -53,7 +53,7 @@ export function SessionItem({ row, follows, who }: { row: EntryRow; follows: boo
     case 'said':
       return (
         <By who={who} at={e.at} follows={follows}>
-          {e.text && <p className="text-sm break-words whitespace-pre-wrap">{e.text}</p>}
+          {e.text && <Markdown text={e.text} />}
           {!!e.images && (
             <p className="text-[13px] text-muted-foreground">
               {e.images === 1 ? 'With an image' : `With ${e.images} images`}
@@ -65,7 +65,7 @@ export function SessionItem({ row, follows, who }: { row: EntryRow; follows: boo
     case 'answer':
       return (
         <By who={who} agent at={e.at} follows={follows}>
-          <AgentText text={e.text ?? ''} />
+          <Markdown text={e.text ?? ''} />
           <Cut entry={e} />
         </By>
       )
@@ -88,9 +88,11 @@ export function SessionItem({ row, follows, who }: { row: EntryRow; follows: boo
 
 /** What the agent is writing at the moment. */
 export function Writing({ text, follows, who }: { text: string; follows: boolean; who: Speakers }) {
+  // It changes many times a second: what one does meanwhile goes first.
+  const late = useDeferredValue(text)
   return (
     <By who={who} agent follows={follows}>
-      <AgentText text={text} />
+      <Markdown text={late} />
     </By>
   )
 }

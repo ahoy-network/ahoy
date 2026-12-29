@@ -14,3 +14,16 @@ function subscribe(listener: () => void) {
 export function useNarrow(): boolean {
   return useSyncExternalStore(subscribe, () => query()?.matches ?? false)
 }
+
+const touch = () => (typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)') : undefined)
+
+/** Whether one points with a finger: nothing can wait for the pointer to pass over it. */
+export const isTouch = () => touch()?.matches ?? false
+
+function onTouch(changed: () => void) {
+  const q = touch()
+  q?.addEventListener('change', changed)
+  return () => q?.removeEventListener('change', changed)
+}
+
+export const useTouch = () => useSyncExternalStore(onTouch, isTouch)

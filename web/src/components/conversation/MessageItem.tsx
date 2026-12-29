@@ -1,21 +1,24 @@
 import { useMutation } from '@tanstack/react-query'
 import { memo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 
 import { AgentBadge, Avatar } from '@/components/Avatar'
-import { ConfirmButton } from '@/components/ConfirmButton'
+import { ConfirmButton, ConfirmDialog } from '@/components/ConfirmButton'
 import { AskAgent } from '@/components/conversation/AskAgent'
 import { DraftCard } from '@/components/conversation/DraftCard'
 import { Receipts } from '@/components/conversation/Receipts'
 import { FormError } from '@/components/Field'
 import { FileIcon, Files } from '@/components/Files'
+import { Markdown } from '@/components/Markdown'
 import { Button } from '@/components/ui/button'
+import { Menu, type MenuItem } from '@/components/ui/menu'
 import { firstName } from '@/lib/agents'
 import { deleteMessage, editMessage, type Draft, type Message } from '@/lib/api'
 import type { Conversation, Outgoing } from '@/lib/conversation'
-import { piecesOf } from '@/lib/mentions'
+import { useTouch } from '@/lib/media'
 import { nameOf } from '@/lib/rooms'
 import { cn } from '@/lib/utils'
+import { composes, onBreakKey, onFormatKey, onPasteLink, sends } from '@/lib/writing'
 
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
 const full = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'short' })
@@ -62,16 +65,28 @@ export const MessageItem = memo(function MessageItem({
 }: Props) {
   const [asking, setAsking] = useState(false)
   const [editing, setEditing] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const remove = useMutation({
     mutationFn: () => deleteMessage(message.room_id, message.id),
-    onSuccess: () => conversation.hear(),
+    onSuccess: () => {
+      setDeleting(false)
+      return conversation.hear()
+    },
   })
+  const touch = useTouch()
+  const navigate = useNavigate()
   const { author, actions, replies } = message
   const at = new Date(message.created_at)
   const agent = author.kind === 'agent'
   const asPerson = agent && !apart
   const person = owner ?? author.handle.split('/')[0]
   const mine = author.user_id === me
+  const more: MenuItem[] = []
+  if (!inThread && canPost) more.push({ label: 'Reply', onSelect: () => void navigate(`${place}?thread=${message.id}`) })
+  if (ask === 'offer') more.push({ label: 'Prepare with an agent', onSelect: () => setAsking(true) })
+  if (actions.includes('edit') && canPost) more.push({ label: 'Edit', onSelect: () => setEditing(true) })
+  if (actions.includes('delete') && canPost)
+    more.push({ label: 'Delete', danger: true, onSelect: () => setDeleting(true) })
 
   return (
     <li
@@ -145,8 +160,8 @@ export const MessageItem = memo(function MessageItem({
           </Link>
         )}
       </div>
-      {!editing && !message.deleted_at && (
-        <div className="absolute -top-4 right-2 flex items-center gap-0.5 rounded-md border bg-card p-0.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:static pointer-coarse:mt-1 pointer-coarse:w-fit pointer-coarse:opacity-100">
+      {!editing && !message.deleted_at && !touch && (
+        <div className="absolute -top-4 right-2 flex items-center gap-0.5 rounded-md border bg-card p-0.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
           {!inThread && canPost && (
             <Button asChild variant="ghost" size="sm">
               <Link to={`${place}?thread=${message.id}`}>Reply</Link>
@@ -172,7 +187,25 @@ export const MessageItem = memo(function MessageItem({
           )}
         </div>
       )}
-      <FormError error={remove.error} />
+      {!editing && !message.deleted_at && touch && more.length > 0 && (
+        <div className="-my-1.5 -mr-2 shrink-0">
+          <Menu label="More about this message" items={more} />
+        </div>
+      )}
+      {deleting && (
+        <ConfirmDialog
+          title="Delete this message?"
+          action="Delete"
+          danger
+          pending={remove.isPending}
+          error={remove.error}
+          onConfirm={() => remove.mutate()}
+          onClose={() => setDeleting(false)}
+        >
+          Nobody will be able to read it.
+        </ConfirmDialog>
+      )}
+      <FormError error={deleting ? null : remove.error} />
     </li>
   )
 })
@@ -181,32 +214,19 @@ function Body({ message, me }: { message: Message; me: string }) {
   if (message.deleted_at) return <p className="text-sm text-muted-foreground italic">This message was deleted.</p>
   if (!message.body && !message.edited_at) return null
   return (
-    <p className="leading-[21px] break-words whitespace-pre-wrap">
-      {piecesOf(message.body, message.mentions).map((piece, i) => {
-        if (piece.kind === 'link') {
-          return (
-            <a key={i} href={piece.text} target="_blank" rel="noreferrer" className="text-link underline underline-offset-2">
-              {piece.text}
-            </a>
-          )
-        }
-        if (piece.mention) {
-          const mine = piece.mention.user_id === me && !piece.mention.workspace_id
-          return (
-            <span key={i} className={cn('rounded-[3px] px-0.5 text-link', mine && 'bg-link-soft font-medium')}>
-              {piece.text}
-            </span>
-          )
-        }
-        return piece.text
-      })}
-      {message.edited_at && (
-        <span className="text-xs text-muted-foreground" title={full.format(new Date(message.edited_at))}>
-          {' '}
-          (edited)
-        </span>
-      )}
-    </p>
+    <Markdown
+      text={message.body}
+      mentions={message.mentions}
+      me={me}
+      after={
+        message.edited_at && (
+          <span className="text-xs text-muted-foreground" title={full.format(new Date(message.edited_at))}>
+            {' '}
+            (edited)
+          </span>
+        )
+      }
+    />
   )
 }
 
@@ -248,13 +268,15 @@ function EditForm({
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return
+          if (composes(e)) return
           if (e.key === 'Escape') onDone()
-          if (e.key === 'Enter' && !e.shiftKey) {
+          else if (sends(e)) {
             e.preventDefault()
             submit()
-          }
+          } else if (e.key === 'Enter') onBreakKey(e)
+          else onFormatKey(e)
         }}
+        onPaste={onPasteLink}
       />
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={!complete || save.isPending}>
@@ -273,7 +295,7 @@ function EditForm({
 export function OutgoingItem({ conversation, item }: { conversation: Conversation; item: Outgoing }) {
   return (
     <li className="mt-2 py-1 pr-5 pl-[62px]">
-      <p className={cn('text-sm break-words whitespace-pre-wrap', !item.error && 'text-muted-foreground')}>{item.body}</p>
+      {item.body && <Markdown text={item.body} className={cn(!item.error && 'text-muted-foreground')} />}
       {item.files.map((f) => (
         <p key={f.id} className="flex items-center gap-2 text-[13px] text-muted-foreground">
           <FileIcon name={f.name} /> <span className="min-w-0 truncate">{f.name}</span>

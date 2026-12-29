@@ -85,6 +85,12 @@
   --danger: oklch(0.52 0.18 27);
   --overlay-shadow: 0 0 0 1px oklch(0.2 0.01 265 / 0.08), 0 8px 24px oklch(0.2 0.01 265 / 0.12);
 
+  /* code: what the language says, texts, values and names */
+  --code-word: oklch(0.47 0.15 300);
+  --code-text: oklch(0.45 0.1 155);
+  --code-value: oklch(0.49 0.12 50);
+  --code-name: oklch(0.47 0.14 258);
+
   /* identity: the soft fill behind a person's initials */
   --who-l: 0.88;
   --who-fg-l: 0.36;
@@ -117,6 +123,11 @@
   --paused: oklch(0.5 0.006 265);
   --danger: oklch(0.7 0.15 25);
   --overlay-shadow: 0 0 0 1px oklch(1 0 0 / 0.1), 0 12px 32px oklch(0 0 0 / 0.5);
+
+  --code-word: oklch(0.78 0.11 300);
+  --code-text: oklch(0.8 0.1 155);
+  --code-value: oklch(0.81 0.1 65);
+  --code-name: oklch(0.79 0.1 250);
 
   --who-l: 0.34;
   --who-fg-l: 0.86;
@@ -157,6 +168,54 @@
 @utility who {
   background-color: oklch(var(--who-l) 0.035 var(--who));
   color: oklch(var(--who-fg-l) 0.06 var(--who));
+}
+
+/* The classes that highlight.js gives to code. */
+@layer components {
+  .hljs-comment,
+  .hljs-quote,
+  .hljs-meta {
+    color: var(--fg-muted);
+  }
+  .hljs-keyword,
+  .hljs-selector-tag,
+  .hljs-section,
+  .hljs-doctag {
+    color: var(--code-word);
+  }
+  .hljs-string,
+  .hljs-regexp,
+  .hljs-addition {
+    color: var(--code-text);
+  }
+  .hljs-number,
+  .hljs-literal,
+  .hljs-symbol,
+  .hljs-bullet,
+  .hljs-variable,
+  .hljs-template-variable,
+  .hljs-built_in,
+  .hljs-type {
+    color: var(--code-value);
+  }
+  .hljs-title,
+  .hljs-name,
+  .hljs-attr,
+  .hljs-attribute,
+  .hljs-property,
+  .hljs-selector-class,
+  .hljs-selector-id {
+    color: var(--code-name);
+  }
+  .hljs-deletion {
+    color: var(--danger);
+  }
+  .hljs-emphasis {
+    font-style: italic;
+  }
+  .hljs-strong {
+    font-weight: 600;
+  }
 }
 
 @keyframes arrive {

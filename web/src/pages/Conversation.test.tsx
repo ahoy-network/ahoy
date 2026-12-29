@@ -254,6 +254,29 @@ describe('conversation', () => {
     expect(await shown('This message was deleted.')).toBeInTheDocument()
   })
 
+  it('has the actions of a message in a menu on a phone, where Enter breaks the line', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('coarse'),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    const { talk } = serve()
+    talk.say('typo', { actions: ['edit', 'delete'] })
+    renderApp('/rooms/r-1')
+    await userEvent.type(await box(), 'one{Enter}two')
+    expect(await box()).toHaveValue('one\ntwo')
+
+    const typo = await shown('typo')
+    expect(within(typo).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    await userEvent.click(within(typo).getByRole('button', { name: 'More about this message' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    expect(talk.messages[0]?.deleted_at).toBeUndefined()
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
+    expect(await shown('This message was deleted.')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+
   it('lets observers read only', async () => {
     const { talk } = serve({ room: { ...launch, role: 'observer', actions: [] } })
     talk.say('hello')
@@ -280,6 +303,37 @@ describe('conversation', () => {
     await box()
     const item = await shown('<img src=x onerror=alert(1)> javascript:alert(1)')
     expect(within(item).queryByRole('img')).not.toBeInTheDocument()
+  })
+
+  it('writes in Markdown, looks at it and sends it', async () => {
+    const { talk } = serve()
+    renderApp('/rooms/r-1')
+    const input = await box()
+    await userEvent.type(input, 'plain')
+    expect(screen.queryByRole('button', { name: 'Preview' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Formatting' }))
+    await userEvent.tripleClick(input)
+    await userEvent.click(screen.getByRole('button', { name: 'Bold' }))
+    expect(input).toHaveValue('**plain**')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Preview' }))
+    expect(within(screen.getByRole('region', { name: 'Preview' })).getByText('plain').tagName).toBe('STRONG')
+    await userEvent.click(screen.getByRole('button', { name: 'Keep writing' }))
+    expect(input).toHaveFocus()
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(talk.messages[0]?.body).toBe('**plain**'))
+    expect(await box()).toHaveValue('')
+    expect(within(messages()).getByText('plain').tagName).toBe('STRONG')
+    localStorage.clear()
+  })
+
+  it('breaks the line inside of a block of code', async () => {
+    const { talk } = serve()
+    renderApp('/rooms/r-1')
+    await userEvent.type(await box(), '```{Enter}a{Enter}```{Enter}')
+    await waitFor(() => expect(talk.messages[0]?.body).toBe('```\na\n```'))
   })
 
   it('keeps an unsent draft while visiting another page', async () => {

@@ -1,17 +1,20 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
 import { FormError } from '@/components/Field'
 import { Files } from '@/components/Files'
+import { Preview, PreviewButton } from '@/components/Preview'
 import { Button } from '@/components/ui/button'
 import { useTeamAgents } from '@/lib/agents'
 import type { Draft } from '@/lib/api'
 import { goesTo, useDraft } from '@/lib/drafts'
 import { draftFileUrl, useFilePolicy } from '@/lib/files'
 import { Permission } from '@/lib/permissions'
+import { usePreview } from '@/lib/preview'
 import { nameOf } from '@/lib/rooms'
 import { cn } from '@/lib/utils'
+import { composes, onBreakKey, onFormatKey, onPasteLink } from '@/lib/writing'
 
 const MAX = 16_000 // characters, as the server counts them
 
@@ -50,6 +53,8 @@ function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => vo
   const { can } = useAuth()
   const { text: kept, keep, send, drop } = useDraft(draft)
   const [text, setText] = useState(kept)
+  const preview = usePreview(text)
+  const input = useRef<HTMLTextAreaElement>(null)
   const name = nameOf(draft.agent)
   const body = text.trim()
   const busy = send.isPending || drop.isPending
@@ -76,8 +81,10 @@ function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => vo
         <span className="ml-auto shrink-0 text-xs text-faint">Only you see it</span>
       </p>
       <textarea
+        ref={input}
         aria-label={draft.origin === 'file' ? 'Text' : 'Answer'}
         placeholder={files.length > 0 ? 'Without text' : undefined}
+        hidden={preview.on}
         className="block field-sizing-content max-h-80 w-full resize-none bg-transparent px-3 py-2.5 leading-[21px] outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring/50"
         value={text}
         readOnly={decided || busy || !can(Permission.MessageSend)}
@@ -85,7 +92,16 @@ function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => vo
           setText(e.target.value)
           keep(e.target.value)
         }}
+        onKeyDown={(e) => {
+          if (composes(e) || e.currentTarget.readOnly) return
+          if (e.key === 'Enter') onBreakKey(e)
+          else onFormatKey(e)
+        }}
+        onPaste={(e) => {
+          if (!e.currentTarget.readOnly) onPasteLink(e)
+        }}
       />
+      {preview.on && <Preview text={text} className="max-h-80 px-3 py-2.5" />}
       {files.length > 0 && (
         <div className="px-3 pb-2">
           <Files files={files} url={(id) => draftFileUrl(draft.id, id)} />
@@ -96,6 +112,7 @@ function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => vo
           <p className="min-w-0 flex-1 text-xs text-faint">
             {noteOf(draft, refused)}
           </p>
+          <PreviewButton preview={preview} input={input} />
           {!decided && (
             <Button
               variant="ghost"

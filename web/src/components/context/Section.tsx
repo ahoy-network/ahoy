@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { Diff } from '@/components/context/Diff'
@@ -7,11 +7,14 @@ import { History } from '@/components/context/History'
 import { useRefresh } from '@/components/context/hooks'
 import { SignedBy } from '@/components/context/SignedBy'
 import { FormError } from '@/components/Field'
+import { Markdown } from '@/components/Markdown'
+import { Preview, PreviewButton } from '@/components/Preview'
 import { Button } from '@/components/ui/button'
 import { ApiError, saveContext, type ContextOf, type ContextVersion } from '@/lib/api'
 import { clean, draftKey, SECTIONS, type ContextDraft } from '@/lib/context'
-import { piecesOf } from '@/lib/mentions'
 import { nameOf } from '@/lib/rooms'
+import { composes, onBreakKey, onFormatKey, onPasteLink } from '@/lib/writing'
+import { usePreview } from '@/lib/preview'
 import { useLive } from '@/live/context'
 
 const MAX = 20_000 // characters, as the server counts them
@@ -86,19 +89,7 @@ export function Section({ of, current, canEdit }: { of: ContextOf; current: Cont
 
 function Text({ body, written }: { body: string; written: boolean }) {
   if (!body) return <p className="text-sm text-muted-foreground">{written ? 'Empty.' : 'Nobody has written this yet.'}</p>
-  return (
-    <p className="text-sm break-words whitespace-pre-wrap">
-      {piecesOf(body, []).map((piece, i) =>
-        piece.kind === 'link' ? (
-          <a key={i} href={piece.text} target="_blank" rel="noreferrer" className="underline underline-offset-2">
-            {piece.text}
-          </a>
-        ) : (
-          piece.text
-        ),
-      )}
-    </p>
-  )
+  return <Markdown text={body} />
 }
 
 /** When the section moves on while someone writes, they choose which text stays. */
@@ -130,17 +121,28 @@ function Editor({
   })
   const conflict = save.error instanceof ApiError && save.error.status === 409
   const submit = () => save.mutate({ base: current.version, sent: draft })
+  const preview = usePreview(draft.body)
+  const input = useRef<HTMLTextAreaElement>(null)
 
   return (
     <div className="space-y-3">
       <textarea
+        ref={input}
         aria-label={title}
         autoFocus
         readOnly={save.isPending}
+        hidden={preview.on}
         className="field-sizing-content max-h-[60vh] min-h-24 w-full resize-none rounded-md border border-input bg-background px-3 py-1.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
         value={draft.body}
         onChange={(e) => onWrite({ ...draft, body: e.target.value })}
+        onKeyDown={(e) => {
+          if (composes(e)) return
+          if (e.key === 'Enter') onBreakKey(e)
+          else onFormatKey(e)
+        }}
+        onPaste={onPasteLink}
       />
+      {preview.on && <Preview text={draft.body} className="max-h-[60vh] rounded-md border px-3 py-2" />}
       {length > MAX && (
         <p role="alert" className="text-sm text-destructive">
           Too long by {(length - MAX).toLocaleString()} characters.
@@ -160,6 +162,7 @@ function Editor({
             {behind ? 'Save mine over it' : 'Save'}
           </Button>
         )}
+        <PreviewButton preview={preview} input={input} />
         {same ? (
           <Button variant="ghost" size="sm" onClick={() => onWrite()}>
             Close
