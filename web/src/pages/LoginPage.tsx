@@ -4,6 +4,7 @@ import { useAuth } from '@/auth/context'
 import { Button } from '@/components/ui/button'
 import { WelcomePage } from '@/components/WelcomePage'
 import { loginUrl, safeNext } from '@/lib/api'
+import { STEPS, useWayToInstall } from '@/lib/install'
 
 // Reasons the BFF puts in /login?error=… when the OAuth callback fails.
 const ERRORS: Record<string, string> = {
@@ -18,6 +19,7 @@ export function LoginPage() {
   const [params] = useSearchParams()
   const next = safeNext(params.get('next'))
   const error = params.get('error')
+  const way = useWayToInstall()
 
   if (auth.status === 'authenticated' || auth.status === 'outside') return <Navigate to={next} replace />
 
@@ -27,6 +29,13 @@ export function LoginPage() {
         <p role="alert" className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">
           {ERRORS[error] ?? ERRORS.failed}
         </p>
+      )}
+      {/* The next page is of another site: added to the home screen, it would be an icon that does not open Ahoy. */}
+      {way === 'share' && (
+        <section aria-label="Install Ahoy" className="space-y-1 rounded-md border p-3 text-sm">
+          <h2 className="font-medium">Want Ahoy as an app? Install it before you sign in</h2>
+          <p className="text-muted-foreground">{STEPS.share}</p>
+        </section>
       )}
       {/* A real navigation: the server starts the OAuth code + PKCE flow and owns the session cookie. */}
       <Button asChild className="w-full" size="lg">

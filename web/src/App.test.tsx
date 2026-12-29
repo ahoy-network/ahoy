@@ -36,6 +36,20 @@ describe('route guard', () => {
 })
 
 describe('login page', () => {
+  it('says on an iPhone, but not in the app, to install Ahoy before signing in', async () => {
+    mockFetch({ 'GET /api/v1/me': unauthorized() })
+    const iPhone = { userAgent: 'iPhone', maxTouchPoints: 5 }
+    vi.stubGlobal('navigator', iPhone)
+    const { unmount } = renderApp('/login')
+    expect(await screen.findByRole('region', { name: 'Install Ahoy' })).toHaveTextContent(/before you sign in/)
+    expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+    unmount()
+    vi.stubGlobal('navigator', { ...iPhone, standalone: true })
+    renderApp('/login')
+    expect(await screen.findByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Install Ahoy' })).not.toBeInTheDocument()
+  })
+
   it('links to the BFF login, preserving a safe next', async () => {
     mockFetch({ 'GET /api/v1/me': unauthorized })
     renderApp('/login?next=/admin')

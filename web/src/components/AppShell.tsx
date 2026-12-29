@@ -46,7 +46,7 @@ export function AppShell() {
         data-shell={pathname === '/chats' ? 'list' : 'page'}
         className={cn(
           // Away from the clock, the corners, the keyboard and the line at the bottom of a phone.
-          'flex h-[var(--seen,100dvh)] pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]',
+          'flex h-[var(--seen,100dvh)] pt-(--above) pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]',
           narrow && pathname !== '/chats' ? 'bg-background' : 'bg-sidebar',
           !narrow && 'pb-(--below)',
         )}

@@ -46,6 +46,13 @@ function isApp(): boolean {
 /** How one installs Ahoy here: with a button, from Share on an iPhone or iPad, or from the menu of the browser. */
 export type Way = 'button' | 'share' | 'menu'
 
+export const STEPS: Record<Way, string> = {
+  button: 'Your browser asks you to confirm.',
+  share:
+    'Tap Share in the browser, then Add to Home Screen. If you do not see one of them, it is under the three dots. Open Ahoy from its new icon and sign in there.',
+  menu: 'Open the menu of the browser and tap Install or Add to Home screen.',
+}
+
 function wayToInstall(): Way | undefined {
   if (installed || isApp()) return undefined
   if (offer) return 'button'

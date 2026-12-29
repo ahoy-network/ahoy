@@ -161,9 +161,13 @@
   :root[data-keyboard] {
     --below: 0px;
   }
+  /* What the clock takes, or the strip of .top-edge where the phone already starts the page under the clock. */
+  :root {
+    --above: env(safe-area-inset-top, 0px);
+  }
   @media (max-width: 767px) {
     /* An iPhone paints behind its clock with the colour of the body. */
-    body:has([data-shell='page']) {
+    body:has([data-shell='page']):not(:has([data-search])) {
       background-color: var(--bg-main);
     }
     /* A phone zooms into a field whose text is smaller than this. */
@@ -176,10 +180,28 @@
   }
 }
 
+/*
+ * iOS 27 blurs what is under its clock in an installed web, unless something opaque and fixed is at the top: over 10px
+ * high and as wide as the screen.
+ */
+@media (max-width: 767px) and (display-mode: standalone) {
+  :root {
+    --above: max(env(safe-area-inset-top, 0px), 12px);
+  }
+  .top-edge {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 60;
+    height: 12px;
+    background-color: inherit;
+    pointer-events: none;
+  }
+}
+
 /* Over the keyboard of a phone, and not behind it. */
 :root[data-keyboard] dialog[open] {
-  margin-top: calc(var(--seen-from, 0px) + env(safe-area-inset-top, 0px) + 8px);
-  max-height: calc(var(--seen) - env(safe-area-inset-top, 0px) - 16px);
+  margin-top: calc(var(--seen-from, 0px) + var(--above) + 8px);
+  max-height: calc(var(--seen) - var(--above) - 16px);
 }
 
 /* An identity colour: set --who to the hue inline. */

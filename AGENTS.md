@@ -385,10 +385,10 @@ Anything a hosted/commercial edition would replace sits behind a port in `intern
 ## On a phone
 
 - The web installs as an app (`public/manifest.webmanifest`). Its service worker (`public/sw.js`) only shows notifications and keeps nothing of the web. `InstallCard` says how, by what the browser can do (`lib/install.ts`), and shows nothing where it is installed or cannot be. The app has its own cookies: one signs in again there.
-- iamkit is another site, so an iPhone opens the sign-in over the app and comes back by itself. Its cookie needs https: a local stack over http says that the sign-in expired.
-- What touches an edge leaves room for the clock and the corners with `env(safe-area-inset-*)`, and at the bottom with `--below`, which is nothing while the keyboard is open.
+- iamkit is another site, so an iPhone opens the sign-in over the app and comes back by itself. Whoever installs from that page gets an icon that does not open Ahoy, so `LoginPage` says to install first. Its cookie needs https: a local stack over http says that the sign-in expired.
+- What touches an edge leaves room for the clock and the corners with `env(safe-area-inset-*)`, at the top with `--above`, and at the bottom with `--below`, which is nothing while the keyboard is open.
 - The keyboard of an iPhone covers the page instead of making it smaller. `lib/keyboard.ts` gives the app the height that is left (`--seen`), so the header and the last messages stay in sight; a dialog goes at the top of it. What is `fixed` and has a field takes `--seen` and `--seen-from` by itself, as `CommandPalette` does.
-- Safari paints behind the clock with the colour of the `body`, not with `theme-color`, so it follows the page that is open (`data-shell`). Something `fixed` at the top gives its own colour instead, without its transparency: there it has to be opaque.
+- Safari paints behind the clock with the colour of the `body`, not with `theme-color`, so it follows the page that is open (`data-shell`). iOS 27 also blurs the top of the page unless something opaque and fixed is there: that is `.top-edge` in `index.html`, of the colour of the `body`, and `--above` keeps the page out of it. Something `fixed` at the top gives its own colour instead, without its transparency: there it has to be opaque.
 - A change in any of this is tried in the simulator with the web installed: a narrow window of a computer has none of it.
 
 ## e2e (real iamkit)
