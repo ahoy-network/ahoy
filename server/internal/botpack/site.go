@@ -40,6 +40,19 @@ func (s Site) Secure() bool { return s.scheme == "https" }
 // Scheme is http or https.
 func (s Site) Scheme() string { return s.scheme }
 
+// Holds reports whether a host is of this site, of a page or not.
+func (s Site) Holds(host string) bool {
+	return s.Has() && strings.HasSuffix(strings.ToLower(host), s.host)
+}
+
+// HostOf is the host of a name without a port, as those of certificates.
+func (s Site) HostOf(name string) string {
+	if at := strings.LastIndexByte(s.host, ':'); at >= 0 {
+		return name + s.host[at:]
+	}
+	return name
+}
+
 // PlacePage names a page of an environment of a bot.
 type PlacePage struct {
 	Workspace identity.WorkspaceID

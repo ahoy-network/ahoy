@@ -232,6 +232,10 @@ func TestAPageHasAnAddressOfItsOwn(t *testing.T) {
 			t.Errorf("%s: got %+v %v", h, got, ok)
 		}
 	}
+	name, _, _ := strings.Cut(host, ":")
+	if site.HostOf(name) != host || !site.Holds(host) || !site.Holds("www.bots.example.com:8443") || site.Holds("127.0.0.1:8090") {
+		t.Errorf("%s is not told apart", name)
+	}
 	id := strings.ReplaceAll(at.Workspace.String(), "-", "")
 	for _, bad := range []string{"", ".bots.example.com:8443", "bots.example.com:8443", "chrome-1-" + id + ".elsewhere.com", "chrome-1-" + id + ".bots.example.com", "1-" + id + ".bots.example.com:8443",
 		"chrome-01-" + id + ".bots.example.com:8443", "chrome-0-" + id + ".bots.example.com:8443", "chrome-1-" + id[1:] + ".bots.example.com:8443", "chrome-1-" + at.Workspace.String() + ".bots.example.com:8443"} {
@@ -240,7 +244,7 @@ func TestAPageHasAnAddressOfItsOwn(t *testing.T) {
 		}
 	}
 	none, err := botpack.NewSite("")
-	if _, ok := none.Read(host); err != nil || none.Has() || ok {
+	if _, ok := none.Read(host); err != nil || none.Has() || ok || none.Holds(host) {
 		t.Error("a server without pages has some")
 	}
 }

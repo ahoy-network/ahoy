@@ -298,3 +298,28 @@ func TestWhatLastsEndsWithTheVisit(t *testing.T) {
 		t.Error("it goes on")
 	}
 }
+
+func TestACertificateIsOnlyForAPageThatIsOn(t *testing.T) {
+	r := newRig(t)
+	ask := func(host, domain string) int {
+		res, _ := r.do("GET", host, "/.ahoy/certificate?domain="+url.QueryEscape(domain), "")
+		return res.StatusCode
+	}
+	const proxy = "127.0.0.1:8090"
+	if got := ask(proxy, r.host("chrome", 2)); got != http.StatusNoContent {
+		t.Errorf("a page: %d", got)
+	}
+	for _, domain := range []string{"", "bots.test", "ahoy.test", "www.bots.test", r.host("chrome", 3), r.host("links", 1)} {
+		if got := ask(proxy, domain); got != http.StatusNotFound {
+			t.Errorf("%q: %d", domain, got)
+		}
+	}
+	r.public.Store(true)
+	if got := ask(proxy, r.host("links", 1)); got != http.StatusNoContent {
+		t.Errorf("a public page that is on: %d", got)
+	}
+	// Whoever comes through the proxy cannot ask.
+	if got := ask("www.bots.test", r.host("chrome", 1)); got != http.StatusNotFound {
+		t.Errorf("from outside: %d", got)
+	}
+}

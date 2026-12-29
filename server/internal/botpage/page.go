@@ -23,6 +23,10 @@ const (
 // not in the address, which stays in histories and logs.
 const EnterPath = "/.ahoy/enter"
 
+// CertificatePath is where a proxy that asks for a certificate for each page
+// finds out whether a name, in "domain", is of one. No page has it.
+const CertificatePath = "/.ahoy/certificate"
+
 // Page is one that is on.
 type Page struct {
 	botpack.PlacePage

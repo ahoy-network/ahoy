@@ -116,6 +116,10 @@ func without(r *http.Request, name string) {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
+	if r.URL.Path == botpage.CertificatePath && !h.site.Holds(r.Host) {
+		h.certify(w, r)
+		return
+	}
 	page, err := h.queries.Find(ctx, r.Host)
 	if err != nil {
 		h.refuse(w, r, err)
@@ -144,6 +148,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	go h.watch(ctx, cancel, r.Host, visit)
 	h.proxy.ServeHTTP(w, r.WithContext(context.WithValue(ctx, pageKey{}, page)))
+}
+
+// certify tells the proxy whether to ask for a certificate for a name. Without
+// this, anyone could make it ask for as many as they like.
+func (h *Handler) certify(w http.ResponseWriter, r *http.Request) {
+	if _, err := h.queries.Find(r.Context(), h.site.HostOf(r.URL.Query().Get("domain"))); err != nil {
+		h.refuse(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // own reports whether a request comes from the page itself, or opens it in a

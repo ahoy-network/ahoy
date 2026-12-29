@@ -325,6 +325,7 @@ Two checks, both required: the team permission from the token (the route's guard
 - Nothing calls the machine of the bots. Its runner opens a WebSocket (`GET /runner/pages`) and the server opens a stream in it for each connection (`botrunline`), which says bot, environment and port. The runner joins it to the port through the gate, so no port of the machine is open. It is in memory: a page and its runner have to reach the same replica.
 - A page `owner` is for the person in charge only. Ahoy gives a pass that lasts a minute, sent in a form and never in an address, and the page changes it for a cookie of that very address. Each request asks again who is in charge, and so does what stays open, every few seconds.
 - The pages of all bots are one site for a browser, so a request that another page makes is refused (`own`), and Ahoy's cookie never reaches the bot.
+- The same listener tells the proxy which names may have a certificate (`CertificatePath`), only when it is asked by another host than those of the pages.
 - A `public` page is off until the person in charge turns it on, and the bot knows its address only while it is on.
 
 ## Adding a feature (follow Workspaces)

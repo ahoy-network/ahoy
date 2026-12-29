@@ -174,7 +174,25 @@ Who installed Ahoy says where these addresses are:
 | `AHOY_PAGES_ADDR` | Where the server listens for them (`:8090`) |
 
 - **Use another domain than the one of Ahoy**, not another subdomain of it: a page is code of others, and a browser shares things among the subdomains of a domain. In production Ahoy does not start otherwise.
-- It needs a wildcard DNS record, a wildcard certificate, and a proxy that keeps the `Host` and lets WebSockets through. With Caddy, `*.bots.example.net { reverse_proxy 127.0.0.1:8090 }` and the plugin of your DNS for the certificate.
+- It needs a wildcard DNS record, and a proxy with https that keeps the `Host` and lets WebSockets through. With Caddy, and the plugin of your DNS for a wildcard certificate, `*.bots.example.net { reverse_proxy 127.0.0.1:8090 }`.
+- Without a wildcard certificate, Caddy can ask for one for each page the first time it is opened. It asks Ahoy first, which only says yes to a page that is on:
+
+  ```
+  {
+    on_demand_tls {
+      ask http://127.0.0.1:8090/.ahoy/certificate
+    }
+  }
+
+  *.bots.example.net {
+    tls {
+      on_demand
+    }
+    reverse_proxy 127.0.0.1:8090
+  }
+  ```
+
+  Every certificate is published in a public list, and with it the address of the page. Someone may find a `public` page there without being given its address.
 - With the Docker Compose of Ahoy, set `AHOY_PAGES_URL` in `deploy/.env` and run `make up`: they are in `127.0.0.1:8090`.
 - To try it in your computer: `AHOY_PAGES_URL=http://*.bots.localhost:8090`.
 
