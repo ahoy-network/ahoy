@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"time"
+
 	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/connectedapp"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
@@ -28,6 +30,9 @@ type Connection struct {
 	// Only is the one workspace a key speaks for. An account has none: it may
 	// take any of its person's.
 	Only identity.WorkspaceID
+	// Since is when the session was attached, for whoever may only wait for the
+	// messages of that attachment. Zero is any.
+	Since time.Time
 	// Tool is what the client calls itself. Nobody verifies it: it is a label.
 	Tool string
 }
@@ -44,7 +49,8 @@ func WithAccount(a machine.Access) Connection {
 
 // WithApp returns the connection of an app the person signed in from. All its
 // chats are one session, so they speak as the same workspace and a new one goes
-// on as the last did.
+// on as the last did. A plugin of Ahoy in the app says which chat it is, and then
+// that is the session.
 func WithApp(a connectedapp.Access) (Connection, error) {
 	id, err := identity.ParseAgentSessionID(a.App.String())
 	return Connection{Session: id, App: a.App, Name: a.Name, Tenant: a.Tenant, Owner: a.User}, err
@@ -84,4 +90,5 @@ type Attachment struct {
 	Server    team.Team
 	// Replaced says another session was there and no longer is.
 	Replaced bool
+	Since    time.Time
 }

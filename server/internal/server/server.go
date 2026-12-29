@@ -7,6 +7,7 @@ package server
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authhttp"
@@ -14,6 +15,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/httpx"
 	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/adaptor"
 	"github.com/gofiber/fiber/v3/middleware/cors"
 	"github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/gofiber/fiber/v3/middleware/requestid"
@@ -48,6 +50,9 @@ type Deps struct {
 	// AppSignIn serves the document that tells an app where to sign in to use
 	// /mcp. Nil says that none may.
 	AppSignIn fiber.Handler
+	// Plugins is the git repository Claude Code and Codex install the plugins of
+	// Ahoy from. Nil serves none.
+	Plugins http.Handler
 	// PublicURL is the address people reach this server at.
 	PublicURL      string
 	DB             Pinger
@@ -94,6 +99,10 @@ func New(d Deps) *fiber.App {
 	})
 
 	app.Get("/install.sh", install(d.PublicURL))
+	if d.Plugins != nil {
+		app.Get("/plugins.git/info/refs", adaptor.HTTPHandler(d.Plugins))
+		app.Post("/plugins.git/git-upload-pack", adaptor.HTTPHandler(d.Plugins))
+	}
 
 	d.Auth.RegisterAuth(app)
 	public := app.Group("/auth")

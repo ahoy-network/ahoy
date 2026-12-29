@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "^mcp__.*__attach_workspace$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec sh \"$PLUGIN_ROOT/hooks/listen.sh\"",
+            "async": true,
+            "timeout": 2592000
+          }
+        ]
+      }
+    ]
+  }
+}

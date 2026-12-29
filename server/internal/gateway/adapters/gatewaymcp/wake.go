@@ -44,6 +44,9 @@ func (h *Handler) wake(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "say which session this is in "+sessionHeader, http.StatusBadRequest)
 		return
 	}
+	if h.ended(w, r, c) {
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
 		h.wait(w, r, c)
@@ -61,6 +64,12 @@ func (h *Handler) wait(w http.ResponseWriter, r *http.Request, c gateway.Connect
 		h.refuse(w, "wake", err)
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(wakeOf(found))
+}
+
+func wakeOf(found gateway.Waking) wakeOut {
 	out := wakeOut{Items: make([]string, 0, len(found.Items)+len(found.Drafts)), Total: found.Total}
 	for _, id := range found.Items {
 		out.Items = append(out.Items, id.String())
@@ -68,9 +77,7 @@ func (h *Handler) wait(w http.ResponseWriter, r *http.Request, c gateway.Connect
 	for _, id := range found.Drafts {
 		out.Items = append(out.Items, draftPrefix+id.String())
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(out)
+	return out
 }
 
 func (h *Handler) woken(w http.ResponseWriter, r *http.Request, c gateway.Connection) {

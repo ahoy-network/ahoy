@@ -1,6 +1,6 @@
 # Codex
 
-Checked with Codex 0.180.0 on macOS, with a test model. [Install `ahoy` and sign in](README.md#install-ahoy) first.
+Checked with Codex 0.180.0 on macOS, with a test model. [Install `ahoy` and sign in](README.md#install-ahoy) first, or use [the plugin that needs no `ahoy`](plugins.md).
 
 ## Set up
 

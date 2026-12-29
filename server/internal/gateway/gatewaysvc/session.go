@@ -139,7 +139,7 @@ func (s *Service) Attach(ctx context.Context, c gateway.Connection, pick gateway
 		}
 		return gateway.Attachment{}, err
 	}
-	return gateway.Attachment{Workspace: w, Server: in[0], Replaced: got.Replaced}, nil
+	return gateway.Attachment{Workspace: w, Server: in[0], Replaced: got.Replaced, Since: got.Session.AttachedAt}, nil
 }
 
 // stillServes refuses when the owner limited the machine to another team while
@@ -196,6 +196,9 @@ func (s *Service) Speaker(ctx context.Context, c gateway.Connection) (gateway.Ag
 		return gateway.Agent{}, false, err
 	}
 	if !c.Tenant.IsZero() && at.Tenant != c.Tenant {
+		return gateway.Agent{}, false, nil
+	}
+	if !c.Since.IsZero() && !at.AttachedAt.Equal(c.Since) {
 		return gateway.Agent{}, false, nil
 	}
 	return gateway.Agent{Tenant: at.Tenant, Workspace: at.Workspace, Owner: at.Owner, Tool: c.Tool}, true, nil

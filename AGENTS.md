@@ -186,10 +186,20 @@ Two checks, both required: the team permission from the token (the route's guard
 - That permission opens the door and allows nothing. The token says who, in which team and from which app; what they may do is `team.Queries.Standing` on each call, as with a machine.
 - `default_scopes` must name the permission: without it, an app that asks for no scope gets a token and the person never sees the page where they agree. The verifier refuses a token without it.
 - The address is part of every token and iamkit never changes it. Another `AHOY_PUBLIC_URL` makes another resource, closes the former, and everyone reconnects. While the provisioned address is not the configured one, no app gets in, and the server says so when it starts.
-- There is one app per person, team and client. All its chats are one session (its id is the app's), so the app remembers its agent and closing a chat does not detach it. When another session takes the agent, the app does not take it back by itself.
+- There is one app per person, team and client. Without a plugin of Ahoy, all its chats are one session (its id is the app's), so the app remembers its agent and closing a chat does not detach it. When another session takes the agent, the app does not take it back by itself.
 - Disconnecting works at once and lasts: a token of a sign-in before it is refused, also when renewed and also once the app is connected again from another device (`App.SignInAfter` never goes back). iamkit is not told: it goes on renewing those tokens, and does not ask again for what the person agreed to. Leaving the team disconnects all of them.
 - Only a request without a credential of Ahoy's is told where to sign in (`resource_metadata`): a program with a revoked key must not open a browser.
-- An app reaches `/mcp` and nothing under it. The document at `/.well-known/oauth-protected-resource` is public; nginx answers 404 to any other well-known path, never the web's page.
+- An app reaches `/mcp` and nothing under it; the pass of a plugin, only `/mcp/wake`. The document at `/.well-known/oauth-protected-resource` is public; nginx answers 404 to any other well-known path, never the web's page.
+
+## Plugins without the `ahoy` program
+
+- `server/internal/server/plugins/files` has the plugins of Claude Code and Codex, and `/plugins.git` serves them as a git repository with this server's address in them (`gitrepo`): one commit, whose name depends only on the files, so every replica has the same. Nothing in it is secret. The version of the one of Codex comes from the files too.
+- They sign in as connected apps. The header `Ahoy-Plugin` says that a request comes through one, and then each chat is a session (`Handler.caller`). It opens nothing: the id of a chat only chooses among the sessions of that person in that app. A chat that cannot be told is refused and never takes the session the app shares.
+- Codex says the thread in the `_meta` of each call. In Claude Code the plugin invents an id that outlives `/clear` and says it with `ahoy_chat` over the same MCP session; `chats` joins the two in memory, so both have to reach the same replica, as MCP sessions do. After a restart it says it again.
+- `ahoy_chat` does what `/mcp/wake` and `/mcp/activity` do for the program. Only the plugin of Claude Code is offered it or may call it, and its visibility hides it from the model.
+- The hook of Codex waits at `/mcp/wake` with a pass (`ahw_…`) that `attach_workspace` puts in its `_meta`, where the model does not get it. Codex writes it on the disk, so it opens only that path, for that attachment (`Connection.Since`): leaving and being replaced end it, and so does disconnecting the app, for good (`connectedapp.Held`).
+- Neither plugin sees what a message says; the notice has the same words as that of the program. The one of Claude Code listens only in an interactive session: `claude -p` would not end.
+- What they do is checked with the real programs, as with the manuals.
 
 ## Sessions (`agentsession`)
 
@@ -275,7 +285,7 @@ Anything a hosted/commercial edition would replace sits behind a port in `intern
 - `Select` chooses one (lint refuses `<select>`), and has a search by itself when the options are many. People and agents are found by typing, as in `AddMembersDialog`; never list them all without a search. Actions of a row go in its `Menu`, and what a menu cannot undo asks in a `ConfirmDialog`.
 - shadcn/ui components live in `src/components/ui` (hand-maintained copies in the "new-york" style; add more with `npx shadcn@latest add <name>`).
 - Tests: Vitest + React Testing Library; mock `fetch` with `mockFetch` from `src/test/utils.tsx`, a conversation with `FakeRoom` and the stream with `FakeEventSource`. Lint runs with `--max-warnings 0`.
-- Dev server proxies `/api`, `/auth`, `/mcp`, `/install.sh` and `/.well-known/oauth-protected-resource` to `:8080`, so the browser and `ahoy` use one origin (`http://localhost:5173`). A new path of the server goes there and in `nginx.conf.template`.
+- Dev server proxies `/api`, `/auth`, `/mcp`, `/install.sh`, `/plugins.git` and `/.well-known/oauth-protected-resource` to `:8080`, so the browser and `ahoy` use one origin (`http://localhost:5173`). A new path of the server goes there and in `nginx.conf.template`.
 
 ## e2e (real iamkit)
 

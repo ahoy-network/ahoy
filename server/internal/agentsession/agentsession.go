@@ -11,11 +11,12 @@ import (
 )
 
 const (
-	// machineLease is how long a session of a machine counts as alive after its
-	// last sign of life. The ahoy program gives one every 30 seconds.
-	machineLease = 90 * time.Second
-	// quietLease is the same for a session opened with a workspace key or by a
-	// connected app, whose clients say nothing while they are idle.
+	// chatLease is how long the session of one chat counts as alive after its
+	// last sign of life. The ahoy program and the plugins of Ahoy give one every
+	// 30 seconds.
+	chatLease = 90 * time.Second
+	// quietLease is the same for a session opened with a workspace key or shared
+	// by the chats of a connected app, which say nothing while they are idle.
 	quietLease = 30 * time.Minute
 )
 
@@ -56,12 +57,18 @@ func (r Ref) Validate() error {
 	return nil
 }
 
+// shared reports whether it is the one session of all the chats of an app, which
+// has the app's own id.
+func (r Ref) shared() bool {
+	return !r.Credential.App.IsZero() && r.ID.String() == r.Credential.App.String()
+}
+
 // Lease is how long the session counts as alive after a sign of life.
 func (r Ref) Lease() time.Duration {
-	if r.Credential.Machine.IsZero() {
+	if r.shared() || !r.Credential.Key.IsZero() {
 		return quietLease
 	}
-	return machineLease
+	return chatLease
 }
 
 // State is what the agent of a session is doing, as its program tells it.

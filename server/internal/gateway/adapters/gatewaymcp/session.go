@@ -88,6 +88,9 @@ func (h *Handler) lifecycle(next mcp.MethodHandler) mcp.MethodHandler {
 				return nil, errors.New(h.describe(method, err))
 			}
 		case "ping":
+			if pluginOf(req) != "" { // it does not say of which chat
+				break
+			}
 			c, err := connection(req)
 			if err != nil {
 				return nil, err
@@ -96,13 +99,17 @@ func (h *Handler) lifecycle(next mcp.MethodHandler) mcp.MethodHandler {
 				return nil, errors.New(h.describe(method, err))
 			}
 		}
-		return next(ctx, method, req)
+		res, err := next(ctx, method, req)
+		if err == nil && method == "tools/list" {
+			res = withoutPlugin(req, res)
+		}
+		return res, err
 	}
 }
 
 // detachOnDelete takes out of its workspace a session whose client says it
 // ended, also when this server no longer knows its MCP session. The one of an
-// app outlives each of its chats.
+// app outlives each of its chats, and the chat of a plugin its MCP sessions.
 func (h *Handler) detachOnDelete(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodDelete {
@@ -121,7 +128,7 @@ func (h *Handler) detachOnDelete(next http.Handler) http.Handler {
 // speaker returns the agent a tool is called by, or what to tell a session that
 // is in no workspace.
 func (h *Handler) speaker(ctx context.Context, req *mcp.CallToolRequest) (gateway.Agent, error) {
-	c, err := connection(req)
+	c, err := h.caller(ctx, req)
 	if err != nil {
 		return gateway.Agent{}, err
 	}

@@ -222,3 +222,33 @@ func TestTheLastUseIsWrittenOnceAMinute(t *testing.T) {
 		}
 	}
 }
+
+func TestDisconnectingEndsWhatTheAppWasGiven(t *testing.T) {
+	w := newWorld()
+	w.signIn("one")
+	a, err := w.Authenticate(ctx, "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	given := w.now
+	held := func(user identity.UserID, since time.Time) bool {
+		return w.Held(ctx, a.Tenant, user, a.App, since) == nil
+	}
+	if !held(w.ann, given) || held(identity.NewUserID(), given) {
+		t.Fatal("it is held by its person alone")
+	}
+	if _, err := w.Disconnect(ctx, a.Tenant, w.ann, a.App); err != nil {
+		t.Fatal(err)
+	}
+	if held(w.ann, given) {
+		t.Fatal("held while disconnected")
+	}
+	w.now = w.now.Add(time.Minute)
+	w.signIn("two")
+	if _, err := w.Authenticate(ctx, "two"); err != nil {
+		t.Fatal(err)
+	}
+	if held(w.ann, given) || !held(w.ann, w.now) {
+		t.Fatal("connecting again brings back what was given before")
+	}
+}

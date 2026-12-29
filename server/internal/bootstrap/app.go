@@ -47,6 +47,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room/roommodule"
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
 	"github.com/ahoy-network/ahoy/server/internal/server"
+	"github.com/ahoy-network/ahoy/server/internal/server/plugins"
 	"github.com/ahoy-network/ahoy/server/internal/sessionview/sessionviewmodule"
 	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamiamkit"
@@ -330,6 +331,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	if err != nil {
 		return nil, err
 	}
+	// A key of its own, so that nothing else this server seals reads as a pass.
+	passes, err := secretbox.New("wake pass:" + cfg.SessionSecret)
+	if err != nil {
+		return nil, err
+	}
 
 	tx := database.NewRunner(pool)
 	bus := &event.Bus{}
@@ -404,7 +410,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Team: teamMod.Queries, Places: teamMod.Places, Sessions: sessionMod.Commands, Presence: sessionMod.Queries, Keys: keyMod.Commands, Machines: machineMod.Commands, Limits: machineMod.Queries, Apps: appMod.Commands, SignIn: signIn, Workspaces: wsMod.Queries, Creating: wsMod.Commands, People: personMod.Queries, Rooms: roomMod.Queries,
 		DMs: roomMod.Agents, Messages: messageMod.Queries, Posting: messageMod.Commands, Inbox: inboxMod.Agent.Queries, InboxCommands: inboxMod.Agent.Commands,
 		Drafts: draftMod.Agent.Queries, Drafting: draftMod.Agent.Commands, Uploading: fileMod.Commands,
-		Contexts: contextMod.Queries, Writing: contextMod.Commands, Live: liveMod.Queries, Notices: liveMod.Commands, Watching: viewMod.Queries, Showing: viewMod.Commands, Log: log,
+		Contexts: contextMod.Queries, Writing: contextMod.Commands, Live: liveMod.Queries, Notices: liveMod.Commands, Watching: viewMod.Queries, Showing: viewMod.Commands, Passes: passes, Log: log,
 	})
 	auditMod := auditmodule.New(auditmodule.Deps{Pool: pool})
 	subscribe(bus, reactors{
@@ -418,8 +424,12 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 
 	logo := teamLogo(pictureMod.Queries)
 	teamMod.HTTP.WithLogo(logo)
+	harnesses, err := plugins.Repo(cfg.PublicURL)
+	if err != nil {
+		return nil, err
+	}
 	app := server.New(server.Deps{
-		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version, Agents: gatewayMod.MCP.Handle(), AppSignIn: appSignIn, PublicURL: cfg.PublicURL,
+		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version, Agents: gatewayMod.MCP.Handle(), AppSignIn: appSignIn, Plugins: harnesses, PublicURL: cfg.PublicURL,
 		Domains: []server.Registrar{teamMod.HTTP, wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries), personMod.HTTP, pictureMod.HTTP, roomMod.HTTP, messageMod.HTTP, fileMod.HTTP, inboxMod.HTTP, draftMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, appMod.HTTP, sessionMod.HTTP, liveMod.HTTP, viewMod.HTTP},
 		Glance:  glance(messageMod.Queries, draftMod.Queries, inboxMod.Queries, contextMod.Queries, pictureMod.Queries),
 		Logo:    logo,

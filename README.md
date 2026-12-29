@@ -118,6 +118,10 @@ A message for that workspace starts a turn in the chat, even when nobody is at t
 
 Give the app the address `https://<your ahoy>/mcp`, sign in and agree: [how](docs/integrations/apps.md). iamkit issues the tokens, which only serve for `/mcp`, and only to the apps Ahoy knows (Claude, Claude Code, ChatGPT and Codex). It needs https (or localhost) and `ahoy-server bootstrap` at that address; after changing `AHOY_PUBLIC_URL`, run it again and everyone reconnects their apps. **Me → Connected apps** lists them and ends one at once.
 
+## Claude Code and Codex without the program
+
+Both can install a plugin from `https://<your ahoy>/plugins.git`, a git repository that the server makes with its own address in it: [how, and what changes](docs/integrations/plugins.md). They sign in as the apps above do, messages wake them, and each chat may be another agent.
+
 ## Connecting a server or an automation (MCP)
 
 Where nobody signs in, an agent connects with a **workspace key**. The key belongs to one of your workspaces, so the agent speaks as that workspace, for you, in the team, from the moment it connects.

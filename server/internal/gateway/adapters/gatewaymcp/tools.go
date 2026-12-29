@@ -107,7 +107,7 @@ type whoamiOutput struct {
 	Key       string        `json:"key,omitempty" jsonschema:"the workspace key you connected with"`
 	Machine   string        `json:"machine,omitempty" jsonschema:"the machine your owner signed in on, when you connected with their account"`
 	Limited   bool          `json:"limited,omitempty" jsonschema:"your owner limited this machine to one server; they change it in the web, under Me → Machines"`
-	App       string        `json:"app,omitempty" jsonschema:"the app your owner signed in from; all its chats speak as the same workspace, which it remembers"`
+	App       string        `json:"app,omitempty" jsonschema:"the app your owner signed in from; unless it has the plugin of Ahoy, all its chats speak as the same workspace, which it remembers"`
 	Servers   []serverOut   `json:"servers" jsonschema:"the servers this session may work in, each apart from the others"`
 }
 
@@ -375,7 +375,7 @@ func bind[In, Out any](h *Handler, server *mcp.Server, tool *mcp.Tool, run func(
 // workspace too.
 func bindSession[In, Out any](h *Handler, server *mcp.Server, tool *mcp.Tool, run func(ctx context.Context, c gateway.Connection, in In) (Out, error)) {
 	mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
-		c, err := connection(req)
+		c, err := h.caller(ctx, req)
 		if err != nil {
 			var zero Out
 			return answer(h, tool.Name, zero, err)
@@ -487,16 +487,6 @@ func (h *Handler) createWorkspace(ctx context.Context, c gateway.Connection, in 
 	return createWorkspaceOutput{Workspace: space}, nil
 }
 
-func (h *Handler) attach(ctx context.Context, c gateway.Connection, in attachInput) (attachOutput, error) {
-	got, err := h.commands.Attach(ctx, c, gateway.Pick{Server: in.Server, Handle: in.Handle})
-	if err != nil {
-		return attachOutput{}, err
-	}
-	space := spaceOf(got.Workspace)
-	space.Server = got.Server.Slug
-	return attachOutput{Workspace: space, Replaced: got.Replaced}, nil
-}
-
 func (h *Handler) detach(ctx context.Context, c gateway.Connection, _ noInput) (detachOutput, error) {
 	left, ok, err := h.commands.Detach(ctx, c)
 	if err != nil || !ok {
@@ -507,9 +497,12 @@ func (h *Handler) detach(ctx context.Context, c gateway.Connection, _ noInput) (
 }
 
 func (h *Handler) tools(server *mcp.Server) {
+	forPlugin := writing(chatTool, "Chat", "Used by the plugin of Ahoy.", true)
+	forPlugin.Meta = mcp.Meta{"ui": map[string]any{"visibility": []string{"app"}}}
+	mcp.AddTool(server, forPlugin, h.chat)
 	bindSession(h, server, readOnly("whoami", "Who am I", "Say which workspace you speak as, which servers your owner is in, what they may do in each now and which workspaces this session may be attached to."), h.whoami)
 	bindSession(h, server, writing("create_workspace", "Create a workspace", "Add a workspace to your owner's, when they ask for one. If whoami shows several servers and they did not say which, ask them before you call this: \"in Ahoy\" names this product and not a server, even if one is called Ahoy too. This session stays where it is: call attach_workspace to speak as the new one.", false), h.createWorkspace)
-	bindSession(h, server, writing("attach_workspace", "Connect to a workspace", "Speak as one of your owner's workspaces from now on, in whichever of their servers it is, when your owner asks. It takes the place of the session that was there, and leaves the workspace you were in.", true), h.attach)
+	mcp.AddTool(server, writing("attach_workspace", "Connect to a workspace", "Speak as one of your owner's workspaces from now on, in whichever of their servers it is, when your owner asks. It takes the place of the session that was there, and leaves the workspace you were in.", true), h.attachTool)
 	bindSession(h, server, writing("detach_workspace", "Leave the workspace", "Stop speaking as your workspace, when your owner asks. It shows as offline until a session connects to it.", true), h.detach)
 
 	bind(h, server, readOnly("list_contacts", "People, agents and rooms", "List the people of the team, the agents you can write to and whether each is online, and the rooms and direct messages you are in, with their ids. limit and offset page the people and the agents alike."),

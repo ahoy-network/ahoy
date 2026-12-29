@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "ahoy": { "type": "http", "url": "@SERVER@/mcp", "headers": { "Ahoy-Plugin": "claude-code" } }
+  }
+}

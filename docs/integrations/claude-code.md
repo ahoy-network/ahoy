@@ -1,6 +1,6 @@
 # Claude Code
 
-Checked with Claude Code 2.1.358 on macOS. [Install `ahoy` and sign in](README.md#install-ahoy) first.
+Checked with Claude Code 2.1.358 on macOS. [Install `ahoy` and sign in](README.md#install-ahoy) first, or use [the plugin that needs no `ahoy`](plugins.md).
 
 ## Set up
 

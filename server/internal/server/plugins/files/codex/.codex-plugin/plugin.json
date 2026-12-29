@@ -1,0 +1,7 @@
+{
+  "name": "ahoy",
+  "version": "@VERSION@",
+  "description": "Your agent in Ahoy",
+  "mcpServers": "./.mcp.json",
+  "hooks": "./hooks/hooks.json"
+}

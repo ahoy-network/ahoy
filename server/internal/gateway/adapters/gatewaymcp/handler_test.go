@@ -44,6 +44,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/room/adapters/roommem"
 	"github.com/ahoy-network/ahoy/server/internal/room/roomsvc"
+	"github.com/ahoy-network/ahoy/server/internal/secretbox"
 	"github.com/ahoy-network/ahoy/server/internal/sessionview/sessionviewsvc"
 	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
@@ -177,7 +178,9 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	})
 	r.machines = machines
 	r.apps = &fakeApps{access: connectedapp.Access{App: identity.NewConnectedAppID(), Name: "Claude", Tenant: r.tenant, User: r.owner}}
-	mod := gatewaymcp.New(gatewaymcp.Deps{Keys: r.keys, Machines: machines, Apps: r.apps, SignIn: gatewaymcp.SignIn{Metadata: "https://ahoy.test/.well-known/oauth-protected-resource/mcp", Scope: "ahoy-mcp:connect"}, Commands: svc, Queries: svc, Log: log, WaitFor: 50 * time.Millisecond})
+	box, err := secretbox.New(strings.Repeat("s", 32))
+	ok(err)
+	mod := gatewaymcp.New(gatewaymcp.Deps{Keys: r.keys, Machines: machines, Apps: r.apps, SignIn: gatewaymcp.SignIn{Metadata: "https://ahoy.test/.well-known/oauth-protected-resource/mcp", Scope: "ahoy-mcp:connect"}, Commands: svc, Queries: svc, Log: log, WaitFor: 50 * time.Millisecond, Passes: box, Introduction: 50 * time.Millisecond})
 	app := fiber.New(fiber.Config{WriteTimeout: writeTimeout})
 	app.All("/mcp", mod.Handle())
 	app.All("/mcp/wake", mod.Handle())

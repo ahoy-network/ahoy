@@ -10,6 +10,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/connectedapp"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 )
 
@@ -20,6 +21,7 @@ type fakeApps struct {
 	connectedapp.Commands
 	access connectedapp.Access
 	ended  atomic.Bool
+	back   atomic.Pointer[time.Time] // when it was connected again
 }
 
 func (f *fakeApps) Authenticate(_ context.Context, token string) (connectedapp.Access, error) {
@@ -30,6 +32,14 @@ func (f *fakeApps) Authenticate(_ context.Context, token string) (connectedapp.A
 		return connectedapp.Access{}, connectedapp.ErrNotConnected()
 	}
 	return f.access, nil
+}
+
+// Held lets passes through until the app was ended, and none of before again.
+func (f *fakeApps) Held(_ context.Context, _ identity.TenantID, _ identity.UserID, app identity.ConnectedAppID, since time.Time) error {
+	if at := f.back.Load(); f.ended.Load() || app != f.access.App || at != nil && at.After(since) {
+		return connectedapp.ErrNotConnected()
+	}
+	return nil
 }
 
 func (r *rig) post(path, authorization string) *http.Response {

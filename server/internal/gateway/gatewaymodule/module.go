@@ -18,6 +18,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/secretbox"
 	"github.com/ahoy-network/ahoy/server/internal/sessionview"
 	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
@@ -53,6 +54,7 @@ type Deps struct {
 	Notices       live.Commands
 	Watching      sessionview.Queries
 	Showing       sessionview.Commands
+	Passes        *secretbox.Box
 	Log           *slog.Logger
 }
 
@@ -71,6 +73,6 @@ func New(d Deps) Module {
 	})
 	return Module{
 		Commands: svc, Queries: svc,
-		MCP: gatewaymcp.New(gatewaymcp.Deps{Keys: d.Keys, Machines: d.Machines, Apps: d.Apps, SignIn: d.SignIn, Commands: svc, Queries: svc, Log: d.Log}),
+		MCP: gatewaymcp.New(gatewaymcp.Deps{Keys: d.Keys, Machines: d.Machines, Apps: d.Apps, SignIn: d.SignIn, Commands: svc, Queries: svc, Passes: d.Passes, Log: d.Log}),
 	}
 }

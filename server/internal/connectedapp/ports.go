@@ -13,6 +13,9 @@ type Commands interface {
 	// first time it is used. Unauthorized for any token that does not count; any
 	// other error means it could not be checked.
 	Authenticate(ctx context.Context, token string) (Access, error)
+	// Held checks that the app is connected and has been since that moment.
+	// Unauthorized when it is not.
+	Held(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.ConnectedAppID, since time.Time) error
 	// Disconnect stops the app at once. Repeating it changes nothing.
 	Disconnect(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.ConnectedAppID) (App, error)
 	// Enroll lets someone sign in from apps, whichever way they came into the

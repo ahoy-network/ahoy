@@ -98,6 +98,38 @@ describe('machines on the Me page', () => {
     )
   })
 
+  it('offers the plugins where apps may sign in', async () => {
+    mockFetch({
+      'GET /api/v1/me': json(makeMe()),
+      'GET /api/v1/machines?offset=0': page(desk),
+      'GET /api/v1/machines': page(desk),
+      'GET /api/v1/connected-apps': json({ address: 'https://ahoy.test/mcp', items: [] }),
+    })
+    renderApp('/me')
+    await userEvent.click(await screen.findByRole('button', { name: 'Connect this computer…' }))
+    const dialog = screen.getByRole('dialog', { name: 'Connect this computer' })
+    const command = () => (within(dialog).getByRole('textbox', { name: 'Command' }) as HTMLInputElement).value
+    expect(command()).toContain('/install.sh')
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Claude Code plugin' }))
+    expect(command()).toContain(`claude plugin marketplace add ${window.location.origin}/plugins.git && claude plugin`)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Codex plugin' }))
+    expect(command()).toMatch(/^codex plugin .*codex mcp login ahoy$/)
+    expect(within(dialog).getByText(/hook of Ahoy, trust it/)).toBeInTheDocument()
+  })
+
+  it('offers only the program where they may not', async () => {
+    mockFetch({
+      'GET /api/v1/me': json(makeMe()),
+      'GET /api/v1/machines?offset=0': page(desk),
+      'GET /api/v1/machines': page(desk),
+      'GET /api/v1/connected-apps': json({ address: '', items: [] }),
+    })
+    renderApp('/me')
+    await screen.findByText(/does not let apps in yet/)
+    await userEvent.click(screen.getByRole('button', { name: 'Connect this computer…' }))
+    expect(screen.queryByRole('group', { name: 'How to connect' })).not.toBeInTheDocument()
+  })
+
   it('says when there is none', async () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()), 'GET /api/v1/machines?offset=0': page() })
     renderApp('/me')

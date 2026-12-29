@@ -6,20 +6,42 @@ import { useAuth } from '@/auth/context'
 import { CopyLink } from '@/components/CopyLink'
 import { Dialog } from '@/components/Dialog'
 import { FormError } from '@/components/Field'
-import { fetchMachines, type Machine } from '@/lib/api'
+import { Segmented } from '@/components/ui/segmented'
+import { fetchConnectedApps, fetchMachines, type Machine } from '@/lib/api'
+import { connectedAppsKey } from '@/lib/connectedApps'
 import { machinesKey } from '@/lib/machines'
 import { useServers } from '@/lib/servers'
 
 /** How often it looks for the computer while the dialog is open. */
 const EVERY = 3000
 
-/** Installs ahoy on the person's computer with one command, and says when it is signed in. */
+type Way = 'program' | 'claude' | 'codex'
+const WAYS: { value: Way; label: string }[] = [
+  { value: 'program', label: 'With the ahoy program' },
+  { value: 'claude', label: 'Claude Code plugin' },
+  { value: 'codex', label: 'Codex plugin' },
+]
+
+/** Connects the agents of the person's computer, with the ahoy program or with a plugin of each. */
 export function ConnectComputer({ onClose }: { onClose: () => void }) {
-  const name = useAuth().me?.tenant.name
+  const [way, setWay] = useState<Way>('program')
+  const apps = useQuery({ queryKey: connectedAppsKey, queryFn: fetchConnectedApps })
+  return (
+    <Dialog title="Connect this computer" onClose={onClose}>
+      {/* The plugins sign in as an app does, which not every server allows. */}
+      {apps.data?.address && (
+        <Segmented label="How to connect" value={way} options={WAYS} onChange={setWay} />
+      )}
+      {way === 'program' ? <WithProgram /> : <WithPlugin key={way} way={way} />}
+    </Dialog>
+  )
+}
+
+function WithProgram() {
   const several = useServers().servers.length > 1
   const { computer, error } = useNewMachine()
   return (
-    <Dialog title="Connect this computer" onClose={onClose}>
+    <>
       <div className="space-y-1.5">
         <p className="font-medium">1. Paste this in a terminal</p>
         <CopyLink label="Command" url={`curl -fsSL ${window.location.origin}/install.sh | sh`} />
@@ -45,13 +67,68 @@ export function ConnectComputer({ onClose }: { onClose: () => void }) {
         )}
       </div>
       <FormError error={error} />
+      <Tell />
+    </>
+  )
+}
+
+const PLUGINS = {
+  claude: {
+    name: 'Claude Code',
+    commands: (repo: string) => [
+      `claude plugin marketplace add ${repo}`,
+      'claude plugin install ahoy@ahoy-server',
+      'claude mcp login plugin:ahoy:ahoy',
+    ],
+    before: '',
+  },
+  codex: {
+    name: 'Codex',
+    commands: (repo: string) => [
+      `codex plugin marketplace add ${repo}`,
+      'codex plugin add ahoy@ahoy-server',
+      'codex mcp login ahoy',
+    ],
+    before: 'Open Codex. When it asks about the hook of Ahoy, trust it: it is what wakes your agent.',
+  },
+}
+
+function WithPlugin({ way }: { way: keyof typeof PLUGINS }) {
+  const several = useServers().servers.length > 1
+  const { name, commands, before } = PLUGINS[way]
+  return (
+    <>
       <div className="space-y-1.5">
-        <p className="font-medium">2. When the command ends, open a new chat with your agent and tell it</p>
-        <p className="rounded-md border bg-muted px-3 py-2 text-[13px] select-all">
-          Create a workspace called web in Ahoy{several ? `, in the server ${name},` : ''} and connect to it
+        <p className="font-medium">1. Paste this in a terminal</p>
+        <CopyLink label="Command" url={commands(`${window.location.origin}/plugins.git`).join(' && ')} />
+        <p className="text-[13px] text-muted-foreground">
+          It adds the plugin of Ahoy to {name} and opens a page where you sign in. Nothing else is installed. Messages
+          wake your agent, and it neither sends nor saves files. If ahoy already connects {name} here, do not add the
+          plugin too.
         </p>
+        {several && (
+          <p className="text-[13px] text-muted-foreground">
+            It works in the one server you choose when you sign in. For several, use the ahoy program.
+          </p>
+        )}
       </div>
-    </Dialog>
+      <Tell before={before} />
+    </>
+  )
+}
+
+/** What to say to the agent, which is the same whatever connects it. */
+function Tell({ before }: { before?: string }) {
+  const name = useAuth().me?.tenant.name
+  const several = useServers().servers.length > 1
+  return (
+    <div className="space-y-1.5">
+      <p className="font-medium">2. When the command ends, open a new chat with your agent and tell it</p>
+      {before && <p className="text-[13px] text-muted-foreground">{before}</p>}
+      <p className="rounded-md border bg-muted px-3 py-2 text-[13px] select-all">
+        Create a workspace called web in Ahoy{several ? `, in the server ${name},` : ''} and connect to it
+      </p>
+    </div>
   )
 }
 

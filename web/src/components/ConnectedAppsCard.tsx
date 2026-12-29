@@ -8,8 +8,7 @@ import { Button } from '@/components/ui/button'
 import { agentSessionsKey, useAgentSessions } from '@/lib/agentSessions'
 import { ago, useTeamAgents } from '@/lib/agents'
 import { disconnectApp, fetchConnectedApps, type ConnectedApp } from '@/lib/api'
-
-const queryKey = ['connected-apps']
+import { connectedAppsKey as queryKey } from '@/lib/connectedApps'
 
 /** The apps, such as Claude or ChatGPT, where the person signed in with their account. */
 export function ConnectedAppsCard() {
@@ -71,8 +70,9 @@ function Entry({ app }: { app: ConnectedApp }) {
   const client = useQueryClient()
   const sessions = useAgentSessions()
   const agents = useTeamAgents()
-  const at = sessions.data?.find((s) => s.app_id === app.id)?.workspace_id
-  const agent = agents.data?.find((a) => a.id === at)
+  // With the plugin of Ahoy each of its chats is an agent; without it, all are one.
+  const at = sessions.data?.filter((s) => s.app_id === app.id).map((s) => s.workspace_id)
+  const names = agents.data?.filter((a) => at?.includes(a.id)).map((a) => a.name || a.handle) ?? []
   const disconnect = useMutation({
     mutationFn: () => disconnectApp(app.id),
     onSuccess: () => {
@@ -85,7 +85,7 @@ function Entry({ app }: { app: ConnectedApp }) {
       <div className="min-w-0">
         <p className="truncate font-medium">{app.name}</p>
         <p className="text-sm text-muted-foreground">
-          {agent ? `As ${agent.name || agent.handle}` : 'With no agent'} · last used {ago(app.last_used_at)}
+          {names.length > 0 ? `As ${names.join(', ')}` : 'With no agent'} · last used {ago(app.last_used_at)}
         </p>
         <FormError error={disconnect.error} />
       </div>

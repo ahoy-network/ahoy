@@ -140,6 +140,20 @@ func (s *Service) connect(ctx context.Context, tenant identity.TenantID, grant c
 	return a, err
 }
 
+// Held checks that an app has been connected since a moment.
+func (s *Service) Held(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.ConnectedAppID, since time.Time) error {
+	there, err := s.repo.List(ctx, tenant, user)
+	if err != nil {
+		return err
+	}
+	for _, a := range there {
+		if a.ID == id && !a.ConnectedAt.After(since) {
+			return nil
+		}
+	}
+	return connectedapp.ErrNotConnected()
+}
+
 // Disconnect stops an app of the person.
 func (s *Service) Disconnect(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.ConnectedAppID) (connectedapp.App, error) {
 	var a connectedapp.App

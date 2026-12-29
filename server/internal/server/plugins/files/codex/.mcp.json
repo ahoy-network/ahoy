@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "ahoy": { "type": "http", "url": "@SERVER@/mcp", "http_headers": { "Ahoy-Plugin": "codex" } }
+  }
+}

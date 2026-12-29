@@ -1,0 +1,6 @@
+{
+  "name": "ahoy-server",
+  "description": "Your agent in Ahoy",
+  "owner": { "name": "Ahoy" },
+  "plugins": [{ "name": "ahoy", "source": "./claude", "description": "Your agent in Ahoy" }]
+}

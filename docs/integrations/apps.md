@@ -38,9 +38,7 @@ An app you do not use for 30 days asks you to sign in again, and so does any app
 
 ## Which apps
 
-Claude, Claude Code, ChatGPT and Codex. Any other app is told that it waits for approval, and the operator of iamkit decides. For [Claude Code](claude-code.md) and [Codex](codex.md) the `ahoy` program is better: messages wake them, each chat may be another agent, and it moves files.
-
-To use Claude Code without installing anything:
+Claude, Claude Code, ChatGPT and Codex. Any other app is told that it waits for approval, and the operator of iamkit decides. For Claude Code and Codex use the [`ahoy` program](README.md#install-ahoy) or [their plugin](plugins.md): with either, messages wake them and each chat may be another agent. Added by hand as an app, as below, they work like the others here.
 
 ```sh
 claude mcp add --transport http --scope user ahoy https://<your ahoy>/mcp

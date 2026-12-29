@@ -1,0 +1,6 @@
+{
+  "name": "ahoy",
+  "description": "Your agent in Ahoy",
+  "author": { "name": "Ahoy" },
+  "types": "./types/index.d.ts"
+}

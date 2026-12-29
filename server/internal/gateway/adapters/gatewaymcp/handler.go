@@ -20,6 +20,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/gateway"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/machine"
+	"github.com/ahoy-network/ahoy/server/internal/secretbox"
 	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/adaptor"
@@ -45,7 +46,11 @@ type Deps struct {
 	Commands gateway.Commands
 	Queries  gateway.Queries
 	Log      *slog.Logger
-	WaitFor  time.Duration // how long /mcp/wake waits; zero is the default
+	WaitFor  time.Duration  // how long /mcp/wake waits; zero is the default
+	Passes   *secretbox.Box // seals what the plugin of Codex waits with; nil gives none
+	// Introduction is how long a call waits for its plugin to say which chat it
+	// is; zero is the default.
+	Introduction time.Duration
 }
 
 // SignIn is what an app without a valid token is told, so that it asks its
@@ -65,12 +70,17 @@ type Handler struct {
 	queries  gateway.Queries
 	log      *slog.Logger
 	waitFor  time.Duration
+	passes   *secretbox.Box
+	chats    *chats
 	http     http.Handler
+
+	introduction time.Duration
 }
 
 // New builds the endpoint with its tools.
 func New(d Deps) *Handler {
-	h := &Handler{keys: d.Keys, machines: d.Machines, apps: d.Apps, scope: d.SignIn.Scope, commands: d.Commands, queries: d.Queries, log: d.Log, waitFor: cmp.Or(d.WaitFor, defaultWait)}
+	h := &Handler{keys: d.Keys, machines: d.Machines, apps: d.Apps, scope: d.SignIn.Scope, commands: d.Commands, queries: d.Queries, log: d.Log, waitFor: cmp.Or(d.WaitFor, defaultWait),
+		passes: d.Passes, chats: newChats(), introduction: cmp.Or(d.Introduction, introduction)}
 	server := mcp.NewServer(&mcp.Implementation{Name: "ahoy", Version: "1"}, &mcp.ServerOptions{
 		Instructions: instructions, Logger: d.Log,
 		GetSessionID: func() string { return identity.NewAgentSessionID().String() },
@@ -87,7 +97,7 @@ func New(d Deps) *Handler {
 	})
 	calls := withoutStandaloneStream(h.detachOnDelete(stream))
 	h.http = h.authenticated(d.SignIn, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if c, err := connectionOf(auth.TokenInfoFromContext(r.Context()), ""); err == nil && c.IsApp() && r.URL.Path != mcpPath {
+		if c, err := connectionOf(auth.TokenInfoFromContext(r.Context()), ""); err == nil && !reaches(c, r.URL.Path) {
 			http.Error(w, "an app only reaches "+mcpPath, http.StatusForbidden)
 			return
 		}
@@ -131,7 +141,7 @@ func (h *Handler) authenticated(in SignIn, next http.Handler) http.Handler {
 
 // isOurs reports whether Ahoy issued the secret itself.
 func isOurs(secret string) bool {
-	return strings.HasPrefix(secret, machine.SecretPrefix) || strings.HasPrefix(secret, workspacekey.SecretPrefix)
+	return strings.HasPrefix(secret, machine.SecretPrefix) || strings.HasPrefix(secret, workspacekey.SecretPrefix) || strings.HasPrefix(secret, passPrefix)
 }
 
 // withoutStandaloneStream refuses GET, as the protocol allows a server that
@@ -164,11 +174,14 @@ func (h *Handler) verify(ctx context.Context, secret string, r *http.Request) (*
 		h.log.Error("credential not checked", "err", err)
 		return nil, errors.New(unavailableText)
 	}
+	if name := r.Header.Get(pluginHeader); name != "" && len(info.Scopes) > 0 { // only an app needs a plugin
+		info.Extra[pluginKey] = name
+	}
 	return info, nil
 }
 
 // identify reads a credential by its prefix: the account of a person signed in
-// on a machine, a workspace key, or else the token of an app. Only the ahoy program, which signs in
+// on a machine, a workspace key, a pass to wait, or else the token of an app. Only the ahoy program, which signs in
 // with an account, names its own session; an id that is not one is ignored.
 func (h *Handler) identify(ctx context.Context, secret, session string) (*auth.TokenInfo, error) {
 	if strings.HasPrefix(secret, machine.SecretPrefix) {
@@ -188,6 +201,13 @@ func (h *Handler) identify(ctx context.Context, secret, session string) (*auth.T
 			return nil, err
 		}
 		return tokenOf(access.Key.String(), gateway.WithKey(access)), nil
+	}
+	if sealed, ok := strings.CutPrefix(secret, passPrefix); ok {
+		c, err := h.readPass(ctx, sealed)
+		if err != nil {
+			return nil, err
+		}
+		return tokenOf(c.App.String(), c), nil
 	}
 	access, err := h.apps.Authenticate(ctx, secret)
 	if err != nil {
