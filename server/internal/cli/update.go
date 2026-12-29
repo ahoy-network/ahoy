@@ -43,12 +43,15 @@ func (c *CLI) update(ctx context.Context, args []string) error {
 	if Version == "dev" {
 		return errors.New("this ahoy was built from its source, so it is not updated; to use the published one, run the command that Ahoy shows in Me, Machines, Connect this computer")
 	}
-	if _, err := serverURL(c.Releases); err != nil {
-		return err // whoever is in the middle could change the program and its checksum
-	}
-	exe, err := c.Exe()
+	exe, homebrew, err := c.self()
 	if err != nil {
 		return err
+	}
+	if homebrew {
+		return errors.New("this ahoy was installed by Homebrew; to update it, run `brew upgrade ahoy` and then `ahoy setup`")
+	}
+	if _, err := serverURL(c.Releases); err != nil {
+		return err // whoever is in the middle could change the program and its checksum
 	}
 	file, err := filepath.EvalSymlinks(exe)
 	if err != nil {

@@ -38,3 +38,35 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  homebrew:
+    name: the Homebrew formula
+    needs: ahoy
+    # A version to try, such as v0.2.0-rc1, is not for everyone.
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Write it in ahoy-network/homebrew-tap
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # A deploy key of that repository, which opens nothing else.
+          TAP_KEY: ${{ secrets.HOMEBREW_TAP_KEY }}
+        run: |
+          set -eu
+          umask 077
+          cd "$RUNNER_TEMP"
+          printf '%s\n' "$TAP_KEY" > key
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > hosts
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/hosts"
+          gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" -p checksums.txt
+          git clone -q git@github.com:ahoy-network/homebrew-tap.git tap
+          sh "$GITHUB_WORKSPACE/.github/homebrew-formula.sh" "${GITHUB_REF_NAME#v}" checksums.txt > tap/Formula/ahoy.rb
+          cd tap
+          git diff --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "feat: ahoy ${GITHUB_REF_NAME#v}"
+          git push -q origin HEAD:main

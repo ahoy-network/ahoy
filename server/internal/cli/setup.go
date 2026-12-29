@@ -74,7 +74,7 @@ func (c *CLI) setup(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	exe, err := c.Exe()
+	exe, _, err := c.self()
 	if err != nil {
 		return err
 	}

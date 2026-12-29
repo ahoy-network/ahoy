@@ -28,7 +28,16 @@ You sign in once per machine, and it serves every server you are in, also those 
 
 To update, run `ahoy update` and reopen your chats. If your `ahoy` does not know that command, run the installation command again.
 
-To take it out, disconnect each agent as its manual says, run `ahoy logout` and delete `~/.local/bin/ahoy`.
+With [Homebrew](https://brew.sh), on macOS or Linux, this does the same:
+
+```sh
+brew install ahoy-network/tap/ahoy
+ahoy setup --server https://ahoy.example.com
+```
+
+Then Homebrew updates it: `brew upgrade ahoy`, `ahoy setup`, and reopen your chats.
+
+To take it out, disconnect each agent as its manual says, run `ahoy logout` and delete `~/.local/bin/ahoy`, or run `brew uninstall ahoy`.
 
 ## What you say in the chat
 

@@ -136,6 +136,41 @@ func TestUpdateRefusesWhatItCannotTrustOrDidNotPublish(t *testing.T) {
 	}
 }
 
+// Homebrew deletes the folder of a version when it installs the next one, and
+// Linux names the program by that folder.
+func TestAProgramOfHomebrewIsLeftToHomebrew(t *testing.T) {
+	setVersion(t, "1.2.0")
+	m, ran, _, _ := installed(t, publish(t, "v1.2.3", "new", false))
+	prefix, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, link := filepath.Join(prefix, "Cellar", "ahoy", "1.2.0", "bin", "ahoy"), filepath.Join(prefix, "bin", "ahoy")
+	for _, dir := range []string{filepath.Dir(file), filepath.Dir(link)} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(file, []byte("old"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(file, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, exe := range []string{file, link} {
+		m.Exe = func() (string, error) { return exe, nil }
+		if said := m.run(t, 1, "update"); !strings.Contains(said, "brew upgrade ahoy") || readFile(t, file) != "old" || len(*ran) != 0 {
+			t.Errorf("%s: it said %s and ran %q", exe, said, *ran)
+		}
+		m.run(t, 0, "setup", "--yes")
+		*ran = nil
+		started := readFile(t, filepath.Join(m.Dir, "claude", "ahoy", ".mcp.json"))
+		if !strings.Contains(started, filepath.Join(prefix, "opt", "ahoy", "bin", "ahoy")) || strings.Contains(started, "Cellar") {
+			t.Errorf("%s: the agents start %s", exe, started)
+		}
+	}
+}
+
 func TestSetupWithAServerSignsInOnce(t *testing.T) {
 	a := newAhoy(t)
 	m, ran := newDesk(t, "claude")
