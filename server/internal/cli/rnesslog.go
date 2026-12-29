@@ -3,44 +3,10 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
-	"io"
-	"net/url"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
-
-const (
-	// maxText is how many bytes of one text are sent, and maxTitle of a line.
-	maxText  = 64 << 10
-	maxTitle = 200
-	// firstLook is how much of the end of a log is read at first. Logs reach
-	// hundreds of megabytes, so no more than lastLook is ever read back.
-	firstLook = 1 << 20
-	lastLook  = 64 << 20
-	// readAtOnce is how much a log may grow between two looks before it is
-	// started again from its end.
-	readAtOnce = 64 << 20
-)
-
-var errLog = errors.New("the session cannot be read")
-
-// entry is one line of what the person sees of a session.
-type entry struct {
-	ID     string    `json:"id"`
-	Kind   string    `json:"kind"`
-	At     time.Time `json:"at"`
-	Text   string    `json:"text,omitempty"`
-	Cut    bool      `json:"cut,omitempty"`
-	Images int       `json:"images,omitempty"`
-	Tool   string    `json:"tool,omitempty"`
-	State  string    `json:"state,omitempty"`
-	Millis int64     `json:"ms,omitempty"`
-}
 
 // rnessEvent is what is read of a line of the log of a session of rness.
 type rnessEvent struct {
@@ -69,108 +35,27 @@ type rnessEvent struct {
 	} `json:"presentation"`
 }
 
-// rnessLog follows the log of one session of rness. It is a format of that
-// program's own: what it does not know, it skips.
-type rnessLog struct {
-	path    string
-	offset  int64 // up to where it was read
-	started bool  // from the first line
-
-	title  string
-	answer string           // the last one
-	since  time.Time        // of the last answer
+// rnessReader reads the log of one session of rness.
+type rnessReader struct {
+	gist
 	failed string           // why the last request to the model did not work
 	turn   time.Time        // when the current one started
 	open   map[string]entry // tools in use
 }
 
-// openRnessLog reads the last entries of a session, and whether there are more
-// before them.
-func openRnessLog(path string, entries int) (*rnessLog, []entry, bool, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, nil, false, errLog
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, nil, false, errLog
-	}
-	for look := int64(firstLook); ; look *= 4 {
-		look = min(look, lastLook)
-		from := max(info.Size()-look, 0)
-		raw := make([]byte, info.Size()-from)
-		if _, err := f.ReadAt(raw, from); err != nil && !errors.Is(err, io.EOF) {
-			return nil, nil, false, errLog
-		}
-		l := &rnessLog{path: path, offset: from, started: from == 0, open: map[string]entry{}}
-		if from > 0 { // in the middle of a line
-			cut := bytes.IndexByte(raw, '\n') + 1
-			raw, l.offset = raw[cut:], from+int64(cut)
-		}
-		found, known := l.take(raw)
-		if len(found) < entries && from > 0 && look < lastLook {
-			continue
-		}
-		if !known && len(bytes.TrimSpace(raw)) > 0 {
-			return nil, nil, false, errLog
-		}
-		more := !l.started
-		if over := len(found) - entries; over > 0 {
-			found, more = found[over:], true
-		}
-		return l, found, more, nil
-	}
-}
+func newRnessReader() logReader { return &rnessReader{open: map[string]entry{}} }
 
-// next returns what was added since. It is errLog when the file is not the one
-// it was.
-func (l *rnessLog) next() ([]entry, error) {
-	f, err := os.Open(l.path)
-	if err != nil {
-		return nil, errLog
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil || info.Size() < l.offset || info.Size()-l.offset > readAtOnce {
-		return nil, errLog
-	}
-	raw := make([]byte, info.Size()-l.offset)
-	if n, err := f.ReadAt(raw, l.offset); err != nil && !errors.Is(err, io.EOF) {
-		return nil, errLog
-	} else {
-		raw = raw[:n]
-	}
-	found, _ := l.take(raw)
-	return found, nil
-}
+func (*rnessReader) known(line []byte) bool { return bytes.Contains(line, []byte(`"type":"`)) }
 
-// take reads the whole lines of raw, the next ones of the log. It reports
-// whether any was an event.
-func (l *rnessLog) take(raw []byte) ([]entry, bool) {
-	raw = raw[:bytes.LastIndexByte(raw, '\n')+1]
-	l.offset += int64(len(raw))
-	var out []entry
-	at, known := map[string]int{}, false // where each entry is in out
-	for line := range bytes.Lines(raw) {
-		known = known || bytes.Contains(line[:min(len(line), 200)], []byte(`"type":"`))
-		if !shown(line) {
-			continue
-		}
-		var ev rnessEvent
-		if json.Unmarshal(line, &ev) != nil || ev.ID == "" || len(ev.ID) > maxTitle {
-			continue
-		}
-		for _, e := range l.entries(ev) {
-			if i, ok := at[e.ID]; ok {
-				out[i] = e
-				continue
-			}
-			at[e.ID] = len(out)
-			out = append(out, e)
-		}
+func (l *rnessReader) read(line []byte, _ int64) []entry {
+	if !shown(line) {
+		return nil
 	}
-	return out, known
+	var ev rnessEvent
+	if json.Unmarshal(line, &ev) != nil || ev.ID == "" || len(ev.ID) > maxTitle {
+		return nil
+	}
+	return l.entries(ev)
 }
 
 // shown tells by its start whether a line may have something to show: most do
@@ -185,7 +70,7 @@ func shown(line []byte) bool {
 	return false
 }
 
-func (l *rnessLog) entries(ev rnessEvent) []entry {
+func (l *rnessReader) entries(ev rnessEvent) []entry {
 	switch ev.Type {
 	case "session/title":
 		l.title = line(ev.Title)
@@ -211,7 +96,7 @@ func (l *rnessLog) entries(ev rnessEvent) []entry {
 	return nil
 }
 
-func (l *rnessLog) said(ev rnessEvent) []entry {
+func (l *rnessReader) said(ev rnessEvent) []entry {
 	e := entry{ID: ev.ID, At: ev.At, Kind: "said"}
 	var texts []string
 	for _, part := range ev.Content {
@@ -240,7 +125,7 @@ func (l *rnessLog) said(ev rnessEvent) []entry {
 }
 
 // answered leaves out what the agent thought.
-func (l *rnessLog) answered(ev rnessEvent) []entry {
+func (l *rnessReader) answered(ev rnessEvent) []entry {
 	var texts []string
 	var tools []entry
 	for _, part := range ev.Content {
@@ -265,7 +150,7 @@ func (l *rnessLog) answered(ev rnessEvent) []entry {
 	return append([]entry{e}, tools...)
 }
 
-func (l *rnessLog) used(ev rnessEvent) []entry {
+func (l *rnessReader) used(ev rnessEvent) []entry {
 	e, ok := l.open[ev.Call]
 	if !ok {
 		return nil // it started before what was read
@@ -281,7 +166,7 @@ func (l *rnessLog) used(ev rnessEvent) []entry {
 	return []entry{e}
 }
 
-func (l *rnessLog) ended(ev rnessEvent) []entry {
+func (l *rnessReader) ended(ev rnessEvent) []entry {
 	var out []entry
 	for call, e := range l.open {
 		e.State = "stopped"
@@ -313,38 +198,9 @@ func toolTitle(tool string, args map[string]any) string {
 	s, _ := args[key].(string)
 	switch key {
 	case "path", "file_path":
-		if s == "" {
-			return ""
-		}
-		return line(filepath.Base(s))
+		return fileTitle(s)
 	case "url":
-		u, err := url.Parse(s)
-		if err != nil {
-			return ""
-		}
-		return line(u.Hostname()) // the rest may hold a secret
+		return siteTitle(s)
 	}
 	return line(s)
-}
-
-// line returns the first line of a text, not too long.
-func line(s string) string {
-	first, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
-	out, cut := clip(strings.TrimSpace(first), maxTitle)
-	if cut {
-		out += "…"
-	}
-	return out
-}
-
-// clip cuts a text to so many bytes, between two characters.
-func clip(s string, size int) (string, bool) {
-	s = strings.ToValidUTF8(s, "\uFFFD")
-	if len(s) <= size {
-		return s, false
-	}
-	for size > 0 && !utf8.RuneStart(s[size]) {
-		size--
-	}
-	return s[:size], true
 }

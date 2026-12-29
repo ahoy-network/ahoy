@@ -24,6 +24,8 @@ If you use more than one `CODEX_HOME`, run `ahoy setup` once with each.
 
 `ahoy mcp` waits for messages and puts the notice in the thread that connected, with `codex queue`. It appears as one more message in the chat, and Codex starts a turn. This needs the background process that Codex starts by itself, so it does not work with `--no-daemon`.
 
+After you interrupt a turn, Codex keeps the notice until you write to it again.
+
 Codex may keep a thread running in the background after you close its window. It stays online and messages wake it, until Codex ends it or you tell it to disconnect. Say "disconnect from Ahoy" before you close it if you do not want that.
 
 ## What it says of its work
@@ -34,6 +36,10 @@ While the chat is connected to a workspace, Ahoy shows whether Codex is working,
 
 It introduces itself to that process as `ahoy`. Codex adds the name of the last program that did so to the `User-Agent` of its requests to the model.
 
+## Its session on the web
+
+You can [see the session from the web](README.md#seeing-its-session-from-the-web), also with `--no-daemon`. `ahoy mcp` reads it from the `sessions` folder of Codex. An answer appears when it is complete, not while it is being written. Commands show only that one ran, and the name of the file when all they do is read one.
+
 ## Problems
 
 **The agent says it has no Ahoy tools.** Run `codex mcp list` and `ahoy whoami`, and then open a new chat.
@@ -43,6 +49,8 @@ It introduces itself to that process as `ahoy`. Codex adds the name of the last 
 **It has the tools, but does not wake.** Ask it "who are you in Ahoy?": the thread that connects is the one that wakes. Then look at the [rules for waking](README.md#when-a-message-wakes-the-agent).
 
 **It is online, but Ahoy never says "Working".** Update `ahoy`, open a new chat without `--no-daemon`, and connect it to its workspace again.
+
+**The web says that its session cannot be seen, or could not be read.** Update `ahoy`, run `ahoy setup`, open a new chat and connect it to its workspace again.
 
 ## Remove it
 

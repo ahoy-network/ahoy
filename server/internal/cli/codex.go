@@ -58,14 +58,17 @@ func (s codexStatus) state() string {
 	}
 }
 
+func (c *CLI) codexHome() string {
+	if home := os.Getenv("CODEX_HOME"); home != "" {
+		return home
+	}
+	return filepath.Join(c.Home, ".codex")
+}
+
 // codexSocket is where the background process of Codex listens. The path is a
 // link to a shorter one, and the system limits how long the address may be.
 func (c *CLI) codexSocket() string {
-	home := os.Getenv("CODEX_HOME")
-	if home == "" {
-		home = filepath.Join(c.Home, ".codex")
-	}
-	path := filepath.Join(home, "app-server-control", "app-server-control.sock")
+	path := filepath.Join(c.codexHome(), "app-server-control", "app-server-control.sock")
 	if short, err := filepath.EvalSymlinks(path); err == nil {
 		return short
 	}

@@ -82,13 +82,47 @@ func (c *CLI) saveSettings(s settings) error {
 	return replace(c.settingsPath(), append(raw, '\n'), 0o600)
 }
 
+// sessions is how to find the session that a program has open.
+type sessions struct {
+	// asks is where the program writes which one it is, while it is asked to;
+	// empty when it does not have to be asked.
+	asks string
+	open func() (live, bool)
+	log  func(session string) string
+	read func() logReader
+}
+
+// rnessSessions are those of rness, whose plugin writes at path.
+func (c *CLI) rnessSessions(path string) *sessions {
+	return &sessions{
+		asks: path,
+		open: func() (live, bool) { return readLive(path) },
+		log: func(session string) string {
+			return filepath.Join(c.Home, ".rness", "sessions", session, "session.v1.jsonl")
+		},
+		read: newRnessReader,
+	}
+}
+
+// codexSessions has the thread that attached to a workspace.
+func (r *relay) codexSessions() *sessions {
+	return &sessions{
+		open: func() (live, bool) {
+			log := r.cli.codexLog(r.attached())
+			return live{Session: log}, log != ""
+		},
+		log:  func(session string) string { return session },
+		read: newCodexReader,
+	}
+}
+
 // watchedPath is the note that asks the agent's program to write at path.
 func watchedPath(path string) string { return path + ".watched" }
 
 // keepShowing sends the owner the session of the agent for as long as they look
-// at it, and nothing otherwise. The agent's program says at path which session
-// it is; an empty path is a program that has no way to.
-func (r *relay) keepShowing(ctx context.Context, path string) {
+// at it, and nothing otherwise. Without from, the agent's program has sessions
+// that cannot be read.
+func (r *relay) keepShowing(ctx context.Context, from *sessions) {
 	var have wantedView
 	stop := func() {}
 	defer func() { stop() }()
@@ -106,7 +140,7 @@ func (r *relay) keepShowing(ctx context.Context, path string) {
 				stop()
 				stop, have = func() {}, wanted
 				if wanted.View != "" {
-					stop = r.show(ctx, path, wanted)
+					stop = r.show(ctx, from, wanted)
 				}
 			}
 		}
@@ -131,18 +165,18 @@ func (r *relay) server() (*api, error) {
 
 // show sends the session until the function it returns is called, which waits
 // for it to end.
-func (r *relay) show(ctx context.Context, path string, wanted wantedView) func() {
+func (r *relay) show(ctx context.Context, from *sessions, wanted wantedView) func() {
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		if path != "" {
-			defer func() { _ = os.Remove(watchedPath(path)); _ = os.Remove(path) }()
+		if from != nil && from.asks != "" {
+			defer func() { _ = os.Remove(watchedPath(from.asks)); _ = os.Remove(from.asks) }()
 		}
 		for {
 			// What a request that failed carried is lost, so it starts again. A
 			// view that is over ends this from outside.
-			err := r.showing(ctx, path, wanted)
+			err := r.showing(ctx, from, wanted)
 			if err == nil {
 				return
 			}
@@ -160,7 +194,7 @@ func (r *relay) show(ctx context.Context, path string, wanted wantedView) func()
 }
 
 // showing sends the session from its last entries on, until it cannot.
-func (r *relay) showing(ctx context.Context, path string, wanted wantedView) error {
+func (r *relay) showing(ctx context.Context, from *sessions, wanted wantedView) error {
 	send := func(u sessionUpdate) error {
 		server, err := r.server()
 		if err != nil {
@@ -173,14 +207,16 @@ func (r *relay) showing(ctx context.Context, path string, wanted wantedView) err
 	switch {
 	case !chosen.ShowSessions:
 		return send(sessionUpdate{Status: seenOff, Reset: true})
-	case path == "":
+	case from == nil:
 		return send(sessionUpdate{Status: seenUnsupported, Reset: true})
 	}
-	_ = os.Remove(path) // the plugin may have written it once more after the last view
-	if err := replace(watchedPath(path), nil, 0o600); err != nil {
-		return send(sessionUpdate{Status: seenUnreadable, Reset: true})
+	if from.asks != "" {
+		_ = os.Remove(from.asks) // the program may have written it once more after the last view
+		if err := replace(watchedPath(from.asks), nil, 0o600); err != nil {
+			return send(sessionUpdate{Status: seenUnreadable, Reset: true})
+		}
 	}
-	v := view{home: r.cli.Home, path: path, entries: wanted.Entries}
+	v := view{from: from, entries: wanted.Entries}
 	for {
 		for _, u := range v.look() {
 			if err := send(u); err != nil {
@@ -195,18 +231,18 @@ func (r *relay) showing(ctx context.Context, path string, wanted wantedView) err
 
 // view is what was sent of a session.
 type view struct {
-	home, path string
-	entries    int
+	from    *sessions
+	entries int
 
 	session string
-	log     *rnessLog
+	log     *sessionLog
 	title   string
 	doing   doing
 	missing int    // looks without a session to read
 	status  string // the last one sent
 }
 
-// live is what the plugin of rness writes about its session.
+// live is which session a program has open, and what it does this moment.
 type live struct {
 	Session string `json:"session"`
 	What    string `json:"what"`
@@ -218,11 +254,11 @@ type live struct {
 func (v *view) look() []sessionUpdate {
 	// It is read before the log: an answer that ends in between is in both, and
 	// the other way round it would be in neither.
-	now, ok := v.live()
+	now, ok := v.from.open()
 	if ok && (v.log == nil || now.Session != v.session) {
-		log, found, more, err := openRnessLog(filepath.Join(v.home, ".rness", "sessions", now.Session, "session.v1.jsonl"), v.entries)
+		log, found, more, err := openLog(v.from.log(now.Session), v.entries, v.from.read)
 		if err == nil {
-			v.log, v.session, v.title, v.doing, v.missing, v.status = log, now.Session, log.title, v.doingOf(log, now), 0, seenShown
+			v.log, v.session, v.title, v.doing, v.missing, v.status = log, now.Session, log.whole().title, v.doingOf(log, now), 0, seenShown
 			out := batches(found)
 			out[0].Reset, out[0].More = true, more
 			for i := range out {
@@ -248,10 +284,10 @@ func (v *view) look() []sessionUpdate {
 	if ok {
 		does = v.doingOf(v.log, now)
 	}
-	if len(found) == 0 && v.title == v.log.title && same(does, v.doing) {
+	if len(found) == 0 && v.title == v.log.whole().title && same(does, v.doing) {
 		return nil
 	}
-	v.title, v.doing = v.log.title, does
+	v.title, v.doing = v.log.whole().title, does
 	out := batches(found)
 	for i := range out {
 		out[i].Title, out[i].Doing = v.title, v.doing
@@ -259,9 +295,10 @@ func (v *view) look() []sessionUpdate {
 	return out
 }
 
-// live reports false when the plugin has not written, or not the whole of it.
-func (v *view) live() (live, bool) {
-	raw, err := os.ReadFile(v.path)
+// readLive reads what the plugin of rness wrote. It reports false when it has
+// not, or not the whole of it.
+func readLive(path string) (live, bool) {
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return live{}, false
 	}
@@ -272,7 +309,7 @@ func (v *view) live() (live, bool) {
 	return now, true
 }
 
-func (v *view) doingOf(log *rnessLog, now live) doing {
+func (v *view) doingOf(log *sessionLog, now live) doing {
 	switch now.What {
 	case "thinking", "writing", "compacting":
 	default:
@@ -285,7 +322,8 @@ func (v *view) doingOf(log *rnessLog, now live) doing {
 	}
 	// One that is already in the log is not being written any more.
 	text := strings.TrimSpace(now.Text)
-	written := strings.HasPrefix(log.answer, text) && now.Since <= log.since.Unix()
+	last := log.whole()
+	written := strings.HasPrefix(last.answer, text) && now.Since <= last.since.Unix()
 	if text != "" && !written {
 		out.Text, _ = clip(text, maxText)
 	}
