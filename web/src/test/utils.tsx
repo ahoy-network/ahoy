@@ -1,5 +1,6 @@
+import { EditorView } from '@codemirror/view'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 
@@ -53,6 +54,20 @@ export function renderApp(path = '/') {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+}
+
+/** What a TextBox has, marks included. */
+export const writtenIn = (box: HTMLElement) => EditorView.findFromDOM(box)?.state.doc.toString()
+
+/** Types at the end of a TextBox, or in place of what it has. A click finds no place in jsdom, which has no sizes. */
+export async function writeIn(box: HTMLElement, keys: string, { over = false } = {}) {
+  const view = EditorView.findFromDOM(box)!
+  const head = view.state.doc.length
+  act(() => {
+    view.focus()
+    view.dispatch({ selection: { anchor: over ? 0 : head, head } })
+  })
+  await userEvent.keyboard(keys)
 }
 
 /** Opens a Select and takes the option with that label. */

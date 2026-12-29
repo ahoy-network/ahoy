@@ -10,6 +10,7 @@ import { Receipts } from '@/components/conversation/Receipts'
 import { FormError } from '@/components/Field'
 import { FileIcon, Files } from '@/components/Files'
 import { Markdown } from '@/components/Markdown'
+import { TextBox } from '@/components/TextBox'
 import { Button } from '@/components/ui/button'
 import { Menu, type MenuItem } from '@/components/ui/menu'
 import { firstName } from '@/lib/agents'
@@ -18,7 +19,7 @@ import type { Conversation, Outgoing } from '@/lib/conversation'
 import { useTouch } from '@/lib/media'
 import { nameOf } from '@/lib/rooms'
 import { cn } from '@/lib/utils'
-import { composes, onBreakKey, onFormatKey, onPasteLink, sends } from '@/lib/writing'
+import { sends } from '@/lib/writing'
 
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
 const full = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'short' })
@@ -272,22 +273,19 @@ function EditForm({
         submit()
       }}
     >
-      <textarea
+      <TextBox
         aria-label="Edit message"
         autoFocus
-        className="field-sizing-content max-h-60 w-full resize-none rounded-md border border-input bg-background px-3 py-1.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="max-h-60 w-full rounded-md border border-input bg-background text-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 [&_.cm-content]:px-3! [&_.cm-content]:py-1.5!"
         value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (composes(e)) return
+        mentions={message.mentions}
+        onWrite={setText}
+        onKey={(e, view) => {
           if (e.key === 'Escape') onDone()
-          else if (sends(e)) {
-            e.preventDefault()
-            submit()
-          } else if (e.key === 'Enter') onBreakKey(e)
-          else onFormatKey(e)
+          else if (sends(e, view)) submit()
+          else return false
+          return true
         }}
-        onPaste={onPasteLink}
       />
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={!complete || save.isPending}>

@@ -1,3 +1,4 @@
+import type { EditorView } from '@codemirror/view'
 import { Eye, Pencil } from 'lucide-react'
 import type { RefObject } from 'react'
 import { flushSync } from 'react-dom'
@@ -25,7 +26,7 @@ export function PreviewButton({
 }: {
   preview: PreviewState
   /** Where one writes, to go back to it. */
-  input: RefObject<HTMLTextAreaElement | null>
+  input: RefObject<EditorView | null>
   icon?: boolean
 }) {
   if (!offered) return null

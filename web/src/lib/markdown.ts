@@ -35,19 +35,33 @@ export interface Parsed {
   root: Root
   /** What the positions of the tree refer to. */
   source: string
+  /** Where a position of the tree is in the text as it was written. */
+  at: (offset: number) => number
 }
 
 /** Reads a text as Markdown. Nothing when it only makes sense as it was written. */
 export function parse(text: string): Parsed | undefined {
   if (TOO_DEEP.test(text)) return undefined
-  const source = separate(text)
+  const { source, added } = separate(text)
+  const at = (offset: number) => offset - countBefore(added, offset)
   try {
     const extensions = tooManyMarks(source) ? [...syntax, NO_MARKS] : syntax
     const root = fromMarkdown(source, { extensions, mdastExtensions: tree })
-    return shows(root) ? { root, source } : undefined
+    return shows(root) ? { root, source, at } : undefined
   } catch {
     return undefined // it ran out of stack
   }
+}
+
+/** How many of some places, in order, come before another. */
+function countBefore(places: number[], place: number): number {
+  let [low, high] = [0, places.length]
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (places[middle]! < place) low = middle + 1
+    else high = middle
+  }
+  return low
 }
 
 function tooManyMarks(text: string): boolean {
@@ -95,10 +109,12 @@ export function fenceAfter(line: string, open?: Fence): Fence | undefined {
 /**
  * Ends a quote or a list at the first line that is not of it. Markdown would
  * take that line for a part of the last one, and an answer written right under
- * a quote would read as words of the other person.
+ * a quote would read as words of the other person. Says where it added a line.
  */
-function separate(text: string): string {
+function separate(text: string): { source: string; added: number[] } {
   const out: string[] = []
+  const added: number[] = []
+  let length = 0
   let fence: Fence | undefined
   let open: 'quote' | 'list' | undefined
   for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
@@ -108,14 +124,18 @@ function separate(text: string): string {
     if (!inside && line.trim()) {
       const item = ITEM.test(line)
       const goesOn = open === 'quote' ? quote : !quote && (item || /^[ \t]/.test(line))
-      if (open && !goesOn) out.push('')
+      if (open && !goesOn) {
+        out.push('')
+        added.push(length++)
+      }
       if (quote) open = 'quote'
       else if (item) open = 'list'
       else if (!goesOn) open = undefined
     } else if (!inside && open === 'quote') open = undefined
     out.push(line)
+    length += line.length + 1
   }
-  return out.join('\n')
+  return { source: out.join('\n'), added }
 }
 
 /** The address of a link that may be followed: to a site or an email, never to run something. */

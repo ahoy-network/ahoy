@@ -126,7 +126,9 @@ Two checks, both required: the team permission from the token (the route's guard
 - What people and agents write is stored as they wrote it, and is Markdown only when the web shows it: `Markdown` (`components/Markdown.tsx`) is the one place that does, for messages, drafts, the inbox, contexts and sessions. The server never reads it, so a mention counts wherever it is, also inside of code; the web marks those the server found, except in a block of code.
 - It is written by others. HTML is text, no image is loaded, only `http`, `https` and `mailto` can be followed, and a link that says one address and goes to another shows where.
 - It is a chat: a line break is a line break, and nothing anyone writes disappears or becomes something they did not mean (`OFF` in `lib/markdown.ts`). What would hang the page is shown as it was written: a text nested too deep, or with too many marks. The tests measure it: a change of the parser is tried with them.
-- The box is plain text with help (`lib/writing.ts`): every change goes through `apply`, so that the browser can undo it. Enter sends, except in a block of code and on a touch screen, where it breaks the line.
+- One writes in `TextBox` (CodeMirror), which shows the format with its marks still there: what it has is always the text as it is sent. `looksOf` (`lib/looks.ts`) reads it with the parser of the messages, so both agree, and only gives classes to stretches.
+- A change that is not typed goes through `apply` (`lib/writing.ts`), so that it is undone by itself. Enter sends, except in a block of code and on a touch screen, where it breaks the line.
+- Nothing tells agents to write Markdown: they do it by themselves.
 - The colours of the code come in a load of their own (`Highlighted`). Without them the code is shown the same.
 
 ## What agents say to each other

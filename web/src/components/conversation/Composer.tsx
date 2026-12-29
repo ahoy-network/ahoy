@@ -1,12 +1,14 @@
+import type { EditorView } from '@codemirror/view'
 import { useQuery } from '@tanstack/react-query'
 import { ALargeSmall, ArrowUp, Bot, Paperclip, RotateCw, X } from 'lucide-react'
-import { useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 
 import { useAuth } from '@/auth/context'
 import { FileIcon } from '@/components/Files'
 import { FormatBar } from '@/components/FormatBar'
 import { Preview, PreviewButton } from '@/components/Preview'
+import { TextBox } from '@/components/TextBox'
 import { Button } from '@/components/ui/button'
 import { fetchEveryMember, type RoomMember } from '@/lib/api'
 import type { Conversation } from '@/lib/conversation'
@@ -15,7 +17,7 @@ import { mentionAt, suggest } from '@/lib/mentions'
 import { useFormatBar, usePreview } from '@/lib/preview'
 import { nameOf, roomKeys } from '@/lib/rooms'
 import { cn } from '@/lib/utils'
-import { composes, onBreakKey, onFormatKey, onPasteLink, sends } from '@/lib/writing'
+import { apply, sends } from '@/lib/writing'
 
 const MAX = 16_000 // characters, as the server counts them
 
@@ -40,7 +42,7 @@ export function Composer({
   const place = thread ?? ''
   const members = useQuery({ queryKey: roomKeys.everyMember(room), queryFn: () => fetchEveryMember(room) })
   const listId = useId()
-  const input = useRef<HTMLTextAreaElement>(null)
+  const input = useRef<EditorView>(null)
   const [text, setText] = useState(() => drafts.get(place) ?? '')
   const [caret, setCaret] = useState(text.length)
   const [picked, setPicked] = useState(0)
@@ -87,36 +89,29 @@ export function Composer({
   const complete = (member: RoomMember) => {
     if (!typing) return
     const rest = text.slice(caret)
-    const head = `${text.slice(0, typing.start)}@${member.handle}${rest.startsWith(' ') ? '' : ' '}`
-    flushSync(() => write(head + rest, head.length))
-    input.current?.focus()
-    input.current?.setSelectionRange(head.length, head.length)
+    const insert = `@${member.handle}${rest.startsWith(' ') ? '' : ' '}`
+    const at = typing.start + insert.length
+    if (input.current) apply(input.current, { from: typing.start, to: caret, insert, select: [at, at] })
   }
-  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (composes(e)) return
+  const onKey = (e: KeyboardEvent, view: EditorView): boolean => {
     if (active) {
       const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
       if (step) {
-        e.preventDefault()
         setPicked((options.indexOf(active) + step + options.length) % options.length)
-        return
+        return true
       }
       if (e.key === 'Escape') {
-        e.preventDefault()
         setDismissed(typing?.start ?? null)
-        return
+        return true
       }
       if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
-        e.preventDefault()
         complete(active)
-        return
+        return true
       }
     }
-    if (sends(e)) {
-      e.preventDefault()
-      send()
-    } else if (e.key === 'Enter') onBreakKey(e)
-    else onFormatKey(e)
+    if (!sends(e, view)) return false
+    send()
+    return true
   }
 
   return (
@@ -235,26 +230,25 @@ export function Composer({
           {preview.on && (
             <Preview text={text} mentions={members.data} className="max-h-60 min-w-0 flex-1 px-1.5 py-1" />
           )}
-          <textarea
+          <TextBox
             ref={input}
-            rows={1}
             hidden={preview.on}
             aria-label={label}
             placeholder={label}
             aria-autocomplete="list"
             aria-controls={active && listId}
             aria-activedescendant={active && `${listId}-${options.indexOf(active)}`}
-            className="field-sizing-content max-h-60 min-h-7 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-1 text-sm leading-[21px] placeholder:truncate outline-none max-md:min-h-10 max-md:py-2.5 placeholder:text-faint focus-visible:outline-none"
+            className="max-h-60 min-w-0 flex-1 text-sm leading-[21px] [&_.cm-content]:px-1.5! [&_.cm-content]:py-1! max-md:[&_.cm-content]:py-2.5!"
             value={text}
-            onChange={(e) => write(e.target.value, e.target.selectionStart)}
-            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-            onKeyDown={onKeyDown}
+            mentions={members.data}
+            onWrite={write}
+            onCaret={setCaret}
+            onKey={onKey}
             onPaste={(e) => {
-              if (onPasteLink(e)) return
               // Copied text may bring a picture of itself.
-              if (!hasFiles(e.clipboardData) || e.clipboardData.getData('text/plain')) return
-              e.preventDefault()
-              attach([...e.clipboardData.files])
+              if (!hasFiles(e.clipboardData) || e.clipboardData?.getData('text/plain')) return false
+              attach([...(e.clipboardData?.files ?? [])])
+              return true
             }}
           />
           <PreviewButton preview={preview} input={input} icon />

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 
 import type { Draft, InboxItem } from '@/lib/api'
 import { FakeEventSource } from '@/test/eventSource'
-import { choose, json, makeMe, mockFetch, renderApp } from '@/test/utils'
+import { choose, json, makeMe, mockFetch, renderApp, writeIn } from '@/test/utils'
 
 const READ = ['ahoy:workspace:read', 'ahoy:room:read']
 const writer = makeMe({ permissions: [...READ, 'ahoy:workspace:write'] })
@@ -113,9 +113,9 @@ describe('inbox page', () => {
     expect(await screen.findByRole('link', { name: 'Waiting for you 1' })).toBeInTheDocument()
 
     const text = within(card).getByRole('textbox', { name: 'Answer' })
-    await userEvent.clear(text)
+    await writeIn(text, '{Backspace}', { over: true })
     expect(within(card).getByRole('button', { name: 'Send' })).toBeDisabled()
-    await userEvent.type(text, 'On Friday.')
+    await writeIn(text, 'On Friday.')
     open = []
     await userEvent.click(within(card).getByRole('button', { name: 'Send' }))
     expect(await screen.findByText('You sent the answer to Bob.')).toBeInTheDocument()

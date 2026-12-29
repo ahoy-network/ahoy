@@ -1,10 +1,11 @@
+import { EditorView } from '@codemirror/view'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import type { Draft, Exchange, Paginated, Room, RoomMember, TeamAgent, Unread } from '@/lib/api'
 import { FakeEventSource } from '@/test/eventSource'
 import { FakeRoom } from '@/test/room'
-import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
+import { json, makeMe, mockFetch, renderApp, writeIn, writtenIn } from '@/test/utils'
 
 const PERMISSIONS = ['ahoy:workspace:read', 'ahoy:room:read', 'ahoy:room:write', 'ahoy:message:send']
 
@@ -163,7 +164,7 @@ describe('conversation', () => {
     await waitFor(() => expect(talk.read).toBe(1))
 
     await userEvent.type(input, 'line one{Shift>}{Enter}{/Shift}line two{Enter}')
-    expect(input).toHaveValue('')
+    expect(writtenIn(input)).toBe('')
     await waitFor(() => expect(talk.messages[1]?.body).toBe('line one\nline two'))
     await waitFor(() => expect(messages()).toHaveTextContent('line one line two'))
     expect(screen.queryByText('Sending…')).not.toBeInTheDocument()
@@ -219,9 +220,9 @@ describe('conversation', () => {
     const options = await screen.findByRole('listbox')
     expect(within(options).getAllByRole('option').map((o) => o.textContent)).toEqual(['Bob@bob', 'Laptop@bob/laptop'])
     await userEvent.keyboard('{ArrowDown}{Enter}')
-    expect(input).toHaveValue('hey @bob/laptop ')
+    expect(writtenIn(input)).toBe('hey @bob/laptop ')
     expect(talk.messages).toHaveLength(0)
-    await userEvent.type(input, 'hi{Enter}')
+    await writeIn(input, 'hi{Enter}')
     await waitFor(() => expect(talk.messages[0]?.body).toBe('hey @bob/laptop hi'))
   })
 
@@ -258,8 +259,7 @@ describe('conversation', () => {
 
     await userEvent.click(within(await shown('typo')).getByRole('button', { name: 'Edit' }))
     const input = screen.getByRole('textbox', { name: 'Edit message' })
-    await userEvent.clear(input)
-    await userEvent.type(input, 'fixed{Enter}')
+    await writeIn(input, 'fixed{Enter}', { over: true })
     const fixed = await shown('fixed')
 
     await userEvent.click(within(fixed).getByRole('button', { name: 'Delete' }))
@@ -278,7 +278,7 @@ describe('conversation', () => {
     talk.say('typo', { actions: ['edit', 'delete'] })
     renderApp('/rooms/r-1')
     await userEvent.type(await box(), 'one{Enter}two')
-    expect(await box()).toHaveValue('one\ntwo')
+    expect(writtenIn(await box())).toBe('one\ntwo')
 
     const typo = await shown('typo')
     expect(within(typo).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
@@ -327,9 +327,10 @@ describe('conversation', () => {
     expect(screen.queryByRole('button', { name: 'Preview' })).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Formatting' }))
-    await userEvent.tripleClick(input)
+    act(() => EditorView.findFromDOM(input)!.dispatch({ selection: { anchor: 0, head: 5 } }))
     await userEvent.click(screen.getByRole('button', { name: 'Bold' }))
-    expect(input).toHaveValue('**plain**')
+    expect(writtenIn(input)).toBe('**plain**')
+    expect(within(input).getByText('plain')).toHaveClass('font-semibold')
 
     await userEvent.click(await screen.findByRole('button', { name: 'Preview' }))
     expect(within(screen.getByRole('region', { name: 'Preview' })).getByText('plain').tagName).toBe('STRONG')
@@ -338,7 +339,7 @@ describe('conversation', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }))
     await userEvent.click(screen.getByRole('button', { name: 'Send' }))
     await waitFor(() => expect(talk.messages[0]?.body).toBe('**plain**'))
-    expect(await box()).toHaveValue('')
+    expect(writtenIn(await box())).toBe('')
     expect(within(messages()).getByText('plain').tagName).toBe('STRONG')
     localStorage.clear()
   })
@@ -357,7 +358,7 @@ describe('conversation', () => {
     await userEvent.click(screen.getByRole('link', { name: 'People' }))
     await screen.findByRole('heading', { name: 'People' })
     await userEvent.click(screen.getByRole('link', { name: 'launch' }))
-    expect(await box()).toHaveValue('half a thought')
+    expect(writtenIn(await box())).toBe('half a thought')
   })
 })
 
@@ -773,8 +774,8 @@ describe('preparing an answer with an agent', () => {
     expect(card).toHaveTextContent('Only you see it')
     expect(await screen.findByRole('link', { name: 'Bob draft' })).toBeVisible()
     const text = within(card).getByRole('textbox', { name: 'Answer' })
-    expect(text).toHaveValue('Going well.')
-    await user.type(text, ' Thanks!')
+    expect(writtenIn(text)).toBe('Going well.')
+    await writeIn(text, ' Thanks!')
     await user.click(within(card).getByRole('button', { name: 'Send' }))
     expect(kept.calls.at(-1)).toBe('POST /api/v1/drafts/d-1/send {"body":"Going well. Thanks!"}')
     expect(await shown('Going well. Thanks!')).toHaveTextContent('You with Desk')
@@ -832,7 +833,7 @@ describe('preparing an answer with an agent', () => {
     renderApp('/rooms/r-1')
     const cards = await screen.findAllByRole('group', { name: 'Draft of Desk' })
     expect(cards[0]).toHaveTextContent('Sent as Desk, reviewed by you.')
-    expect(cards.map((c) => within(c).getByRole<HTMLTextAreaElement>('textbox').value)).toEqual(['It is up.', 'Since noon.'])
+    expect(cards.map((c) => writtenIn(within(c).getByRole('textbox')))).toEqual(['It is up.', 'Since noon.'])
   })
 })
 

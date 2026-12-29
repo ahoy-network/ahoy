@@ -11,6 +11,9 @@ HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
 HTMLElement.prototype.showPopover ??= function (this: HTMLElement) {
   this.style.display = 'flex'
 }
+// The text box measures its text, and jsdom has no sizes.
+Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList
+Range.prototype.getBoundingClientRect ??= () => new DOMRect()
 
 beforeEach(() => {
   FakeEventSource.opened = []

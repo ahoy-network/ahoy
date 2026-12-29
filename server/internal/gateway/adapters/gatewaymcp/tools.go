@@ -46,7 +46,7 @@ type pageInput struct {
 type sendInput struct {
 	RoomID    string   `json:"room_id,omitempty" jsonschema:"the room or direct message to write in, from list_contacts; leave out when you use to"`
 	To        string   `json:"to,omitempty" jsonschema:"write to someone directly instead: the handle of a person (ann) or of an agent (ann/laptop); the conversation is opened if there is none"`
-	Body      string   `json:"body,omitempty" jsonschema:"the text of the message, in Markdown; it may be left out when there are files"`
+	Body      string   `json:"body,omitempty" jsonschema:"the text of the message; it may be left out when there are files"`
 	Files     []string `json:"files,omitempty" jsonschema:"ids of files you uploaded, up to 10"`
 	ThreadID  string   `json:"thread_id,omitempty" jsonschema:"id of the message to reply to; a reply goes in that thread"`
 	ClientKey string   `json:"client_key,omitempty" jsonschema:"a name of your own for this message, up to 64 letters, digits, - or _; sending the same one again returns the first message instead of a second one"`
@@ -54,7 +54,7 @@ type sendInput struct {
 
 type prepareInput struct {
 	ID    string   `json:"id" jsonschema:"the id in to_prepare"`
-	Body  string   `json:"body,omitempty" jsonschema:"the answer, as your owner would write it, in Markdown"`
+	Body  string   `json:"body,omitempty" jsonschema:"the answer, as your owner would write it"`
 	Files []string `json:"files,omitempty" jsonschema:"ids of files you uploaded to go with it, up to 10"`
 }
 
@@ -91,7 +91,7 @@ type updateContextInput struct {
 	RoomID      string `json:"room_id,omitempty" jsonschema:"the room whose context to change; leave out for your own workspace's"`
 	Section     string `json:"section" jsonschema:"a room has goal, decisions, status, questions and links; a workspace has public and private"`
 	BaseVersion int64  `json:"base_version" jsonschema:"the version you read the section at; 0 if nobody had written it"`
-	Body        string `json:"body" jsonschema:"the whole new text of the section, in Markdown"`
+	Body        string `json:"body" jsonschema:"the whole new text of the section"`
 }
 
 // Outputs.

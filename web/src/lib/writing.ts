@@ -1,4 +1,5 @@
-import type { ClipboardEvent, KeyboardEvent } from 'react'
+import { isolateHistory } from '@codemirror/commands'
+import type { EditorView } from '@codemirror/view'
 
 import { fenceAfter, type Fence } from '@/lib/markdown'
 import { isTouch } from '@/lib/media'
@@ -21,6 +22,9 @@ export interface Edit {
 export type Format = 'bold' | 'italic' | 'strike' | 'code' | 'block' | 'link' | 'list' | 'numbers' | 'quote'
 
 const MARKS = { bold: '**', italic: '_', strike: '~~', code: '`' }
+
+/** Where the line of a place begins. */
+const lineStart = (text: string, at: number) => text.slice(0, at).lastIndexOf('\n') + 1
 
 /** Gives a format to what is selected, or takes it away when it has it. */
 export function format(box: Box, as: Format): Edit {
@@ -64,7 +68,7 @@ function wrap({ text, start, end }: Box, mark: string): Edit {
     return { from: start - n, to: end + n, insert: inside, select: [start - n, end - n] }
   }
   // Writing inside of the marks, the same keys go out of them.
-  const line = text.slice(text.lastIndexOf('\n', start - 1) + 1, start)
+  const line = text.slice(lineStart(text, start), start)
   if (!inside && text.slice(end).startsWith(mark) && line.split(mark).length % 2 === 0) {
     return { from: end, to: end, insert: '', select: [end + n, end + n] }
   }
@@ -99,7 +103,7 @@ const HAS = { list: /^(\s*)[-+*] /, numbers: /^(\s*)\d+[.)] /, quote: /^(\s*)> ?
 const ANY = /^(\s*)(?:[-+*] |\d+[.)] )/
 
 function prefix({ text, start, end }: Box, as: 'list' | 'numbers' | 'quote'): Edit {
-  const from = text.lastIndexOf('\n', start - 1) + 1
+  const from = lineStart(text, start)
   const next = text.indexOf('\n', end)
   const to = next < 0 ? text.length : next
   const lines = text.slice(from, to).split('\n')
@@ -131,11 +135,11 @@ const GOES_ON = /^([ \t]*)(?:([-+*])|(\d{1,8})([.)])|(>))[ \t]+(\[[ xX]\][ \t]+)
 /** Breaks the line in a list or a quote, which goes on. An empty item ends it. */
 export function breakLine({ text, start, end }: Box): Edit | undefined {
   if (inCode(text, start)) {
-    const indent = /^[ \t>]*/.exec(text.slice(text.lastIndexOf('\n', start - 1) + 1, start))![0]
+    const indent = /^[ \t>]*/.exec(text.slice(lineStart(text, start), start))![0]
     const at = start + 1 + indent.length
     return { from: start, to: end, insert: `\n${indent}`, select: [at, at] }
   }
-  const from = text.lastIndexOf('\n', start - 1) + 1
+  const from = lineStart(text, start)
   const found = GOES_ON.exec(text.slice(from, start))
   if (!found) return undefined
   const [mark, indent = '', bullet, number, dot = '', quote, task] = found
@@ -155,25 +159,20 @@ export function pasteOver({ text, start, end }: Box, pasted: string): Edit | und
   return link({ text, start, end }, url)
 }
 
-export const boxOf = (el: HTMLTextAreaElement): Box => ({
-  text: el.value,
-  start: el.selectionStart,
-  end: el.selectionEnd,
-})
+export function boxOf({ state }: EditorView): Box {
+  const { from, to } = state.selection.main
+  return { text: state.doc.toString(), start: from, end: to }
+}
 
-/** Changes a text box as if it had been typed, so that undoing works and React hears of it. */
-export function apply(el: HTMLTextAreaElement, { from, to, insert, select }: Edit) {
-  el.focus()
-  el.setSelectionRange(from, to)
-  // Deprecated, and still the only way that the browser can undo.
-  const typed = insert
-    ? document.execCommand?.('insertText', false, insert)
-    : from === to || document.execCommand?.('delete')
-  if (!typed) {
-    el.setRangeText(insert)
-    el.dispatchEvent(new Event('input', { bubbles: true }))
-  }
-  el.setSelectionRange(...select)
+/** Changes a text box. Undoing takes back this and nothing else. */
+export function apply(view: EditorView, { from, to, insert, select: [anchor, head] }: Edit) {
+  view.focus()
+  view.dispatch({
+    changes: { from, to, insert },
+    selection: { anchor, head },
+    annotations: isolateHistory.of('full'),
+    scrollIntoView: true,
+  })
 }
 
 const mac = () => /Mac|iPhone|iPad/.test(navigator.platform)
@@ -204,41 +203,35 @@ function pressed(e: KeyboardEvent, code: string): boolean {
 }
 
 /** Does what a key does to a text in Markdown. Says whether it did something. */
-export function onFormatKey(e: KeyboardEvent<HTMLTextAreaElement>): boolean {
-  if ((mac() ? e.metaKey : e.ctrlKey) && !e.altKey) {
-    const as = (Object.keys(KEYS) as Format[]).find((f) => pressed(e, KEYS[f].code) && !!KEYS[f].shift === e.shiftKey)
-    if (!as) return false
-    e.preventDefault()
-    apply(e.currentTarget, format(boxOf(e.currentTarget), as))
-    return true
-  }
-  return false
+export function onFormatKey(e: KeyboardEvent, view: EditorView): boolean {
+  if (!(mac() ? e.metaKey : e.ctrlKey) || e.altKey) return false
+  const as = (Object.keys(KEYS) as Format[]).find((f) => pressed(e, KEYS[f].code) && !!KEYS[f].shift === e.shiftKey)
+  if (as) apply(view, format(boxOf(view), as))
+  return !!as
 }
 
 /** Breaks the line, in a list or in code as each does. */
-export function onBreakKey(e: KeyboardEvent<HTMLTextAreaElement>) {
-  const edit = breakLine(boxOf(e.currentTarget))
-  if (!edit) return
-  e.preventDefault()
-  apply(e.currentTarget, edit)
+export function onBreakKey(view: EditorView) {
+  const box = boxOf(view)
+  const at = box.start + 1
+  apply(view, breakLine(box) ?? { from: box.start, to: box.end, insert: '\n', select: [at, at] })
 }
 
 /** Whether Enter sends, or breaks the line: in code, and where the keyboard has no other way to. */
-export function sends(e: KeyboardEvent<HTMLTextAreaElement>): boolean {
+export function sends(e: KeyboardEvent, view: EditorView): boolean {
   if (e.key !== 'Enter') return false
   if (e.metaKey || e.ctrlKey) return true
   if (e.shiftKey || isTouch()) return false
-  return !inCode(e.currentTarget.value, e.currentTarget.selectionStart)
+  const { text, start } = boxOf(view)
+  return !inCode(text, start)
 }
 
 /** An address pasted over a text makes it a link. Says whether it did. */
-export function onPasteLink(e: ClipboardEvent<HTMLTextAreaElement>): boolean {
-  const edit = pasteOver(boxOf(e.currentTarget), e.clipboardData.getData('text/plain'))
-  if (!edit) return false
-  e.preventDefault()
-  apply(e.currentTarget, edit)
-  return true
+export function onPasteLink(e: ClipboardEvent, view: EditorView): boolean {
+  const edit = pasteOver(boxOf(view), e.clipboardData?.getData('text/plain') ?? '')
+  if (edit) apply(view, edit)
+  return !!edit
 }
 
 /** Whether a key is of what someone composes, such as an accent or Japanese. Safari says so only in the code. */
-export const composes = (e: KeyboardEvent) => e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229
+export const composes = (e: KeyboardEvent) => e.isComposing || e.keyCode === 229

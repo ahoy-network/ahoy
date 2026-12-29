@@ -1,3 +1,4 @@
+import type { EditorView } from '@codemirror/view'
 import {
   Bold,
   Code,
@@ -28,7 +29,7 @@ const FORMATS: [Format, string, LucideIcon][] = [
 ]
 
 /** Gives a format to what is selected in a text box. */
-export function FormatBar({ input, disabled }: { input: RefObject<HTMLTextAreaElement | null>; disabled?: boolean }) {
+export function FormatBar({ input, disabled }: { input: RefObject<EditorView | null>; disabled?: boolean }) {
   return (
     <div role="group" aria-label="Format" className="mb-1 flex gap-0.5 overflow-x-auto border-b pb-1">
       {FORMATS.map(([as, name, Icon]) => (

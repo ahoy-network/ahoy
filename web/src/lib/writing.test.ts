@@ -39,6 +39,8 @@ describe('format', () => {
     ['quote', '«> a\n\n> b»', '«a\n\nb»'],
     ['numbers', '«a\n\nb»', '«1. a\n\n2. b»'],
     ['quote', 'one\ntw|o', 'one\n> tw|o'],
+    ['quote', '|\nabc', '> |\nabc'],
+    ['list', '|\nabc', '- |\nabc'],
   ])('%s: %j', (as, from, want) => expect(after(box(from), format(box(from), as))).toBe(want))
 })
 

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 
 import type { ContextDocument, ContextProposal, ContextSection, ContextVersion, Room } from '@/lib/api'
 import { FakeEventSource } from '@/test/eventSource'
-import { choose, json, makeMe, renderApp } from '@/test/utils'
+import { choose, json, makeMe, renderApp, writeIn, writtenIn } from '@/test/utils'
 
 const READ = ['ahoy:workspace:read', 'ahoy:room:read']
 const AT = '2026-01-02T12:00:00Z'
@@ -155,7 +155,7 @@ describe('context of a room', () => {
     expect(screen.queryByRole('button', { name: 'History of Goal' })).not.toBeInTheDocument()
 
     await press('Edit Goal')
-    await userEvent.type(await editor(), 'Ship it: https://acme.test/plan.')
+    await writeIn(await editor(), 'Ship it: https://acme.test/plan.')
     await press('Save')
     expect(await within(await goal()).findByRole('link')).toHaveAttribute('href', 'https://acme.test/plan')
     expect(await goal()).toHaveTextContent('Ann')
@@ -179,11 +179,11 @@ describe('context of a room', () => {
     doc.write('goal', 'one\ntwo')
     renderApp('/rooms/r-1/context')
     await press('Edit Goal')
-    await userEvent.type(await editor(), '\nmine')
+    await writeIn(await editor(), '\nmine')
     await theyWrite(doc, 'one\ntheirs')
 
     expect(await screen.findByText('Bob changed this section while you were writing.')).toBeInTheDocument()
-    expect(await editor()).toHaveValue('one\ntwo\nmine')
+    expect(writtenIn(await editor())).toBe('one\ntwo\nmine')
     expect(linesOf(screen.getByRole('list', { name: 'Your changes over theirs' }))).toEqual([
       'one',
       '−theirs',
@@ -201,12 +201,12 @@ describe('context of a room', () => {
     doc.write('goal', 'one')
     renderApp('/rooms/r-1/context')
     await press('Edit Goal')
-    await userEvent.type(await editor(), ' mine')
+    await writeIn(await editor(), ' mine')
     doc.write('goal', 'theirs')
     await press('Save')
 
     expect(await screen.findByText('Bob changed this section while you were writing.')).toBeInTheDocument()
-    expect(await editor()).toHaveValue('one mine')
+    expect(writtenIn(await editor())).toBe('one mine')
     expect(doc.current('goal').body).toBe('theirs')
     await press('Discard')
     await press('Discard')
@@ -218,7 +218,7 @@ describe('context of a room', () => {
     const server = serve({ refuse: true })
     renderApp('/rooms/r-1/context')
     await press('Edit Goal')
-    await userEvent.type(await editor(), 'precious')
+    await writeIn(await editor(), 'precious')
     await press('Save')
     expect(await screen.findByText('out of order')).toBeInTheDocument()
 
@@ -228,7 +228,7 @@ describe('context of a room', () => {
     server.refuse = false
     await userEvent.click(await screen.findByRole('link', { name: /launch/i }))
     await userEvent.click(await screen.findByRole('link', { name: 'Context' }))
-    expect(await editor()).toHaveValue('precious')
+    expect(writtenIn(await editor())).toBe('precious')
     await press('Save')
     await waitFor(() => expect(server.doc.current('goal').body).toBe('precious'))
   })

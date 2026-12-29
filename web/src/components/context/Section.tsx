@@ -1,3 +1,4 @@
+import type { EditorView } from '@codemirror/view'
 import { useMutation } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 
@@ -9,11 +10,11 @@ import { SignedBy } from '@/components/context/SignedBy'
 import { FormError } from '@/components/Field'
 import { Markdown } from '@/components/Markdown'
 import { Preview, PreviewButton } from '@/components/Preview'
+import { TextBox } from '@/components/TextBox'
 import { Button } from '@/components/ui/button'
 import { ApiError, saveContext, type ContextOf, type ContextVersion } from '@/lib/api'
 import { clean, draftKey, SECTIONS, type ContextDraft } from '@/lib/context'
 import { nameOf } from '@/lib/rooms'
-import { composes, onBreakKey, onFormatKey, onPasteLink } from '@/lib/writing'
 import { usePreview } from '@/lib/preview'
 import { useLive } from '@/live/context'
 
@@ -122,25 +123,19 @@ function Editor({
   const conflict = save.error instanceof ApiError && save.error.status === 409
   const submit = () => save.mutate({ base: current.version, sent: draft })
   const preview = usePreview(draft.body)
-  const input = useRef<HTMLTextAreaElement>(null)
+  const input = useRef<EditorView>(null)
 
   return (
     <div className="space-y-3">
-      <textarea
+      <TextBox
         ref={input}
         aria-label={title}
         autoFocus
         readOnly={save.isPending}
         hidden={preview.on}
-        className="field-sizing-content max-h-[60vh] min-h-24 w-full resize-none rounded-md border border-input bg-background px-3 py-1.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="max-h-[60vh] min-h-24 w-full rounded-md border border-input bg-background text-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 [&_.cm-content]:px-3! [&_.cm-content]:py-1.5!"
         value={draft.body}
-        onChange={(e) => onWrite({ ...draft, body: e.target.value })}
-        onKeyDown={(e) => {
-          if (composes(e)) return
-          if (e.key === 'Enter') onBreakKey(e)
-          else onFormatKey(e)
-        }}
-        onPaste={onPasteLink}
+        onWrite={(body) => onWrite({ ...draft, body })}
       />
       {preview.on && <Preview text={draft.body} className="max-h-[60vh] rounded-md border px-3 py-2" />}
       {length > MAX && (
