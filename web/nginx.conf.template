@@ -63,6 +63,23 @@ server {
         proxy_max_temp_file_size 0;
     }
 
+    # Where an app such as Claude reads how to sign in to use /mcp. Any other
+    # well-known document does not exist here: the page of the web in its place
+    # would confuse whoever looks for it.
+    location ~ ^/\.well-known/oauth-protected-resource(/mcp)?$ {
+        proxy_pass ${AHOY_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 60s;
+    }
+    location /.well-known/ {
+        return 404;
+    }
+
     # Hashed build assets never change.
     location /assets/ {
         add_header Cache-Control "public, max-age=31536000, immutable";

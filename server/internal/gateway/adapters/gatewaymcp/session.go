@@ -101,12 +101,13 @@ func (h *Handler) lifecycle(next mcp.MethodHandler) mcp.MethodHandler {
 }
 
 // detachOnDelete takes out of its workspace a session whose client says it
-// ended, also when this server no longer knows its MCP session.
+// ended, also when this server no longer knows its MCP session. The one of an
+// app outlives each of its chats.
 func (h *Handler) detachOnDelete(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodDelete {
 			c, err := connectionOf(auth.TokenInfoFromContext(r.Context()), r.Header.Get(mcpSessionHeader))
-			if err == nil {
+			if err == nil && !c.IsApp() {
 				err = h.commands.Close(r.Context(), c)
 			}
 			if err != nil {

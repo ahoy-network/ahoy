@@ -277,9 +277,9 @@ export function NoSession({ agent, session }: { agent: TeamAgent; session: Sessi
         to see it here.
       </>
     )
-  } else if (s.via === 'key') {
+  } else if (s.via !== 'machine') {
     title = 'Its session can’t be seen from here'
-    text = 'It connects with a key, without the ahoy program.'
+    text = `It connects ${s.via === 'app' ? 'from an app' : 'with a key'}, without the ahoy program.`
   } else if (session.status === 'off') {
     title = 'That machine does not show its sessions'
     text = (

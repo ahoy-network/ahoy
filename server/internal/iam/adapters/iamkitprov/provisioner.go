@@ -93,6 +93,11 @@ func (p *Provisioner) Ensure(ctx context.Context, spec iam.Spec, stored iam.Resu
 			return res, err
 		}
 	}
+	if spec.Apps != nil {
+		if res.Apps, err = apps(ctx, env, res, *spec.Apps); err != nil {
+			return res, err
+		}
+	}
 	// Last: its secret is returned once, so no later step may fail.
 	res.ServiceAccount = stored.ServiceAccount
 	if spec.ServiceAccount != nil {

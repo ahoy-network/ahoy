@@ -13,12 +13,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Abraxas-365/iamkit/sdk/resourceserver"
 	"github.com/ahoy-network/ahoy/server/internal/agentsession/agentsessionmodule"
 	"github.com/ahoy-network/ahoy/server/internal/audit/auditmodule"
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authhttp"
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authiamkit"
 	"github.com/ahoy-network/ahoy/server/internal/auth/authmodule"
 	"github.com/ahoy-network/ahoy/server/internal/config"
+	"github.com/ahoy-network/ahoy/server/internal/connectedapp/adapters/connectedappiamkit"
+	"github.com/ahoy-network/ahoy/server/internal/connectedapp/connectedappmodule"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc/contextdocmodule"
 	"github.com/ahoy-network/ahoy/server/internal/database"
 	"github.com/ahoy-network/ahoy/server/internal/draft/draftmodule"
@@ -26,6 +29,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/event/eventpg"
 	"github.com/ahoy-network/ahoy/server/internal/file/filemodule"
+	"github.com/ahoy-network/ahoy/server/internal/gateway/adapters/gatewaymcp"
 	"github.com/ahoy-network/ahoy/server/internal/gateway/gatewaymodule"
 	"github.com/ahoy-network/ahoy/server/internal/iam"
 	"github.com/ahoy-network/ahoy/server/internal/iam/adapters/iamkitprov"
@@ -52,6 +56,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacemodule"
 	"github.com/ahoy-network/ahoy/server/internal/workspacekey/workspacekeymodule"
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/adaptor"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -115,7 +120,39 @@ func Spec(cfg config.Config) iam.Spec {
 	if !cfg.HasServiceAccount() {
 		spec.ServiceAccount = &iam.ServiceAccountSpec{Name: "Ahoy server", Permissions: teamiamkit.Permissions()}
 	}
+	if address := appsAddress(cfg); address != "" {
+		spec.Apps = &iam.AppsSpec{Audience: address, Name: "Ahoy", Clients: []string{"claude", "chatgpt", "codex"}, Idle: appsIdle, Lifetime: appsLifetime}
+	}
 	return spec
+}
+
+// An app that is used stays connected for a year. What the person may do is
+// asked on each call, and they may disconnect it at any time.
+const (
+	appsIdle     = 30 * 24 * time.Hour
+	appsLifetime = 365 * 24 * time.Hour
+)
+
+// appsAddress is what people give to an app such as Claude, or empty when this
+// installation is at an address no app may use: one without https.
+func appsAddress(cfg config.Config) string {
+	address, err := resourceserver.CanonicalResource(cfg.PublicURL + "/mcp")
+	if err != nil {
+		return ""
+	}
+	return address
+}
+
+// appVerifier checks the tokens of apps. It is nil while iamkit does not offer
+// this address to them.
+func appVerifier(cfg config.Config, b authiamkit.Boundaries, r iam.Result, hc *http.Client, log *slog.Logger) (*connectedappiamkit.Verifier, error) {
+	if address := appsAddress(cfg); address == "" || r.Apps.Audience != address {
+		log.Warn("no app can sign in: it needs an https address and `ahoy-server bootstrap`", "address", cfg.PublicURL+"/mcp", "registered", r.Apps.Audience)
+		return nil, nil
+	}
+	return connectedappiamkit.New(connectedappiamkit.Options{
+		URL: b.URL, Issuer: b.Issuer, Environment: b.EnvironmentID, Address: r.Apps.Audience, Permission: r.Apps.Permission, HTTP: hc,
+	})
 }
 
 // serviceAccountSecret prefers the configured account to the provisioned one.
@@ -143,7 +180,7 @@ func Team(cfg config.Config, r iam.Result, teams teamiamkit.Teams, hc *http.Clie
 	b := iamBoundaries(cfg, r)
 	return teamiamkit.New(teamiamkit.Options{
 		URL: b.URL, Secret: secret, Environment: b.EnvironmentID,
-		Resource: b.ResourceID, Teams: teams, Roles: r.Roles, HTTP: hc,
+		Resource: b.ResourceID, Teams: teams, Roles: r.Roles, AppsRole: r.Apps.RoleID, HTTP: hc,
 	}), nil
 }
 
@@ -347,11 +384,24 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	})
 	keyMod := workspacekeymodule.New(workspacekeymodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries})
 	machineMod := machinemodule.New(machinemodule.Deps{Pool: pool, Tx: tx, Events: events, SignIns: authMod.Commands, People: personMod.Queries})
+	appDeps := connectedappmodule.Deps{Pool: pool, Tx: tx, Events: events, Tenants: teamMod.Tenants, Members: teamMod.Places, Enrollment: directory}
+	var signIn gatewaymcp.SignIn
+	var appSignIn fiber.Handler
+	appTokens, err := appVerifier(cfg, bounds, result, hc, log)
+	if err != nil {
+		return nil, err
+	}
+	if appTokens != nil {
+		appDeps.Verifier, appDeps.Address = appTokens, result.Apps.Audience
+		signIn = gatewaymcp.SignIn{Metadata: appTokens.MetadataURL(), Scope: result.Apps.Permission}
+		appSignIn = adaptor.HTTPHandler(appTokens.Metadata())
+	}
+	appMod := connectedappmodule.New(appDeps)
 	sessionMod := agentsessionmodule.New(agentsessionmodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries})
 	liveMod := livemodule.New(livemodule.Deps{Pool: pool, Rooms: roomMod.Queries, Log: log})
 	viewMod := sessionviewmodule.New(sessionviewmodule.Deps{Workspaces: wsMod.Queries})
 	gatewayMod := gatewaymodule.New(gatewaymodule.Deps{
-		Team: teamMod.Queries, Sessions: sessionMod.Commands, Presence: sessionMod.Queries, Keys: keyMod.Commands, Machines: machineMod.Commands, Workspaces: wsMod.Queries, Creating: wsMod.Commands, People: personMod.Queries, Rooms: roomMod.Queries,
+		Team: teamMod.Queries, Sessions: sessionMod.Commands, Presence: sessionMod.Queries, Keys: keyMod.Commands, Machines: machineMod.Commands, Apps: appMod.Commands, SignIn: signIn, Workspaces: wsMod.Queries, Creating: wsMod.Commands, People: personMod.Queries, Rooms: roomMod.Queries,
 		DMs: roomMod.Agents, Messages: messageMod.Queries, Posting: messageMod.Commands, Inbox: inboxMod.Agent.Queries, InboxCommands: inboxMod.Agent.Commands,
 		Drafts: draftMod.Agent.Queries, Drafting: draftMod.Agent.Commands, Uploading: fileMod.Commands,
 		Contexts: contextMod.Queries, Writing: contextMod.Commands, Live: liveMod.Queries, Notices: liveMod.Commands, Watching: viewMod.Queries, Showing: viewMod.Commands, Log: log,
@@ -359,7 +409,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	auditMod := auditmodule.New(auditmodule.Deps{Pool: pool})
 	subscribe(bus, reactors{
 		people: personMod.Commands, trail: auditMod.Commands, rooms: roomMod.Commands, inboxes: inboxMod.Commands, sessions: sessionMod.Commands,
-		keys: keyMod.Commands, contexts: contextMod.Commands, notices: liveMod.Commands, workspaces: wsMod.Queries, agents: wsMod.Commands,
+		keys: keyMod.Commands, apps: appMod.Commands, connected: appMod.Queries, contexts: contextMod.Commands, notices: liveMod.Commands, workspaces: wsMod.Queries, agents: wsMod.Commands,
 		pictures: pictureMod.Commands, drafts: draftMod.Commands, files: fileMod.Commands, teams: teamMod.Commands, places: teamMod.Places, joining: teamMod.Joining,
 		erase: func(ctx context.Context, tenant identity.TenantID) error {
 			return database.Erase(ctx, pool, tenant, kept...)
@@ -369,8 +419,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	logo := teamLogo(pictureMod.Queries)
 	teamMod.HTTP.WithLogo(logo)
 	app := server.New(server.Deps{
-		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version, Agents: gatewayMod.MCP.Handle(),
-		Domains: []server.Registrar{teamMod.HTTP, wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries), personMod.HTTP, pictureMod.HTTP, roomMod.HTTP, messageMod.HTTP, fileMod.HTTP, inboxMod.HTTP, draftMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, sessionMod.HTTP, liveMod.HTTP, viewMod.HTTP},
+		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version, Agents: gatewayMod.MCP.Handle(), AppSignIn: appSignIn,
+		Domains: []server.Registrar{teamMod.HTTP, wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries), personMod.HTTP, pictureMod.HTTP, roomMod.HTTP, messageMod.HTTP, fileMod.HTTP, inboxMod.HTTP, draftMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, appMod.HTTP, sessionMod.HTTP, liveMod.HTTP, viewMod.HTTP},
 		Glance:  glance(messageMod.Queries, draftMod.Queries, inboxMod.Queries, contextMod.Queries, pictureMod.Queries),
 		Logo:    logo,
 		Public:  []server.PublicRegistrar{teamMod.HTTP, machineMod.HTTP},

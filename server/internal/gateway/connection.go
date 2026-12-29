@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"github.com/ahoy-network/ahoy/server/internal/agentsession"
+	"github.com/ahoy-network/ahoy/server/internal/connectedapp"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
@@ -15,7 +16,8 @@ type Connection struct {
 	Session identity.AgentSessionID
 	Key     identity.WorkspaceKeyID
 	Machine identity.MachineID
-	// Name is the name of the key or of the machine.
+	App     identity.ConnectedAppID
+	// Name is the name of the key, of the machine or of the app.
 	Name   string
 	Tenant identity.TenantID
 	Owner  identity.UserID
@@ -36,12 +38,24 @@ func WithAccount(a machine.Access) Connection {
 	return Connection{Machine: a.Machine, Name: a.Name, Tenant: a.Tenant, Owner: a.User}
 }
 
-// IsAccount reports whether it was opened with a person's account.
+// WithApp returns the connection of an app the person signed in from. All its
+// chats are one session, so they speak as the same workspace and a new one goes
+// on as the last did.
+func WithApp(a connectedapp.Access) (Connection, error) {
+	id, err := identity.ParseAgentSessionID(a.App.String())
+	return Connection{Session: id, App: a.App, Name: a.Name, Tenant: a.Tenant, Owner: a.User}, err
+}
+
+// IsApp reports whether it was opened by an app the person signed in from.
+func (c Connection) IsApp() bool { return !c.App.IsZero() }
+
+// IsAccount reports whether it was opened with a person's account, on a machine
+// or in an app.
 func (c Connection) IsAccount() bool { return c.Key.IsZero() }
 
 // Ref names the session together with its credential.
 func (c Connection) Ref() agentsession.Ref {
-	return agentsession.Ref{ID: c.Session, Credential: agentsession.Credential{Machine: c.Machine, Key: c.Key}}
+	return agentsession.Ref{ID: c.Session, Credential: agentsession.Credential{Machine: c.Machine, Key: c.Key, App: c.App}}
 }
 
 // Attachment is the workspace a session just took.

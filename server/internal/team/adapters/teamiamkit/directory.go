@@ -35,6 +35,7 @@ type Options struct {
 	Resource    string
 	Teams       Teams
 	Roles       map[string]string // role name -> iamkit role id
+	AppsRole    string            // role that lets an app sign in as its holder; empty when none may
 	HTTP        *http.Client
 }
 

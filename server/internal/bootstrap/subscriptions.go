@@ -2,10 +2,12 @@ package bootstrap
 
 import (
 	"context"
+	"slices"
 
 	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/audit"
 	"github.com/ahoy-network/ahoy/server/internal/auth"
+	"github.com/ahoy-network/ahoy/server/internal/connectedapp"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/event"
@@ -31,6 +33,8 @@ type reactors struct {
 	inboxes    inbox.Commands
 	sessions   agentsession.Commands
 	keys       workspacekey.Commands
+	apps       connectedapp.Commands
+	connected  connectedapp.Queries
 	contexts   contextdoc.Commands
 	notices    live.Commands
 	workspaces workspace.Queries
@@ -88,6 +92,22 @@ func subscribe(bus *event.Bus, r reactors) {
 		return rooms.RedeemAccepted(ctx, e.Tenant, p.User, p.Email)
 	})
 
+	enroll := func(ctx context.Context, tenant identity.TenantID, user identity.UserID) error {
+		if there, err := r.places.Exists(ctx, tenant); err != nil || !there {
+			return err
+		}
+		if left, err := r.places.HasLeft(ctx, tenant, user); err != nil || left {
+			return err
+		}
+		return r.apps.Enroll(ctx, tenant, user)
+	}
+	event.Subscribe(bus, auth.EventSignedIn, 1, "connectedapp.enroll", func(ctx context.Context, e event.Event, p auth.SignedIn) error {
+		return enroll(ctx, e.Tenant, p.User)
+	})
+	event.Subscribe(bus, team.EventEntered, 1, "connectedapp.enroll_on_entry", func(ctx context.Context, e event.Event, p team.Entered) error {
+		return enroll(ctx, e.Tenant, p.User)
+	})
+
 	// Someone may have returned, or left, by the time each of these arrives: what
 	// counts is how things are now.
 	settle := func(ctx context.Context, tenant identity.TenantID, user identity.UserID) error {
@@ -111,6 +131,12 @@ func subscribe(bus *event.Bus, r reactors) {
 			return err
 		}
 		return sessions.EndOwner(ctx, e.Tenant, p.User)
+	})
+	event.Subscribe(bus, team.EventLeft, 1, "connectedapp.team_left", func(ctx context.Context, e event.Event, p team.Left) error {
+		if left, err := r.places.HasLeft(ctx, e.Tenant, p.User); err != nil || !left {
+			return err
+		}
+		return r.apps.DisconnectAll(ctx, e.Tenant, p.User)
 	})
 	event.Subscribe(bus, team.EventLeft, 1, "room.team_left", func(ctx context.Context, e event.Event, p team.Left) error {
 		if left, err := r.places.HasLeft(ctx, e.Tenant, p.User); err != nil || !left {
@@ -225,6 +251,14 @@ func subscribe(bus *event.Bus, r reactors) {
 
 	event.Subscribe(bus, machine.EventRevoked, 1, "agentsession.machine_revoked", func(ctx context.Context, e event.Event, p machine.Revoked) error {
 		return sessions.EndCredential(ctx, e.Tenant, p.User, agentsession.Credential{Machine: p.Machine})
+	})
+	event.Subscribe(bus, connectedapp.EventDisconnected, 1, "agentsession.app_disconnected", func(ctx context.Context, e event.Event, p connectedapp.Disconnected) error {
+		// They may have signed in again from the app by now.
+		there, err := r.connected.List(ctx, e.Tenant, p.User)
+		if err != nil || slices.ContainsFunc(there, func(a connectedapp.App) bool { return a.ID == p.App }) {
+			return err
+		}
+		return sessions.EndCredential(ctx, e.Tenant, p.User, agentsession.Credential{App: p.App})
 	})
 	event.Subscribe(bus, workspacekey.EventRevoked, 1, "agentsession.key_revoked", func(ctx context.Context, e event.Event, p workspacekey.Revoked) error {
 		return sessions.EndCredential(ctx, e.Tenant, p.Owner, agentsession.Credential{Key: p.Key})

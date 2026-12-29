@@ -47,7 +47,7 @@ func (d *Directory) Found(ctx context.Context, name string, owner identity.UserI
 		if err := ignore(env.AddMember(ctx, apiclient.Membership{OrganizationID: org, UserID: owner.String()}), http.StatusConflict); err != nil {
 			return err
 		}
-		return ignore(env.AssignRole(ctx, apiclient.RoleAssignment{OrganizationID: org, UserID: owner.String(), RoleID: role}), http.StatusConflict)
+		return d.assign(ctx, env, org, owner, role)
 	})
 	if err != nil {
 		return identity.OrganizationID{}, errors.Join(err, d.Close(context.WithoutCancel(ctx), id))
@@ -119,20 +119,56 @@ func (d *Directory) SetRole(ctx context.Context, tenant identity.TenantID, user 
 		return errNoRoles()
 	}
 	return d.call(ctx, tenant, "change roles", func(env apiclient.Environment, org string) error {
-		err := env.AssignRole(ctx, apiclient.RoleAssignment{OrganizationID: org, UserID: user.String(), RoleID: id})
-		if err := ignore(err, http.StatusConflict); err != nil {
+		if err := d.assign(ctx, env, org, user, id); err != nil {
 			return err
 		}
 		return d.unassign(ctx, env, org, user, role)
 	})
 }
 
-// unassign takes from someone every role of Ahoy but keep.
-func (d *Directory) unassign(ctx context.Context, env apiclient.Environment, org string, user identity.UserID, keep string) error {
-	for name, id := range d.opts.Roles {
-		if name == keep {
-			continue
+// assign gives someone a role of Ahoy, by its id, and the one apps ask for.
+func (d *Directory) assign(ctx context.Context, env apiclient.Environment, org string, user identity.UserID, role string) error {
+	for _, id := range d.withApps(role) {
+		err := env.AssignRole(ctx, apiclient.RoleAssignment{OrganizationID: org, UserID: user.String(), RoleID: id})
+		if err := ignore(err, http.StatusConflict); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+// AllowApps gives someone who is in the team the role apps ask for, if they
+// lack it: they may have come by an invitation from before there were apps, or
+// from the identity provider's own console.
+func (d *Directory) AllowApps(ctx context.Context, tenant identity.TenantID, user identity.UserID) error {
+	if d.opts.AppsRole == "" {
+		return nil
+	}
+	return d.call(ctx, tenant, "let someone use apps", func(env apiclient.Environment, org string) error {
+		return ignore(env.AssignRole(ctx, apiclient.RoleAssignment{OrganizationID: org, UserID: user.String(), RoleID: d.opts.AppsRole}), http.StatusConflict)
+	})
+}
+
+func (d *Directory) withApps(role string) []string {
+	if d.opts.AppsRole == "" {
+		return []string{role}
+	}
+	return []string{role, d.opts.AppsRole}
+}
+
+// unassign takes from someone every role of Ahoy but keep. Without one to keep,
+// the one apps ask for goes too.
+func (d *Directory) unassign(ctx context.Context, env apiclient.Environment, org string, user identity.UserID, keep string) error {
+	gone := []string{}
+	for name, id := range d.opts.Roles {
+		if name != keep {
+			gone = append(gone, id)
+		}
+	}
+	if keep == "" && d.opts.AppsRole != "" {
+		gone = append(gone, d.opts.AppsRole)
+	}
+	for _, id := range gone {
 		err := env.UnassignRole(ctx, apiclient.RoleAssignment{OrganizationID: org, UserID: user.String(), RoleID: id})
 		if err := ignore(err, http.StatusNotFound); err != nil {
 			return err

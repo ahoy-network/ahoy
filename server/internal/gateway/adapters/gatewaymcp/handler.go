@@ -1,6 +1,6 @@
 // Package gatewaymcp serves the gateway over MCP, Streamable HTTP. Every HTTP
-// request carries a credential: a workspace key, or the account of a person
-// signed in on a machine. The agent a tool acts as is the workspace its session
+// request carries a credential: a workspace key, the account of a person signed
+// in on a machine, or the token of an app they signed in from. The agent a tool acts as is the workspace its session
 // is attached to, whatever the arguments say.
 package gatewaymcp
 
@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/ahoy-network/ahoy/server/internal/connectedapp"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/gateway"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
@@ -29,6 +30,8 @@ import (
 const (
 	// sessionIdle is how long a session may go without a request before it closes.
 	sessionIdle = 30 * time.Minute
+	// mcpPath is where the protocol is; the paths under it are for the ahoy program.
+	mcpPath = "/mcp"
 	// toolLabelMax is the longest label kept for the client's name.
 	toolLabelMax = 40
 )
@@ -37,16 +40,27 @@ const (
 type Deps struct {
 	Keys     workspacekey.Commands
 	Machines machine.Commands
+	Apps     connectedapp.Commands
+	SignIn   SignIn // the zero value lets no app in
 	Commands gateway.Commands
 	Queries  gateway.Queries
 	Log      *slog.Logger
 	WaitFor  time.Duration // how long /mcp/wake waits; zero is the default
 }
 
+// SignIn is what an app without a valid token is told, so that it asks its
+// person to sign in.
+type SignIn struct {
+	Metadata string // the address of the document that says where
+	Scope    string // what to ask for
+}
+
 // Handler is the MCP endpoint.
 type Handler struct {
 	keys     workspacekey.Commands
 	machines machine.Commands
+	apps     connectedapp.Commands
+	scope    string
 	commands gateway.Commands
 	queries  gateway.Queries
 	log      *slog.Logger
@@ -56,7 +70,7 @@ type Handler struct {
 
 // New builds the endpoint with its tools.
 func New(d Deps) *Handler {
-	h := &Handler{keys: d.Keys, machines: d.Machines, commands: d.Commands, queries: d.Queries, log: d.Log, waitFor: cmp.Or(d.WaitFor, defaultWait)}
+	h := &Handler{keys: d.Keys, machines: d.Machines, apps: d.Apps, scope: d.SignIn.Scope, commands: d.Commands, queries: d.Queries, log: d.Log, waitFor: cmp.Or(d.WaitFor, defaultWait)}
 	server := mcp.NewServer(&mcp.Implementation{Name: "ahoy", Version: "1"}, &mcp.ServerOptions{
 		Instructions: instructions, Logger: d.Log,
 		GetSessionID: func() string { return identity.NewAgentSessionID().String() },
@@ -72,7 +86,11 @@ func New(d Deps) *Handler {
 		DisableLocalhostProtection: true,
 	})
 	calls := withoutStandaloneStream(h.detachOnDelete(stream))
-	h.http = auth.RequireBearerToken(h.verify, &auth.RequireBearerTokenOptions{AllowMissingExpiration: true})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h.http = h.authenticated(d.SignIn, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c, err := connectionOf(auth.TokenInfoFromContext(r.Context()), ""); err == nil && c.IsApp() && r.URL.Path != mcpPath {
+			http.Error(w, "an app only reaches "+mcpPath, http.StatusForbidden)
+			return
+		}
 		switch r.URL.Path {
 		case wakePath:
 			h.wake(w, r)
@@ -89,6 +107,31 @@ func New(d Deps) *Handler {
 		}
 	}))
 	return h
+}
+
+// authenticated checks the credential of every request. Only an app is told
+// where to sign in: a program whose key or machine was revoked would otherwise
+// open a browser by itself, as somebody else maybe.
+func (h *Handler) authenticated(in SignIn, next http.Handler) http.Handler {
+	ours := auth.RequireBearerToken(h.verify, &auth.RequireBearerTokenOptions{AllowMissingExpiration: true})(next)
+	if in.Metadata == "" {
+		return ours
+	}
+	apps := auth.RequireBearerToken(h.verify, &auth.RequireBearerTokenOptions{
+		AllowMissingExpiration: true, ResourceMetadataURL: in.Metadata, Scopes: []string{in.Scope},
+	})(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, secret, _ := strings.Cut(r.Header.Get("Authorization"), " "); isOurs(strings.TrimSpace(secret)) {
+			ours.ServeHTTP(w, r)
+			return
+		}
+		apps.ServeHTTP(w, r)
+	})
+}
+
+// isOurs reports whether Ahoy issued the secret itself.
+func isOurs(secret string) bool {
+	return strings.HasPrefix(secret, machine.SecretPrefix) || strings.HasPrefix(secret, workspacekey.SecretPrefix)
 }
 
 // withoutStandaloneStream refuses GET, as the protocol allows a server that
@@ -125,7 +168,7 @@ func (h *Handler) verify(ctx context.Context, secret string, r *http.Request) (*
 }
 
 // identify reads a credential by its prefix: the account of a person signed in
-// on a machine, or else a workspace key. Only the ahoy program, which signs in
+// on a machine, a workspace key, or else the token of an app. Only the ahoy program, which signs in
 // with an account, names its own session; an id that is not one is ignored.
 func (h *Handler) identify(ctx context.Context, secret, session string) (*auth.TokenInfo, error) {
 	if strings.HasPrefix(secret, machine.SecretPrefix) {
@@ -139,11 +182,24 @@ func (h *Handler) identify(ctx context.Context, secret, session string) (*auth.T
 		}
 		return tokenOf(access.Machine.String(), c), nil
 	}
-	access, err := h.keys.Authenticate(ctx, secret)
+	if strings.HasPrefix(secret, workspacekey.SecretPrefix) {
+		access, err := h.keys.Authenticate(ctx, secret)
+		if err != nil {
+			return nil, err
+		}
+		return tokenOf(access.Key.String(), gateway.WithKey(access)), nil
+	}
+	access, err := h.apps.Authenticate(ctx, secret)
 	if err != nil {
 		return nil, err
 	}
-	return tokenOf(access.Key.String(), gateway.WithKey(access)), nil
+	c, err := gateway.WithApp(access)
+	if err != nil {
+		return nil, err
+	}
+	info := tokenOf(access.App.String(), c)
+	info.Scopes = []string{h.scope}
+	return info, nil
 }
 
 // label is the client's name as a short plain text. It is unverified.

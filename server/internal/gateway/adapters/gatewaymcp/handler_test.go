@@ -16,6 +16,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/agentsession/adapters/agentsessionmem"
 	"github.com/ahoy-network/ahoy/server/internal/agentsession/agentsessionsvc"
+	"github.com/ahoy-network/ahoy/server/internal/connectedapp"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc/adapters/contextdocmem"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc/contextdocsvc"
 	"github.com/ahoy-network/ahoy/server/internal/draft/adapters/draftmem"
@@ -88,6 +89,7 @@ type rig struct {
 	url        string
 	keys       *workspacekeysvc.Service
 	machines   *machinesvc.Service
+	apps       *fakeApps
 	sessions   *agentsessionsvc.Service
 	team       *slowTeam
 	messages   *messagesvc.Service
@@ -148,7 +150,8 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	})
 	machines := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
 	r.machines = machines
-	mod := gatewaymcp.New(gatewaymcp.Deps{Keys: r.keys, Machines: machines, Commands: svc, Queries: svc, Log: log, WaitFor: 50 * time.Millisecond})
+	r.apps = &fakeApps{access: connectedapp.Access{App: identity.NewConnectedAppID(), Name: "Claude", Tenant: r.tenant, User: r.owner}}
+	mod := gatewaymcp.New(gatewaymcp.Deps{Keys: r.keys, Machines: machines, Apps: r.apps, SignIn: gatewaymcp.SignIn{Metadata: "https://ahoy.test/.well-known/oauth-protected-resource/mcp", Scope: "ahoy-mcp:connect"}, Commands: svc, Queries: svc, Log: log, WaitFor: 50 * time.Millisecond})
 	app := fiber.New(fiber.Config{WriteTimeout: writeTimeout})
 	app.All("/mcp", mod.Handle())
 	app.All("/mcp/wake", mod.Handle())

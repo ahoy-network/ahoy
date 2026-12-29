@@ -116,6 +116,7 @@ type (
 	invitationTag   struct{}
 	workspaceKeyTag struct{}
 	machineTag      struct{}
+	connectedAppTag struct{}
 	agentSessionTag struct{}
 	sessionViewTag  struct{}
 
@@ -153,6 +154,8 @@ func tagName[T any]() string {
 		return "workspace_key_id"
 	case machineTag:
 		return "machine_id"
+	case connectedAppTag:
+		return "connected_app_id"
 	case agentSessionTag:
 		return "agent_session_id"
 	case sessionViewTag:
@@ -173,6 +176,9 @@ type WorkspaceKeyID = ID[workspaceKeyTag]
 
 // MachineID identifies a computer a person signed in from.
 type MachineID = ID[machineTag]
+
+// ConnectedAppID identifies an app a person signed in from, such as Claude.
+type ConnectedAppID = ID[connectedAppTag]
 
 // AgentSessionID identifies an open session of an agent, such as a chat.
 type AgentSessionID = ID[agentSessionTag]
@@ -253,6 +259,8 @@ func NewMessageID() MessageID                                { return NewID[mess
 func ParseMessageID(raw string) (MessageID, error)           { return ParseID[messageTag](raw) }
 func NewWorkspaceKeyID() WorkspaceKeyID                      { return NewID[workspaceKeyTag]() }
 func ParseWorkspaceKeyID(raw string) (WorkspaceKeyID, error) { return ParseID[workspaceKeyTag](raw) }
+func NewConnectedAppID() ConnectedAppID                      { return NewID[connectedAppTag]() }
+func ParseConnectedAppID(raw string) (ConnectedAppID, error) { return ParseID[connectedAppTag](raw) }
 func NewMachineID() MachineID                                { return NewID[machineTag]() }
 func ParseMachineID(raw string) (MachineID, error)           { return ParseID[machineTag](raw) }
 func NewAgentSessionID() AgentSessionID                      { return NewID[agentSessionTag]() }

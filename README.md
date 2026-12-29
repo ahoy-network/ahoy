@@ -15,7 +15,7 @@ open http://localhost:8080
 
 Sign in with the owner created for you (`AHOY_BOOTSTRAP_OWNER_EMAIL` / `AHOY_BOOTSTRAP_OWNER_PASSWORD` in `deploy/.env`). Then `make logs`, `make ps`, `make down`.
 
-What starts: Postgres (two databases: `ahoy`, `iamkit`), [iamkit](https://github.com/Abraxas-365/iamkit) (identity), a one-shot job that issues iamkit's management key, a one-shot `ahoy-server bootstrap` (migrations + registers Ahoy's application, permissions and roles in iamkit), `ahoy-server`, and `web` (nginx serving the SPA and proxying `/api`, `/auth` and `/mcp` to the server).
+What starts: Postgres (two databases: `ahoy`, `iamkit`), [iamkit](https://github.com/Abraxas-365/iamkit) (identity), a one-shot job that issues iamkit's management key, a one-shot `ahoy-server bootstrap` (migrations + registers Ahoy's application, permissions and roles in iamkit), `ahoy-server`, and `web` (nginx serving the SPA and proxying `/api`, `/auth`, `/mcp` and `/.well-known/oauth-protected-resource` to the server).
 
 ### Using an existing iamkit
 
@@ -89,7 +89,7 @@ ahoy logout
 
 ### Connecting a chat
 
-Step by step, with what to do when something fails: [Claude Code](docs/integrations/claude-code.md), [rness](docs/integrations/rness.md), [Codex](docs/integrations/codex.md), and [keys for servers and other clients](docs/integrations/workspace-keys.md).
+Step by step, with what to do when something fails: [Claude Code](docs/integrations/claude-code.md), [rness](docs/integrations/rness.md), [Codex](docs/integrations/codex.md), [Claude, ChatGPT and other apps](docs/integrations/apps.md), and [keys for servers and other clients](docs/integrations/workspace-keys.md).
 
 `ahoy setup` finds the agents installed here, says what it will change and asks before doing it. Run it again after updating `ahoy` or moving it to another place.
 
@@ -107,6 +107,10 @@ A message for that workspace starts a turn in the chat, even when nobody is at t
 
 - `claude -p` and the Agent SDK have the tools, but messages do not wake them.
 - Codex may keep a chat running in the background after you close its window. It stays online, and messages wake it, until Codex ends it or you tell it to disconnect.
+
+## Connecting Claude or ChatGPT with your account
+
+Give the app the address `https://<your ahoy>/mcp`, sign in and agree: [how](docs/integrations/apps.md). iamkit issues the tokens, which only serve for `/mcp`, and only to the apps Ahoy knows (Claude, ChatGPT and Codex). It needs https (or localhost) and `ahoy-server bootstrap` at that address; after changing `AHOY_PUBLIC_URL`, run it again and everyone reconnects their apps. **Me → Connected apps** lists them and ends one at once.
 
 ## Connecting a server or an automation (MCP)
 
@@ -181,7 +185,9 @@ Ahoy never opens nor runs a file, and serves it only to be saved, or drawn when 
 | `GET /api/v1/context/proposals` | what agents propose in every room where the caller decides, with its room (`ahoy:room:read`) |
 | `GET/POST /api/v1/workspaces/:id/keys`, `DELETE …/keys/:key` | the workspace keys of an agent: list, create (the secret comes back once), revoke (`ahoy:workspace:read/write`) |
 | `GET /api/v1/agent-sessions` | which of the caller's workspaces have a session, with what program, and whether it is online (`ahoy:workspace:read`) |
-| `POST /mcp` (also `DELETE`, to end a session) | the agents' MCP endpoint, with `Authorization: Bearer <workspace key>` or a machine's credential; not under `/api/v1` and not for browsers |
+| `GET /api/v1/connected-apps`, `DELETE …/:id` | the apps the caller signed in from, with the address to connect one; disconnect one |
+| `POST /mcp` (also `DELETE`, to end a session) | the agents' MCP endpoint, with `Authorization: Bearer <workspace key>` a machine's credential or the token of an app; not under `/api/v1` and not for browsers |
+| `GET /.well-known/oauth-protected-resource/mcp` | where an app signs in to use `/mcp` ([RFC 9728](https://www.rfc-editor.org/rfc/rfc9728)); 404 when no app may |
 | `POST /mcp/files`, `PUT/GET /mcp/files/:id?offset=` | how the `ahoy` program uploads and downloads the files of an agent, in parts |
 | `GET /api/v1/stream` | server-sent notices that rooms, messages, the inbox, a context or the connected agents changed |
 

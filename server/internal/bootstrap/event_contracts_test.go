@@ -17,6 +17,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/auth"
+	"github.com/ahoy-network/ahoy/server/internal/connectedapp"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/event"
@@ -70,6 +71,10 @@ func eventSamples() []event.Event {
 	macbook := machine.Machine{
 		ID:     must(identity.ParseMachineID("dddddddd-dddd-4ddd-8ddd-dddddddddddd")),
 		Tenant: tenant, User: user, Name: "macbook", CreatedAt: at,
+	}
+	claude := connectedapp.App{
+		ID:     must(identity.ParseConnectedAppID("cccccccc-dddd-4ccc-8ccc-cccccccccccc")),
+		Tenant: tenant, User: user, Client: "https://claude.ai/oauth/mcp-oauth-client-metadata", Name: "Claude", ConnectedAt: at,
 	}
 	chat := agentsession.Session{
 		Ref: agentsession.Ref{
@@ -151,6 +156,8 @@ func eventSamples() []event.Event {
 		workspacekey.NewRevoked(laptopKey, at),
 		machine.NewSignedIn(macbook),
 		machine.NewRevoked(macbook, at),
+		connectedapp.NewConnected(claude),
+		connectedapp.NewDisconnected(claude, at),
 		agentsession.NewAttached(chat),
 		agentsession.NewDetached(chat, agentsession.ReasonReplaced, at),
 		agentsession.NewReturned(chat, at),

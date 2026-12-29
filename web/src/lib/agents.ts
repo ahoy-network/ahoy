@@ -52,7 +52,7 @@ export function presenceOf(agent: TeamAgent): Presence {
   if (!agent.session?.online) return 'offline'
   const { state, via } = agent.session
   if (state === 'working' || state === 'waiting') return state
-  return via === 'key' ? 'key' : 'online'
+  return via === 'machine' ? 'online' : 'key'
 }
 
 // In the language of the sentences around it.
@@ -112,7 +112,9 @@ export function agentStatus(agent: TeamAgent, owner: string, now = Date.now()): 
   const s = agent.session
   let status: Status
   if (agent.paused) status = { text: `Paused by ${owner}`, tone: 'attention' }
-  else if (s?.online && s.via === 'key') status = { text: `With a key · ${ago(s.last_seen_at, now)}` }
+  else if (s?.online && s.via !== 'machine') {
+    status = { text: `${s.via === 'app' ? 'In an app' : 'With a key'} · ${ago(s.last_seen_at, now)}` }
+  }
   else if (s?.online) {
     status = {
       text: [doing(s.state, agent.mine, owner), s.tool].filter(Boolean).join(' · '),
@@ -148,6 +150,9 @@ export function hintFor(agent: TeamAgent, owner: string, now = Date.now()): Hint
     }
   }
   if (agent.needs_approval && !agent.mine) return { tone: 'attention', text: `${owner} decides whether this reaches it.` }
+  if (s.via === 'app') {
+    return { tone: 'online', text: `It will read this when ${agent.mine ? 'you ask' : `${owner} asks`} it to check its inbox.` }
+  }
   if (s.via === 'key') {
     return { tone: 'online', text: `It will read this the next time it checks its inbox (last time ${ago(s.last_seen_at, now)}).` }
   }

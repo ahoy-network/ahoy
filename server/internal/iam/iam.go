@@ -7,6 +7,7 @@ package iam
 import (
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
@@ -30,6 +31,10 @@ type Spec struct {
 
 	Brand Brand
 
+	// Apps is the MCP endpoint, where apps such as Claude sign in as a person.
+	// Nil offers it to none.
+	Apps *AppsSpec
+
 	// Owner is an optional first owner (dev/demo); empty email skips it.
 	OwnerEmail    string
 	OwnerPassword string
@@ -38,6 +43,27 @@ type Spec struct {
 	// ServiceAccount is the account the server acts with. Nil leaves accounts
 	// alone: the server gets one from its configuration.
 	ServiceAccount *ServiceAccountSpec
+}
+
+// AppsSpec is a resource that apps of others reach on behalf of a person, once
+// that person has agreed.
+type AppsSpec struct {
+	Audience string // the address people give to the app, in canonical form; immutable once created
+	Name     string // what the page where they agree calls it
+	Clients  []string
+	Idle     time.Duration // without use, after which the app signs in again
+	Lifetime time.Duration // after which it does whatever its use
+}
+
+// Apps is what an app needs to be let in. The zero value is of an installation
+// that offers it to none.
+type Apps struct {
+	Audience   string `json:"audience,omitempty"`
+	ResourceID string `json:"resource_id,omitempty"`
+	// Permission opens the door and allows nothing: what the person may do is
+	// asked on each call. RoleID is the role with it, which everyone has.
+	Permission string `json:"permission,omitempty"`
+	RoleID     string `json:"role_id,omitempty"`
 }
 
 // ServiceAccountSpec is an account with permissions on the identity provider's
@@ -66,6 +92,7 @@ type Result struct {
 	Roles          map[string]string `json:"roles"`
 	OwnerUserID    string            `json:"owner_user_id,omitempty"`
 	ServiceAccount ServiceAccount    `json:"service_account"`
+	Apps           Apps              `json:"apps"`
 
 	// Grants is the catalog that was registered (see Spec.Grants).
 	Grants map[string][]string `json:"grants"`

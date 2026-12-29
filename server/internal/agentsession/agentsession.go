@@ -14,15 +14,28 @@ const (
 	// machineLease is how long a session of a machine counts as alive after its
 	// last sign of life. The ahoy program gives one every 30 seconds.
 	machineLease = 90 * time.Second
-	// keyLease is the same for a session opened with a workspace key, whose
-	// client says nothing while it is idle.
-	keyLease = 30 * time.Minute
+	// quietLease is the same for a session opened with a workspace key or by a
+	// connected app, whose clients say nothing while they are idle.
+	quietLease = 30 * time.Minute
 )
 
-// Credential is what a session was opened with: a machine or a workspace key.
+// Credential is what a session was opened with: a machine, a workspace key or a
+// connected app.
 type Credential struct {
 	Machine identity.MachineID
 	Key     identity.WorkspaceKeyID
+	App     identity.ConnectedAppID
+}
+
+// one reports whether it is exactly one of them.
+func (c Credential) one() bool {
+	n := 0
+	for _, zero := range []bool{c.Machine.IsZero(), c.Key.IsZero(), c.App.IsZero()} {
+		if !zero {
+			n++
+		}
+	}
+	return n == 1
 }
 
 // Ref names a session. The id alone names nothing: it goes with the credential
@@ -37,18 +50,18 @@ func (r Ref) Validate() error {
 	if r.ID.IsZero() {
 		return errx.Validation("the session has no id")
 	}
-	if r.Credential.Machine.IsZero() == r.Credential.Key.IsZero() {
-		return errx.Validation("a session is opened with either a machine or a key")
+	if !r.Credential.one() {
+		return errx.Validation("a session is opened with either a machine, a key or an app")
 	}
 	return nil
 }
 
 // Lease is how long the session counts as alive after a sign of life.
 func (r Ref) Lease() time.Duration {
-	if r.Credential.Key.IsZero() {
-		return machineLease
+	if r.Credential.Machine.IsZero() {
+		return quietLease
 	}
-	return keyLease
+	return machineLease
 }
 
 // State is what the agent of a session is doing, as its program tells it.
@@ -87,12 +100,15 @@ type Session struct {
 // stays attached: it is back as soon as it says something.
 func (s Session) Online(now time.Time) bool { return now.Before(s.ExpiresAt) }
 
-// Via names what a session was opened with: "machine" or "key".
+// Via names what a session was opened with: "machine", "key" or "app".
 func (r Ref) Via() string {
-	if r.Credential.Key.IsZero() {
-		return "machine"
+	switch {
+	case !r.Credential.App.IsZero():
+		return "app"
+	case !r.Credential.Key.IsZero():
+		return "key"
 	}
-	return "key"
+	return "machine"
 }
 
 // LastSeen is when the session last gave a sign of life: its expiry less the

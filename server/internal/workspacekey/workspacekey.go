@@ -18,7 +18,8 @@ import (
 const MaxNameLen = 80
 
 const (
-	secretPrefix = "ahk_"
+	// SecretPrefix starts the secret of every key.
+	SecretPrefix = "ahk_"
 	secretBytes  = 32
 )
 
@@ -73,12 +74,12 @@ func NewSecret(tenant identity.TenantID) (string, error) {
 	if _, err := rand.Read(raw); err != nil {
 		return "", errx.Wrap(err, "generate key secret", errx.TypeInternal)
 	}
-	return secretPrefix + tenant.String() + "_" + base64.RawURLEncoding.EncodeToString(raw), nil
+	return SecretPrefix + tenant.String() + "_" + base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
 // ParseSecret returns the tenant a secret says it is from, and its hash.
 func ParseSecret(secret string) (identity.TenantID, []byte, error) {
-	rest, ok := strings.CutPrefix(secret, secretPrefix)
+	rest, ok := strings.CutPrefix(secret, SecretPrefix)
 	if !ok {
 		return identity.TenantID{}, nil, errInvalid()
 	}

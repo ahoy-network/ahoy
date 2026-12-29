@@ -44,7 +44,10 @@ type Deps struct {
 	Public  []PublicRegistrar
 	// Agents serves /mcp and what is under it. It checks its own credentials, so it sits outside
 	// the session and token the API asks for. Nil serves none.
-	Agents         fiber.Handler
+	Agents fiber.Handler
+	// AppSignIn serves the document that tells an app where to sign in to use
+	// /mcp. Nil says that none may.
+	AppSignIn      fiber.Handler
 	DB             Pinger
 	AllowedOrigins []string
 	Version        string
@@ -100,6 +103,12 @@ func New(d Deps) *fiber.App {
 		app.All("/mcp/session", d.Agents)
 		app.All("/mcp/files", d.Agents)
 		app.All("/mcp/files/:id", d.Agents)
+	}
+
+	if d.AppSignIn != nil {
+		for _, path := range []string{"/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"} {
+			app.All(path, d.AppSignIn)
+		}
 	}
 
 	d.Auth.RegisterAccount(app, d.Glance, d.Logo)

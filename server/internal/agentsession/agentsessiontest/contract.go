@@ -48,6 +48,9 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 	onKey := func() agentsession.Ref {
 		return agentsession.Ref{ID: identity.NewAgentSessionID(), Credential: agentsession.Credential{Key: identity.NewWorkspaceKeyID()}}
 	}
+	onApp := func() agentsession.Ref {
+		return agentsession.Ref{ID: identity.NewAgentSessionID(), Credential: agentsession.Credential{App: identity.NewConnectedAppID()}}
+	}
 	in := func(w Workspace, ref agentsession.Ref, at time.Time) agentsession.Session {
 		return agentsession.Session{
 			Ref: ref, Tenant: w.Tenant, Workspace: w.ID, Owner: w.Owner, Tool: "claude-code", AttachedAt: at, ExpiresAt: at.Add(time.Minute),
@@ -71,9 +74,9 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 		}
 	}
 
-	t.Run("finds what was added, by machine and by key", func(t *testing.T) {
+	t.Run("finds what was added, by machine, by key and by app", func(t *testing.T) {
 		r := setup(t)
-		for _, want := range []agentsession.Session{add(t, r, in(backend, onMachine(), t0)), add(t, r, in(laptop, onKey(), t0))} {
+		for _, want := range []agentsession.Session{add(t, r, in(backend, onMachine(), t0)), add(t, r, in(laptop, onKey(), t0)), add(t, r, in(server, onApp(), t0))} {
 			got, err := r.Find(ctx, tenantA, want.Ref)
 			if err != nil {
 				t.Fatal(err)
@@ -89,7 +92,9 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 		other.ID = s.ID
 		key := onKey()
 		key.ID = s.ID
-		for name, ref := range map[string]agentsession.Ref{"another machine": other, "a key": key} {
+		app := onApp()
+		app.ID = s.ID
+		for name, ref := range map[string]agentsession.Ref{"another machine": other, "a key": key, "an app": app} {
 			if _, err := r.Find(ctx, tenantA, ref); code(err) != errx.TypeNotFound {
 				t.Fatalf("%s found it: %v", name, err)
 			}

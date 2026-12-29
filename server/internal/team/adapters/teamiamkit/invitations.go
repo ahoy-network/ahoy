@@ -36,7 +36,7 @@ func (d *Directory) Recruit(ctx context.Context, tenant identity.TenantID, email
 	}
 	var out team.Invited
 	err := d.call(ctx, tenant, "invite people", func(env apiclient.Environment, org string) error {
-		issued, err := env.Invite(ctx, org, apiclient.InvitationInput{Email: email, RoleIDs: []string{role}})
+		issued, err := env.Invite(ctx, org, apiclient.InvitationInput{Email: email, RoleIDs: d.withApps(role)})
 		if status(err) == http.StatusConflict {
 			return pending(ctx, env, org, email, &out)
 		}
@@ -95,7 +95,7 @@ func (d *Directory) Enlist(ctx context.Context, tenant identity.TenantID, user i
 		}
 	}
 	return d.call(ctx, tenant, "give roles", func(env apiclient.Environment, org string) error {
-		return ignore(env.AssignRole(ctx, apiclient.RoleAssignment{OrganizationID: org, UserID: user.String(), RoleID: role}), http.StatusConflict)
+		return d.assign(ctx, env, org, user, role)
 	})
 }
 

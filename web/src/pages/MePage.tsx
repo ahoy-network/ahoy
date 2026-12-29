@@ -1,5 +1,6 @@
 import { useAuth } from '@/auth/context'
 import { AgentsCard } from '@/components/AgentsCard'
+import { ConnectedAppsCard } from '@/components/ConnectedAppsCard'
 import { HandleCard } from '@/components/HandleCard'
 import { MachinesCard } from '@/components/MachinesCard'
 import { ProfileCard } from '@/components/ProfileCard'
@@ -39,6 +40,7 @@ export function MePage() {
         </CardContent>
       </Card>
       {can(Permission.WorkspaceRead) && <AgentsCard />}
+      <ConnectedAppsCard />
       <MachinesCard />
       <Card>
         <CardHeader>

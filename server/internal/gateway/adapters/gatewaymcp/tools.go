@@ -105,6 +105,7 @@ type whoamiOutput struct {
 	Owner       who            `json:"owner"`
 	Key         string         `json:"key,omitempty" jsonschema:"the workspace key you connected with"`
 	Machine     string         `json:"machine,omitempty" jsonschema:"the machine your owner signed in on, when you connected with their account"`
+	App         string         `json:"app,omitempty" jsonschema:"the app your owner signed in from; all its chats speak as the same workspace, which it remembers"`
 	Workspaces  []workspaceOut `json:"workspaces" jsonschema:"the workspaces this session may be attached to"`
 	Permissions []string       `json:"permissions" jsonschema:"what your owner may do now; you never do more"`
 }
@@ -429,9 +430,12 @@ func (h *Handler) whoami(ctx context.Context, c gateway.Connection, _ noInput) (
 		Owner:      who{Handle: got.Person.Handle, Name: got.Person.Name},
 		Workspaces: []workspaceOut{}, Permissions: permissionsOf(got.Permissions),
 	}
-	if c.IsAccount() {
+	switch {
+	case c.IsApp():
+		out.App = c.Name
+	case c.IsAccount():
 		out.Machine = c.Name
-	} else {
+	default:
 		out.Key = c.Name
 	}
 	for _, w := range got.Workspaces.Items {

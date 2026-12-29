@@ -171,7 +171,7 @@ Two checks, both required: the team permission from the token (the route's guard
 
 ## Gateway (`/mcp`)
 
-- One MCP endpoint, Streamable HTTP, stateful, outside `/api/v1`: its credential is a workspace key (`Authorization: Bearer ahk_…`) or a machine's (`ahm_…`), told apart by the prefix and checked on **every** HTTP request with the `Commands.Authenticate` of its domain, so a revoked one stops at once. A missing, malformed, unknown or revoked credential gets the same 401; one that could not be checked gets a 500, so the client does not take it for a wrong one. `GET` is refused with 405: the server starts no message of its own.
+- One MCP endpoint, Streamable HTTP, stateful, outside `/api/v1`: its credential is a workspace key (`Authorization: Bearer ahk_…`), a machine's (`ahm_…`) or, without either prefix, the token of a connected app. It is checked on **every** HTTP request with the `Commands.Authenticate` of its domain, so a revoked one stops at once. A missing, malformed, unknown or revoked credential gets the same 401; one that could not be checked gets a 500, so the client does not take it for a wrong one. `GET` is refused with 405: the server starts no message of its own.
 - A workspace key holds no permission. Who the agent is comes from the key (tenant, workspace, owner); what it may do is decided on each call: the room role through the room service (an agent never exceeds its owner's) and the team permission from the owner's *current* `team.Queries.Standing`. An error there means "unknown": refuse the call.
 - No tool input declares an author, owner, workspace, tenant or tool (`TestToolsTakeNoAuthor`). The `tool` of a message or version is the MCP client's own name, trimmed and without control characters; it is a label nobody verified.
 - Tools go through each domain's `Commands`/`Queries` and nothing else. What the agent cannot see is `NotFound`; `Conflict`, `Validation`, `Forbidden` and `Business` reach it with a text it can act on; what is internal or external is "not available now", never the cause.
@@ -179,6 +179,17 @@ Two checks, both required: the team permission from the token (the route's guard
 - A stale `update_context` returns the current version and text, so the agent merges and sends again.
 - Wake rules are the inbox's (`inbox.Decide`). The gateway adds no limit of its own: no daily caps, turn caps or wake limits.
 - Keys: the secret is shown once and only its SHA-256 is stored. `last_used_at` moves at most once a minute. Creating and revoking publish `workspacekey.created` and `workspacekey.revoked`.
+
+## Connected apps (`connectedapp`)
+
+- Claude, ChatGPT and Codex sign in with the person's account. iamkit is the OAuth server; Ahoy issues no token and stores none. `iamkitprov/apps.go` registers `<public url>/mcp` as a protected resource, lets in only those three (never dynamic registration) and gives everyone the role with its one permission, because iamkit lets nobody in without a role there. `teamiamkit` gives and takes that role along with the others, and signing in to Ahoy or entering a team gives it to whoever came some other way (`Commands.Enroll`).
+- That permission opens the door and allows nothing. The token says who, in which team and from which app; what they may do is `team.Queries.Standing` on each call, as with a machine.
+- `default_scopes` must name the permission: without it, an app that asks for no scope gets a token and the person never sees the page where they agree. The verifier refuses a token without it.
+- The address is part of every token and iamkit never changes it. Another `AHOY_PUBLIC_URL` makes another resource, closes the former, and everyone reconnects. While the provisioned address is not the configured one, no app gets in, and the server says so when it starts.
+- There is one app per person, team and client. All its chats are one session (its id is the app's), so the app remembers its agent and closing a chat does not detach it. When another session takes the agent, the app does not take it back by itself.
+- Disconnecting works at once and lasts: a token of a sign-in before it is refused, also when renewed and also once the app is connected again from another device (`App.SignInAfter` never goes back). iamkit is not told: it goes on renewing those tokens, and does not ask again for what the person agreed to. Leaving the team disconnects all of them.
+- Only a request without a credential of Ahoy's is told where to sign in (`resource_metadata`): a program with a revoked key must not open a browser.
+- An app reaches `/mcp` and nothing under it. The document at `/.well-known/oauth-protected-resource` is public; nginx answers 404 to any other well-known path, never the web's page.
 
 ## Sessions (`agentsession`)
 
@@ -255,7 +266,7 @@ Anything a hosted/commercial edition would replace sits behind a port in `intern
 - Lists use `usePaged` + `PagedList`; forms use `Field` + `FormError`; anything hard to undo uses `ConfirmButton`.
 - shadcn/ui components live in `src/components/ui` (hand-maintained copies in the "new-york" style; add more with `npx shadcn@latest add <name>`).
 - Tests: Vitest + React Testing Library; mock `fetch` with `mockFetch` from `src/test/utils.tsx`, a conversation with `FakeRoom` and the stream with `FakeEventSource`. Lint runs with `--max-warnings 0`.
-- Dev server proxies `/api`, `/auth` and `/mcp` to `:8080`, so the browser and `ahoy` use one origin (`http://localhost:5173`). A new path of the server goes there and in `nginx.conf.template`.
+- Dev server proxies `/api`, `/auth`, `/mcp` and `/.well-known/oauth-protected-resource` to `:8080`, so the browser and `ahoy` use one origin (`http://localhost:5173`). A new path of the server goes there and in `nginx.conf.template`.
 
 ## e2e (real iamkit)
 

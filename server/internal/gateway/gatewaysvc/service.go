@@ -121,6 +121,9 @@ func (s *Service) Account(ctx context.Context, c gateway.Connection, page query.
 		return gateway.AccountIdentity{}, err
 	}
 	who, err := s.people.Get(ctx, c.Tenant, c.Owner)
+	if c.IsApp() && isNotFound(err) { // they accepted an invitation and came straight here
+		err = errx.Business("your owner has not opened Ahoy yet: ask them to sign in to its web once, and try again")
+	}
 	if err != nil {
 		return gateway.AccountIdentity{}, err
 	}

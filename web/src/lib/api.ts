@@ -118,8 +118,10 @@ export interface AgentSession {
   online: boolean
   attached_at: string
   last_seen_at: string
-  /** A chat started by the ahoy program, or an agent with a key that checks in from time to time. */
-  via: 'machine' | 'key'
+  /** A chat started by the ahoy program, an agent with a key, or an app such as Claude; the last two only check in when used. */
+  via: 'machine' | 'key' | 'app'
+  /** The connected app, when it is one. Only of the caller's own. */
+  app_id?: string
 }
 
 /** What an agent is doing: in a turn, waiting for its owner, or done. Empty when offline or its program does not tell. */
@@ -177,6 +179,14 @@ export interface Machine {
   created_at: string
   last_used_at: string | null
   revoked_at: string | null
+}
+
+/** An app of others, such as Claude, where the person signed in with their account. */
+export interface ConnectedApp {
+  id: string
+  name: string
+  connected_at: string
+  last_used_at: string
 }
 
 export type RoomRole = 'owner' | 'admin' | 'member' | 'observer'
@@ -705,6 +715,13 @@ export function fetchMachines(offset = 0): Promise<Paginated<Machine>> {
 export function revokeMachine(machine: string): Promise<Machine> {
   return request('DELETE', `/api/v1/machines/${machine}`)
 }
+
+/** The apps connected to the caller's account, and the address to connect one with; empty when this server lets none in. */
+export function fetchConnectedApps(): Promise<{ address: string; items: ConnectedApp[] }> {
+  return request('GET', '/api/v1/connected-apps')
+}
+
+export const disconnectApp = (id: string): Promise<void> => request('DELETE', `/api/v1/connected-apps/${id}`)
 
 /** One page of the rooms the caller is in, or of the others they can see. */
 export function fetchRooms(joined: boolean, offset = 0): Promise<Paginated<Room>> {

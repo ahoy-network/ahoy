@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/ahoy-network/ahoy/server/internal/agentsession"
+	"github.com/ahoy-network/ahoy/server/internal/connectedapp"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/file"
@@ -30,6 +31,8 @@ type Deps struct {
 	Presence      agentsession.Queries
 	Keys          workspacekey.Commands
 	Machines      machine.Commands
+	Apps          connectedapp.Commands
+	SignIn        gatewaymcp.SignIn
 	Workspaces    workspace.Queries
 	Creating      workspace.Commands
 	People        person.Queries
@@ -66,6 +69,6 @@ func New(d Deps) Module {
 	})
 	return Module{
 		Commands: svc, Queries: svc,
-		MCP: gatewaymcp.New(gatewaymcp.Deps{Keys: d.Keys, Machines: d.Machines, Commands: svc, Queries: svc, Log: d.Log}),
+		MCP: gatewaymcp.New(gatewaymcp.Deps{Keys: d.Keys, Machines: d.Machines, Apps: d.Apps, SignIn: d.SignIn, Commands: svc, Queries: svc, Log: d.Log}),
 	}
 }
