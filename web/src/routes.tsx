@@ -20,6 +20,7 @@ import { MePage } from '@/pages/MePage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { RoomContextPage, RoomPage, RoomSettingsPage } from '@/pages/RoomPage'
 import { RoomsPage } from '@/pages/RoomsPage'
+import { ServerInvitationsPage } from '@/pages/ServerInvitationsPage'
 import { ServerMembersPage } from '@/pages/ServerMembersPage'
 import { TeamPage } from '@/pages/TeamPage'
 import { WaitingPage } from '@/pages/WaitingPage'
@@ -80,6 +81,7 @@ export function AppRoutes() {
           <Route element={<RequirePermission permission={Permission.AdminAccess} />}>
             <Route element={<ServerSettingsLayout />}>
               <Route path="admin" element={<AdminPage />} />
+              <Route path="admin/invitations" element={<ServerInvitationsPage />} />
               <Route path="admin/members" element={<ServerMembersPage />} />
             </Route>
           </Route>

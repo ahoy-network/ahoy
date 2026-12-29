@@ -43,3 +43,10 @@ func (r *Recorder) Types() []string {
 	}
 	return out
 }
+
+// Reset forgets what was published.
+func (r *Recorder) Reset() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.events = nil
+}

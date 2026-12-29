@@ -19,6 +19,7 @@ func (h *Handler) registerInvitations(r fiber.Router, guard httpx.Guard) {
 	r.Delete("/rooms/:id/invitations/:invitation", guard(permission.RoomWrite), h.revokeInvitation)
 	r.Post("/invitations/redeem", guard(permission.RoomRead), h.redeem)
 
+	r.Put("/admin/rooms/:id/default", guard(permission.AdminAccess), h.setDefault)
 	r.Get("/admin/rooms/ownerless", guard(permission.RoomAdmin), h.ownerless)
 	r.Post("/admin/rooms/:id/transfer", guard(permission.RoomAdmin), h.transferOwnerless)
 	r.Delete("/admin/rooms/:id", guard(permission.RoomAdmin), h.deleteOwnerless)
@@ -213,6 +214,26 @@ func (h *Handler) deleteOwnerless(c fiber.Ctx) error {
 		return err
 	}
 	if err := h.commands.DeleteOwnerless(c.Context(), p.Tenant, p.User, id); err != nil {
+		return err
+	}
+	return c.SendStatus(fiber.StatusNoContent)
+}
+
+// DefaultRequest is the body of PUT /admin/rooms/:id/default.
+type DefaultRequest struct {
+	Default bool `json:"default"`
+}
+
+func (h *Handler) setDefault(c fiber.Ctx) error {
+	p, id, err := target(c)
+	if err != nil {
+		return err
+	}
+	var body DefaultRequest
+	if err := c.Bind().JSON(&body); err != nil {
+		return errx.Validation("request body must be valid JSON")
+	}
+	if err := h.commands.SetDefault(c.Context(), p.Tenant, p.User, id, body.Default); err != nil {
 		return err
 	}
 	return c.SendStatus(fiber.StatusNoContent)

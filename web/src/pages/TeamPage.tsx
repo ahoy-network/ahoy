@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
+import { InviteButton } from '@/components/InviteDialog'
 import { MessageButton } from '@/components/MessageButton'
 import { Page } from '@/components/Page'
 import { Button } from '@/components/ui/button'
@@ -67,6 +68,7 @@ export function TeamPage() {
             </button>
           ))}
         </div>
+        <InviteButton className="ml-auto" />
       </div>
       {people.isPending && (
         <p role="status" className="p-5 text-muted-foreground">

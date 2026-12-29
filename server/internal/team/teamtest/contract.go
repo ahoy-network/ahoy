@@ -219,4 +219,35 @@ func RunRepositoryContract(t *testing.T, build func(*testing.T) team.Store) {
 			t.Fatalf("%+v %v", m, err)
 		}
 	})
+
+	t.Run("a role may change before they arrive", func(t *testing.T) {
+		r := build(t)
+		tm, user, gone := create(t, r, "acme"), identity.NewUserID(), identity.NewUserID()
+		for _, u := range []identity.UserID{user, gone} {
+			if err := r.MarkRole(ctx, tm.Tenant, u, start); err != nil {
+				t.Fatal(err)
+			}
+		}
+		check := func(u identity.UserID, joined, out bool) {
+			t.Helper()
+			m, err := r.Member(ctx, tm.Tenant, u)
+			if err != nil || m.JoinedAt.IsZero() == joined || m.Out() != out || m.RoleChangedAt == nil {
+				t.Fatalf("%+v %v", m, err)
+			}
+			if mine, err := r.ListByUser(ctx, u); err != nil || (len(mine) == 1) != (joined && !out) {
+				t.Fatalf("%+v %v", mine, err)
+			}
+		}
+		check(user, false, false)
+		if joined, err := r.Join(ctx, tm.Tenant, user, start.Add(time.Minute)); err != nil || !joined {
+			t.Fatalf("%v %v", joined, err)
+		}
+		check(user, true, false)
+		if err := r.Leave(ctx, tm.Tenant, gone, start.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		check(gone, true, true)
+	})
+
+	runInvitations(t, build, create)
 }

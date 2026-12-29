@@ -157,6 +157,7 @@ func (s *Service) Update(ctx context.Context, tenant identity.TenantID, user ide
 		}
 		if len(changed) > 0 {
 			r.Settings, r.UpdatedAt = merged, s.now()
+			r.Default = r.Default && r.Visibility != room.VisibilityPrivate
 			if err := s.repo.Update(ctx, r); err != nil {
 				return err
 			}

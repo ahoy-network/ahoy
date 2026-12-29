@@ -2,6 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 
 import { useAuth } from '@/auth/context'
 import { FormError } from '@/components/Field'
+import { JoinWithLink, Received } from '@/components/JoinServer'
 import { Button } from '@/components/ui/button'
 import { WelcomePage } from '@/components/WelcomePage'
 import { accountKey, fetchAccount } from '@/lib/api'
@@ -24,6 +25,12 @@ export function OutsidePage() {
           <a href={serverPath('/', t.slug)}>Go to {t.name}</a>
         </Button>
       ))}
+      {account.data && (
+        <>
+          <Received />
+          <JoinWithLink />
+        </>
+      )}
       {account.data && (
         <p className="text-sm text-muted-foreground">
           You are signed in as {account.data.user.email || account.data.user.name}.

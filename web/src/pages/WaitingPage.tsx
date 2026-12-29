@@ -8,6 +8,7 @@ import { ConfirmButton } from '@/components/ConfirmButton'
 import { Diff } from '@/components/context/Diff'
 import { useDecide } from '@/components/context/hooks'
 import { DraftCard } from '@/components/conversation/DraftCard'
+import { CopyLink } from '@/components/CopyLink'
 import { FormError } from '@/components/Field'
 import { Files } from '@/components/Files'
 import { Page } from '@/components/Page'
@@ -15,19 +16,24 @@ import { PagedList } from '@/components/PagedList'
 import { Button } from '@/components/ui/button'
 import {
   actOnInbox,
+  decideInvitation,
   fetchContext,
   fetchInbox,
   fetchWaitingProposals,
   type Draft,
   type InboxItem,
+  type IssuedServerInvitation,
+  type ServerInvitation,
   type WaitingProposal,
 } from '@/lib/api'
 import { contextKeys, SECTIONS } from '@/lib/context'
 import { goesTo, isReady, useDrafts } from '@/lib/drafts'
 import { inboxKeys } from '@/lib/inbox'
+import { deliveryText, linkOf, useProposed, useRefreshInvitations } from '@/lib/invitations'
 import { usePaged } from '@/lib/paged'
 import { Permission } from '@/lib/permissions'
 import { nameOf } from '@/lib/rooms'
+import { useMembers } from '@/lib/servers'
 import { useNeedy } from '@/lib/waiting'
 
 /** What needs the caller: agents that stopped, messages to them, and what agents propose for a context. */
@@ -49,7 +55,9 @@ export function WaitingPage() {
   const files = ready.filter((d) => d.origin === 'file')
   const settled = (!asks || messages.isSuccess) && proposals.isSuccess && drafts.isSuccess
   const { needy, settled: looked, error } = useNeedy()
-  const none = settled && looked && needy.length === 0 && ready.length === 0 && (!asks || total(messages) === 0) && total(proposals) === 0
+  const invited = useProposed()
+  const [approved, setApproved] = useState<IssuedServerInvitation[]>([])
+  const none = settled && looked && invited.settled && invited.data.length === 0 && needy.length === 0 && ready.length === 0 && (!asks || total(messages) === 0) && total(proposals) === 0
 
   return (
     <Page title="Waiting for you" about="What needs your decision to go on.">
@@ -61,6 +69,18 @@ export function WaitingPage() {
             ))}
           </ul>
         )}
+        {approved.map((i) => {
+          const url = linkOf(i)
+          return (
+            <div key={i.id} role="status" className="space-y-2 rounded-lg border bg-muted p-4 text-sm">
+              <p>
+                <strong>{i.email}: </strong>
+                {deliveryText(i)}
+              </p>
+              {url && <CopyLink url={url} label={`Link for ${i.email}`} />}
+            </div>
+          )
+        })}
         {none && (
           <div>
             <p className="font-semibold">All caught up</p>
@@ -68,6 +88,25 @@ export function WaitingPage() {
           </div>
         )}
         {needy.length === 0 && <FormError error={error} />}
+        <FormError error={invited.error} />
+        {invited.data.length > 0 && (
+          <section aria-label="People to invite" className="space-y-3">
+            <h2 className="font-semibold">People to invite</h2>
+            <ul className="divide-y rounded-lg border">
+              {invited.data.map((i) => (
+                <li key={i.id} className="px-4 py-3">
+                  <ToInvite
+                    invitation={i}
+                    onDecided={(made, yes) => {
+                      note(`You ${yes ? 'invited' : 'declined to invite'} ${i.email}.`)
+                      if (yes) setApproved((now) => [made, ...now])
+                    }}
+                  />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <FormError error={drafts.error} />
         {answers.length > 0 && (
           <section aria-label="Answers" className="space-y-3">
@@ -129,6 +168,43 @@ export function WaitingPage() {
         )}
       </div>
     </Page>
+  )
+}
+
+function ToInvite({
+  invitation: i,
+  onDecided,
+}: {
+  invitation: ServerInvitation
+  onDecided: (made: IssuedServerInvitation, yes: boolean) => void
+}) {
+  const refresh = useRefreshInvitations()
+  const author = useMembers().data?.find((m) => m.user_id === i.invited_by)?.name ?? 'Someone'
+  const decide = useMutation({
+    mutationFn: (yes: boolean) => decideInvitation(i.id, yes),
+    onSuccess: onDecided,
+    // Also after a refusal: someone may have got there first.
+    onSettled: refresh,
+  })
+  return (
+    <article aria-label={`Invite ${i.email}`} className="space-y-3">
+      <div className="flex items-center gap-2.5">
+        <Avatar user={i.invited_by} name={author} size={28} />
+        <p className="min-w-0 text-sm break-words">
+          <b className="font-semibold">{author}</b> wants to invite <b className="font-semibold">{i.email}</b> to the server
+        </p>
+      </div>
+      {i.note && <blockquote className="border-l-2 pl-3 text-sm break-words whitespace-pre-wrap">{i.note}</blockquote>}
+      <div className="flex gap-2">
+        <Button size="sm" disabled={decide.isPending} onClick={() => decide.mutate(true)}>
+          Invite
+        </Button>
+        <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => decide.mutate(false)}>
+          Decline
+        </Button>
+      </div>
+      <FormError error={decide.error} />
+    </article>
   )
 }
 

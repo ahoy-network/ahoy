@@ -47,14 +47,15 @@ type Handler struct {
 	authorizer auth.Authorizer
 	places     team.Places
 	teams      team.Commands
+	joining    team.Joining
 	box        *secretbox.Box
 	opts       Options
 	log        *slog.Logger
 }
 
 // New builds the handler.
-func New(c auth.Commands, q auth.Queries, a auth.Authorizer, places team.Places, teams team.Commands, box *secretbox.Box, opts Options, log *slog.Logger) *Handler {
-	return &Handler{commands: c, queries: q, authorizer: a, places: places, teams: teams, box: box, opts: opts, log: log}
+func New(c auth.Commands, q auth.Queries, a auth.Authorizer, places team.Places, teams team.Commands, joining team.Joining, box *secretbox.Box, opts Options, log *slog.Logger) *Handler {
+	return &Handler{commands: c, queries: q, authorizer: a, places: places, teams: teams, joining: joining, box: box, opts: opts, log: log}
 }
 
 // RegisterAuth mounts the unauthenticated /auth routes on app.
@@ -75,7 +76,10 @@ type Glance struct {
 type Glancer func(ctx context.Context, tenant identity.TenantID, user identity.UserID) (Glance, error)
 
 // RegisterAccount mounts what is about the person and no team in particular.
-func (h *Handler) RegisterAccount(r fiber.Router, glance Glancer) {
+func (h *Handler) RegisterAccount(r fiber.Router, glance Glancer, logo team.Logo) {
+	r.Post("/api/v1/account/join", h.join)
+	r.Get("/api/v1/account/invitations", h.received(logo))
+	r.Post("/api/v1/account/invitations/:id", h.answer)
 	r.Get("/api/v1/account/teams", h.glances(glance))
 	r.Get("/api/v1/account", h.account)
 	r.Post("/api/v1/account/teams", h.createTeam)

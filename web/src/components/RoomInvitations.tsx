@@ -3,6 +3,7 @@ import { useState } from 'react'
 
 import { useAuth } from '@/auth/context'
 import { ConfirmButton } from '@/components/ConfirmButton'
+import { CopyLink } from '@/components/CopyLink'
 import { Field, FormError } from '@/components/Field'
 import { PagedList } from '@/components/PagedList'
 import { Button } from '@/components/ui/button'
@@ -183,7 +184,6 @@ function EmailForm({ room, onMade }: { room: Room; onMade: (i: IssuedInvitation)
 }
 
 function Made({ invitation: { kind, token, email, delivery } }: { invitation: IssuedInvitation }) {
-  const [copied, setCopied] = useState<boolean | null>(null)
   const url = token && inviteUrl({ kind, token })
   return (
     <div role="status" className="space-y-2 rounded-lg border bg-muted p-4 text-sm">
@@ -191,23 +191,7 @@ function Made({ invitation: { kind, token, email, delivery } }: { invitation: Is
         {email && <strong>{email}: </strong>}
         {delivery ? DELIVERY[delivery] : 'The link is ready.'} {url && 'Copy it now: it is not shown again.'}
       </p>
-      {url && (
-        <div className="flex gap-2">
-          <Input readOnly aria-label="Invitation link" value={url} onFocus={(e) => e.target.select()} />
-          <Button
-            variant="outline"
-            onClick={() => {
-              // Without HTTPS the browser offers no clipboard.
-              void Promise.resolve(navigator.clipboard?.writeText(url).then(() => true) ?? false)
-                .catch(() => false)
-                .then(setCopied)
-            }}
-          >
-            {copied ? 'Copied' : 'Copy'}
-          </Button>
-        </div>
-      )}
-      {copied === false && <p>Your browser did not allow it: select the link and copy it.</p>}
+      {url && <CopyLink url={url} />}
     </div>
   )
 }

@@ -1,6 +1,7 @@
 package team
 
 import (
+	"context"
 	"regexp"
 	"strings"
 	"time"
@@ -73,6 +74,9 @@ type Member struct {
 	LeftAt   *time.Time
 	// RoleChangedAt is when their role last changed, nil if it never did.
 	RoleChangedAt *time.Time
+	// Barred is that another person took them out, so a link does not bring them
+	// back.
+	Barred bool
 }
 
 // Out reports whether the person left.
@@ -111,3 +115,7 @@ type Admission struct {
 // ErrNoTeam is the one answer for a team that does not exist and for one the
 // person is not in.
 func ErrNoTeam() error { return errx.NotFound("server not found") }
+
+// Logo returns the picture of a team as a data URL, empty without one: whoever
+// is invited may see it and has no way to ask for a file.
+type Logo func(ctx context.Context, tenant identity.TenantID) (string, error)

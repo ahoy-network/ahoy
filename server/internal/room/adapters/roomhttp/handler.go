@@ -68,6 +68,8 @@ type Room struct {
 	UpdatedAt    time.Time     `json:"updated_at"`
 
 	ContextRequiresApproval bool `json:"context_requires_approval"`
+	// Default is that everyone who arrives in the team starts here.
+	Default bool `json:"default"`
 }
 
 // Member is the wire representation of a person or an agent in a room.
@@ -137,7 +139,7 @@ func toWire(v room.View) Room {
 		ID: v.ID.String(), Kind: string(v.Kind), Slug: v.Slug, Name: v.Name, Topic: v.Topic,
 		Visibility: string(v.Visibility), JoinPolicy: string(v.JoinPolicy), WakeMode: string(v.WakeMode), AgentsPaused: v.AgentsPaused,
 		Role: string(v.Role), Actions: v.Allowed(v.Role), People: v.People, Agents: v.Agents, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
-		ContextRequiresApproval: v.ContextRequiresApproval, Between: string(v.Between()),
+		ContextRequiresApproval: v.ContextRequiresApproval, Between: string(v.Between()), Default: v.Default,
 	}
 	for _, p := range v.With {
 		out.With = append(out.With, memberToWire(p))

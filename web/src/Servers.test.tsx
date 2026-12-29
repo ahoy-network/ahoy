@@ -31,7 +31,10 @@ describe('a page of a server', () => {
     await waitFor(() => expect(FakeEventSource.opened.length).toBeGreaterThan(0))
     expect(FakeEventSource.opened.map((s) => s.url)).toEqual(['/api/v1/s/labs/stream'])
     expect(calls.length).toBeGreaterThan(1)
-    expect(calls.filter((c) => !c.includes(' /api/v1/s/labs/'))).toEqual(['GET /api/v1/account'])
+    expect(calls.filter((c) => !c.includes(' /api/v1/s/labs/'))).toEqual([
+      'GET /api/v1/account',
+      'GET /api/v1/account/invitations',
+    ])
     expect(screen.getByRole('link', { name: 'People' })).toHaveAttribute('href', '/s/labs/team')
     expect(fileUrl('f-1')).toBe('/api/v1/s/labs/files/f-1/content')
     expect(inviteUrl({ kind: 'link', token: 'x' })).toBe(`${window.location.origin}/s/labs/invite#link=x`)

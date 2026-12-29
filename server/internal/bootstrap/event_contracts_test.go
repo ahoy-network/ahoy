@@ -102,6 +102,11 @@ func eventSamples() []event.Event {
 		Tenant: tenant, Room: launch.ID, Kind: room.InvitationEmail, Role: room.RoleMember, Email: "bob@acme.test",
 		TeamInvitation: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", Issued: true, MaxUses: 1, InvitedBy: user, CreatedAt: at,
 	}
+	welcome := team.Invitation{
+		ID:     must(identity.ParseInvitationID("abababab-abab-4bab-8bab-abababababab")),
+		Tenant: tenant, Kind: team.InvitationEmail, State: team.InvitationOpen, Email: "bob@acme.test", ProviderID: invitation.TeamInvitation,
+		Role: permission.RoleMember, Rooms: []identity.RoomID{launch.ID}, MaxUses: 1, InvitedBy: user, DecidedBy: user, CreatedAt: at,
+	}
 	goal := contextdoc.Version{
 		Section: contextdoc.SectionGoal, Number: 3, RevertedFrom: 1,
 		Author: contextdoc.Author{Tenant: tenant, Participant: room.Participant{User: bob}}, CreatedAt: at,
@@ -132,6 +137,8 @@ func eventSamples() []event.Event {
 		auth.NewSignedIn(session), team.NewCreated(acme, user), team.NewRenamed(acme, user, at), team.NewRoleChanged(tenant, user, bob, permission.RoleAdmin, at),
 		team.NewLeft(tenant, user, bob, at), team.NewReturned(tenant, bob, at), team.NewDeleted(acme, user, at),
 		team.NewEntered(acme, team.Visitor{User: user, Name: "Ann", Email: "ann@acme.test"}, at),
+		team.NewArrived(tenant, bob, at), team.NewDoorChanged(tenant, user, team.Door{Policy: team.InviteApproval, Paused: true}, at),
+		team.NewInvitationMade(welcome), team.NewInvitationDecided(welcome, at), team.NewInvitationRevoked(welcome, user, at), team.NewInvitationUsed(welcome, bob, at),
 		auth.NewSignedOut(session, at),
 		person.NewJoined(ann),
 		person.NewHandleChanged(ann, "annie", at),

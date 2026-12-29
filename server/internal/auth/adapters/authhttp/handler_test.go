@@ -42,6 +42,7 @@ type rig struct {
 	repo *authfake.Repository
 
 	teams     team.Commands
+	inviting  team.Inviting
 	directory *teamfake.Directory
 	home      team.Team
 }
@@ -65,14 +66,14 @@ func newRig(t *testing.T, perms ...permission.Permission) *rig {
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	directory := teamfake.New(user)
-	teams := teammodule.New(teammodule.Deps{Store: teammem.New(), Directory: directory, Founders: founders{}, Tx: txn.Inline{}, Events: &eventtest.Recorder{}})
+	teams := teammodule.New(teammodule.Deps{Store: teammem.New(), Directory: directory, Enrollment: directory, Recruitment: directory, Founders: founders{}, Tx: txn.Inline{}, Events: &eventtest.Recorder{}})
 	home, err := teams.Commands.Ensure(t.Context(), team.Team{Tenant: identity.NewTenantID(), Organization: org, Name: "Acme", CreatedAt: time.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mod := authmodule.New(authmodule.Deps{
 		Repository: repo, Tx: txn.Inline{}, Events: &eventtest.Recorder{}, Provider: idp, Verifier: authfake.Verifier{P: idp},
-		Authorizer: authfake.Authorizer{FromPrincipal: true}, Tenants: teams.Tenants, Places: teams.Places, Teams: teams.Commands, Box: box, Log: log,
+		Authorizer: authfake.Authorizer{FromPrincipal: true}, Tenants: teams.Tenants, Places: teams.Places, Teams: teams.Commands, Joining: teams.Joining, Box: box, Log: log,
 		SessionTTL: time.Hour, PostLogoutURL: publicURL + "/login",
 		HTTP: authhttp.Options{PublicURL: publicURL, AllowedOrigins: []string{publicURL}, CookieSecure: true, Edition: "community"},
 	})
@@ -86,7 +87,7 @@ func newRig(t *testing.T, perms ...permission.Permission) *rig {
 			return authhttp.Glance{Pending: 3}, nil
 		}
 		return authhttp.Glance{Logo: "v1"}, nil
-	})
+	}, func(context.Context, identity.TenantID) (string, error) { return "data:logo", nil })
 	for _, prefix := range []string{httpx.TeamAPI, httpx.API} {
 		api := app.Group(prefix, mod.HTTP.Authenticate())
 		mod.HTTP.RegisterAPI(api)
@@ -98,7 +99,11 @@ func newRig(t *testing.T, perms ...permission.Permission) *rig {
 		})
 	}
 	idp.Codes["code-1"] = authfake.Identity{User: user, Org: org, Email: "ann@acme.test", Name: "Ann", Permissions: perms}
-	return &rig{app: app, idp: idp, repo: repo, teams: teams.Commands, directory: directory, home: home}
+	inviting, ok := teams.Commands.(team.Inviting)
+	if !ok {
+		t.Fatal("no invitations")
+	}
+	return &rig{app: app, idp: idp, repo: repo, teams: teams.Commands, inviting: inviting, directory: directory, home: home}
 }
 
 func (r *rig) do(t *testing.T, method, path string, headers map[string]string, cookies ...*http.Cookie) *http.Response {
@@ -556,5 +561,55 @@ func TestWhatWaitsInEachTeam(t *testing.T) {
 	}
 	if len(got.Items) != 2 || got.Items[0] != want[got.Items[0].ID] || got.Items[1] != want[got.Items[1].ID] {
 		t.Fatalf("%+v", got.Items)
+	}
+}
+
+func TestJoiningFromTheAccount(t *testing.T) {
+	r := newRig(t)
+	session, boss := r.signIn(t), identity.NewUserID()
+	call := func(method, path, body string, cookies ...*http.Cookie) (int, string) {
+		t.Helper()
+		req := httptest.NewRequest(method, "/api/v1/account"+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", publicURL)
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		res, err := r.app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(raw)
+	}
+	for _, c := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{"POST", "/join", `{`, 400}, {"POST", "/join", `{"token":"unknown"}`, 404},
+		{"POST", "/invitations/nothing", `{"accept":true}`, 404}, {"POST", "/invitations/" + identity.NewInvitationID().String(), `{"accept":true}`, 404},
+	} {
+		if got, body := call(c.method, c.path, c.body, session); got != c.want {
+			t.Errorf("%s %s: %d %s, want %d", c.path, c.body, got, body, c.want)
+		}
+		if got, _ := call(c.method, c.path, c.body); got != 401 {
+			t.Errorf("%s without a session: %d", c.path, got)
+		}
+	}
+	if got, body := call("GET", "/invitations", "", session); got != 200 || body != `{"items":[]}` {
+		t.Fatalf("%d %s", got, body)
+	}
+
+	r.directory.Add(boss)
+	r.directory.Give(boss, permission.RoleOwner)
+	if err := r.teams.Join(t.Context(), r.home.Tenant, boss, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	link, err := r.inviting.InviteByLink(t.Context(), r.home.Tenant, boss, team.InviteByLink{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, body := call("POST", "/join", `{"token":"`+link.Token+`"}`, session); got != 200 || !strings.Contains(body, `"slug":"acme"`) {
+		t.Fatalf("%d %s", got, body)
 	}
 }

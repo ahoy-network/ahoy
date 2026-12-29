@@ -15,16 +15,21 @@ import (
 
 // Repository keeps teams and members in memory.
 type Repository struct {
-	mu      sync.Mutex
-	teams   []team.Team
-	deleted []identity.TenantID
-	members []team.Member
+	mu          sync.Mutex
+	teams       []team.Team
+	deleted     []identity.TenantID
+	members     []team.Member
+	doors       map[identity.TenantID]team.Door
+	invitations []team.Invitation
+	barred      map[identity.UserID]string // their email, for members who are Barred
 }
 
 var _ team.Store = (*Repository)(nil)
 
 // New returns an empty repository.
-func New() *Repository { return &Repository{} }
+func New() *Repository {
+	return &Repository{doors: map[identity.TenantID]team.Door{}, barred: map[identity.UserID]string{}}
+}
 
 // Create implements team.Repository.
 func (r *Repository) Create(_ context.Context, t team.Team) (bool, error) {
@@ -105,7 +110,7 @@ func (r *Repository) ListByUser(_ context.Context, user identity.UserID) ([]team
 	defer r.mu.Unlock()
 	joined := map[identity.TenantID]time.Time{}
 	for _, m := range r.members {
-		if m.User == user && !m.Out() {
+		if m.User == user && !m.JoinedAt.IsZero() && !m.Out() {
 			joined[m.Tenant] = m.JoinedAt
 		}
 	}
@@ -144,10 +149,10 @@ func (r *Repository) Join(_ context.Context, tenant identity.TenantID, user iden
 		r.members = append(r.members, team.Member{Tenant: tenant, User: user, JoinedAt: at})
 		return true, nil
 	}
-	if m := r.members[i]; !m.Out() || !m.LeftAt.Before(at) {
+	if m := r.members[i]; !m.JoinedAt.IsZero() && (!m.Out() || !m.LeftAt.Before(at)) {
 		return false, nil
 	}
-	r.members[i].JoinedAt, r.members[i].LeftAt = at, nil
+	r.members[i].JoinedAt, r.members[i].LeftAt, r.members[i].Barred = at, nil, false
 	return true, nil
 }
 
@@ -159,8 +164,30 @@ func (r *Repository) Leave(_ context.Context, tenant identity.TenantID, user ide
 		r.members = append(r.members, team.Member{Tenant: tenant, User: user, JoinedAt: at, LeftAt: &at})
 	} else if !r.members[i].Out() && !r.members[i].JoinedAt.After(at) {
 		r.members[i].LeftAt = &at
+		if r.members[i].JoinedAt.IsZero() {
+			r.members[i].JoinedAt = at
+		}
 	}
 	return nil
+}
+
+// Bar implements team.Repository.
+func (r *Repository) Bar(_ context.Context, tenant identity.TenantID, user identity.UserID, email string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if i := r.member(tenant, user); i >= 0 && r.members[i].Out() {
+		r.members[i].Barred, r.barred[user] = true, email
+	}
+	return nil
+}
+
+// Barred implements team.Repository.
+func (r *Repository) Barred(_ context.Context, tenant identity.TenantID, email string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return email != "" && slices.ContainsFunc(r.members, func(m team.Member) bool {
+		return m.Tenant == tenant && m.Barred && r.barred[m.User] == email
+	}), nil
 }
 
 // MarkRole implements team.Repository.
@@ -169,6 +196,103 @@ func (r *Repository) MarkRole(_ context.Context, tenant identity.TenantID, user 
 	defer r.mu.Unlock()
 	if i := r.member(tenant, user); i >= 0 {
 		r.members[i].RoleChangedAt = &at
+	} else {
+		r.members = append(r.members, team.Member{Tenant: tenant, User: user, RoleChangedAt: &at})
 	}
 	return nil
+}
+
+// Door implements team.Repository.
+func (r *Repository) Door(ctx context.Context, tenant identity.TenantID) (team.Door, error) {
+	if _, err := r.Get(ctx, tenant); err != nil {
+		return team.Door{}, err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if d, ok := r.doors[tenant]; ok {
+		return d, nil
+	}
+	return team.Door{Policy: team.InviteApproval}, nil
+}
+
+// SetDoor implements team.Repository.
+func (r *Repository) SetDoor(_ context.Context, tenant identity.TenantID, door team.Door) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.doors[tenant] = door
+	return nil
+}
+
+func copied(i team.Invitation) team.Invitation {
+	i.Rooms, i.TokenHash = slices.Clone(i.Rooms), slices.Clone(i.TokenHash)
+	return i
+}
+
+// AddInvitation implements team.Repository.
+func (r *Repository) AddInvitation(_ context.Context, i team.Invitation) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.invitations = append(r.invitations, copied(i))
+	return nil
+}
+
+func errNoInvitation() error { return errx.NotFound("invitation not found") }
+
+// UpdateInvitation implements team.Repository.
+func (r *Repository) UpdateInvitation(_ context.Context, i team.Invitation) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	at := slices.IndexFunc(r.invitations, func(o team.Invitation) bool { return o.Tenant == i.Tenant && o.ID == i.ID })
+	if at < 0 {
+		return errNoInvitation()
+	}
+	o := &r.invitations[at]
+	i = copied(i)
+	o.State, o.Uses, o.ExpiresAt, o.DecidedBy, o.ProviderID, o.TokenHash = i.State, i.Uses, i.ExpiresAt, i.DecidedBy, i.ProviderID, i.TokenHash
+	return nil
+}
+
+func (r *Repository) invitation(match func(team.Invitation) bool) (team.Invitation, error) {
+	if found := r.matching(match); len(found) > 0 {
+		return found[0], nil
+	}
+	return team.Invitation{}, errNoInvitation()
+}
+
+func (r *Repository) matching(match func(team.Invitation) bool) []team.Invitation {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []team.Invitation{}
+	for _, i := range r.invitations {
+		if match(i) {
+			out = append(out, copied(i))
+		}
+	}
+	slices.SortStableFunc(out, func(a, b team.Invitation) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	return out
+}
+
+// Invitation implements team.Repository.
+func (r *Repository) Invitation(_ context.Context, tenant identity.TenantID, id identity.InvitationID) (team.Invitation, error) {
+	return r.invitation(func(i team.Invitation) bool { return i.Tenant == tenant && i.ID == id })
+}
+
+// Invitations implements team.Repository.
+func (r *Repository) Invitations(_ context.Context, tenant identity.TenantID) ([]team.Invitation, error) {
+	return r.matching(func(i team.Invitation) bool {
+		live := i.State == team.InvitationProposed || i.State == team.InvitationOpen
+		return i.Tenant == tenant && (live || (i.State == team.InvitationDeclined && !i.DecidedBy.IsZero()))
+	}), nil
+}
+
+// FindInvitationByToken implements team.Finder.
+func (r *Repository) FindInvitationByToken(_ context.Context, hash []byte) (team.Invitation, error) {
+	return r.invitation(func(i team.Invitation) bool { return len(hash) > 0 && slices.Equal(i.TokenHash, hash) })
+}
+
+// InvitationsFor implements team.Finder.
+func (r *Repository) InvitationsFor(_ context.Context, email string) ([]team.Invitation, error) {
+	return r.matching(func(i team.Invitation) bool {
+		return i.Kind == team.InvitationEmail && i.Email == email && i.State == team.InvitationOpen
+	}), nil
 }

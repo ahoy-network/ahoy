@@ -3,15 +3,16 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
-import { Field, FormError } from '@/components/Field'
+import { AcceptForm } from '@/components/AcceptForm'
+import { FormError } from '@/components/Field'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { WelcomePage } from '@/components/WelcomePage'
-import { acceptInvitation, ApiError, loginUrl, previewInvitation, redeemInvitation } from '@/lib/api'
+import { ApiError, loginUrl, previewInvitation, redeemInvitation } from '@/lib/api'
 import { forgetInvite, keepInvite, readInvite, type Invite } from '@/lib/invite'
 import { pathOf } from '@/lib/rooms'
+import { JoinPage } from '@/pages/JoinPage'
 
-/** Where an invitation leads: into the team, when it is by email, and into the room. */
+/** Where an invitation leads: into a server or, when it is of a channel, also into the channel. */
 export function InvitePage() {
   const auth = useAuth()
   const { hash } = useLocation()
@@ -22,6 +23,7 @@ export function InvitePage() {
     if (given) keepInvite(given)
   }, [hash])
 
+  if (invite?.kind === 'join' || invite?.kind === 'server') return <JoinPage key={invite.token} kind={invite.kind} token={invite.token} />
   return (
     <WelcomePage title="You’re invited to Ahoy">
       {!invite ? (
@@ -116,17 +118,15 @@ function Enter({ invite }: { invite: Invite }) {
 }
 
 function Accept({ token }: { token: string }) {
-  const [name, setName] = useState('')
-  const [password, setPassword] = useState('')
+  const [accepted, setAccepted] = useState(false)
   const preview = useQuery({
     queryKey: ['invitation', token],
     queryFn: () => previewInvitation(token),
     // Accepting it ends it: asking again would say it is not valid.
     staleTime: Infinity,
   })
-  const accept = useMutation({ mutationFn: () => acceptInvitation({ token, name, password }) })
 
-  if (accept.isSuccess) {
+  if (accepted) {
     return (
       <>
         <p role="status">You are in the server. Sign in to enter the channel.</p>
@@ -160,50 +160,5 @@ function Accept({ token }: { token: string }) {
     )
   }
 
-  const { team, email, password_required: creates } = preview.data
-  return (
-    <form
-      className="space-y-4"
-      onSubmit={(e) => {
-        e.preventDefault()
-        accept.mutate()
-      }}
-    >
-      <p className="text-sm text-muted-foreground">
-        Join {team} as {email}.{!creates && ' You keep the account you already have.'}
-      </p>
-      {creates && (
-        <>
-          <Field label="Your name">
-            {(p) => (
-              <Input
-                {...p}
-                required
-                maxLength={100}
-                autoComplete="name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            )}
-          </Field>
-          <Field label="Password" hint="You will sign in with it.">
-            {(p) => (
-              <Input
-                {...p}
-                required
-                type="password"
-                autoComplete="new-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            )}
-          </Field>
-        </>
-      )}
-      <Button type="submit" className="w-full" size="lg" disabled={accept.isPending}>
-        Join the server
-      </Button>
-      <FormError error={accept.error} />
-    </form>
-  )
+  return <AcceptForm token={token} preview={preview.data} onDone={() => setAccepted(true)} />
 }

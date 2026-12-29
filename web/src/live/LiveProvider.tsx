@@ -12,6 +12,7 @@ import { contextKeys, type ContextDraft } from '@/lib/context'
 import { Conversation } from '@/lib/conversation'
 import { exchangesKey } from '@/lib/exchanges'
 import { inboxKeys } from '@/lib/inbox'
+import { doorKey, serverInvitationsKey } from '@/lib/invitations'
 import { Permission } from '@/lib/permissions'
 import { picturesKey } from '@/lib/pictures'
 import { unreadKey } from '@/lib/rooms'
@@ -51,6 +52,8 @@ class Hub {
         client.invalidateQueries({ queryKey: ['me'] }),
         client.invalidateQueries({ queryKey: accountKey }),
         client.invalidateQueries({ queryKey: membersKey }),
+        client.invalidateQueries({ queryKey: doorKey }),
+        client.invalidateQueries({ queryKey: serverInvitationsKey }),
       ]),
     )
     this.refreshPeople = coalesce(() =>
@@ -80,6 +83,7 @@ class Hub {
         this.refreshAgents()
         this.refreshPeople()
         this.refreshExchanges()
+        void this.client.invalidateQueries({ queryKey: serverInvitationsKey })
         for (const c of this.conversations.values()) c.hear()
       },
       rooms: () => {

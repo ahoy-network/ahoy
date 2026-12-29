@@ -22,7 +22,12 @@ export function apiPath(path: string): string {
 
 /** Loads the first page of a server, or of the way to one. */
 export function visit(slug = ''): void {
-  window.location.assign(serverPath('/', slug))
+  load(serverPath('/', slug))
+}
+
+/** Loads an address of the site that is of no server in particular. */
+export function load(path: string): void {
+  window.location.assign(path)
 }
 
 /** The one this browser was in last. */

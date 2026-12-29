@@ -9,6 +9,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/team"
 )
 
@@ -62,7 +63,7 @@ func TestInvite(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &fakeIamkit{routes: tc.routes}
-			got, err := directory(t, f, tenant, "ik_svc_x").Invite(ctx, tenant, "new@acme.test")
+			got, err := directory(t, f, tenant, "ik_svc_x").Recruit(ctx, tenant, "new@acme.test", permission.RoleMember)
 			if errorType(err) != tc.err || !got.ExpiresAt.Equal(tc.want.ExpiresAt) {
 				t.Fatalf("%+v %v", got, err)
 			}
@@ -159,6 +160,86 @@ func TestOnboarding(t *testing.T) {
 		f.routes[accepts] = tc.answer
 		if _, err := d.Accept(ctx, team.Acceptance{Token: "tok"}); errorType(err) != tc.want {
 			t.Errorf("%s: %v, want %s", name, err, tc.want)
+		}
+	}
+}
+
+func TestEnlist(t *testing.T) {
+	ctx, tenant, ann := context.Background(), identity.NewTenantID(), identity.NewUserID()
+	account := "GET /users/" + ann.String()
+	issued := invitation("ann@acme.test", "pending")
+	issued["token"] = "ik_inv_x"
+	removed := map[string]answer{
+		"POST /memberships": apiError(409, "CONFLICT", "membership exists"), "POST " + assignments: {status: 204},
+		account: {200, map[string]any{"id": ann.String(), "email": "ann@acme.test"}}, invite: {201, issued},
+		previews: {200, map[string]any{"organization_id": org}}, accepts: {200, map[string]any{"user_id": ann.String(), "organization_id": org}},
+	}
+	for name, tc := range map[string]struct {
+		f        *fakeIamkit
+		accepted bool
+	}{
+		"new": {&fakeIamkit{routes: map[string]answer{"POST /memberships": {status: 204}, "POST " + assignments: {status: 204}}}, false},
+		"in already": {&fakeIamkit{members: []map[string]any{member(ann, true)}, routes: map[string]answer{
+			"POST /memberships": apiError(409, "CONFLICT", "membership exists"), "POST " + assignments: apiError(409, "CONFLICT", "has it")}}, false},
+		"left before": {&fakeIamkit{members: []map[string]any{member(ann, false)}, routes: removed}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := directory(t, tc.f, tenant, "ik_svc_x").Enlist(ctx, tenant, ann); err != nil {
+				t.Fatal(err)
+			}
+			if (tc.f.bodies[accepts] != "") != tc.accepted {
+				t.Errorf("accepted %q", tc.f.bodies[accepts])
+			}
+			if !strings.Contains(tc.f.bodies["POST "+assignments], `"r-member"`) {
+				t.Errorf("roles: %s", tc.f.bodies["POST "+assignments])
+			}
+		})
+	}
+	f := &fakeIamkit{routes: map[string]answer{"POST /memberships": apiError(500, "INTERNAL", "boom")}}
+	if err := directory(t, f, tenant, "ik_svc_x").Enlist(ctx, tenant, ann); errorType(err) != errx.TypeExternal {
+		t.Errorf("down: %v", err)
+	}
+}
+
+func TestReissue(t *testing.T) {
+	ctx, tenant := context.Background(), identity.NewTenantID()
+	issued := invitation("new@acme.test", "pending")
+	issued["token"] = "ik_inv_y"
+	for name, tc := range map[string]struct {
+		answer answer
+		token  string
+		err    errx.Type
+	}{
+		"open":     {answer{200, issued}, "ik_inv_y", ""},
+		"accepted": {apiError(422, "BUSINESS", "invitation is accepted"), "", errx.TypeConflict},
+		"down":     {apiError(500, "INTERNAL", "boom"), "", errx.TypeExternal},
+	} {
+		f := &fakeIamkit{routes: map[string]answer{"POST /organizations/" + org + "/invitations/i-1/resend": tc.answer}}
+		if got, err := directory(t, f, tenant, "ik_svc_x").Reissue(ctx, tenant, "i-1"); got.Token != tc.token || errorType(err) != tc.err {
+			t.Errorf("%s: %+v %v", name, got, err)
+		}
+	}
+}
+
+func TestEmailIsOnlyAConfirmedOne(t *testing.T) {
+	ctx, ann := context.Background(), identity.NewUserID()
+	for confirmed, want := range map[bool]string{true: "ann@acme.test", false: ""} {
+		f := &fakeIamkit{routes: map[string]answer{"GET /users/" + ann.String(): {200, map[string]any{"id": ann.String(), "email": "ann@acme.test", "email_verified": confirmed}}}}
+		if got, err := directory(t, f, identity.NewTenantID(), "ik_svc_x").Email(ctx, ann); err != nil || got != want {
+			t.Errorf("confirmed %v: %q %v", confirmed, got, err)
+		}
+	}
+}
+
+func TestRevokeFor(t *testing.T) {
+	ctx, tenant := context.Background(), identity.NewTenantID()
+	for email, want := range map[string]bool{"New@acme.test": true, "other@acme.test": false} {
+		f := &fakeIamkit{routes: map[string]answer{invites: page(invitation(email, "pending")), revoke1: {204, nil}}}
+		if err := directory(t, f, tenant, "ik_svc_x").RevokeFor(ctx, tenant, "new@acme.test"); err != nil {
+			t.Fatal(err)
+		}
+		if _, revoked := f.bodies[revoke1]; revoked != want {
+			t.Errorf("%s revoked: %v", email, revoked)
 		}
 	}
 }

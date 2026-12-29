@@ -29,6 +29,7 @@ const dm: Room = {
   join_policy: 'invite',
   wake_mode: 'mention',
   context_requires_approval: false,
+  default: false,
   agents_paused: false,
   role: 'member',
   actions: ['post'],

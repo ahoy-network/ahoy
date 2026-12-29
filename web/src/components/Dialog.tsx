@@ -23,7 +23,7 @@ export function Dialog({ title, actions, onClose, children }: { title: string; a
           <X aria-hidden />
         </Button>
       </header>
-      <div className="space-y-4 px-5 py-4">{children}</div>
+      <div className="min-h-0 space-y-4 overflow-y-auto px-5 py-4">{children}</div>
       {actions && <footer className="flex justify-end gap-2 border-t px-5 py-3">{actions}</footer>}
     </dialog>
   )

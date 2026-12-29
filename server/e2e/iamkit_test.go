@@ -438,7 +438,9 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 			req.Header.Set(k, v)
 		}
 		for _, c := range cookies {
-			req.AddCookie(c)
+			if c != nil {
+				req.AddCookie(c)
+			}
 		}
 		res, err := app.Fiber.Test(req, fiber.TestConfig{Timeout: 15 * time.Second})
 		if err != nil {
@@ -1121,7 +1123,49 @@ func assertAnotherTeam(t *testing.T, cfg config.Config, env iamclient.Environmen
 	expect(204, "PATCH", "/api/v1/s/labs/team/members/"+bob.ID, `{"role":"member"}`, session)
 	expect(403, "PATCH", "/api/v1/s/labs/team", `{"name":"Mine"}`, theirs)
 
-	// Taken out: at once, and iamkit forgets the roles. Then back.
+	// A link takes in someone with an account, also after they left, which
+	// iamkit allows only through an invitation.
+	issue := func(path, body string) (id, token string) {
+		t.Helper()
+		var made struct{ ID, Token string }
+		_ = json.NewDecoder(expect(201, "POST", path, body, session).Body).Decode(&made)
+		return made.ID, made.Token
+	}
+	home := "/api/v1/s/" + homeSlug
+	_, link := issue(home+"/team/invitations/link", `{}`)
+	var shown struct {
+		Slug   string
+		SignUp bool `json:"sign_up"`
+	}
+	_ = json.NewDecoder(expect(200, "POST", "/auth/invitation/link/preview", `{"token":"`+link+`"}`, nil).Body).Decode(&shown)
+	if shown.Slug != homeSlug || shown.SignUp {
+		t.Fatalf("this iamkit sends no email, so a link makes no accounts: %+v", shown)
+	}
+	expect(422, "POST", "/auth/invitation/link/signup", `{"token":"`+link+`","email":"dan@ahoy.test"}`, nil)
+	for range 2 {
+		expect(200, "POST", "/api/v1/account/join", `{"token":"`+link+`"}`, theirs)
+		if got := where(home+"/me", theirs); got != "200 "+homeSlug {
+			t.Fatalf("joined with a link: %s", got)
+		}
+		expect(403, "PATCH", home+"/team", `{"name":"Mine"}`, theirs)
+		expect(204, "POST", home+"/team/leave", `{}`, theirs)
+		expect(404, "GET", home+"/me", "", theirs)
+	}
+	// Taken out, an invitation from before is no way back.
+	_, early := issue(home+"/team/invitations/email", `{"email":"`+bobEmail+`"}`)
+	expect(200, "POST", "/api/v1/account/join", `{"token":"`+link+`"}`, theirs)
+	expect(204, "DELETE", home+"/team/members/"+bob.ID, "", session)
+	expect(404, "POST", "/auth/invitation/accept", `{"token":"`+early+`"}`, nil)
+	expect(403, "POST", "/api/v1/account/join", `{"token":"`+link+`"}`, theirs)
+	rooms := func(session *http.Cookie) string {
+		var out struct{ Items []struct{ Slug string } }
+		_ = json.NewDecoder(ahoy("GET", "/api/v1/s/labs/rooms", nil, "", session).Body).Decode(&out)
+		return fmt.Sprint(out.Items)
+	}
+	eventually(t, "a new team to have its first channel, with whoever arrives", func() bool { return rooms(theirs) == "[{general}]" })
+
+	// Taken out: at once, and iamkit forgets the roles. A link does not bring
+	// them back; an invitation to their email does.
 	eventually(t, "both to have a profile", func() bool { return len(people(session)) == 2 })
 	expect(204, "DELETE", "/api/v1/s/labs/team/members/"+bob.ID, "", session)
 	expect(404, "GET", "/api/v1/me", "", theirs)
@@ -1135,7 +1179,18 @@ func assertAnotherTeam(t *testing.T, cfg config.Config, env iamclient.Environmen
 			t.Fatalf("still holds a role: %+v", h)
 		}
 	}
-	bring()
+	_, link = issue("/api/v1/s/labs/team/invitations/link", `{}`)
+	expect(403, "POST", "/api/v1/account/join", `{"token":"`+link+`"}`, theirs)
+	made, _ := issue("/api/v1/s/labs/team/invitations/email", `{"email":"`+bobEmail+`","role":"admin"}`)
+	var received struct{ Items []struct{ ID, Team string } }
+	_ = json.NewDecoder(expect(200, "GET", "/api/v1/account/invitations", "", theirs).Body).Decode(&received)
+	if len(received.Items) != 1 || received.Items[0].ID != made || received.Items[0].Team != "Labs of Bob" {
+		t.Fatalf("received: %+v", received)
+	}
+	expect(200, "POST", "/api/v1/account/invitations/"+made, `{"accept":true}`, theirs)
+	if got := roles(session); got[bob.ID] != "admin" {
+		t.Fatalf("invited as an administrator: %v", got)
+	}
 	theirs = signIn(bobEmail, ownerPassword, "")
 	if got := where("/api/v1/me", theirs); got != "200 labs" {
 		t.Fatalf("whoever returned: %s", got)

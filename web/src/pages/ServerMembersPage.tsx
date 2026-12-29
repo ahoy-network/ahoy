@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
 import { FormError } from '@/components/Field'
+import { InviteButton } from '@/components/InviteDialog'
 import { RemoveDialog } from '@/components/ServerDialogs'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
@@ -17,9 +18,12 @@ export function ServerMembersPage() {
   const [removing, setRemoving] = useState<Colleague>()
   return (
     <section aria-labelledby="server-members" className="space-y-3">
-      <h2 id="server-members" className="font-semibold">
-        Members {members.data && <span className="font-normal text-muted-foreground">{members.data.length}</span>}
-      </h2>
+      <div className="flex items-center justify-between gap-3">
+        <h2 id="server-members" className="font-semibold">
+          Members {members.data && <span className="font-normal text-muted-foreground">{members.data.length}</span>}
+        </h2>
+        <InviteButton />
+      </div>
       {members.isPending && (
         <p role="status" className="text-muted-foreground">
           Loading…

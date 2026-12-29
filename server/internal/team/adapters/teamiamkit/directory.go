@@ -57,6 +57,7 @@ var _ team.Directory = (*Directory)(nil)
 func Permissions() []string {
 	return []string{
 		"iam:members:read", "iam:members:write", "iam:roles:read", "iam:roles:write", "iam:orgs:read", "iam:orgs:write",
+		"iam:users:read", "iam:delivery:read",
 	}
 }
 

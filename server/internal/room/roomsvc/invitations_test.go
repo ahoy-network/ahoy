@@ -164,7 +164,7 @@ func TestEmailInvitation(t *testing.T) {
 	w.want("CONFLICT", err)
 
 	w.want("NOT_FOUND", w.redeem("newcomer", made.Token)) // not accepted yet
-	w.team.Accept(invitee, w.users["newcomer"])
+	w.team.AcceptAs(invitee, w.users["newcomer"])
 	w.want("NOT_FOUND", w.redeem("outsider", made.Token)) // someone else's
 	w.ok(w.svc.RedeemAccepted(ctx, w.tenant, w.users["outsider"], invitee))
 	if _, err := w.repo.FindPerson(ctx, w.tenant, id, w.users["outsider"]); err == nil {
@@ -196,7 +196,7 @@ func TestSigningInRedeems(t *testing.T) {
 	if again.Token != "" || again.Delivery != team.DeliveryPending || !again.Issued {
 		t.Fatalf("second: %+v", again)
 	}
-	w.team.Accept(invitee, w.users["newcomer"])
+	w.team.AcceptAs(invitee, w.users["newcomer"])
 	w.svc.WithClock(func() time.Time { return at.Add(60 * 24 * time.Hour) }) // accepted in time, signed in late
 
 	down := errors.New("down")
@@ -216,7 +216,7 @@ func TestRevokeAcceptedInvitationAfterItExpires(t *testing.T) {
 	w := newWorld(t, platformoss.UnlimitedPlans{}, everyone...)
 	id := w.room(room.VisibilityPrivate).ID
 	w.email(id)
-	w.team.Accept(invitee, w.users["newcomer"])
+	w.team.AcceptAs(invitee, w.users["newcomer"])
 	w.svc.WithClock(func() time.Time { return at.Add(60 * 24 * time.Hour) })
 
 	open := w.open(id)

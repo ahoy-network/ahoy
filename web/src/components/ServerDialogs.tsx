@@ -4,51 +4,67 @@ import { useState } from 'react'
 import { useAuth } from '@/auth/context'
 import { Dialog } from '@/components/Dialog'
 import { Field, FormError } from '@/components/Field'
+import { JoinWithLink, Received } from '@/components/JoinServer'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { createServer, leaveServer, removeServerMember } from '@/lib/api'
+import { greet } from '@/lib/hello'
 import { visit } from '@/lib/server'
-import { membersKey, useMembers, type Colleague } from '@/lib/servers'
+import { membersKey, useMembers, useServers, type Colleague } from '@/lib/servers'
 import { slugify } from '@/lib/slug'
 
-/** Creates a server and goes to it. */
-export function NewServerDialog({ onClose }: { onClose: () => void }) {
-  const [name, setName] = useState('')
-  const create = useMutation({ mutationFn: () => createServer(name.trim()), onSuccess: (s) => visit(s.slug) })
+/** The way to another server: one that invited the caller, a new one, or one they have a link to. */
+export function OtherServerDialog({ onClose }: { onClose: () => void }) {
+  const { mayCreate } = useServers()
   return (
-    <Dialog title="Create a server" onClose={onClose}>
-      <form
-        className="space-y-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          create.mutate()
-        }}
+    <Dialog title="Another server" onClose={onClose}>
+      <Received />
+      {mayCreate && <NewServer />}
+      <JoinWithLink />
+    </Dialog>
+  )
+}
+
+function NewServer() {
+  const [name, setName] = useState('')
+  const create = useMutation({
+    mutationFn: () => createServer(name.trim()),
+    onSuccess: (s) => {
+      greet(s.slug, 'new')
+      visit(s.slug)
+    },
+  })
+  return (
+    <form
+      aria-label="Create a server"
+      onSubmit={(e) => {
+        e.preventDefault()
+        create.mutate()
+      }}
+    >
+      <Field
+        label="Create a server"
+        hint={`Its address will be ${window.location.host}/s/${slugify(name) || '…'}, or a similar one if that is taken. It never changes.`}
       >
-        <Field
-          label="Name"
-          hint={`Its address will be ${window.location.host}/s/${slugify(name) || '…'}, or a similar one if that is taken. It never changes.`}
-        >
-          {(props) => (
+        {(props) => (
+          <div className="flex gap-2">
             <Input
               {...props}
-              autoFocus
               required
               maxLength={80}
               placeholder="Your company or project"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
-          )}
-        </Field>
-        <FormError error={create.error} />
-        <div className="flex justify-end">
-          <Button type="submit" disabled={!name.trim() || create.isPending || create.isSuccess}>
-            {create.isPending ? 'Creating…' : 'Create'}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
+            <Button type="submit" disabled={!name.trim() || create.isPending || create.isSuccess}>
+              {create.isPending ? 'Creating…' : 'Create'}
+            </Button>
+          </div>
+        )}
+      </Field>
+      <FormError error={create.error} />
+    </form>
   )
 }
 

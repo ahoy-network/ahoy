@@ -74,11 +74,26 @@ Two checks, both required: the team permission from the token (the route's guard
 
 ## Invitations
 
+### To a channel, and in general
+
 - A token is a secret: only its hash is stored, and it never goes in a query, an event, a log or a notice. In the web it travels in the fragment (`/invite#link=…`) and waits in `sessionStorage` while the person signs in.
 - An unknown, expired, revoked or used up token gets the same answer: `team.ErrInvalidInvitation`.
 - An email invitation opens the room only to the user iamkit says accepted it (`team.Invitations.AcceptedBy`). Having the same email is not enough.
 - iamkit is asked outside the transaction. What it was asked to create is withdrawn if the transaction then fails.
 - A team administrator handles a room only when its owner is not in the team *now*. Any other room is `NotFound` to them, and they never get its messages or context.
+
+### To a server
+
+- They belong to `team` (`team_invitations`); the ones above, of a channel, to `room`. An invitation by email is one of iamkit, with its role, and only an administrator gives a role other than member. A link is a token of Ahoy, always for members, with an end and a number of uses.
+- `team.Door` is the server's rule: who invites (`everyone`, `approval`, `admins`) and whether it is paused. With `approval` a member leaves a proposal, which has no invitation in iamkit until an administrator decides it.
+- The pause is decided where people come in (`Join`, `Enter`, `Admit`, a link, an email), because an invitation can also be accepted on iamkit's own page. It never affects whoever is in. `Standing` applies it too, so it holds for agents.
+- With a link and a session, Ahoy adds the person with its service account (`Recruitment.Enlist`). Without an account, iamkit emails an invitation to the address they type. The token of that one is never in an answer: whoever typed the address may not own it. An iamkit that sends no email cannot do this, and the page says so.
+- `ReceivedInvitation` only shows what is for the address that iamkit confirmed (`Recruitment.Email`).
+- Whoever was taken out is barred (`team_members.barred`): no link brings them back, only an invitation by email that an administrator makes or approves. Taking someone out also ends the links and proposals they made, and every invitation there was for their email, those of a channel too.
+- A link ends when its author loses the right to make it: the policy is no longer `everyone`, or they no longer administer the server.
+- Arriving publishes `team.arrived`, and `room` adds the person to the default rooms (`rooms.is_default`, never private). `team.invitation_used` brings the rooms chosen in it: those open to join, and those its author manages when it is used.
+- `team_members.joined_at` is empty for someone whose role changed before their arrival was written.
+- In the web the fragment says what it opens: `#link=` and `#email=` a channel, `#join=` and `#server=` a server.
 
 ## Workspaces and the team directory
 

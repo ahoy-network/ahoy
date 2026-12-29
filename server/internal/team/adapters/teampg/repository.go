@@ -94,7 +94,7 @@ func (r *Repository) FindByOrganization(ctx context.Context, organization identi
 func (r *Repository) ListByUser(ctx context.Context, user identity.UserID) ([]team.Team, error) {
 	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM teams t
 		JOIN team_members m ON m.tenant_id = t.tenant_id
-		WHERE m.user_id = $1 AND m.left_at IS NULL AND t.deleted_at IS NULL ORDER BY m.joined_at, t.slug`, user)
+		WHERE m.user_id = $1 AND m.joined_at IS NOT NULL AND m.left_at IS NULL AND t.deleted_at IS NULL ORDER BY m.joined_at, t.slug`, user)
 	if err != nil {
 		return nil, errx.Wrap(err, "list teams", errx.TypeInternal)
 	}
@@ -105,10 +105,15 @@ func (r *Repository) ListByUser(ctx context.Context, user identity.UserID) ([]te
 // Member implements team.Repository.
 func (r *Repository) Member(ctx context.Context, tenant identity.TenantID, user identity.UserID) (team.Member, error) {
 	m := team.Member{Tenant: tenant, User: user}
+	var joined *time.Time
 	err := database.Q(ctx, r.pool).QueryRow(ctx,
-		`SELECT joined_at, left_at, role_changed_at FROM team_members WHERE tenant_id = $1 AND user_id = $2`, tenant, user).Scan(&m.JoinedAt, &m.LeftAt, &m.RoleChangedAt)
+		`SELECT joined_at, left_at, role_changed_at, barred FROM team_members WHERE tenant_id = $1 AND user_id = $2`, tenant, user).
+		Scan(&joined, &m.LeftAt, &m.RoleChangedAt, &m.Barred)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return team.Member{}, errx.NotFound("this person has not been in the server")
+	}
+	if joined != nil {
+		m.JoinedAt = *joined
 	}
 	return m, errx.Wrap(err, "read team member", errx.TypeInternal)
 }
@@ -116,22 +121,41 @@ func (r *Repository) Member(ctx context.Context, tenant identity.TenantID, user 
 // Join implements team.Repository.
 func (r *Repository) Join(ctx context.Context, tenant identity.TenantID, user identity.UserID, at time.Time) (bool, error) {
 	tag, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO team_members (tenant_id, user_id, joined_at) VALUES ($1,$2,$3)
-		ON CONFLICT (tenant_id, user_id) DO UPDATE SET joined_at = excluded.joined_at, left_at = NULL
-		WHERE team_members.left_at < excluded.joined_at`, tenant, user, at)
+		ON CONFLICT (tenant_id, user_id) DO UPDATE SET joined_at = excluded.joined_at, left_at = NULL, barred = false, barred_email = ''
+		WHERE team_members.joined_at IS NULL OR team_members.left_at < excluded.joined_at`, tenant, user, at)
 	return tag.RowsAffected() == 1, errx.Wrap(err, "join team", errx.TypeInternal)
 }
 
 // Leave implements team.Repository.
 func (r *Repository) Leave(ctx context.Context, tenant identity.TenantID, user identity.UserID, at time.Time) error {
 	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO team_members (tenant_id, user_id, joined_at, left_at) VALUES ($1,$2,$3,$3)
-		ON CONFLICT (tenant_id, user_id) DO UPDATE SET left_at = excluded.left_at
-		WHERE team_members.left_at IS NULL AND team_members.joined_at <= excluded.left_at`, tenant, user, at)
+		ON CONFLICT (tenant_id, user_id) DO UPDATE SET left_at = excluded.left_at, joined_at = coalesce(team_members.joined_at, excluded.joined_at)
+		WHERE team_members.left_at IS NULL AND (team_members.joined_at IS NULL OR team_members.joined_at <= excluded.left_at)`, tenant, user, at)
 	return errx.Wrap(err, "leave team", errx.TypeInternal)
+}
+
+// Bar implements team.Repository.
+func (r *Repository) Bar(ctx context.Context, tenant identity.TenantID, user identity.UserID, email string) error {
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE team_members SET barred = true, barred_email = $3
+		WHERE tenant_id = $1 AND user_id = $2 AND left_at IS NOT NULL`, tenant, user, email)
+	return errx.Wrap(err, "bar from team", errx.TypeInternal)
+}
+
+// Barred implements team.Repository.
+func (r *Repository) Barred(ctx context.Context, tenant identity.TenantID, email string) (bool, error) {
+	if email == "" {
+		return false, nil
+	}
+	var barred bool
+	err := database.Q(ctx, r.pool).QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM team_members WHERE tenant_id = $1 AND barred AND barred_email = $2)`, tenant, email).Scan(&barred)
+	return barred, errx.Wrap(err, "look for someone taken out", errx.TypeInternal)
 }
 
 // MarkRole implements team.Repository.
 func (r *Repository) MarkRole(ctx context.Context, tenant identity.TenantID, user identity.UserID, at time.Time) error {
 	_, err := database.Q(ctx, r.pool).Exec(ctx,
-		`UPDATE team_members SET role_changed_at = $3 WHERE tenant_id = $1 AND user_id = $2`, tenant, user, at)
+		`INSERT INTO team_members (tenant_id, user_id, role_changed_at) VALUES ($1,$2,$3)
+		ON CONFLICT (tenant_id, user_id) DO UPDATE SET role_changed_at = excluded.role_changed_at`, tenant, user, at)
 	return errx.Wrap(err, "mark role change", errx.TypeInternal)
 }

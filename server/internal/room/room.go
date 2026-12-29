@@ -122,6 +122,9 @@ type Room struct {
 	Kind   Kind
 	DMKey  string // of a direct message, unique in the team; see OpenDM.Key
 	Settings
+	// Default is that everyone who arrives in the team starts here. An
+	// administrator of the team decides it, and a private room never is.
+	Default   bool
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }

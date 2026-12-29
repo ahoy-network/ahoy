@@ -1,10 +1,12 @@
-import { ChevronDown, LogOut, Plus, Settings } from 'lucide-react'
+import { ChevronDown, LogOut, Plus, Settings, UserPlus } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { ServerLogo } from '@/components/Avatar'
-import { LeaveDialog, NewServerDialog } from '@/components/ServerDialogs'
+import { InviteDialog } from '@/components/InviteDialog'
+import { LeaveDialog, OtherServerDialog } from '@/components/ServerDialogs'
+import { useInviting, useReceived } from '@/lib/invitations'
 import { Permission } from '@/lib/permissions'
 import { serverPath } from '@/lib/server'
 import { ROLE, useMembers, useServers } from '@/lib/servers'
@@ -12,11 +14,14 @@ import { ROLE, useMembers, useServers } from '@/lib/servers'
 const item =
   'flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover focus-visible:bg-hover focus-visible:outline-none max-md:h-11 max-md:text-[15px]'
 
+type Asking = 'other' | 'invite' | 'leave'
+
 /** The name of the server, which opens what one does with it and the way to the others. */
 export function ServerMenu() {
   const { me } = useAuth()
   const [open, setOpen] = useState(false)
-  const [asking, setAsking] = useState<'new' | 'leave'>()
+  const [asking, setAsking] = useState<Asking>()
+  const invited = useReceived().data?.length ?? 0
   const box = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const name = me?.tenant.name || 'Ahoy'
@@ -51,9 +56,16 @@ export function ServerMenu() {
         <ServerLogo id={me?.tenant.id} name={name} />
         <b className="min-w-0 truncate font-semibold">{name}</b>
         <ChevronDown className="size-3.5 shrink-0 text-faint" aria-hidden />
+        {invited > 0 && (
+          <>
+            <i aria-hidden className="size-2 shrink-0 rounded-full bg-link" />
+            <span className="sr-only">, you have an invitation</span>
+          </>
+        )}
       </button>
       {open && (
         <Menu
+          invited={invited}
           onClose={() => setOpen(false)}
           onAsk={(what) => {
             setOpen(false)
@@ -61,16 +73,18 @@ export function ServerMenu() {
           }}
         />
       )}
-      {asking === 'new' && <NewServerDialog onClose={() => setAsking(undefined)} />}
+      {asking === 'other' && <OtherServerDialog onClose={() => setAsking(undefined)} />}
+      {asking === 'invite' && <InviteDialog onClose={() => setAsking(undefined)} />}
       {asking === 'leave' && <LeaveDialog onClose={() => setAsking(undefined)} />}
     </div>
   )
 }
 
-function Menu({ onClose, onAsk }: { onClose: () => void; onAsk: (what: 'new' | 'leave') => void }) {
+function Menu({ invited, onClose, onAsk }: { invited: number; onClose: () => void; onAsk: (what: Asking) => void }) {
   const { me, can } = useAuth()
   const navigate = useNavigate()
-  const { servers, mayCreate } = useServers()
+  const { servers } = useServers()
+  const { may } = useInviting()
   const members = useMembers().data
   const list = useRef<HTMLDivElement>(null)
   const others = servers.filter((s) => !s.current)
@@ -106,6 +120,11 @@ function Menu({ onClose, onAsk }: { onClose: () => void; onAsk: (what: 'new' | '
           {own && ` · ${ROLE[own.role]}`}
         </p>
       </div>
+      {may && (
+        <Item icon={<UserPlus className="size-[15px]" aria-hidden />} onClick={() => onAsk('invite')}>
+          Invite people…
+        </Item>
+      )}
       {can(Permission.AdminAccess) && (
         <Item
           icon={<Settings className="size-[15px]" aria-hidden />}
@@ -120,7 +139,7 @@ function Menu({ onClose, onAsk }: { onClose: () => void; onAsk: (what: 'new' | '
       <Item icon={<LogOut className="size-[15px]" aria-hidden />} onClick={() => onAsk('leave')}>
         Leave the server…
       </Item>
-      {(others.length > 0 || mayCreate) && <hr className="-mx-1 my-1" />}
+      <hr className="-mx-1 my-1" />
       {others.map((s) => (
         <a key={s.id} role="menuitem" href={serverPath('/', s.slug)} className={item}>
           <ServerLogo id={s.id} name={s.name} src={s.logo} />
@@ -133,11 +152,10 @@ function Menu({ onClose, onAsk }: { onClose: () => void; onAsk: (what: 'new' | '
           )}
         </a>
       ))}
-      {mayCreate && (
-        <Item icon={<Plus className="size-[15px]" aria-hidden />} onClick={() => onAsk('new')}>
-          Create a server…
-        </Item>
-      )}
+      <Item icon={<Plus className="size-[15px]" aria-hidden />} onClick={() => onAsk('other')}>
+        Create or join a server…
+        {invited > 0 && <span className="ml-auto text-xs font-semibold text-link">Invited</span>}
+      </Item>
     </div>
   )
 }

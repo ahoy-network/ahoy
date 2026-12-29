@@ -97,17 +97,39 @@ type Repository interface {
 	Join(ctx context.Context, tenant identity.TenantID, user identity.UserID, at time.Time) (bool, error)
 	// Leave also records someone who was never seen in the team.
 	Leave(ctx context.Context, tenant identity.TenantID, user identity.UserID, at time.Time) error
-	// MarkRole records when the role of someone changed.
+	// Bar keeps someone who was taken out, and their email, from returning with
+	// a link. Join ends it.
+	Bar(ctx context.Context, tenant identity.TenantID, user identity.UserID, email string) error
+	// Barred reports whether that happened to an email.
+	Barred(ctx context.Context, tenant identity.TenantID, email string) (bool, error)
+	// MarkRole records when the role of someone changed, also before they
+	// arrive: that does not make them arrive.
 	MarkRole(ctx context.Context, tenant identity.TenantID, user identity.UserID, at time.Time) error
+
+	Door(ctx context.Context, tenant identity.TenantID) (Door, error)
+	SetDoor(ctx context.Context, tenant identity.TenantID, door Door) error
+	AddInvitation(ctx context.Context, i Invitation) error
+	// UpdateInvitation stores everything that changes after it was made: its
+	// state, uses, end, who decided and the one of the identity provider.
+	UpdateInvitation(ctx context.Context, i Invitation) error
+	Invitation(ctx context.Context, tenant identity.TenantID, id identity.InvitationID) (Invitation, error)
+	// Invitations returns the ones proposed or open, and the proposals that were
+	// declined, newest first.
+	Invitations(ctx context.Context, tenant identity.TenantID) ([]Invitation, error)
 }
 
-// Finder finds teams for someone whose tenant is not known yet. It returns
-// nothing of what is inside a team.
+// Finder finds teams for someone whose tenant is not known yet, by what they
+// are or hold: an address, an account, a token or an email.
 type Finder interface {
 	FindBySlug(ctx context.Context, slug string) (Team, error)
 	FindByOrganization(ctx context.Context, organization identity.OrganizationID) (Team, error)
 	// ListByUser returns the teams someone is in, oldest membership first.
 	ListByUser(ctx context.Context, user identity.UserID) ([]Team, error)
+	// FindInvitationByToken returns the one with the hash of a token, whatever
+	// its state.
+	FindInvitationByToken(ctx context.Context, hash []byte) (Invitation, error)
+	// InvitationsFor returns the open ones for an email, in every team.
+	InvitationsFor(ctx context.Context, email string) ([]Invitation, error)
 }
 
 // Store is what an adapter of the registry implements.
@@ -116,7 +138,68 @@ type Store interface {
 	Finder
 }
 
-// Invitations bring new people to the team, always as plain members.
+// Inviting is how people of a team bring others in. What each may do depends on
+// the Door, and on what they are in the team now.
+type Inviting interface {
+	Door(ctx context.Context, tenant identity.TenantID) (Door, error)
+	SetDoor(ctx context.Context, tenant identity.TenantID, by identity.UserID, door Door) error
+	// InviteByEmail leaves a proposal when an administrator has to approve it.
+	InviteByEmail(ctx context.Context, tenant identity.TenantID, by identity.UserID, input InviteByEmail) (IssuedInvitation, error)
+	InviteByLink(ctx context.Context, tenant identity.TenantID, by identity.UserID, input InviteByLink) (IssuedInvitation, error)
+	// Pending returns the invitations that are proposed or can be used: all of
+	// them to an administrator, and to anyone else their own. Whoever proposed
+	// one that was declined sees that too, for a while.
+	Pending(ctx context.Context, tenant identity.TenantID, by identity.UserID) ([]Invitation, error)
+	// Decide approves or declines a proposal. Deciding the same again changes
+	// nothing.
+	Decide(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.InvitationID, approve bool) (IssuedInvitation, error)
+	// Renew gives an email another token, which replaces the one it had.
+	Renew(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.InvitationID) (IssuedInvitation, error)
+	// Withdraw ends an invitation: an administrator any, anyone else their own.
+	Withdraw(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.InvitationID) error
+}
+
+// Joining is how someone gets into a team they are not in.
+type Joining interface {
+	PreviewLink(ctx context.Context, token string) (LinkPreview, error)
+	// JoinByLink lets in someone who has an account, unless they were taken out
+	// of the team. It uses nothing of the link for whoever is in it already.
+	JoinByLink(ctx context.Context, visitor Visitor, token string) (Team, error)
+	// SignUpByLink sends an invitation to an address, which proves whose it is.
+	// The answer does not tell whether the address has an account.
+	SignUpByLink(ctx context.Context, input LinkSignup) error
+	// Received returns the invitations for the confirmed email of someone.
+	Received(ctx context.Context, visitor Visitor) ([]Received, error)
+	// Answer accepts or declines one of them.
+	Answer(ctx context.Context, visitor Visitor, id identity.InvitationID, accept bool) (Team, error)
+	// Settle counts the email invitation that someone who is in the team
+	// accepted, if there is one. Safe to repeat.
+	Settle(ctx context.Context, tenant identity.TenantID, user identity.UserID) error
+}
+
+// Recruitment brings people into a team in the identity provider.
+type Recruitment interface {
+	// Recruit returns the pending invitation of the email when there is one,
+	// and Conflict for someone who is in the team.
+	Recruit(ctx context.Context, tenant identity.TenantID, email, role string) (Invited, error)
+	// Reissue gives a pending invitation another token and more time.
+	Reissue(ctx context.Context, tenant identity.TenantID, id string) (Invited, error)
+	// Revoke does nothing to an invitation that was accepted or is gone.
+	Revoke(ctx context.Context, tenant identity.TenantID, id string) error
+	// RevokeFor ends the pending invitation of an email, whoever made it.
+	RevokeFor(ctx context.Context, tenant identity.TenantID, email string) error
+	// AcceptedBy returns who accepted an invitation, zero while nobody has.
+	AcceptedBy(ctx context.Context, tenant identity.TenantID, id string) (identity.UserID, error)
+	// Enlist makes someone with an account a member. Safe to repeat.
+	Enlist(ctx context.Context, tenant identity.TenantID, user identity.UserID) error
+	// Email returns the address of an account, empty until it is confirmed.
+	Email(ctx context.Context, user identity.UserID) (string, error)
+	// SendsEmail reports whether an invitation reaches its address by itself.
+	SendsEmail(ctx context.Context) (bool, error)
+}
+
+// Invitations bring new people to the team, always as plain members, for a room
+// that invites them.
 type Invitations interface {
 	// Invite returns the pending invitation of the email when there is one, and
 	// Conflict for someone who is in the team.

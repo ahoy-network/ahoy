@@ -23,8 +23,8 @@ const (
 	standingFor = time.Minute
 	// maxStandings bounds the memory of those answers.
 	maxStandings = 10_000
-	// addresses is how many are tried for a name.
-	addresses = 50
+	// attempts is how many are tried for a name.
+	attempts = 50
 	// maxStaff is how many teams have who is in them remembered.
 	maxStaff = 1_000
 	// tokensLast is longer than any access token does.
@@ -53,33 +53,50 @@ type staff struct {
 	until    time.Time
 }
 
+// address is the confirmed email of someone, empty without one.
+type address struct {
+	email string
+	until time.Time
+}
+
+// mail is whether invitations are sent by email.
+type mail struct {
+	sends bool
+	until time.Time
+}
+
 // Deps are what the service needs.
 type Deps struct {
-	Store      team.Store
-	Directory  team.Directory
-	Enrollment team.Enrollment
-	Founders   platform.Founders
-	Tx         txn.Runner
-	Events     event.Publisher
+	Store       team.Store
+	Directory   team.Directory
+	Enrollment  team.Enrollment
+	Recruitment team.Recruitment
+	Founders    platform.Founders
+	Tx          txn.Runner
+	Events      event.Publisher
 	// First is the team of the installation itself, which nobody deletes.
 	First identity.TenantID
 }
 
 // Service keeps the registry of teams.
 type Service struct {
-	repo       team.Store
-	directory  team.Directory
-	enrollment team.Enrollment
-	founders   platform.Founders
-	tx         txn.Runner
-	events     event.Publisher
-	first      identity.TenantID
-	now        func() time.Time
+	repo        team.Store
+	directory   team.Directory
+	enrollment  team.Enrollment
+	recruitment team.Recruitment
+	founders    platform.Founders
+	tx          txn.Runner
+	events      event.Publisher
+	first       identity.TenantID
+	now         func() time.Time
 
 	mu        sync.Mutex
 	standings map[seat]remembered
 	creators  map[identity.UserID]creator
 	staff     map[identity.TenantID]staff
+	written   map[string]time.Time // when an address last got an email because of a link
+	addresses map[identity.UserID]address
+	mail      mail
 }
 
 var (
@@ -87,14 +104,18 @@ var (
 	_ team.Queries            = (*Service)(nil)
 	_ team.Places             = (*Service)(nil)
 	_ team.Onboarding         = (*Service)(nil)
+	_ team.Inviting           = (*Service)(nil)
+	_ team.Joining            = (*Service)(nil)
+	_ team.Invitations        = (*Service)(nil)
 	_ platform.TenantResolver = (*Service)(nil)
 )
 
 // New builds the service.
 func New(d Deps) *Service {
 	return &Service{
-		repo: d.Store, directory: d.Directory, enrollment: d.Enrollment, founders: d.Founders, tx: d.Tx, events: d.Events, first: d.First,
+		repo: d.Store, directory: d.Directory, enrollment: d.Enrollment, recruitment: d.Recruitment, founders: d.Founders, tx: d.Tx, events: d.Events, first: d.First,
 		now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }, standings: map[seat]remembered{}, creators: map[identity.UserID]creator{}, staff: map[identity.TenantID]staff{},
+		written: map[string]time.Time{}, addresses: map[identity.UserID]address{},
 	}
 }
 
@@ -106,8 +127,8 @@ func isNotFound(err error) bool {
 	return errors.As(err, &ex) && ex.Type == errx.TypeNotFound
 }
 
-// address is the one to try at each attempt: acme, acme-2, acme-3…
-func address(base string, attempt int) string {
+// slugAt is the address to try at each attempt: acme, acme-2, acme-3…
+func slugAt(base string, attempt int) string {
 	if attempt == 1 {
 		return base
 	}
@@ -133,7 +154,7 @@ func (s *Service) Ensure(ctx context.Context, input team.Team) (team.Team, error
 // of a known one up to date.
 func (s *Service) register(ctx context.Context, input team.Team) (team.Team, error) {
 	base := input.Slug
-	for attempt := 1; attempt <= addresses; attempt++ {
+	for attempt := 1; attempt <= attempts; attempt++ {
 		// Look again after each collision: another replica may have added it.
 		known, err := s.repo.Get(ctx, input.Tenant)
 		if err == nil {
@@ -146,7 +167,7 @@ func (s *Service) register(ctx context.Context, input team.Team) (team.Team, err
 		if !isNotFound(err) {
 			return team.Team{}, err
 		}
-		input.Slug = address(base, attempt)
+		input.Slug = slugAt(base, attempt)
 		created, err := s.repo.Create(ctx, input)
 		if err != nil {
 			return team.Team{}, err
@@ -161,20 +182,32 @@ func (s *Service) register(ctx context.Context, input team.Team) (team.Team, err
 // Join implements team.Commands.
 func (s *Service) Join(ctx context.Context, tenant identity.TenantID, user identity.UserID, at time.Time) error {
 	s.forget(tenant, user)
-	return s.tx.Do(ctx, func(ctx context.Context) error {
-		if there, err := s.Exists(ctx, tenant); err != nil || !there {
-			return err
-		}
+	err := s.alter(ctx, tenant, func(ctx context.Context, _ team.Team) error {
 		before, err := s.member(ctx, tenant, user)
 		if err != nil {
 			return err
 		}
-		joined, err := s.repo.Join(ctx, tenant, user, at)
-		if err != nil || !joined || !before.Out() {
+		if !before.JoinedAt.IsZero() && !before.Out() {
+			return nil
+		}
+		door, err := s.repo.Door(ctx, tenant)
+		if err != nil || door.Paused {
 			return err
 		}
-		return s.events.Publish(ctx, team.NewReturned(tenant, user, at))
+		joined, err := s.repo.Join(ctx, tenant, user, at)
+		if err != nil || !joined {
+			return err
+		}
+		arrived := team.NewArrived(tenant, user, at)
+		if before.Out() {
+			return s.events.Publish(ctx, team.NewReturned(tenant, user, at), arrived)
+		}
+		return s.events.Publish(ctx, arrived)
 	})
+	if isNotFound(err) { // deleted since
+		return nil
+	}
+	return err
 }
 
 // Resolve implements platform.TenantResolver.
@@ -184,10 +217,14 @@ func (s *Service) Resolve(ctx context.Context, organization identity.Organizatio
 }
 
 // Standing implements team.Queries: what the identity provider says now, except
-// that whoever left is out.
+// that whoever left is out, and so is whoever has not arrived while the
+// invitations are paused.
 func (s *Service) Standing(ctx context.Context, tenant identity.TenantID, user identity.UserID) (team.Standing, error) {
 	m, err := s.member(ctx, tenant, user)
 	if err != nil || m.Out() {
+		return team.Standing{}, err
+	}
+	if shut, err := s.shut(ctx, m, tenant); err != nil || shut {
 		return team.Standing{}, err
 	}
 	return s.directory.Standing(ctx, tenant, user)
@@ -238,8 +275,22 @@ func (s *Service) Admit(ctx context.Context, tenant identity.TenantID, user iden
 	if m.Out() {
 		return team.Admission{}, team.ErrNoTeam()
 	}
+	if shut, err := s.shut(ctx, m, tenant); err != nil {
+		return team.Admission{}, err
+	} else if shut {
+		return team.Admission{}, team.ErrNoTeam()
+	}
 	t, err := s.repo.Get(ctx, tenant)
 	return team.Admission{Team: t, RoleChanged: m.RoleChangedAt != nil && s.now().Sub(*m.RoleChangedAt) < tokensLast}, err
+}
+
+// shut reports whether the pause keeps someone out: who had arrived stays in.
+func (s *Service) shut(ctx context.Context, m team.Member, tenant identity.TenantID) (bool, error) {
+	if !m.JoinedAt.IsZero() {
+		return false, nil
+	}
+	door, err := s.repo.Door(ctx, tenant)
+	return door.Paused, err
 }
 
 // HasLeft implements team.Places.
@@ -259,12 +310,16 @@ func (s *Service) arrive(ctx context.Context, t team.Team, visitor team.Visitor)
 	delete(s.staff, t.Tenant)
 	s.mu.Unlock()
 	now := s.now().UTC()
-	return s.tx.Do(ctx, func(ctx context.Context) error {
-		joined, err := s.repo.Join(ctx, t.Tenant, visitor.User, now)
-		if err != nil || !joined {
+	return s.alter(ctx, t.Tenant, func(ctx context.Context, t team.Team) error {
+		if err := s.open(ctx, t.Tenant); err != nil {
 			return err
 		}
-		return s.events.Publish(ctx, team.NewEntered(t, visitor, now))
+		if m, err := s.member(ctx, t.Tenant, visitor.User); err != nil {
+			return err
+		} else if m.Out() { // taken out in the meantime
+			return team.ErrNoTeam()
+		}
+		return s.enterTeam(ctx, t, visitor, now)
 	})
 }
 

@@ -3,6 +3,7 @@ package teamsvc_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -37,7 +38,7 @@ func setup(t *testing.T) *env {
 	e.directory = teamfake.New(e.ann)
 	e.first = identity.NewTenantID()
 	e.svc = teamsvc.New(teamsvc.Deps{
-		Store: teammem.New(), Directory: e.directory, Enrollment: e.enrollment, Founders: e, Tx: txn.Inline{}, Events: e.events, First: e.first,
+		Store: teammem.New(), Directory: e.directory, Enrollment: e.enrollment, Recruitment: e.directory, Founders: e, Tx: txn.Inline{}, Events: e.events, First: e.first,
 	}).WithClock(func() time.Time { return e.now })
 	return e
 }
@@ -48,7 +49,7 @@ func (e *env) Allow(context.Context, identity.UserID) error { return e.refuse }
 type enrollment struct{ team.Accepted }
 
 func (e *enrollment) Preview(context.Context, string) (team.Preview, error) {
-	return team.Preview{}, nil
+	return team.Preview{Organization: e.Organization}, nil
 }
 
 func (e *enrollment) Accept(context.Context, team.Acceptance) (team.Accepted, error) {
@@ -190,7 +191,7 @@ func TestTheFirstTimeInATeamIsToldOnce(t *testing.T) {
 	if _, err := e.svc.Enter(ctx, team.Visitor{User: identity.NewUserID()}, "acme"); err == nil {
 		t.Fatal("a stranger entered")
 	}
-	if got := e.events.Types(); len(got) != 1 || got[0] != team.EventEntered {
+	if got := e.events.Types(); !slices.Equal(got, []string{team.EventEntered, team.EventArrived}) {
 		t.Fatalf("events: %v", got)
 	}
 	if mine, err := e.svc.Mine(ctx, e.ann); err != nil || len(mine) != 1 {

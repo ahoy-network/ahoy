@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom'
 
 import { BottomBar } from '@/components/BottomBar'
 import { CommandPalette } from '@/components/CommandPalette'
+import { Hello } from '@/components/Hello'
 import { PicturesProvider } from '@/components/PicturesProvider'
 import { ServerRail } from '@/components/ServerRail'
 import { Sidebar } from '@/components/Sidebar'
@@ -12,7 +13,10 @@ import { cn } from '@/lib/utils'
 import { useLive } from '@/live/context'
 
 // What a phone reaches from its bottom bar; anything else fills the screen and goes back.
-const TOP = ['/chats', '/team', '/waiting', '/rooms', '/me', '/inbox', '/admin', '/admin/members']
+const TOP = ['/chats', '/team', '/waiting', '/rooms', '/me', '/inbox', '/admin', '/admin/invitations', '/admin/members']
+
+// Where someone lands, and so where a server greets them.
+const START = ['/chats', '/team']
 
 export function AppShell() {
   const { lost } = useLive()
@@ -50,6 +54,7 @@ export function AppShell() {
             </p>
           )}
           <div className="min-h-0 flex-1 overflow-y-auto">
+            {START.includes(pathname) && <Hello />}
             <Outlet />
           </div>
           {narrow && TOP.includes(pathname) && <BottomBar />}

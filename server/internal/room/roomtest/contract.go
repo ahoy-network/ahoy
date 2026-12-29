@@ -122,6 +122,30 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) room.Reposit
 		}
 	})
 
+	t.Run("default rooms", func(t *testing.T) {
+		repo, tenant, other := newRepo(t), identity.NewTenantID(), identity.NewTenantID()
+		if empty, err := repo.Empty(ctx, tenant); err != nil || !empty {
+			t.Fatalf("%v %v", empty, err)
+		}
+		b, a, plain := newRoom(tenant, "b", room.VisibilityTeam), newRoom(tenant, "a", room.VisibilityTeam), newRoom(tenant, "plain", room.VisibilityTeam)
+		a.Default = true
+		for _, r := range []room.Room{b, a, plain} {
+			ok(t, repo.Create(ctx, r))
+		}
+		b.Default = true
+		ok(t, repo.Update(ctx, b))
+		got, err := repo.Defaults(ctx, tenant)
+		if err != nil || len(got) != 2 || got[0].ID != a.ID || got[1].ID != b.ID || !got[0].Default {
+			t.Fatalf("%+v %v", got, err)
+		}
+		if empty, err := repo.Empty(ctx, tenant); err != nil || empty {
+			t.Fatalf("%v %v", empty, err)
+		}
+		if got, err := repo.Defaults(ctx, other); err != nil || len(got) != 0 {
+			t.Fatalf("another team: %+v %v", got, err)
+		}
+	})
+
 	t.Run("find many", func(t *testing.T) {
 		repo, r, _ := setup(t)
 		second := newRoom(tenant, "second", room.VisibilityTeam)

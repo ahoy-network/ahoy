@@ -126,7 +126,7 @@ func (r *Repository) Update(_ context.Context, x room.Room) error {
 	if r.slugTaken(x) {
 		return errx.Conflict("there is already a channel #"+x.Slug).WithDetail("field", "slug")
 	}
-	r.rooms[i].Settings, r.rooms[i].UpdatedAt = x.Settings, x.UpdatedAt
+	r.rooms[i].Settings, r.rooms[i].Default, r.rooms[i].UpdatedAt = x.Settings, x.Default, x.UpdatedAt
 	return nil
 }
 
@@ -358,4 +358,25 @@ func (r *Repository) RemoveMember(_ context.Context, tenant identity.TenantID, i
 	}
 	r.members = slices.Delete(r.members, i, i+1)
 	return nil
+}
+
+// Defaults implements room.Repository.
+func (r *Repository) Defaults(_ context.Context, tenant identity.TenantID) ([]room.Room, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []room.Room{}
+	for _, x := range r.rooms {
+		if x.Tenant == tenant && x.Default {
+			out = append(out, x)
+		}
+	}
+	slices.SortFunc(out, func(a, b room.Room) int { return strings.Compare(a.Slug, b.Slug) })
+	return out, nil
+}
+
+// Empty implements room.Repository.
+func (r *Repository) Empty(_ context.Context, tenant identity.TenantID) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !slices.ContainsFunc(r.rooms, func(x room.Room) bool { return x.Tenant == tenant && x.Kind == room.KindRoom }), nil
 }

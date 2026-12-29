@@ -32,6 +32,7 @@ func staff(t *testing.T) staffed {
 			t.Fatal(err)
 		}
 	}
+	e.events.Reset()
 	return s
 }
 
@@ -203,7 +204,7 @@ func TestExpelClosesTheDoorAndReturningOpensIt(t *testing.T) {
 	if _, err := s.svc.Enter(ctx, team.Visitor{User: s.member}, "acme"); err != nil {
 		t.Fatalf("invited again: %v", err)
 	}
-	if types := s.events.Types(); !slices.Equal(types, []string{team.EventLeft, team.EventReturned}) {
+	if types := s.events.Types(); !slices.Equal(types, []string{team.EventLeft, team.EventReturned, team.EventArrived}) {
 		t.Fatalf("events: %v", types)
 	}
 }
@@ -315,4 +316,25 @@ func TestNobodyJoinsADeletedTeam(t *testing.T) {
 	if there, err := e.svc.Exists(ctx, tm.Tenant); err != nil || there {
 		t.Fatalf("%v %v", there, err)
 	}
+}
+
+func TestARoleGivenBeforeTheArrivalIsWrittenCounts(t *testing.T) {
+	ctx, s, late := t.Context(), staff(t), identity.NewUserID()
+	s.directory.Add(late) // signed in, and the event is still on its way
+	if err := s.svc.ChangeRole(ctx, s.team.Tenant, s.owner, late, team.ChangeRole{Role: permission.RoleAdmin}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string, want bool) {
+		t.Helper()
+		if got, err := s.svc.Admit(ctx, s.team.Tenant, late); err != nil || got.RoleChanged != want {
+			t.Fatalf("%s: %+v %v", when, got, err)
+		}
+	}
+	check("before", true)
+	if err := s.svc.Join(ctx, s.team.Tenant, late, s.now); err != nil {
+		t.Fatal(err)
+	}
+	check("after", true)
+	s.now = s.now.Add(2 * time.Hour)
+	check("once their token expired", false)
 }

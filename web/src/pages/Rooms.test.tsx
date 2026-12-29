@@ -21,6 +21,7 @@ const launch: Room = {
   join_policy: 'invite',
   wake_mode: 'mention',
   context_requires_approval: false,
+  default: false,
   agents_paused: false,
   role: 'owner',
   actions: ['post', 'edit_context', 'add_agents', 'manage', 'transfer', 'delete'],

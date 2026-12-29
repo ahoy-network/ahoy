@@ -207,6 +207,8 @@ export interface Room extends RoomSettings {
   role: RoomRole | ''
   /** What that role allows. */
   actions: RoomAction[]
+  /** Everyone who arrives in the server starts here. */
+  default: boolean
   /** No agent wakes because of this room. */
   agents_paused: boolean
   people: number
@@ -441,12 +443,63 @@ export interface IssuedInvitation extends Invitation {
 /** What someone without a session may know of an invitation to the team. */
 export interface InvitationPreview {
   team: string
+  slug: string
+  /** A data URL. */
+  logo?: string
+  inviter?: string
   /** Masked. */
   email: string
   expires_at: string
   /** It creates an account that signs in with a password. */
   password_required: boolean
 }
+
+/** What someone may know of a link to a server. */
+export interface LinkPreview extends Pick<InvitationPreview, 'team' | 'slug' | 'logo' | 'inviter' | 'expires_at'> {
+  /** Someone without an account can make one with it. */
+  sign_up: boolean
+}
+
+/** An invitation from a server, for the email of the caller. */
+export interface ReceivedInvitation {
+  id: string
+  team: string
+  /** A data URL. */
+  logo?: string
+  inviter?: string
+  expires_at: string
+}
+
+/** Who invites to the server, and whether anyone new may join now. */
+export interface Door {
+  policy: 'everyone' | 'approval' | 'admins'
+  paused: boolean
+}
+
+/** An invitation to the server. */
+export interface ServerInvitation {
+  id: string
+  kind: 'link' | 'email'
+  /** 'proposed' waits for an administrator. */
+  state: 'proposed' | 'open' | 'declined'
+  /** Whom it is for, when it is by email. */
+  email?: string
+  role: ServerRole
+  /** Ids of the channels it opens, besides those where everyone starts. */
+  rooms: string[]
+  /** For whoever approves it. */
+  note?: string
+  max_uses: number
+  uses: number
+  /** Id of a person. */
+  invited_by: string
+  created_at: string
+  /** Missing in a proposal. */
+  expires_at?: string
+}
+
+/** One just made, sent again or approved. Its token is not shown again. */
+export interface IssuedServerInvitation extends ServerInvitation, Pick<IssuedInvitation, 'token' | 'delivery'> {}
 
 /** A room whose owner left the team. */
 export interface OwnerlessRoom extends Pick<Room, 'id' | 'slug' | 'name' | 'visibility' | 'created_at'> {
@@ -659,6 +712,7 @@ export function fetchRooms(joined: boolean, offset = 0): Promise<Paginated<Room>
 }
 
 export const fetchJoinedRooms = () => all<Room>('/api/v1/rooms?joined=true')
+export const fetchOtherRooms = () => all<Room>('/api/v1/rooms?joined=false')
 export const fetchDMs = () => all<Room>('/api/v1/dms')
 
 export interface ExchangeParty {
@@ -819,6 +873,55 @@ export const previewInvitation = (token: string): Promise<InvitationPreview> =>
 /** Joins the team; signing in is a step apart. */
 export const acceptInvitation = (input: { token: string; name: string; password: string }): Promise<void> =>
   request('POST', '/auth/invitation/accept', input)
+
+export const previewServerLink = (token: string): Promise<LinkPreview> =>
+  request('POST', '/auth/invitation/link/preview', { token })
+
+/** Sends an invitation to someone who has no account; the answer never says whether they had one. */
+export const signUpByLink = (token: string, email: string): Promise<void> =>
+  request('POST', '/auth/invitation/link/signup', { token, email })
+
+export const joinServer = (token: string): Promise<Server> => requestAt('POST', '/api/v1/account/join', { token })
+
+/** The invitations of other servers for the caller. */
+export async function fetchReceived(): Promise<ReceivedInvitation[]> {
+  return (await requestAt<{ items: ReceivedInvitation[] }>('GET', '/api/v1/account/invitations')).items
+}
+
+export const answerReceived = (id: string, accept: boolean): Promise<Server> =>
+  requestAt('POST', `/api/v1/account/invitations/${id}`, { accept })
+
+export const fetchDoor = (): Promise<Door> => request('GET', '/api/v1/team/door')
+
+export const saveDoor = (door: Door): Promise<void> => request('PUT', '/api/v1/team/door', door)
+
+const INVITATIONS = '/api/v1/team/invitations'
+
+/** The ones that wait or still work: all of them for an administrator, and otherwise the caller's. */
+export async function fetchServerInvitations(): Promise<ServerInvitation[]> {
+  return (await request<{ items: ServerInvitation[] }>('GET', INVITATIONS)).items
+}
+
+export const inviteToServer = (input: {
+  email: string
+  role: ServerRole
+  rooms: string[]
+  note: string
+}): Promise<IssuedServerInvitation> => request('POST', `${INVITATIONS}/email`, input)
+
+export const makeServerLink = (input: { days: number; max_uses: number; rooms: string[] }): Promise<IssuedServerInvitation> =>
+  request('POST', `${INVITATIONS}/link`, input)
+
+export const decideInvitation = (id: string, approve: boolean): Promise<IssuedServerInvitation> =>
+  request('POST', `${INVITATIONS}/${id}/decision`, { approve })
+
+/** Gives another link for an email; the earlier one stops working. */
+export const renewInvitation = (id: string): Promise<IssuedServerInvitation> => request('POST', `${INVITATIONS}/${id}/renew`)
+
+export const withdrawInvitation = (id: string): Promise<void> => request('DELETE', `${INVITATIONS}/${id}`)
+
+export const setDefaultRoom = (id: string, on: boolean): Promise<void> =>
+  request('PUT', `/api/v1/admin/rooms/${id}/default`, { default: on })
 
 export async function fetchOwnerless(): Promise<OwnerlessRoom[]> {
   return (await request<{ items: OwnerlessRoom[] }>('GET', '/api/v1/admin/rooms/ownerless')).items

@@ -22,6 +22,7 @@ export function SettingsLayout() {
 
 const SERVER_TABS = [
   { to: '/admin', label: 'General' },
+  { to: '/admin/invitations', label: 'Invitations' },
   { to: '/admin/members', label: 'Members' },
 ]
 

@@ -40,6 +40,7 @@ type reactors struct {
 	files      file.Commands
 	teams      team.Commands
 	places     team.Places
+	joining    team.Joining
 	// erase deletes what the tables have of a deleted team.
 	erase func(ctx context.Context, tenant identity.TenantID) error
 }
@@ -116,6 +117,51 @@ func subscribe(bus *event.Bus, r reactors) {
 			return err
 		}
 		return rooms.ForgetPerson(ctx, e.Tenant, p.User)
+	})
+	// A team that somebody creates starts with a room, and whoever arrives in one
+	// with the rooms everybody has and those of their invitation.
+	event.Subscribe(bus, team.EventCreated, 1, "room.team_created", func(ctx context.Context, e event.Event, p team.Created) error {
+		if there, err := r.places.Exists(ctx, e.Tenant); err != nil || !there {
+			return err
+		}
+		return rooms.Found(ctx, e.Tenant, p.Owner)
+	})
+	stays := func(ctx context.Context, tenant identity.TenantID, user identity.UserID) (bool, error) {
+		there, err := r.places.Exists(ctx, tenant)
+		if err != nil || !there {
+			return false, err
+		}
+		left, err := r.places.HasLeft(ctx, tenant, user)
+		return !left, err
+	}
+	event.Subscribe(bus, team.EventArrived, 1, "room.team_arrived", func(ctx context.Context, e event.Event, p team.Arrived) error {
+		if in, err := stays(ctx, e.Tenant, p.User); err != nil || !in {
+			return err
+		}
+		return rooms.Welcome(ctx, e.Tenant, p.User)
+	})
+	event.Subscribe(bus, team.EventInvitationUsed, 1, "room.team_invitation_used", func(ctx context.Context, e event.Event, p team.InvitationUsed) error {
+		if in, err := stays(ctx, e.Tenant, p.User); err != nil || !in {
+			return err
+		}
+		return rooms.Bring(ctx, e.Tenant, p.InvitedBy, p.User, p.Rooms)
+	})
+	// Whoever accepted on the page of the identity provider is only seen when
+	// they arrive.
+	event.Subscribe(bus, team.EventArrived, 1, "team.settle_invitation", func(ctx context.Context, e event.Event, p team.Arrived) error {
+		if in, err := stays(ctx, e.Tenant, p.User); err != nil || !in {
+			return err
+		}
+		return r.joining.Settle(ctx, e.Tenant, p.User)
+	})
+	event.Subscribe(bus, team.EventInvitationRevoked, 1, "room.team_invitation_revoked", func(ctx context.Context, e event.Event, p team.InvitationWithdrawn) error {
+		if p.TeamInvitation == "" {
+			return nil
+		}
+		if there, err := r.places.Exists(ctx, e.Tenant); err != nil || !there {
+			return err
+		}
+		return rooms.WithdrawFromTeam(ctx, e.Tenant, []string{p.TeamInvitation})
 	})
 	event.Subscribe(bus, team.EventDeleted, 1, "team.erase", func(ctx context.Context, e event.Event, _ team.Deleted) error {
 		if err := files.ForgetTeam(ctx, e.Tenant); err != nil {
@@ -374,6 +420,24 @@ func subscribe(bus *event.Bus, r reactors) {
 		return whole(ctx, e)
 	})
 	event.Subscribe(bus, team.EventDeleted, 1, "live.team_deleted", func(ctx context.Context, e event.Event, _ team.Deleted) error {
+		return whole(ctx, e)
+	})
+	event.Subscribe(bus, team.EventArrived, 1, "live.team_arrived", func(ctx context.Context, e event.Event, _ team.Arrived) error {
+		return whole(ctx, e)
+	})
+	event.Subscribe(bus, team.EventDoorChanged, 1, "live.team_door_changed", func(ctx context.Context, e event.Event, _ team.DoorChanged) error {
+		return whole(ctx, e)
+	})
+	event.Subscribe(bus, team.EventInvitationMade, 1, "live.team_invitation_made", func(ctx context.Context, e event.Event, _ team.InvitationMade) error {
+		return whole(ctx, e)
+	})
+	event.Subscribe(bus, team.EventInvitationDecided, 1, "live.team_invitation_decided", func(ctx context.Context, e event.Event, _ team.InvitationDecided) error {
+		return whole(ctx, e)
+	})
+	event.Subscribe(bus, team.EventInvitationRevoked, 1, "live.team_invitation_revoked", func(ctx context.Context, e event.Event, _ team.InvitationWithdrawn) error {
+		return whole(ctx, e)
+	})
+	event.Subscribe(bus, team.EventInvitationUsed, 1, "live.team_invitation_used", func(ctx context.Context, e event.Event, _ team.InvitationUsed) error {
 		return whole(ctx, e)
 	})
 }

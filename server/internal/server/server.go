@@ -12,6 +12,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authhttp"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/httpx"
+	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/cors"
 	"github.com/gofiber/fiber/v3/middleware/recover"
@@ -38,6 +39,7 @@ type Deps struct {
 	Log     *slog.Logger
 	Auth    *authhttp.Handler
 	Glance  authhttp.Glancer
+	Logo    team.Logo
 	Domains []Registrar
 	Public  []PublicRegistrar
 	// Agents serves /mcp and what is under it. It checks its own credentials, so it sits outside
@@ -100,7 +102,7 @@ func New(d Deps) *fiber.App {
 		app.All("/mcp/files/:id", d.Agents)
 	}
 
-	d.Auth.RegisterAccount(app, d.Glance)
+	d.Auth.RegisterAccount(app, d.Glance, d.Logo)
 	// The longer prefix goes first: the middleware of the other matches it too.
 	for _, prefix := range []string{httpx.TeamAPI, httpx.API} {
 		api := app.Group(prefix, d.Auth.Authenticate())

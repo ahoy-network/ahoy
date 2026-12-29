@@ -21,7 +21,7 @@ func (o *onboarding) Preview(_ context.Context, token string) (team.Preview, err
 	if token != "good" {
 		return team.Preview{}, team.ErrInvalidInvitation()
 	}
-	return team.Preview{Team: "Acme", Email: "n***@acme.test", ExpiresAt: time.Unix(0, 0).UTC(), PasswordRequired: true}, nil
+	return team.Preview{Team: "Acme", Slug: "acme", Email: "n***@acme.test", ExpiresAt: time.Unix(0, 0).UTC(), PasswordRequired: true}, nil
 }
 
 func (o *onboarding) Accept(_ context.Context, in team.Acceptance) error {
@@ -35,7 +35,7 @@ func (o *onboarding) Accept(_ context.Context, in team.Acceptance) error {
 func TestInvitation(t *testing.T) {
 	o := &onboarding{}
 	app := fiber.New(fiber.Config{Immutable: true, ErrorHandler: httpx.ErrorHandler(slog.New(slog.NewTextHandler(io.Discard, nil)))})
-	teamhttp.New(nil, nil, o).RegisterPublic(app.Group("/auth"))
+	teamhttp.New(nil, nil, o, nil, nil).RegisterPublic(app.Group("/auth"))
 	post := func(path, body string) (int, string) {
 		t.Helper()
 		req := httptest.NewRequest("POST", "/auth/invitation/"+path, strings.NewReader(body))
@@ -49,7 +49,7 @@ func TestInvitation(t *testing.T) {
 		return res.StatusCode, string(raw)
 	}
 	if got, body := post("preview", `{"token":"good"}`); got != 200 ||
-		body != `{"team":"Acme","email":"n***@acme.test","expires_at":"1970-01-01T00:00:00Z","password_required":true}` {
+		body != `{"team":"Acme","slug":"acme","email":"n***@acme.test","expires_at":"1970-01-01T00:00:00Z","password_required":true}` {
 		t.Fatalf("preview: %d %s", got, body)
 	}
 	for path, bodies := range map[string]map[string]int{

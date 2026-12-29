@@ -19,27 +19,34 @@ type invitation struct {
 	email    string
 	accepted identity.UserID
 	revoked  bool
+	role     string
+	issues   int
 }
 
-// Directory implements team.Queries and team.Invitations.
+// Directory implements every port of the identity provider, for one team.
 type Directory struct {
-	mu          sync.Mutex
-	members     []identity.UserID
-	emails      map[string]bool            // of the members
-	roles       map[identity.UserID]string // member unless told
-	closed      []identity.OrganizationID
-	invitations []invitation
-	err         error
+	mu           sync.Mutex
+	members      []identity.UserID
+	emails       map[string]bool            // of the members
+	roles        map[identity.UserID]string // member unless told
+	closed       []identity.OrganizationID
+	organization identity.OrganizationID
+	invitations  []invitation
+	sends        bool                       // email
+	accounts     map[string]identity.UserID // by confirmed address
+	err          error
 }
 
 var (
 	_ team.Directory   = (*Directory)(nil)
+	_ team.Recruitment = (*Directory)(nil)
+	_ team.Enrollment  = (*Directory)(nil)
 	_ team.Invitations = (*Directory)(nil)
 )
 
 // New returns a team with those members.
 func New(members ...identity.UserID) *Directory {
-	return &Directory{members: members, emails: map[string]bool{}, roles: map[identity.UserID]string{}}
+	return &Directory{members: members, emails: map[string]bool{}, roles: map[identity.UserID]string{}, accounts: map[string]identity.UserID{}}
 }
 
 // Fail makes every call return err; nil makes them work again.
@@ -56,8 +63,8 @@ func (d *Directory) Remove(user identity.UserID) {
 	d.members = slices.DeleteFunc(slices.Clone(d.members), func(u identity.UserID) bool { return u == user })
 }
 
-// Accept makes user a member with the open invitation of an email.
-func (d *Directory) Accept(email string, user identity.UserID) {
+// AcceptAs makes user a member with the open invitation of an email.
+func (d *Directory) AcceptAs(email string, user identity.UserID) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if i := d.open(email); i >= 0 {
@@ -102,7 +109,133 @@ func (d *Directory) Active(context.Context, identity.TenantID) ([]identity.UserI
 }
 
 // Invite implements team.Invitations.
-func (d *Directory) Invite(_ context.Context, _ identity.TenantID, email string) (team.Invited, error) {
+func (d *Directory) Invite(ctx context.Context, tenant identity.TenantID, email string) (team.Invited, error) {
+	return d.Recruit(ctx, tenant, email, permission.RoleMember)
+}
+
+// Mail makes the provider send email.
+func (d *Directory) Mail() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.sends = true
+}
+
+// Register gives an account a confirmed address.
+func (d *Directory) Register(user identity.UserID, email string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.accounts[email] = user
+}
+
+// SendsEmail implements team.Recruitment.
+func (d *Directory) SendsEmail(context.Context) (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.sends, d.err
+}
+
+// Email implements team.Recruitment.
+func (d *Directory) Email(_ context.Context, user identity.UserID) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for email, u := range d.accounts {
+		if u == user {
+			return email, d.err
+		}
+	}
+	return "", d.err
+}
+
+// Enlist implements team.Recruitment.
+func (d *Directory) Enlist(_ context.Context, _ identity.TenantID, user identity.UserID) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.err == nil && !slices.Contains(d.members, user) {
+		d.members = append(d.members, user)
+	}
+	return d.err
+}
+
+func (d *Directory) delivery() team.Delivery {
+	if d.sends {
+		return team.DeliverySent
+	}
+	return team.DeliverySkipped
+}
+
+func (d *Directory) token(i int) string {
+	return "ik_inv_" + strconv.Itoa(i) + "_" + strconv.Itoa(d.invitations[i].issues)
+}
+
+// Reissue implements team.Recruitment.
+func (d *Directory) Reissue(_ context.Context, _ identity.TenantID, id string) (team.Invited, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	i, ok := d.find(id)
+	if d.err != nil {
+		return team.Invited{}, d.err
+	}
+	if !ok || d.invitations[i].revoked || !d.invitations[i].accepted.IsZero() {
+		return team.Invited{}, errx.Conflict("not open")
+	}
+	d.invitations[i].issues++
+	return team.Invited{ID: id, Token: d.token(i), ExpiresAt: time.Now().Add(7 * 24 * time.Hour), Delivery: d.delivery()}, nil
+}
+
+func (d *Directory) holding(token string) (int, error) {
+	if d.err != nil {
+		return 0, d.err
+	}
+	for i, inv := range d.invitations {
+		if d.token(i) == token && !inv.revoked && inv.accepted.IsZero() {
+			return i, nil
+		}
+	}
+	return 0, team.ErrInvalidInvitation()
+}
+
+// Organization is the one that Preview and Accept answer for.
+func (d *Directory) Organization(org identity.OrganizationID) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.organization = org
+}
+
+// Preview implements team.Enrollment.
+func (d *Directory) Preview(_ context.Context, token string) (team.Preview, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	i, err := d.holding(token)
+	if err != nil {
+		return team.Preview{}, err
+	}
+	_, known := d.accounts[d.invitations[i].email]
+	return team.Preview{Organization: d.organization, Email: d.invitations[i].email, PasswordRequired: !known}, nil
+}
+
+// Accept implements team.Enrollment. An address without an account gets one.
+func (d *Directory) Accept(_ context.Context, input team.Acceptance) (team.Accepted, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	i, err := d.holding(input.Token)
+	if err != nil {
+		return team.Accepted{}, err
+	}
+	inv := &d.invitations[i]
+	user, known := d.accounts[inv.email]
+	if !known {
+		user = identity.NewUserID()
+		d.accounts[inv.email] = user
+	}
+	inv.accepted, d.emails[inv.email], d.roles[user] = user, true, inv.role
+	if !slices.Contains(d.members, user) {
+		d.members = append(d.members, user)
+	}
+	return team.Accepted{User: user, Organization: d.organization}, nil
+}
+
+// Recruit implements team.Recruitment.
+func (d *Directory) Recruit(_ context.Context, _ identity.TenantID, email, role string) (team.Invited, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.err != nil {
@@ -115,9 +248,9 @@ func (d *Directory) Invite(_ context.Context, _ identity.TenantID, email string)
 	if i := d.open(email); i >= 0 {
 		return team.Invited{ID: strconv.Itoa(i), ExpiresAt: expires, Delivery: team.DeliveryPending}, nil
 	}
-	d.invitations = append(d.invitations, invitation{email: email})
-	id := strconv.Itoa(len(d.invitations) - 1)
-	return team.Invited{ID: id, Token: "ik_inv_" + id, ExpiresAt: expires, Delivery: team.DeliverySkipped}, nil
+	d.invitations = append(d.invitations, invitation{email: email, role: role})
+	at := len(d.invitations) - 1
+	return team.Invited{ID: strconv.Itoa(at), Token: d.token(at), ExpiresAt: expires, Delivery: d.delivery()}, nil
 }
 
 func (d *Directory) find(id string) (int, bool) {
@@ -130,6 +263,16 @@ func (d *Directory) Revoke(_ context.Context, _ identity.TenantID, id string) er
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if i, ok := d.find(id); ok && d.err == nil && d.invitations[i].accepted.IsZero() {
+		d.invitations[i].revoked = true
+	}
+	return d.err
+}
+
+// RevokeFor implements team.Recruitment.
+func (d *Directory) RevokeFor(_ context.Context, _ identity.TenantID, email string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if i := d.open(email); i >= 0 && d.err == nil {
 		d.invitations[i].revoked = true
 	}
 	return d.err
@@ -195,7 +338,13 @@ func (d *Directory) Colleagues(context.Context, identity.TenantID) ([]team.Colle
 	defer d.mu.Unlock()
 	out := []team.Colleague{}
 	for _, u := range d.members {
-		out = append(out, team.Colleague{User: u, Role: d.role(u)})
+		c := team.Colleague{User: u, Role: d.role(u)}
+		for email, of := range d.accounts {
+			if of == u {
+				c.Email = email
+			}
+		}
+		out = append(out, c)
 	}
 	return out, d.err
 }

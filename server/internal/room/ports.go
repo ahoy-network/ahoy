@@ -59,6 +59,19 @@ type Commands interface {
 	// decides about it as ownerless.
 	ForgetPerson(ctx context.Context, tenant identity.TenantID, user identity.UserID) error
 
+	// SetDefault says whether everyone who arrives in the team starts in the
+	// room. It is for an administrator of the team, and a private room is
+	// NotFound.
+	SetDefault(ctx context.Context, tenant identity.TenantID, admin identity.UserID, id identity.RoomID, on bool) error
+	// Found gives a new team its first room, where everyone starts. It does
+	// nothing for a team that has rooms.
+	Found(ctx context.Context, tenant identity.TenantID, owner identity.UserID) error
+	// Welcome lets someone who arrived in the team into the default rooms.
+	Welcome(ctx context.Context, tenant identity.TenantID, user identity.UserID) error
+	// Bring lets user into the rooms that inviter chose for them: the ones
+	// anyone may join, and the ones inviter manages.
+	Bring(ctx context.Context, tenant identity.TenantID, inviter, user identity.UserID, rooms []identity.RoomID) error
+
 	// TransferOwnerless and DeleteOwnerless are for an administrator of the
 	// team, who may not be in the room. A room whose owner is still in the team
 	// is NotFound.
@@ -125,6 +138,10 @@ type Repository interface {
 	// Lock returns the room and holds it until the transaction ends. Every
 	// change takes it first, so what was checked still holds when writing.
 	Lock(ctx context.Context, tenant identity.TenantID, id identity.RoomID) (Room, error)
+	// Defaults returns the rooms where everyone starts.
+	Defaults(ctx context.Context, tenant identity.TenantID) ([]Room, error)
+	// Empty reports whether the team has no room.
+	Empty(ctx context.Context, tenant identity.TenantID) (bool, error)
 	// Find is Lock without holding the room.
 	Find(ctx context.Context, tenant identity.TenantID, id identity.RoomID) (Room, error)
 	// FindMany skips the ones it does not have.

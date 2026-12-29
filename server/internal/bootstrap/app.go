@@ -304,7 +304,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	founders := platformmodule.Founders(tenant.ID, directory)
 	teamMod := teammodule.New(teammodule.Deps{
-		Store: registry, Directory: directory, Enrollment: directory, Founders: founders, Tx: tx, Events: events, First: tenant.ID,
+		Store: registry, Directory: directory, Enrollment: directory, Recruitment: directory, Founders: founders, Tx: tx, Events: events, First: tenant.ID,
 	})
 	organization, err := identity.ParseOrganizationID(bounds.OrganizationID)
 	if err != nil {
@@ -318,7 +318,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	plat := platformmodule.New(teamMod.Tenants, founders)
 	authMod := authmodule.New(authmodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Provider: provider, Verifier: verifier, Authorizer: authiamkit.Authorizer{},
-		Tenants: plat.Tenants, Places: teamMod.Places, Teams: teamMod.Commands, Box: box, Log: log, SessionTTL: cfg.SessionTTL, PostLogoutURL: cfg.PublicURL + "/login",
+		Tenants: plat.Tenants, Places: teamMod.Places, Teams: teamMod.Commands, Joining: teamMod.Joining, Box: box, Log: log, SessionTTL: cfg.SessionTTL, PostLogoutURL: cfg.PublicURL + "/login",
 		HTTP: authhttp.Options{
 			PublicURL: cfg.PublicURL, AllowedOrigins: cfg.AllowedOrigins(), CookieSecure: cfg.CookieSecure(), Edition: plat.Edition,
 		},
@@ -328,7 +328,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	pictureMod := picturemodule.New(picturemodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries})
 	roomMod := roommodule.New(roommodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Plans: plat.Plans, People: personMod.Queries, Workspaces: wsMod.Queries,
-		Team: teamMod.Queries, Invitations: directory,
+		Team: teamMod.Queries, Invitations: teamMod.Invitations,
 	})
 	fileMod, err := filemodule.New(filemodule.Deps{Pool: pool, Tx: tx, Events: events, Dir: cfg.FilesDir})
 	if err != nil {
@@ -360,16 +360,19 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	subscribe(bus, reactors{
 		people: personMod.Commands, trail: auditMod.Commands, rooms: roomMod.Commands, inboxes: inboxMod.Commands, sessions: sessionMod.Commands,
 		keys: keyMod.Commands, contexts: contextMod.Commands, notices: liveMod.Commands, workspaces: wsMod.Queries, agents: wsMod.Commands,
-		pictures: pictureMod.Commands, drafts: draftMod.Commands, files: fileMod.Commands, teams: teamMod.Commands, places: teamMod.Places,
+		pictures: pictureMod.Commands, drafts: draftMod.Commands, files: fileMod.Commands, teams: teamMod.Commands, places: teamMod.Places, joining: teamMod.Joining,
 		erase: func(ctx context.Context, tenant identity.TenantID) error {
 			return database.Erase(ctx, pool, tenant, kept...)
 		},
 	})
 
+	logo := teamLogo(pictureMod.Queries)
+	teamMod.HTTP.WithLogo(logo)
 	app := server.New(server.Deps{
 		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version, Agents: gatewayMod.MCP.Handle(),
 		Domains: []server.Registrar{teamMod.HTTP, wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries), personMod.HTTP, pictureMod.HTTP, roomMod.HTTP, messageMod.HTTP, fileMod.HTTP, inboxMod.HTTP, draftMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, sessionMod.HTTP, liveMod.HTTP, viewMod.HTTP},
 		Glance:  glance(messageMod.Queries, draftMod.Queries, inboxMod.Queries, contextMod.Queries, pictureMod.Queries),
+		Logo:    logo,
 		Public:  []server.PublicRegistrar{teamMod.HTTP, machineMod.HTTP},
 	})
 	ok = true

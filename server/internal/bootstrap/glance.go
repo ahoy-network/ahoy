@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"encoding/base64"
 
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authhttp"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
@@ -11,7 +12,22 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/picture"
 	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/team"
 )
+
+// teamLogo shows the logo of a team to someone who is not in it.
+func teamLogo(pictures picture.Queries) team.Logo {
+	return func(ctx context.Context, tenant identity.TenantID) (string, error) {
+		p, err := pictures.Get(ctx, tenant, identity.UserID{}, picture.OfTeam())
+		if isNotFound(err) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		return "data:" + p.ContentType + ";base64," + base64.StdEncoding.EncodeToString(p.Data), nil
+	}
+}
 
 // glance sums up a team for someone who is looking at another one: what they
 // have not read and what waits for their decision.

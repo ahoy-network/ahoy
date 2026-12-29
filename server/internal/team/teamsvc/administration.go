@@ -166,16 +166,18 @@ func (s *Service) manager(ctx context.Context, tenant identity.TenantID, by iden
 // manage checks that by may change what user is in the team. Someone who is no
 // longer in the identity provider, but has not left Ahoy, can still be taken
 // out: known is false for them.
-func (s *Service) manage(ctx context.Context, tenant identity.TenantID, by, user identity.UserID) (known bool, err error) {
+func (s *Service) manage(ctx context.Context, tenant identity.TenantID, by, user identity.UserID) (who team.Colleague, known bool, err error) {
 	everyone, err := s.manager(ctx, tenant, by)
 	if err != nil {
-		return false, err
+		return who, false, err
 	}
-	role, known := roleOf(everyone, user)
-	if mine, _ := roleOf(everyone, by); !team.MayManage(mine, role) {
-		return known, errx.Forbidden("only the owner can do this to an administrator")
+	if i := slices.IndexFunc(everyone, func(c team.Colleague) bool { return c.User == user }); i >= 0 {
+		who, known = everyone[i], true
 	}
-	return known, nil
+	if mine, _ := roleOf(everyone, by); !team.MayManage(mine, who.Role) {
+		return who, known, errx.Forbidden("only the owner can do this to an administrator")
+	}
+	return who, known, nil
 }
 
 // lingers reports whether Ahoy still has in a team someone the identity provider
@@ -195,15 +197,27 @@ func (s *Service) ChangeRole(ctx context.Context, tenant identity.TenantID, by, 
 	}
 	defer s.forget(tenant, user)
 	return s.alter(ctx, tenant, func(ctx context.Context, _ team.Team) error {
-		known, err := s.manage(ctx, tenant, by, user)
+		_, known, err := s.manage(ctx, tenant, by, user)
 		if err != nil {
 			return err
 		}
 		if !known {
 			return errx.NotFound("person not found")
 		}
+		if err := s.keepLinks(ctx, tenant, by, user, input.Role); err != nil {
+			return err
+		}
 		return s.setRole(ctx, tenant, by, user, input.Role)
 	})
+}
+
+// keepLinks ends the links of someone whose new role may not make them.
+func (s *Service) keepLinks(ctx context.Context, tenant identity.TenantID, by, user identity.UserID, role string) error {
+	door, err := s.repo.Door(ctx, tenant)
+	if err != nil || administers(role) || door.Policy == team.InviteEveryone {
+		return err
+	}
+	return s.closeAll(ctx, tenant, by, func(i team.Invitation) bool { return i.InvitedBy == user && i.Kind == team.InvitationLink })
 }
 
 func (s *Service) setRole(ctx context.Context, tenant identity.TenantID, by, user identity.UserID, role string) error {
@@ -224,7 +238,7 @@ func (s *Service) Expel(ctx context.Context, tenant identity.TenantID, by, user 
 	}
 	defer s.forget(tenant, user)
 	return s.alter(ctx, tenant, func(ctx context.Context, _ team.Team) error {
-		known, err := s.manage(ctx, tenant, by, user)
+		who, known, err := s.manage(ctx, tenant, by, user)
 		if err == nil && !known {
 			known, err = s.lingers(ctx, tenant, user)
 		}
@@ -234,13 +248,44 @@ func (s *Service) Expel(ctx context.Context, tenant identity.TenantID, by, user 
 		if !known {
 			return errx.NotFound("person not found")
 		}
-		return s.depart(ctx, tenant, by, user)
+		return s.depart(ctx, tenant, by, user, func(ctx context.Context) error {
+			return s.bar(ctx, tenant, by, user, team.Address(who.Email))
+		})
 	})
 }
 
-func (s *Service) depart(ctx context.Context, tenant identity.TenantID, by, user identity.UserID) error {
+// bar keeps out someone who is taken out. The invitations for their email that
+// were made before end too, also those of a channel.
+func (s *Service) bar(ctx context.Context, tenant identity.TenantID, by, user identity.UserID, email string) error {
+	if email == "" { // the identity provider no longer lists them
+		known, err := s.recruitment.Email(ctx, user)
+		if err != nil && !isNotFound(err) {
+			return err
+		}
+		email = team.Address(known)
+	}
+	if err := s.repo.Bar(ctx, tenant, user, email); err != nil || email == "" {
+		return err
+	}
+	if err := s.closeAll(ctx, tenant, by, func(i team.Invitation) bool { return i.Email == email }); err != nil {
+		return err
+	}
+	return s.recruitment.RevokeFor(ctx, tenant, email)
+}
+
+// depart takes someone out. Also is what else to write, before the identity
+// provider is asked.
+func (s *Service) depart(ctx context.Context, tenant identity.TenantID, by, user identity.UserID, also ...func(context.Context) error) error {
 	at := s.now()
 	if err := s.repo.Leave(ctx, tenant, user, at); err != nil {
+		return err
+	}
+	for _, write := range also {
+		if err := write(ctx); err != nil {
+			return err
+		}
+	}
+	if err := s.disown(ctx, tenant, by, user); err != nil {
 		return err
 	}
 	if err := s.events.Publish(ctx, team.NewLeft(tenant, by, user, at)); err != nil {
@@ -309,13 +354,37 @@ func (s *Service) end(ctx context.Context, t team.Team, user identity.UserID, in
 
 // Preview implements team.Onboarding.
 func (s *Service) Preview(ctx context.Context, token string) (team.Preview, error) {
-	return s.enrollment.Preview(ctx, token)
+	p, err := s.enrollment.Preview(ctx, token)
+	if err != nil {
+		return team.Preview{}, err
+	}
+	t, err := s.repo.FindByOrganization(ctx, p.Organization)
+	if isNotFound(err) {
+		err = team.ErrInvalidInvitation()
+	}
+	if err != nil {
+		return team.Preview{}, err
+	}
+	if err := s.open(ctx, t.Tenant); err != nil {
+		return team.Preview{}, err
+	}
+	p.Tenant, p.Team, p.Slug = t.Tenant, t.Name, t.Slug
+	inv, err := s.repo.FindInvitationByToken(ctx, team.HashInvitationToken(token))
+	if err == nil {
+		p.Inviter = s.nameOf(ctx, t.Tenant, inv.InvitedBy)
+	} else if !isNotFound(err) { // a channel invites without one here
+		return team.Preview{}, err
+	}
+	return p, nil
 }
 
 // Accept implements team.Onboarding. Whoever had left is let in again; anyone
 // else is recorded when they enter.
 func (s *Service) Accept(ctx context.Context, input team.Acceptance) error {
 	if err := input.Validate(); err != nil {
+		return err
+	}
+	if _, err := s.Preview(ctx, input.Token); err != nil {
 		return err
 	}
 	got, err := s.enrollment.Accept(ctx, input)

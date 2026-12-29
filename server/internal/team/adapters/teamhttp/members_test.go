@@ -27,7 +27,7 @@ func TestMembers(t *testing.T) {
 	directory := teamfake.New(boss, admin, bob)
 	directory.Give(boss, permission.RoleOwner)
 	directory.Give(admin, permission.RoleAdmin)
-	svc := teamsvc.New(teamsvc.Deps{Store: teammem.New(), Directory: directory, Tx: txn.Inline{}, Events: &eventtest.Recorder{}})
+	svc := teamsvc.New(teamsvc.Deps{Store: teammem.New(), Directory: directory, Enrollment: directory, Recruitment: directory, Tx: txn.Inline{}, Events: &eventtest.Recorder{}})
 	tm, err := svc.Ensure(t.Context(), team.Team{Tenant: identity.NewTenantID(), Organization: identity.NewOrganizationID(), Name: "Acme", CreatedAt: time.Now()})
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +35,7 @@ func TestMembers(t *testing.T) {
 	caller := boss
 	app := fiber.New(fiber.Config{Immutable: true, ErrorHandler: httpx.ErrorHandler(slog.New(slog.NewTextHandler(io.Discard, nil)))})
 	guarded := map[string]permission.Permission{}
-	teamhttp.New(svc, svc, nil).Register(app.Group("/api/v1", func(c fiber.Ctx) error {
+	teamhttp.New(svc, svc, svc, svc, svc).Register(app.Group("/api/v1", func(c fiber.Ctx) error {
 		httpx.SetPrincipal(c, identity.Principal{User: caller, Tenant: tm.Tenant})
 		return c.Next()
 	}), func(p permission.Permission) fiber.Handler {

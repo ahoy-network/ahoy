@@ -16,7 +16,114 @@ const (
 	EventLeft        = "team.left"
 	EventReturned    = "team.returned"
 	EventDeleted     = "team.deleted"
+
+	EventArrived           = "team.arrived"
+	EventDoorChanged       = "team.door_changed"
+	EventInvitationMade    = "team.invitation_made"
+	EventInvitationDecided = "team.invitation_decided"
+	EventInvitationRevoked = "team.invitation_revoked"
+	EventInvitationUsed    = "team.invitation_used"
 )
+
+// Arrived v1. Someone is in the team who was not a moment ago, for the first
+// time or again.
+type Arrived struct {
+	User identity.UserID `json:"user"`
+}
+
+// DoorChanged v1.
+type DoorChanged struct {
+	Policy InvitePolicy `json:"policy"`
+	Paused bool         `json:"paused"`
+}
+
+// InvitationMade v1. It never says the email.
+type InvitationMade struct {
+	Invitation identity.InvitationID `json:"invitation"`
+	Kind       InvitationKind        `json:"kind"`
+	State      InvitationState       `json:"state"`
+}
+
+// InvitationDecided v1.
+type InvitationDecided struct {
+	Invitation identity.InvitationID `json:"invitation"`
+	InvitedBy  identity.UserID       `json:"invited_by"`
+	Approved   bool                  `json:"approved"`
+}
+
+// InvitationWithdrawn v1.
+type InvitationWithdrawn struct {
+	Invitation identity.InvitationID `json:"invitation"`
+	// TeamInvitation is the one of the identity provider it went with, which
+	// rooms may share.
+	TeamInvitation string `json:"team_invitation"`
+}
+
+// InvitationUsed v1. Rooms are the ones chosen for whoever used it.
+type InvitationUsed struct {
+	Invitation identity.InvitationID `json:"invitation"`
+	User       identity.UserID       `json:"user"`
+	InvitedBy  identity.UserID       `json:"invited_by"`
+	Rooms      []identity.RoomID     `json:"rooms"`
+}
+
+func ofInvitation(i Invitation) event.Subject {
+	return event.Subject{Kind: "team_invitation", ID: i.ID.String()}
+}
+
+// NewArrived is published along with whatever let someone in.
+func NewArrived(tenant identity.TenantID, user identity.UserID, at time.Time) event.Event {
+	return about(EventArrived, tenant, user, ofPerson(user), "Arrived in the server", at, Arrived{User: user})
+}
+
+// NewDoorChanged is published when an administrator changes how people get in.
+func NewDoorChanged(tenant identity.TenantID, by identity.UserID, d Door, at time.Time) event.Event {
+	summary := "Changed who may invite to " + string(d.Policy)
+	if d.Paused {
+		summary = "Paused the invitations"
+	}
+	return about(EventDoorChanged, tenant, by, ofTeam(tenant), summary, at, DoorChanged(d))
+}
+
+// NewInvitationMade is published for an invitation and for a proposal.
+func NewInvitationMade(i Invitation) event.Event {
+	summary := "Invited someone to the server"
+	switch {
+	case i.State == InvitationProposed:
+		summary = "Proposed someone for the server"
+	case i.Kind == InvitationLink:
+		summary = "Made a link to the server"
+	}
+	return about(EventInvitationMade, i.Tenant, i.InvitedBy, ofInvitation(i), summary, i.CreatedAt,
+		InvitationMade{Invitation: i.ID, Kind: i.Kind, State: i.State})
+}
+
+// NewInvitationDecided is published when an administrator decides a proposal.
+func NewInvitationDecided(i Invitation, at time.Time) event.Event {
+	approved, summary := i.State == InvitationOpen, "Declined a proposed invitation"
+	if approved {
+		summary = "Approved a proposed invitation"
+	}
+	return about(EventInvitationDecided, i.Tenant, i.DecidedBy, ofInvitation(i), summary, at,
+		InvitationDecided{Invitation: i.ID, InvitedBy: i.InvitedBy, Approved: approved})
+}
+
+// NewInvitationRevoked is published when an invitation ends without being used,
+// also when the person it was for says no.
+func NewInvitationRevoked(i Invitation, by identity.UserID, at time.Time) event.Event {
+	return about(EventInvitationRevoked, i.Tenant, by, ofInvitation(i), "Ended an invitation to the server", at,
+		InvitationWithdrawn{Invitation: i.ID, TeamInvitation: i.ProviderID})
+}
+
+// NewInvitationUsed is published when user is in the team because of i.
+func NewInvitationUsed(i Invitation, user identity.UserID, at time.Time) event.Event {
+	rooms := i.Rooms
+	if rooms == nil {
+		rooms = []identity.RoomID{}
+	}
+	return about(EventInvitationUsed, i.Tenant, user, ofInvitation(i), "Used an invitation to the server", at,
+		InvitationUsed{Invitation: i.ID, User: user, InvitedBy: i.InvitedBy, Rooms: rooms})
+}
 
 // Entered v1. Add fields freely; renaming or removing one means v2. Name and
 // Email may be empty.

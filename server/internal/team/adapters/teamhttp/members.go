@@ -16,6 +16,7 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Patch("/team/members/:user", guard(permission.AdminAccess), h.changeRole)
 	r.Delete("/team/members/:user", guard(permission.AdminAccess), h.expel)
 	r.Post("/team/leave", h.leave)
+	h.registerInvitations(r, guard)
 }
 
 // Member is someone in the team. Name and Email are what the identity provider

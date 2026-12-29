@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/Abraxas-365/iamkit/sdk/apiclient"
@@ -16,13 +17,20 @@ import (
 )
 
 var (
-	_ team.Invitations = (*Directory)(nil)
+	_ team.Recruitment = (*Directory)(nil)
 	_ team.Enrollment  = (*Directory)(nil)
 )
 
-// Invite implements team.Invitations.
-func (d *Directory) Invite(ctx context.Context, tenant identity.TenantID, email string) (team.Invited, error) {
-	role := d.opts.Roles[permission.RoleMember]
+// noDelivery is the source of an environment that sends no email.
+const noDelivery = "none"
+
+func invited(i apiclient.IssuedInvitation) team.Invited {
+	return team.Invited{ID: i.ID, Token: i.Token, ExpiresAt: i.ExpiresAt, Delivery: team.Delivery(i.Delivery)}
+}
+
+// Recruit implements team.Recruitment.
+func (d *Directory) Recruit(ctx context.Context, tenant identity.TenantID, email, as string) (team.Invited, error) {
+	role := d.opts.Roles[as]
 	if role == "" {
 		return team.Invited{}, errNoRoles()
 	}
@@ -42,12 +50,105 @@ func (d *Directory) Invite(ctx context.Context, tenant identity.TenantID, email 
 		if err != nil {
 			return err
 		}
-		out = team.Invited{
-			ID: issued.ID, Token: issued.Token, ExpiresAt: issued.ExpiresAt, Delivery: team.Delivery(issued.Delivery),
-		}
+		out = invited(issued)
 		return nil
 	})
 	return out, err
+}
+
+// Reissue implements team.Recruitment.
+func (d *Directory) Reissue(ctx context.Context, tenant identity.TenantID, id string) (team.Invited, error) {
+	var out team.Invited
+	err := d.call(ctx, tenant, "send invitations again", func(env apiclient.Environment, org string) error {
+		issued, err := env.ResendInvitation(ctx, org, id)
+		switch status(err) {
+		case http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity:
+			return errx.Conflict("this invitation is not open any more: make another")
+		}
+		out = invited(issued)
+		return err
+	})
+	return out, err
+}
+
+// Enlist implements team.Recruitment. iamkit gives someone it removed back only
+// to an invitation, so that is what they get, accepted at once.
+func (d *Directory) Enlist(ctx context.Context, tenant identity.TenantID, user identity.UserID) error {
+	role := d.opts.Roles[permission.RoleMember]
+	if role == "" {
+		return errNoRoles()
+	}
+	back := false
+	err := d.call(ctx, tenant, "add members", func(env apiclient.Environment, org string) error {
+		err := env.AddMember(ctx, apiclient.Membership{OrganizationID: org, UserID: user.String()})
+		if back = status(err) == http.StatusConflict; back {
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if back {
+		if err := d.bringBack(ctx, tenant, user); err != nil {
+			return err
+		}
+	}
+	return d.call(ctx, tenant, "give roles", func(env apiclient.Environment, org string) error {
+		return ignore(env.AssignRole(ctx, apiclient.RoleAssignment{OrganizationID: org, UserID: user.String(), RoleID: role}), http.StatusConflict)
+	})
+}
+
+func (d *Directory) bringBack(ctx context.Context, tenant identity.TenantID, user identity.UserID) error {
+	active, err := d.Active(ctx, tenant)
+	if err != nil || slices.Contains(active, user) {
+		return err
+	}
+	account, err := d.account(ctx, user)
+	if err != nil {
+		return err
+	}
+	if account.Email == "" {
+		return errx.Business("this account has no email, so it cannot come back to the server")
+	}
+	inv, err := d.Recruit(ctx, tenant, account.Email, permission.RoleMember)
+	if err == nil && inv.Token == "" {
+		inv, err = d.Reissue(ctx, tenant, inv.ID)
+	}
+	if err != nil {
+		return err
+	}
+	_, err = d.Accept(ctx, team.Acceptance{Token: inv.Token})
+	return err
+}
+
+func (d *Directory) account(ctx context.Context, user identity.UserID) (apiclient.User, error) {
+	var out apiclient.User
+	err := d.ask(ctx, "read users", func(env apiclient.Environment) (err error) {
+		out, err = env.User(ctx, user.String())
+		return err
+	})
+	return out, err
+}
+
+// Email implements team.Recruitment.
+func (d *Directory) Email(ctx context.Context, user identity.UserID) (string, error) {
+	u, err := d.account(ctx, user)
+	if err != nil || !u.EmailVerified {
+		return "", err
+	}
+	return u.Email, nil
+}
+
+// SendsEmail implements team.Recruitment.
+func (d *Directory) SendsEmail(ctx context.Context) (bool, error) {
+	sends := false
+	err := d.ask(ctx, "read email delivery", func(env apiclient.Environment) error {
+		s, err := env.DeliveryStatus(ctx)
+		sends = s.Source != noDelivery
+		return err
+	})
+	return sends, err
 }
 
 // pending finds the open invitation of an email iamkit refuses to invite. When
@@ -63,10 +164,10 @@ func pending(ctx context.Context, env apiclient.Environment, org, email string, 
 			return nil
 		}
 	}
-	return errx.Conflict("this person is already in the team: add them from the list, or send them a link").WithDetail("field", "email")
+	return errx.Conflict("this person is already in the server, so you can add them to channels").WithDetail("field", "email")
 }
 
-// Revoke implements team.Invitations.
+// Revoke implements team.Recruitment.
 func (d *Directory) Revoke(ctx context.Context, tenant identity.TenantID, id string) error {
 	return d.call(ctx, tenant, "revoke invitations", func(env apiclient.Environment, org string) error {
 		err := env.RevokeInvitation(ctx, org, id)
@@ -77,7 +178,28 @@ func (d *Directory) Revoke(ctx context.Context, tenant identity.TenantID, id str
 	})
 }
 
-// AcceptedBy implements team.Invitations.
+// RevokeFor implements team.Recruitment.
+func (d *Directory) RevokeFor(ctx context.Context, tenant identity.TenantID, email string) error {
+	var open []apiclient.Invitation
+	err := d.call(ctx, tenant, "read invitations", func(env apiclient.Environment, org string) (err error) {
+		open, err = env.Invitations(ctx, org, "pending")
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	for _, inv := range open {
+		if !strings.EqualFold(inv.Email, email) {
+			continue
+		}
+		if err := d.Revoke(ctx, tenant, inv.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// AcceptedBy implements team.Recruitment.
 func (d *Directory) AcceptedBy(ctx context.Context, tenant identity.TenantID, id string) (identity.UserID, error) {
 	var inv apiclient.Invitation
 	err := d.call(ctx, tenant, "read invitations", func(env apiclient.Environment, org string) (err error) {
@@ -112,7 +234,7 @@ func (d *Directory) Preview(ctx context.Context, token string) (team.Preview, er
 		return team.Preview{}, err
 	}
 	return team.Preview{
-		Team: p.OrganizationName, Email: p.Email, ExpiresAt: p.ExpiresAt, PasswordRequired: p.PasswordRequired,
+		Organization: org, Team: p.OrganizationName, Email: p.Email, ExpiresAt: p.ExpiresAt, PasswordRequired: p.PasswordRequired,
 	}, nil
 }
 
