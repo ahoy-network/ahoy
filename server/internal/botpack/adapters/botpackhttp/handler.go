@@ -33,6 +33,7 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Put("/bots/packages/:id/content", guard(permission.AdminAccess), h.append)
 	r.Put("/workspaces/:id/package", guard(permission.AdminAccess), h.install)
 	r.Get("/workspaces/:id/setup", guard(permission.WorkspaceRead), h.get)
+	r.Get("/workspaces/:id/setup/manifest", guard(permission.WorkspaceRead), h.manifest)
 	r.Patch("/workspaces/:id/setup", guard(permission.WorkspaceWrite), h.configure)
 }
 
@@ -228,6 +229,23 @@ func (h *Handler) get(c fiber.Ctx) error {
 		return err
 	}
 	return c.JSON(h.setupToWire(s))
+}
+
+// Manifest is the bot.yaml of a bot, as it was uploaded.
+type Manifest struct {
+	Text string `json:"text"`
+}
+
+func (h *Handler) manifest(c fiber.Ctx) error {
+	p, bot, err := of(c)
+	if err != nil {
+		return err
+	}
+	text, err := h.queries.Manifest(c.Context(), p.Tenant, p.User, bot)
+	if err != nil {
+		return err
+	}
+	return c.JSON(Manifest{Text: text})
 }
 
 func (h *Handler) configure(c fiber.Ctx) error {

@@ -1258,6 +1258,9 @@ export const installPackage = (bot: string, pack: string): Promise<BotSetup> =>
 
 export const fetchBotSetup = (bot: string): Promise<BotSetup> => request('GET', `/api/v1/workspaces/${encodeURIComponent(bot)}/setup`)
 
+/** The bot.yaml that a bot was uploaded with. */
+export const fetchBotManifest = (bot: string): Promise<{ text: string }> => request('GET', `/api/v1/workspaces/${encodeURIComponent(bot)}/setup/manifest`)
+
 export const configureBot = (bot: string, changes: BotChanges): Promise<BotSetup> =>
   request('PATCH', `/api/v1/workspaces/${encodeURIComponent(bot)}/setup`, changes)
 

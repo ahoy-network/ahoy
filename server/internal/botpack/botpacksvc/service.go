@@ -185,6 +185,19 @@ func (s *Service) Get(ctx context.Context, tenant identity.TenantID, owner ident
 	return s.repo.Setup(ctx, tenant, workspace)
 }
 
+// Manifest returns the bot.yaml of a bot of owner.
+func (s *Service) Manifest(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) (string, error) {
+	setup, err := s.Get(ctx, tenant, owner, workspace)
+	if err != nil {
+		return "", err
+	}
+	content, err := s.repo.Content(ctx, tenant, setup.Package)
+	if err != nil {
+		return "", err
+	}
+	return botpack.ManifestOf(content)
+}
+
 // TenantOf returns where a bot is.
 func (s *Service) TenantOf(ctx context.Context, workspace identity.WorkspaceID) (identity.TenantID, error) {
 	return s.repo.FindTenant(ctx, workspace)

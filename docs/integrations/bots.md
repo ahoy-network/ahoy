@@ -44,7 +44,7 @@ A bot is a folder, with a `Dockerfile` and a `bot.yaml`. Start from one of [the 
 
 1. Change what it knows, in `AGENTS.md` and `skills/<name>/SKILL.md`, and what it has, in the `Dockerfile`.
 2. Put it in a zip: `cd my-bot && zip -r ../my-bot.zip .`
-3. In Ahoy, an administrator goes to **Bots → New bot** and uploads the zip. To change it later, **Upload a new version** in its settings: what was configured stays.
+3. In Ahoy, an administrator goes to **Bots → New bot** and uploads the zip. To change it later, **Upload a new version** in its settings: what was configured stays. **See bot.yaml**, next to it, shows the one it has.
 4. The person in charge fills in its settings and turns it on. The first time takes longer, because it is built.
 5. Add it to the channels where it has to be.
 

@@ -244,6 +244,22 @@ func TestAnotherVersionKeepsWhatStillFits(t *testing.T) {
 	}
 }
 
+func TestTheManifestAsItWasUploaded(t *testing.T) {
+	w := newWorld(t)
+	_, err := w.svc.Manifest(ctx, w.tenant, w.ann, w.bot)
+	w.want("a bot without a package", err, "NOT_FOUND")
+	for _, version := range []string{"# the first\n" + first, "# the second\n" + first} {
+		w.install(version)
+		_, err := w.svc.Configure(ctx, w.tenant, w.ann, w.bot, botpack.Configure{Values: map[string]*string{"key": ptr("s3cret")}})
+		w.ok(err)
+		if got, err := w.svc.Manifest(ctx, w.tenant, w.ann, w.bot); err != nil || got != version {
+			t.Errorf("got %q, %v", got, err)
+		}
+	}
+	_, err = w.svc.Manifest(ctx, w.tenant, w.bob, w.bot)
+	w.want("someone else", err, "NOT_FOUND")
+}
+
 func TestABotThatGoesAway(t *testing.T) {
 	w := newWorld(t)
 	w.install(first)

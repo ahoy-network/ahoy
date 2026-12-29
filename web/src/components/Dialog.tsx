@@ -2,16 +2,33 @@ import { X } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
 /** Asks for something over the page, until it is answered or closed. */
-export function Dialog({ title, actions, onClose, children }: { title: string; actions?: ReactNode; onClose: () => void; children: ReactNode }) {
+export function Dialog({
+  title,
+  actions,
+  wide,
+  onClose,
+  children,
+}: {
+  title: string
+  actions?: ReactNode
+  /** For what is read in long lines. */
+  wide?: boolean
+  onClose: () => void
+  children: ReactNode
+}) {
   return (
     <dialog
       ref={(el) => {
         if (el && !el.open) el.showModal()
       }}
       aria-label={title}
-      className="m-auto w-[min(520px,94vw)] flex-col overflow-hidden rounded-lg bg-card text-foreground shadow-overlay backdrop:bg-black/40 open:flex"
+      className={cn(
+        'm-auto flex-col overflow-hidden rounded-lg bg-card text-foreground shadow-overlay backdrop:bg-black/40 open:flex',
+        wide ? 'w-[min(820px,94vw)]' : 'w-[min(520px,94vw)]',
+      )}
       onClose={onClose}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose()

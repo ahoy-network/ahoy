@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { useAuth } from '@/auth/context'
+import { CodeBlock } from '@/components/CodeBlock'
+import { Dialog } from '@/components/Dialog'
 import { Field, FormError } from '@/components/Field'
 import { PackageButton } from '@/components/PackageButton'
 import { Switch } from '@/components/Rows'
@@ -10,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { ApiError, configureBot, fetchBotSetup, installPackage, type BotNumber, type BotSetting, type BotSetup as Setup } from '@/lib/api'
+import { ApiError, configureBot, fetchBotManifest, fetchBotSetup, installPackage, type BotNumber, type BotSetting, type BotSetup as Setup } from '@/lib/api'
 import { botRunKey, botSetupKey } from '@/lib/bots'
 import { Permission } from '@/lib/permissions'
 
@@ -24,6 +26,7 @@ export function BotSetup({ bot }: { bot: string }) {
     client.setQueryData(key, s)
     void client.invalidateQueries({ queryKey: botRunKey(bot) })
   }
+  const [reading, setReading] = useState(false)
   const none = setup.error instanceof ApiError && setup.error.status === 404
   const upload = can(Permission.AdminAccess) && (
     <PackageButton label={none ? 'Upload a zip' : 'Upload a new version'} onReady={async (p) => keep(await installPackage(bot, p.id))} />
@@ -41,8 +44,35 @@ export function BotSetup({ bot }: { bot: string }) {
   return (
     <Section title="Configuration" about={setup.data?.about || 'What this bot lets you change.'}>
       {setup.data ? <Form bot={bot} setup={setup.data} canWrite={can(Permission.WorkspaceWrite)} onSaved={keep} /> : <FormError error={setup.error} />}
-      {setup.data && upload}
+      {setup.data && (
+        <div className="flex flex-wrap items-start gap-2">
+          <Button variant="outline" size="sm" onClick={() => setReading(true)}>
+            See bot.yaml
+          </Button>
+          {upload}
+        </div>
+      )}
+      {setup.data && reading && <Manifest bot={bot} version={setup.data.updated_at} onClose={() => setReading(false)} />}
     </Section>
+  )
+}
+
+/** The bot.yaml of the bot, to read. */
+function Manifest({ bot, version, onClose }: { bot: string; version: string; onClose: () => void }) {
+  const manifest = useQuery({ queryKey: [...botSetupKey(bot), 'manifest', version], queryFn: () => fetchBotManifest(bot) })
+  return (
+    <Dialog title="bot.yaml" wide onClose={onClose}>
+      <p className="text-muted-foreground">
+        As it was uploaded. It says what can be configured and how the bot starts; what you chose since then is in its settings. To change it, upload a new version.
+      </p>
+      {manifest.isPending && (
+        <p role="status" className="text-muted-foreground">
+          Loading…
+        </p>
+      )}
+      {manifest.data && <CodeBlock code={manifest.data.text} language="yaml" />}
+      <FormError error={manifest.error} />
+    </Dialog>
   )
 }
 

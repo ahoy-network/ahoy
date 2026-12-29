@@ -1,18 +1,13 @@
 import type { Nodes, Parents, RootContent, Table, Text } from 'mdast'
 import { toString } from 'mdast-util-to-string'
-import { Fragment, lazy, memo, Suspense, useMemo, type ReactNode } from 'react'
+import { Fragment, memo, useMemo, type ReactNode } from 'react'
 
-import { Button } from '@/components/ui/button'
+import { CodeBlock } from '@/components/CodeBlock'
 import type { Mention } from '@/lib/api'
-import { useCopy } from '@/lib/copy'
 import { addressOf, misleads, parse, siteOf } from '@/lib/markdown'
 import { piecesOf } from '@/lib/mentions'
 import { cn } from '@/lib/utils'
 
-// The colours of the code are not worth waiting for, nor failing for.
-const Highlighted = lazy(() => import('@/components/Highlighted').catch(() => ({ default: Plain })))
-
-const LONGEST = 6_000 // characters of code: colouring some languages takes the square of them
 const NOBODY: Mention[] = []
 
 interface Context {
@@ -269,41 +264,6 @@ function Grid({ table, context }: { table: Table; context: Context }) {
           ))}
         </tbody>
       </table>
-    </div>
-  )
-}
-
-function Plain({ code }: { code: string; language: string }) {
-  return code
-}
-
-function CodeBlock({ code, language }: { code: string; language: string }) {
-  const { copied, copy } = useCopy()
-  return (
-    <div className="group/code relative rounded-md border bg-foreground/4">
-      <Button
-        variant="outline"
-        size="sm"
-        className="absolute top-1.5 right-1.5 opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100 pointer-coarse:static pointer-coarse:ml-auto pointer-coarse:flex pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:text-muted-foreground pointer-coarse:opacity-100"
-        aria-label="Copy code"
-        onClick={() => copy(code)}
-      >
-        {copied === undefined ? 'Copy' : copied ? 'Copied' : 'Not copied'}
-      </Button>
-      <pre className="overflow-x-auto px-3 py-2.5 font-mono text-[13px] leading-5 pointer-coarse:pt-0">
-        <code>
-          {language && code.length <= LONGEST ? (
-            <Suspense fallback={code}>
-              <Highlighted code={code} language={language} />
-            </Suspense>
-          ) : (
-            code
-          )}
-        </code>
-      </pre>
-      <span role="status" className="sr-only">
-        {copied === undefined ? '' : copied ? 'Code copied' : 'The browser did not allow copying it'}
-      </span>
     </div>
   )
 }

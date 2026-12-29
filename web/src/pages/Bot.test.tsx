@@ -176,6 +176,22 @@ describe('a bot', () => {
     expect(save).toBeDisabled()
   })
 
+  it('shows the bot.yaml it was uploaded with', async () => {
+    const { calls } = mockFetch({
+      'GET /api/v1/me': json(makeMe({ permissions: ADMIN.slice(0, -1) })),
+      'GET /api/v1/workspaces/w-1': json(bot),
+      'GET /api/v1/workspaces/w-1/setup': json(setup()),
+      'GET /api/v1/workspaces/w-1/setup/manifest': json({ text: '# mine\nversion: 1\nname: Browser\n' }),
+    })
+    renderApp('/agents/w-1/settings')
+    const see = await screen.findByRole('button', { name: 'See bot.yaml' })
+    expect(calls).not.toContain('GET /api/v1/workspaces/w-1/setup/manifest')
+    await userEvent.click(see)
+    const dialog = await screen.findByRole('dialog', { name: 'bot.yaml' })
+    await waitFor(() => expect(dialog.querySelector('code')).toHaveTextContent('# mine version: 1 name: Browser'))
+    expect(within(dialog).getByRole('button', { name: 'Copy code' })).toBeInTheDocument()
+  })
+
   const run = (over: Partial<BotRun> = {}): BotRun => ({
     on: false,
     state: '',

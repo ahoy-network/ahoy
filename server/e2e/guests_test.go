@@ -84,6 +84,7 @@ var guestRoutes = map[string]struct {
 	"PUT /bots/runner":                             {want: refused, body: `{"name":"x"}`},
 	"DELETE /bots/runner":                          {want: refused},
 	"GET /workspaces/:id/setup":                    {want: missing},
+	"GET /workspaces/:id/setup/manifest":           {want: missing},
 	"PATCH /workspaces/:id/setup":                  {want: missing, body: `{"values":{}}`},
 
 	"GET /rooms":                                    {want: works},

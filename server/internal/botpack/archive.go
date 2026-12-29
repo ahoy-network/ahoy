@@ -150,6 +150,20 @@ func Unpack(content []byte, to io.Writer) error {
 	return out.Close()
 }
 
+// ManifestOf returns the bot.yaml of a package as it was written.
+func ManifestOf(content []byte) (string, error) {
+	files, err := Entries(content)
+	if err != nil {
+		return "", err
+	}
+	f := files[ManifestFile]
+	if f == nil {
+		return "", NotFound()
+	}
+	raw, _, err := contentOf(f, maxControlBytes)
+	return string(raw), err
+}
+
 // Read returns what a package declares, or what is wrong with it.
 func Read(content []byte) (Manifest, error) {
 	files, err := Entries(content)

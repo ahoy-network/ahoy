@@ -31,6 +31,9 @@ type Commands interface {
 type Queries interface {
 	// Get is NotFound for a bot without a package, and to anyone but its owner.
 	Get(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) (Setup, error)
+	// Manifest returns the bot.yaml that a bot was uploaded with, for whom Get
+	// answers. What was chosen later is not in it.
+	Manifest(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) (string, error)
 
 	// What follows is for what runs the bots, which acts for nobody.
 
