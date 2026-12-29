@@ -29,8 +29,8 @@ import (
 const (
 	claudeApp    = "https://claude.ai/oauth/mcp-oauth-client-metadata"
 	claudeReturn = "https://claude.ai/api/mcp/auth_callback"
-	otherApp     = "https://claude.ai/oauth/claude-code-client-metadata"
-	otherReturn  = "http://localhost/callback"
+	otherApp     = "https://vscode.dev/oauth/client-metadata.json"
+	otherReturn  = "http://127.0.0.1:33418/"
 	appVerifier  = "an-app-keeps-this-to-itself-until-it-asks-for-the-token"
 )
 

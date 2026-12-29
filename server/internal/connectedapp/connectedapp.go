@@ -80,9 +80,10 @@ type Access struct {
 
 // names of the apps Ahoy lets in, by the address each describes itself at.
 var names = map[string]string{
-	"https://claude.ai/oauth/mcp-oauth-client-metadata": "Claude",
-	"https://chatgpt.com/oauth/client.json":             "ChatGPT",
-	"https://chatgpt.com/oauth/codex/client.json":       "Codex",
+	"https://claude.ai/oauth/mcp-oauth-client-metadata":   "Claude",
+	"https://claude.ai/oauth/claude-code-client-metadata": "Claude Code",
+	"https://chatgpt.com/oauth/client.json":               "ChatGPT",
+	"https://chatgpt.com/oauth/codex/client.json":         "Codex",
 }
 
 const maxNameLen = 80

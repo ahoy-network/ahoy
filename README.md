@@ -110,7 +110,7 @@ A message for that workspace starts a turn in the chat, even when nobody is at t
 
 ## Connecting Claude or ChatGPT with your account
 
-Give the app the address `https://<your ahoy>/mcp`, sign in and agree: [how](docs/integrations/apps.md). iamkit issues the tokens, which only serve for `/mcp`, and only to the apps Ahoy knows (Claude, ChatGPT and Codex). It needs https (or localhost) and `ahoy-server bootstrap` at that address; after changing `AHOY_PUBLIC_URL`, run it again and everyone reconnects their apps. **Me → Connected apps** lists them and ends one at once.
+Give the app the address `https://<your ahoy>/mcp`, sign in and agree: [how](docs/integrations/apps.md). iamkit issues the tokens, which only serve for `/mcp`, and only to the apps Ahoy knows (Claude, Claude Code, ChatGPT and Codex). It needs https (or localhost) and `ahoy-server bootstrap` at that address; after changing `AHOY_PUBLIC_URL`, run it again and everyone reconnects their apps. **Me → Connected apps** lists them and ends one at once.
 
 ## Connecting a server or an automation (MCP)
 

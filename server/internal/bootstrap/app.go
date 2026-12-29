@@ -121,7 +121,7 @@ func Spec(cfg config.Config) iam.Spec {
 		spec.ServiceAccount = &iam.ServiceAccountSpec{Name: "Ahoy server", Permissions: teamiamkit.Permissions()}
 	}
 	if address := appsAddress(cfg); address != "" {
-		spec.Apps = &iam.AppsSpec{Audience: address, Name: "Ahoy", Clients: []string{"claude", "chatgpt", "codex"}, Idle: appsIdle, Lifetime: appsLifetime}
+		spec.Apps = &iam.AppsSpec{Audience: address, Name: "Ahoy", Clients: []string{"claude", "claude_code", "chatgpt", "codex"}, Idle: appsIdle, Lifetime: appsLifetime}
 	}
 	return spec
 }

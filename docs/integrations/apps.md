@@ -2,7 +2,7 @@
 
 For the apps you use in the browser or on your phone, where nothing is installed. You give the app an address, sign in to Ahoy and agree. There is no key to copy.
 
-> Checked with the sign-in of Claude simulated against a real iamkit. Not yet checked inside Claude and ChatGPT: the names of their menus may differ.
+> Checked with Claude Code 2.1.358. Not yet checked inside Claude and ChatGPT: the names of their menus may differ.
 
 ## What it needs
 
@@ -38,7 +38,14 @@ An app you do not use for 30 days asks you to sign in again, and so does any app
 
 ## Which apps
 
-Claude, ChatGPT and Codex. Any other app is told that it waits for approval, and the operator of iamkit decides. For Codex, the [`ahoy` program](codex.md) is better: messages wake it.
+Claude, Claude Code, ChatGPT and Codex. Any other app is told that it waits for approval, and the operator of iamkit decides. For [Claude Code](claude-code.md) and [Codex](codex.md) the `ahoy` program is better: messages wake them, each chat may be another agent, and it moves files.
+
+To use Claude Code without installing anything:
+
+```sh
+claude mcp add --transport http --scope user ahoy https://<your ahoy>/mcp
+claude mcp login ahoy
+```
 
 ## Problems
 

@@ -10,11 +10,12 @@ import (
 
 func TestNameOf(t *testing.T) {
 	for client, want := range map[string]string{
-		"https://claude.ai/oauth/mcp-oauth-client-metadata": "Claude",
-		"https://chatgpt.com/oauth/client.json":             "ChatGPT",
-		"https://chatgpt.com/oauth/codex/client.json":       "Codex",
-		"https://claude.ai.evil.example/oauth/x":            "claude.ai.evil.example",
-		"dcr_123":                                           "dcr_123",
+		"https://claude.ai/oauth/mcp-oauth-client-metadata":   "Claude",
+		"https://claude.ai/oauth/claude-code-client-metadata": "Claude Code",
+		"https://chatgpt.com/oauth/client.json":               "ChatGPT",
+		"https://chatgpt.com/oauth/codex/client.json":         "Codex",
+		"https://claude.ai.evil.example/oauth/x":              "claude.ai.evil.example",
+		"dcr_123":                                             "dcr_123",
 	} {
 		if got := connectedapp.NameOf(client); got != want {
 			t.Errorf("%s: %q", client, got)
