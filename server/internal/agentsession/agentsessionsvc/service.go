@@ -74,11 +74,11 @@ func (s *Service) Attach(ctx context.Context, tenant identity.TenantID, owner id
 		}
 		now := s.now()
 		out = agentsession.Attachment{Session: agentsession.Session{
-			Ref: input.Ref, Tenant: tenant, Workspace: input.Workspace, Owner: owner, Tool: input.Tool,
+			Ref: input.Ref, Tenant: tenant, Workspace: input.Workspace, Owner: owner, Place: input.Place, Tool: input.Tool,
 			AttachedAt: now, ExpiresAt: now.Add(input.Ref.Lease()),
 		}}
 		for _, x := range there {
-			mine, here := x.Ref == input.Ref, x.Workspace == input.Workspace
+			mine, here := x.Ref == input.Ref, x.GivesWay(input.Workspace, input.Place)
 			switch {
 			case mine && here:
 				out.Session = x
@@ -286,7 +286,22 @@ func (s *Service) presence(there []agentsession.Session) []agentsession.Presence
 	for i, x := range there {
 		out[i] = agentsession.Presence{Session: x, Online: x.Online(now)}
 	}
-	return out
+	return agentsession.Gather(out)
+}
+
+// Alive returns the environments of a bot that are there.
+func (s *Service) Alive(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) ([]int, error) {
+	there, err := s.repo.FindMany(ctx, tenant, []identity.WorkspaceID{workspace})
+	if err != nil {
+		return nil, err
+	}
+	out := []int{}
+	for _, x := range there {
+		if x.Alive(s.now()) {
+			out = append(out, x.Place)
+		}
+	}
+	return out, nil
 }
 
 // EndOwner takes out every session of someone who left the team.

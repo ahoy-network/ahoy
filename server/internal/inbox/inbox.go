@@ -58,6 +58,7 @@ type Item struct {
 	Workspace identity.WorkspaceID
 	Room      identity.RoomID
 	Message   identity.MessageID
+	Thread    identity.MessageID // the conversation it is in; see ThreadOf
 	Reason    Reason
 	State     State
 	Hold      Hold
@@ -81,6 +82,15 @@ func VersionOf(m message.Message) time.Time {
 		return *m.EditedAt
 	}
 	return m.CreatedAt
+}
+
+// ThreadOf is the thread that m, said in r, is in or begins. What a person says
+// in a direct message goes on with what was said before, and has none.
+func ThreadOf(m message.Message, r room.Room) identity.MessageID {
+	if m.Thread.IsZero() && (r.Kind != room.KindDM || !m.Author.Workspace.IsZero()) {
+		return m.ID
+	}
+	return m.Thread
 }
 
 // Decide says what happens with m, sent to w in r for a reason. Approval comes
@@ -260,6 +270,7 @@ type Filter struct {
 	Workspace identity.WorkspaceID
 	Items     []identity.InboxItemID
 	Waking    bool // only what has to wake its agent; see Item.Waking
+	Place     int  // only the conversations of that environment; see Share
 }
 
 // Validate checks the filter.

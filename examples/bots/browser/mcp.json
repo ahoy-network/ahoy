@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "chrome": {
+      "command": "chrome-devtools-mcp",
+      "args": ["--browserUrl", "http://127.0.0.1:9222", "--no-usage-statistics"]
+    },
+    "links": { "type": "http", "url": "http://127.0.0.1:8001/mcp" }
+  }
+}

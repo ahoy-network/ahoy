@@ -1,0 +1,262 @@
+package botpack
+
+import (
+	"maps"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+)
+
+// PartBytes is the most of a package that is uploaded at once.
+const PartBytes = 512 << 10
+
+// Package is an uploaded zip. It is of who uploaded it until it is installed.
+type Package struct {
+	ID        identity.BotPackageID
+	Tenant    identity.TenantID
+	By        identity.UserID
+	Size      int64
+	Received  int64
+	Manifest  *Manifest            // once it is complete
+	Workspace identity.WorkspaceID // the bot it was installed in; zero before
+	CreatedAt time.Time
+}
+
+// Upload announces a package.
+type Upload struct{ Size int64 }
+
+// Validate implements the input contract.
+func (u Upload) Validate() error {
+	if u.Size < 1 {
+		return refused("the package is empty")
+	}
+	if u.Size > MaxBytes {
+		return refused("the package is larger than 20 MB")
+	}
+	return nil
+}
+
+// Part is a piece of a package, and where it starts.
+type Part struct {
+	Offset int64
+	Data   []byte
+}
+
+// Validate implements the input contract.
+func (p Part) Validate() error {
+	if p.Offset < 0 || len(p.Data) == 0 || len(p.Data) > PartBytes {
+		return errx.Validation("a part has between 1 byte and " + strconv.Itoa(PartBytes>>10) + " KB")
+	}
+	return nil
+}
+
+// Take adds a part. It says false for one that arrived before.
+func (p *Package) Take(part Part) (bool, error) {
+	end := part.Offset + int64(len(part.Data))
+	switch {
+	case end <= p.Received:
+		return false, nil
+	case part.Offset != p.Received:
+		return false, errx.Conflict("the package continues at another place").WithDetail("received", p.Received)
+	case end > p.Size:
+		return false, errx.Validation("the package is larger than what was announced")
+	}
+	p.Received = end
+	return true, nil
+}
+
+// NotFound is the answer for a package or a setup the caller cannot see.
+func NotFound() error { return errx.NotFound("bot package not found") }
+
+// Secret is a value that is never shown again, and who wrote it.
+type Secret struct {
+	Value string
+	By    identity.UserID
+}
+
+// Setup is the package a bot has and what the person in charge chose. What they
+// did not choose follows the package, also when another version comes.
+type Setup struct {
+	Tenant        identity.TenantID
+	Workspace     identity.WorkspaceID
+	Package       identity.BotPackageID
+	Manifest      Manifest
+	Values        map[string]string // by setting
+	Secrets       map[string]Secret // by setting
+	Conversations int               // zero follows the package
+	Environments  int               // zero follows the package
+	Published     map[string]bool   // the public pages that the person turned on
+	Revision      int64             // grows with every change
+	UpdatedAt     time.Time
+}
+
+// Configure is what the person in charge changes. What is not in it stays.
+type Configure struct {
+	// Values are by setting; nil goes back to what the package says.
+	Values map[string]*string
+	// Conversations and Environments go back to the package with zero.
+	Conversations *int
+	Environments  *int
+	// Published turns public pages on or off.
+	Published map[string]bool
+}
+
+// Validate implements the input contract. The rest depends on the package.
+func (c Configure) Validate() error {
+	if len(c.Values) > MaxSettings || len(c.Published) > MaxPages {
+		return errx.Validation("too many settings")
+	}
+	return nil
+}
+
+// Setting returns one of the package by its id.
+func (m Manifest) Setting(id string) (Setting, bool) {
+	i := slices.IndexFunc(m.Settings, func(s Setting) bool { return s.ID == id })
+	if i < 0 {
+		return Setting{}, false
+	}
+	return m.Settings[i], true
+}
+
+// Install returns s with another version of the package. What was chosen stays
+// where it still fits.
+func (s Setup) Install(id identity.BotPackageID, m Manifest, at time.Time) Setup {
+	values, secrets := map[string]string{}, map[string]Secret{}
+	for _, x := range m.Settings {
+		if x.Type == TypeSecret {
+			if kept, ok := s.Secrets[x.ID]; ok {
+				secrets[x.ID] = kept
+			}
+		} else if kept, ok := s.Values[x.ID]; ok {
+			if v, err := x.Check(kept); err == nil {
+				values[x.ID] = v
+			}
+		}
+	}
+	published := map[string]bool{}
+	for _, p := range m.Pages {
+		if p.Access == AccessPublic && s.Published[p.ID] {
+			published[p.ID] = true
+		}
+	}
+	s.Package, s.Manifest, s.Values, s.Secrets, s.Published = id, m, values, secrets, published
+	s.Conversations = min(s.Conversations, m.Scale.Conversations.Max)
+	s.Environments = min(s.Environments, m.Scale.Environments.Max)
+	s.Revision, s.UpdatedAt = s.Revision+1, at
+	return s
+}
+
+// Configure returns s with what by changed, and the names of what did.
+func (s Setup) Configure(by identity.UserID, c Configure, at time.Time) (Setup, []string, error) {
+	values, secrets, changed := maps.Clone(s.Values), maps.Clone(s.Secrets), []string{}
+	for _, id := range slices.Sorted(maps.Keys(c.Values)) {
+		x, ok := s.Manifest.Setting(id)
+		if !ok {
+			return s, nil, errx.Validation("this bot has no setting "+strconv.Quote(id)).WithDetail("field", id)
+		}
+		given := c.Values[id]
+		// An empty one is the same as none, except where the package has a
+		// default that someone wants to be empty.
+		if given != nil && *given == "" && (x.Type != TypeText || x.Default == "") {
+			given = nil
+		}
+		if given == nil {
+			_, had := values[id]
+			_, hid := secrets[id]
+			delete(values, id)
+			delete(secrets, id)
+			if had || hid {
+				changed = append(changed, id)
+			}
+			continue
+		}
+		v, err := x.Check(*given)
+		if err != nil {
+			return s, nil, err
+		}
+		if x.Type == TypeSecret {
+			secrets[id] = Secret{Value: v, By: by}
+		} else if was, had := values[id]; had && was == v {
+			continue
+		} else {
+			values[id] = v
+		}
+		changed = append(changed, id)
+	}
+	for _, n := range []struct {
+		name  string
+		to    *int
+		has   *int
+		limit Range
+	}{
+		{"conversations", c.Conversations, &s.Conversations, s.Manifest.Scale.Conversations},
+		{"environments", c.Environments, &s.Environments, s.Manifest.Scale.Environments},
+	} {
+		if n.to == nil || *n.to == *n.has {
+			continue
+		}
+		if *n.to < 0 || *n.to > n.limit.Max {
+			return s, nil, errx.Validation(n.name+" goes from 1 to "+strconv.Itoa(n.limit.Max)).WithDetail("field", n.name)
+		}
+		*n.has = *n.to
+		changed = append(changed, n.name)
+	}
+	published := maps.Clone(s.Published)
+	if published == nil {
+		published = map[string]bool{}
+	}
+	for _, id := range slices.Sorted(maps.Keys(c.Published)) {
+		if p, ok := s.Manifest.Page(id); !ok || p.Access != AccessPublic {
+			return s, nil, errx.Validation("this bot has no public page "+strconv.Quote(id)).WithDetail("field", id)
+		}
+		if published[id] == c.Published[id] {
+			continue
+		}
+		if delete(published, id); c.Published[id] {
+			published[id] = true
+		}
+		changed = append(changed, id)
+	}
+	if len(changed) > 0 {
+		s.Values, s.Secrets, s.Published, s.Revision, s.UpdatedAt = values, secrets, published, s.Revision+1, at
+	}
+	return s, changed, nil
+}
+
+// Value is what the bot gets for a setting, a secret too.
+func (s Setup) Value(x Setting) string {
+	if x.Type == TypeSecret {
+		return s.Secrets[x.ID].Value
+	}
+	if v, ok := s.Values[x.ID]; ok {
+		return v
+	}
+	return string(x.Default)
+}
+
+// Missing are the settings the bot needs and has no value for.
+func (s Setup) Missing() []string {
+	out := []string{}
+	for _, x := range s.Manifest.Settings {
+		if x.Required && s.Value(x) == "" {
+			out = append(out, x.ID)
+		}
+	}
+	return out
+}
+
+// AtOnce is how many conversations each environment has, and how many
+// environments there are.
+func (s Setup) AtOnce() (conversations, environments int) {
+	conversations, environments = s.Conversations, s.Environments
+	if conversations == 0 {
+		conversations = s.Manifest.Scale.Conversations.Default
+	}
+	if environments == 0 {
+		environments = s.Manifest.Scale.Environments.Default
+	}
+	return conversations, environments
+}

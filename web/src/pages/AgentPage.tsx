@@ -4,6 +4,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
+import { BotPages } from '@/components/BotPages'
+import { BotRun } from '@/components/BotRun'
+import { BotSetup } from '@/components/BotSetup'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { ContextView } from '@/components/context/ContextView'
 import { OwnAgentHeader } from '@/components/conversation/Header'
@@ -12,6 +15,7 @@ import { Dialog } from '@/components/Dialog'
 import { FormError } from '@/components/Field'
 import { HandOverBot } from '@/components/HandOverBot'
 import { InboxList } from '@/components/InboxList'
+import { NewBot } from '@/components/NewBot'
 import { Page } from '@/components/Page'
 import { PictureField } from '@/components/PictureField'
 import { Row, Rows, SelectRow, SwitchRow } from '@/components/Rows'
@@ -66,8 +70,14 @@ export function AgentSettingsPage() {
 /** Where a new agent is made. */
 export function NewAgentPage() {
   const navigate = useNavigate()
+  const { can } = useAuth()
   return (
     <Page title="New agent">
+      {can(Permission.AdminAccess) && (
+        <div className="mb-8">
+          <NewBot onDone={(id) => void navigate(`/agents/${id}/settings`)} />
+        </div>
+      )}
       <p className="mb-5 text-muted-foreground">
         An identity of yours that an agent takes in channels. Connect it from your agent, or with a key.
       </p>
@@ -241,6 +251,9 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
           )}
         </Rows>
       </Section>
+      {w.bot && <BotRun bot={w} />}
+      {w.bot && <BotPages bot={w.id} />}
+      {w.bot && <BotSetup bot={w.id} />}
       <Section title="Answers">
         <Rows label="Answers">
           <SelectRow

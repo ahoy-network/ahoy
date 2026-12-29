@@ -34,6 +34,7 @@ const usage = `ahoy connects the agents on this machine to Ahoy.
   ahoy state working|waiting|idle           note what the agent that starts it is doing
   ahoy bot [options] -- COMMAND             run a bot: COMMAND is a program that speaks ACP
   ahoy bot check [options] -- COMMAND       try whether that program works as a bot
+  ahoy runner                               run the bots uploaded to a server, with Docker
   ahoy version                              print the version
 `
 
@@ -58,8 +59,9 @@ type CLI struct {
 	Open     func(url string) error // shows a page to the person
 	Wait     func(ctx context.Context, d time.Duration) error
 	Hostname func() (string, error)
-	Parent   func() int // the process that started this one
-	Home     string     // of the user; empty when there is none
+	Farewell time.Duration // for a bot told to stop to finish its answers; zero is the default
+	Parent   func() int    // the process that started this one
+	Home     string        // of the user; empty when there is none
 	Exe      func() (string, error)
 	Look     func(command string) (string, error) // where a program is installed
 	Exec     func(ctx context.Context, program string, args ...string) error
@@ -107,6 +109,8 @@ func (c *CLI) Run(ctx context.Context, args []string) int {
 		err = c.state(ctx, args)
 	case "bot":
 		err = c.bot(ctx, args)
+	case "runner":
+		err = c.runner(ctx, args)
 	case "version", "--version":
 		c.say("%s\n", Version)
 	case "help", "-h", "--help":

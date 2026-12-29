@@ -17,6 +17,8 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/auth"
+	"github.com/ahoy-network/ahoy/server/internal/botpack"
+	"github.com/ahoy-network/ahoy/server/internal/botrun"
 	"github.com/ahoy-network/ahoy/server/internal/connectedapp"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
@@ -110,6 +112,10 @@ func eventSamples() []event.Event {
 		ID:     must(identity.ParseNoticeSourceID("56565656-5656-4656-8656-565656565656")),
 		Tenant: tenant, Room: launch.ID, Name: "Sentry", CreatedBy: user, CreatedAt: at,
 	}
+	runner := botrun.Runner{ID: must(identity.ParseBotRunnerID("91919191-9191-4191-8191-919191919191")), Tenant: tenant, By: user, CreatedAt: at}
+	packed := botpack.Setup{
+		Tenant: tenant, Workspace: ws, Package: must(identity.ParseBotPackageID("90909090-9090-4090-8090-909090909090")), UpdatedAt: at,
+	}
 	standup := schedule.Schedule{
 		ID:     must(identity.ParseScheduleID("78787878-7878-4878-8878-787878787878")),
 		Tenant: tenant, Room: launch.ID, User: user, Body: "Daily?", NextAt: at, CreatedAt: at,
@@ -190,6 +196,11 @@ func eventSamples() []event.Event {
 		notice.NewSourceCreated(sentry),
 		notice.NewSourceRemoved(sentry, bob, at),
 		schedule.NewCreated(standup),
+		botpack.NewInstalled(packed, user),
+		botpack.NewConfigured(packed, user, []string{"tone", "conversations"}),
+		botrun.NewAsked(botrun.Run{Tenant: tenant, Workspace: ws}, user, botrun.ActionOn, at),
+		botrun.NewRunnerAdded(runner),
+		botrun.NewRunnerRemoved(runner, user, at),
 		schedule.NewDeleted(standup, at),
 		schedule.NewStopped(standup, at),
 		room.NewAgentHearsChanged(launch, agent, room.HearsNotices, at),

@@ -5,8 +5,10 @@ package bootstrap
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -19,6 +21,10 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authhttp"
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authiamkit"
 	"github.com/ahoy-network/ahoy/server/internal/auth/authmodule"
+	"github.com/ahoy-network/ahoy/server/internal/botpack"
+	"github.com/ahoy-network/ahoy/server/internal/botpack/botpackmodule"
+	"github.com/ahoy-network/ahoy/server/internal/botpage/botpagemodule"
+	"github.com/ahoy-network/ahoy/server/internal/botrun/botrunmodule"
 	"github.com/ahoy-network/ahoy/server/internal/config"
 	"github.com/ahoy-network/ahoy/server/internal/connectedapp/adapters/connectedappiamkit"
 	"github.com/ahoy-network/ahoy/server/internal/connectedapp/connectedappmodule"
@@ -74,6 +80,7 @@ type App struct {
 	Pool  *pgxpool.Pool
 	Log   *slog.Logger
 	cfg   config.Config
+	pages *http.Server // of the bots; nil without an address for them
 
 	stopEvents  func()
 	stopStreams func()
@@ -90,11 +97,25 @@ func (a *App) Close() {
 // waiting, so they end first.
 func (a *App) Shutdown(ctx context.Context) error {
 	a.stopStreams()
+	if a.pages != nil {
+		_ = a.pages.Close() // what a page has open may last for hours
+	}
 	return a.Fiber.ShutdownWithContext(ctx)
 }
 
 // Listen blocks serving HTTP.
 func (a *App) Listen() error {
+	if a.pages != nil {
+		ln, err := net.Listen("tcp", a.pages.Addr)
+		if err != nil {
+			return err
+		}
+		go func() {
+			if err := a.pages.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+				a.Log.Error("the pages of bots are no longer served", "err", err)
+			}
+		}()
+	}
 	return a.Fiber.Listen(a.cfg.HTTPAddr, fiber.ListenConfig{DisableStartupMessage: true})
 }
 
@@ -341,6 +362,20 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 
+	// Another for the secrets of bots, for the same reason.
+	botSecrets, err := secretbox.New("bot secrets:" + cfg.SessionSecret)
+	if err != nil {
+		return nil, err
+	}
+	pagePasses, err := secretbox.New("bot pages:" + cfg.SessionSecret)
+	if err != nil {
+		return nil, err
+	}
+	site, err := botpack.NewSite(cfg.PagesURL)
+	if err != nil {
+		return nil, err
+	}
+
 	tx := database.NewRunner(pool)
 	bus := &event.Bus{}
 	events := eventpg.NewPublisher(bus)
@@ -385,6 +420,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	noticeMod := noticemodule.New(noticemodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries, Messages: messageMod.Commands, Places: teamMod.Places, PublicURL: cfg.PublicURL,
 	})
+	packMod := botpackmodule.New(botpackmodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries, Site: site, Box: botSecrets})
 	scheduleMod := schedulemodule.New(schedulemodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries, Messages: messageMod.Commands, Places: teamMod.Places, Log: log,
 	})
@@ -422,6 +458,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	appMod := connectedappmodule.New(appDeps)
 	sessionMod := agentsessionmodule.New(agentsessionmodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries})
 	liveMod := livemodule.New(livemodule.Deps{Pool: pool, Rooms: roomMod.Queries, Guests: teamMod.Guests, Log: log})
+	runMod := botrunmodule.New(botrunmodule.Deps{
+		Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries, Packages: packMod.Queries, Site: site, Keys: keyMod.Commands, Notices: liveMod.Commands,
+	})
+	pageMod := botpagemodule.New(botpagemodule.Deps{Packages: packMod.Queries, Workspaces: wsMod.Queries, Line: runMod.Line, Site: site, Home: cfg.PublicURL, Box: pagePasses, Log: log})
 	viewMod := sessionviewmodule.New(sessionviewmodule.Deps{Workspaces: wsMod.Queries})
 	gatewayMod := gatewaymodule.New(gatewaymodule.Deps{
 		Places: teamMod.Places, Sessions: sessionMod.Commands, Presence: sessionMod.Queries, Keys: keyMod.Commands, Machines: machineMod.Commands, Limits: machineMod.Queries, Apps: appMod.Commands, SignIn: signIn, Workspaces: wsMod.Queries, Creating: wsMod.Commands, People: personMod.Queries, Rooms: roomMod.Queries,
@@ -433,7 +473,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	subscribe(bus, reactors{
 		people: personMod.Commands, trail: auditMod.Commands, rooms: roomMod.Commands, seen: roomMod.Queries, inboxes: inboxMod.Commands, sessions: sessionMod.Commands,
 		keys: keyMod.Commands, apps: appMod.Commands, connected: appMod.Queries, machines: machineMod.Queries, contexts: contextMod.Commands, notices: liveMod.Commands, workspaces: wsMod.Queries, agents: wsMod.Commands,
-		pictures: pictureMod.Commands, drafts: draftMod.Commands, files: fileMod.Commands, teams: teamMod.Commands, places: teamMod.Places, joining: teamMod.Joining, pushes: pushMod.Commands,
+		pictures: pictureMod.Commands, drafts: draftMod.Commands, files: fileMod.Commands, teams: teamMod.Commands, places: teamMod.Places, joining: teamMod.Joining, pushes: pushMod.Commands, packs: packMod.Commands, runs: runMod.Commands,
 		erase: func(ctx context.Context, tenant identity.TenantID) error {
 			return database.Erase(ctx, pool, tenant, kept...)
 		},
@@ -447,7 +487,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	app := server.New(server.Deps{
 		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version, Agents: gatewayMod.MCP.Handle(), Hooks: noticeMod.HTTP.Receive, AppSignIn: appSignIn, Plugins: harnesses, PublicURL: cfg.PublicURL,
-		Domains: []server.Registrar{teamMod.HTTP, wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries, roomMod.Queries), personMod.HTTP, personhttp.NewDirectory(personMod.Queries, roomMod.Queries), pictureMod.HTTP, roomMod.HTTP, messageMod.HTTP, noticeMod.HTTP, scheduleMod.HTTP, fileMod.HTTP, inboxMod.HTTP, draftMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, appMod.HTTP, sessionMod.HTTP, liveMod.HTTP, viewMod.HTTP, pushMod.HTTP},
+		Runner:  runMod.HTTP,
+		Domains: []server.Registrar{teamMod.HTTP, wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries, roomMod.Queries), personMod.HTTP, personhttp.NewDirectory(personMod.Queries, roomMod.Queries), pictureMod.HTTP, roomMod.HTTP, messageMod.HTTP, noticeMod.HTTP, scheduleMod.HTTP, packMod.HTTP, runMod.HTTP, pageMod.HTTP, fileMod.HTTP, inboxMod.HTTP, draftMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, appMod.HTTP, sessionMod.HTTP, liveMod.HTTP, viewMod.HTTP, pushMod.HTTP},
 		Glance:  glance(messageMod.Queries, draftMod.Queries, inboxMod.Queries, contextMod.Queries, pictureMod.Queries),
 		Logo:    logo,
 		Public:  []server.PublicRegistrar{teamMod.HTTP, machineMod.HTTP},
@@ -460,9 +501,13 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	running.Go(func() { liveMod.Listen(dctx) })
 	running.Go(func() { scheduleMod.Run(dctx) })
 	running.Go(func() { pushMod.Run(dctx) })
+	var pages *http.Server
+	if site.Has() {
+		pages = &http.Server{Addr: cfg.PagesAddr, Handler: pageMod.Web, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelDebug)}
+	}
 	return &App{
-		Fiber: app, Pool: pool, Log: log, cfg: cfg,
-		stopEvents: func() { stop(); running.Wait() }, stopStreams: func() { liveMod.Stop(); viewMod.Stop() },
+		Fiber: app, pages: pages, Pool: pool, Log: log, cfg: cfg,
+		stopEvents: func() { stop(); running.Wait() }, stopStreams: func() { liveMod.Stop(); viewMod.Stop(); runMod.Line.Stop() },
 	}, nil
 }
 

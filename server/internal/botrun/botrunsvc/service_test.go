@@ -1,0 +1,398 @@
+package botrunsvc_test
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/botpack"
+	"github.com/ahoy-network/ahoy/server/internal/botpack/adapters/botpackmem"
+	"github.com/ahoy-network/ahoy/server/internal/botpack/botpacksvc"
+	"github.com/ahoy-network/ahoy/server/internal/botrun"
+	"github.com/ahoy-network/ahoy/server/internal/botrun/adapters/botrunmem"
+	"github.com/ahoy-network/ahoy/server/internal/botrun/botrunsvc"
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/live"
+	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
+	"github.com/ahoy-network/ahoy/server/internal/txn"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
+	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacemem"
+	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacesvc"
+	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
+)
+
+const manifest = `{version: 1, name: Browser, scale: {conversations: {default: 2, max: 4}, environments: {default: 1, max: 3}}, size: {memory: 512m, cpu: 0.5}, settings: [
+	{id: prompt, name: P, type: text, file: AGENTS.md},
+	{id: tone, name: T, type: text, env: TONE},
+	{id: key, name: K, type: secret, env: API_KEY, required: true}]}`
+
+type notices struct{ to []identity.UserID }
+
+func (n *notices) Announce(_ context.Context, x live.Notice) error {
+	n.to = append(n.to, x.Users...)
+	return nil
+}
+
+// keys makes the keys of the bots, and remembers which ones work.
+type keys struct {
+	workspacekey.Commands
+	good map[identity.WorkspaceKeyID]workspacekey.Share
+}
+
+func (k *keys) Create(_ context.Context, _ identity.TenantID, _ identity.UserID, _ identity.WorkspaceID, input workspacekey.Create) (workspacekey.Issued, error) {
+	id := identity.NewWorkspaceKeyID()
+	k.good[id] = input.Share
+	return workspacekey.Issued{Key: workspacekey.Key{ID: id}, Secret: "ahk_" + id.String()}, nil
+}
+
+func (k *keys) Revoke(_ context.Context, _ identity.TenantID, _ identity.UserID, _ identity.WorkspaceID, id identity.WorkspaceKeyID) (workspacekey.Key, error) {
+	delete(k.good, id)
+	return workspacekey.Key{}, nil
+}
+
+type world struct {
+	t        *testing.T
+	ctx      context.Context
+	svc      *botrunsvc.Service
+	packs    *botpacksvc.Service
+	bots     *workspacesvc.Service
+	keys     *keys
+	heard    *notices
+	tenant   identity.TenantID
+	ann, bob identity.UserID
+	bot      identity.WorkspaceID
+	pack     identity.BotPackageID
+	runner   botrun.Runner
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	quiet := &eventtest.Recorder{}
+	w := &world{t: t, ctx: t.Context(), keys: &keys{good: map[identity.WorkspaceKeyID]workspacekey.Share{}}, heard: &notices{}, tenant: identity.NewTenantID(), ann: identity.NewUserID(), bob: identity.NewUserID()}
+	w.bots = workspacesvc.New(workspacemem.New(), platformoss.UnlimitedPlans{}, txn.Inline{}, &eventtest.Recorder{})
+	w.packs = botpacksvc.New(botpackmem.New(), w.bots, txn.Inline{}, quiet)
+	w.svc = botrunsvc.New(botrunsvc.Deps{Repository: botrunmem.New(), Workspaces: w.bots, Packages: w.packs, Keys: w.keys, Notices: w.heard, Tx: txn.Inline{}, Events: quiet})
+	made, err := w.bots.Create(w.ctx, w.tenant, w.ann, workspace.Create{Handle: "browser", Name: "Browser", Visibility: workspace.VisibilityTeam, Bot: true})
+	w.ok(err)
+	w.bot = made.ID
+	w.install()
+	issued, err := w.svc.AddRunner(w.ctx, w.tenant, w.bob, botrun.Add{Name: " Machine "})
+	w.ok(err)
+	w.runner, err = w.svc.Authenticate(w.ctx, issued.Secret)
+	w.ok(err)
+	return w
+}
+
+func (w *world) ok(err error) {
+	w.t.Helper()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *world) refused(what string, err error, want errx.Type) {
+	w.t.Helper()
+	var e *errx.Error
+	if !errx.As(err, &e) || e.Type != want {
+		w.t.Errorf("%s: got %v, want %v", what, err, want)
+	}
+}
+
+func (w *world) install() {
+	w.t.Helper()
+	var raw bytes.Buffer
+	z := zip.NewWriter(&raw)
+	for _, f := range [][2]string{{"bot.yaml", manifest}, {"Dockerfile", "FROM scratch"}, {"AGENTS.md", "Be brief"}} {
+		out, err := z.Create("browser/" + f[0])
+		w.ok(err)
+		_, err = out.Write([]byte(f[1]))
+		w.ok(err)
+	}
+	w.ok(z.Close())
+	p, err := w.packs.Start(w.ctx, w.tenant, w.ann, botpack.Upload{Size: int64(raw.Len())})
+	w.ok(err)
+	_, err = w.packs.Append(w.ctx, w.tenant, w.ann, p.ID, botpack.Part{Data: raw.Bytes()})
+	w.ok(err)
+	_, err = w.packs.Install(w.ctx, w.tenant, w.ann, w.bot, p.ID)
+	w.ok(err)
+	w.pack = p.ID
+}
+
+func (w *world) set(id, value string) {
+	w.t.Helper()
+	_, err := w.packs.Configure(w.ctx, w.tenant, w.ann, w.bot, botpack.Configure{Values: map[string]*string{id: &value}})
+	w.ok(err)
+}
+
+func (w *world) ask(a botrun.Action) botrun.Status {
+	w.t.Helper()
+	s, err := w.svc.Ask(w.ctx, w.tenant, w.ann, w.bot, botrun.Ask{Action: a})
+	w.ok(err)
+	return s
+}
+
+func (w *world) work(mark string) botrun.Work {
+	w.t.Helper()
+	got, err := w.svc.Work(w.ctx, w.runner, botrun.Machine{Version: "1"}, mark, time.Millisecond)
+	w.ok(err)
+	return got
+}
+
+func TestABotIsTurnedOnByWhoeverIsInCharge(t *testing.T) {
+	w := newWorld(t)
+	on := botrun.Ask{Action: botrun.ActionOn}
+	_, err := w.svc.Ask(w.ctx, w.tenant, w.ann, w.bot, on)
+	w.refused("without its key", err, errx.TypeBusiness)
+	w.set("key", "s3cret")
+	for name, who := range map[string]identity.UserID{"someone else": w.bob} {
+		_, err = w.svc.Ask(w.ctx, w.tenant, who, w.bot, on)
+		w.refused(name, err, errx.TypeNotFound)
+		_, err = w.svc.Get(w.ctx, w.tenant, who, w.bot)
+		w.refused(name+" looks", err, errx.TypeNotFound)
+		_, err = w.svc.Log(w.ctx, w.tenant, who, w.bot)
+		w.refused(name+" reads the log", err, errx.TypeNotFound)
+	}
+	before := w.work("")
+	if len(before.Bots) != 0 {
+		t.Fatalf("nobody turned it on: %+v", before)
+	}
+	if s := w.ask(botrun.ActionOn); !s.Run.On || s.Current || s.Runner != botrun.RunnerOnline {
+		t.Errorf("got %+v", s)
+	}
+	got := w.work(before.Mark)
+	want := []botrun.Desired{{Workspace: w.bot, Handle: "browser", On: true, Package: w.pack, Revision: 2, Environments: 1, Conversations: 2, Places: []map[string]string{{}}, MemoryMB: 512, CPU: 0.5,
+		Env: map[string]string{"API_KEY": "s3cret"}, Files: map[string]string{"AGENTS.md": "Be brief"}}}
+	if !reflect.DeepEqual(got.Bots, want) {
+		t.Errorf("\n got %+v\nwant %+v", got.Bots, want)
+	}
+	if again := w.work(got.Mark); again.Mark != got.Mark || again.Bots != nil {
+		t.Errorf("nothing changed: %+v", again)
+	}
+
+	// Whoever administers the server only turns it off.
+	w.ok(w.svc.TurnOff(w.ctx, w.tenant, w.bob, w.bot))
+	if off := w.work(got.Mark); len(off.Bots) != 1 || off.Bots[0].On || off.Bots[0].Env != nil {
+		t.Errorf("got %+v", off.Bots)
+	}
+}
+
+func TestWithoutARunnerNothingIsTurnedOn(t *testing.T) {
+	w := newWorld(t)
+	w.set("key", "x")
+	w.ok(w.svc.RemoveRunner(w.ctx, w.tenant, w.bob))
+	_, err := w.svc.Ask(w.ctx, w.tenant, w.ann, w.bot, botrun.Ask{Action: botrun.ActionOn})
+	w.refused("nowhere to run", err, errx.TypeBusiness)
+}
+
+func TestTheKeyOfARunnerThatWasReplacedDoesNotWork(t *testing.T) {
+	w := newWorld(t)
+	first, err := w.svc.AddRunner(w.ctx, w.tenant, w.bob, botrun.Add{Name: "One"})
+	w.ok(err)
+	second, err := w.svc.AddRunner(w.ctx, w.tenant, w.bob, botrun.Add{Name: "Two"})
+	w.ok(err)
+	_, err = w.svc.Authenticate(w.ctx, first.Secret)
+	w.refused("the one before", err, errx.TypeAuthorization)
+	_, err = w.svc.Authenticate(w.ctx, second.Secret)
+	w.ok(err)
+}
+
+func TestARunnerHearsWhatChangesWhileItWaits(t *testing.T) {
+	w := newWorld(t)
+	w.set("key", "x")
+	mark := w.work("").Mark
+	got := make(chan botrun.Work, 1)
+	go func() {
+		x, _ := w.svc.Work(w.ctx, w.runner, botrun.Machine{}, mark, 20*time.Second)
+		got <- x
+	}()
+	w.ask(botrun.ActionOn)
+	select {
+	case x := <-got:
+		if len(x.Bots) != 1 || !x.Bots[0].On {
+			t.Errorf("got %+v", x)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("it was not told")
+	}
+}
+
+func TestABotThatLosesASettingItNeedsStops(t *testing.T) {
+	w := newWorld(t)
+	w.set("key", "x")
+	w.ask(botrun.ActionOn)
+	w.set("key", "")
+	if got := w.work("").Bots; len(got) != 1 || got[0].On {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestAReportIsSeenByItsOwner(t *testing.T) {
+	w := newWorld(t)
+	w.set("key", "x")
+	w.ask(botrun.ActionOn)
+	w.heard.to = nil
+	w.ok(w.svc.Report(w.ctx, w.runner, w.bot, botrun.Report{State: botrun.StateRunning, Serving: true, Revision: 2}))
+	s, err := w.svc.Get(w.ctx, w.tenant, w.ann, w.bot)
+	w.ok(err)
+	if s.Run.Report.State != botrun.StateRunning || !s.Current || !reflect.DeepEqual(w.heard.to, []identity.UserID{w.ann}) {
+		t.Errorf("got %+v, told %v", s, w.heard.to)
+	}
+	w.refused("nonsense", w.svc.Report(w.ctx, w.runner, w.bot, botrun.Report{State: "odd"}), errx.TypeValidation)
+	w.ok(w.svc.Report(w.ctx, w.runner, identity.NewWorkspaceID(), botrun.Report{State: botrun.StateStopped}))
+	if w.ask(botrun.ActionRestart).Current {
+		t.Error("it has to restart first")
+	}
+}
+
+func TestOnlyTheLastKeyOfABotWorks(t *testing.T) {
+	w := newWorld(t)
+	w.set("key", "x")
+	_, err := w.svc.Key(w.ctx, w.runner, w.bot, 1)
+	w.refused("off", err, errx.TypeConflict)
+	if len(w.keys.good) != 0 {
+		t.Error("a key was left")
+	}
+	w.ask(botrun.ActionOn)
+	for range 2 {
+		secret, err := w.svc.Key(w.ctx, w.runner, w.bot, 1)
+		w.ok(err)
+		if len(w.keys.good) != 1 {
+			t.Fatalf("%d keys work", len(w.keys.good))
+		}
+		for id := range w.keys.good {
+			if secret != "ahk_"+id.String() {
+				t.Error("the one that works is another")
+			}
+		}
+	}
+}
+
+func TestEachEnvironmentHasItsKey(t *testing.T) {
+	w := newWorld(t)
+	w.set("key", "x")
+	w.ask(botrun.ActionOn)
+	scale := func(n int) {
+		_, err := w.packs.Configure(w.ctx, w.tenant, w.ann, w.bot, botpack.Configure{Environments: &n})
+		w.ok(err)
+	}
+	key := func(place int) {
+		_, err := w.svc.Key(w.ctx, w.runner, w.bot, place)
+		w.ok(err)
+	}
+	places := func() []int {
+		out := []int{}
+		for _, s := range w.keys.good {
+			out = append(out, s.Place)
+		}
+		slices.Sort(out)
+		return out
+	}
+	scale(3)
+	if got := w.work("").Bots; got[0].Environments != 3 {
+		t.Errorf("got %+v", got)
+	}
+	for _, n := range []int{3, 1, 2, 2} { // in any order, and again
+		key(n)
+	}
+	for _, s := range w.keys.good {
+		if s.Places != 3 || s.AtOnce != 2 {
+			t.Errorf("got %+v", s)
+		}
+	}
+	if got := places(); !slices.Equal(got, []int{1, 2, 3}) {
+		t.Errorf("keys of %v", got)
+	}
+	_, err := w.svc.Key(w.ctx, w.runner, w.bot, 4)
+	w.refused("one there is not", err, errx.TypeConflict)
+	scale(1)
+	key(1)
+	if got := places(); !slices.Equal(got, []int{0}) {
+		t.Errorf("one alone shares nothing, got %v", got)
+	}
+}
+
+func TestNothingIsLeftOfADeletedBot(t *testing.T) {
+	w := newWorld(t)
+	w.set("key", "x")
+	w.ask(botrun.ActionOn)
+	w.ok(w.bots.Delete(w.ctx, w.tenant, w.ann, w.bot))
+	got := w.work("")
+	if len(got.Bots) != 1 || !got.Bots[0].Gone || got.Bots[0].On {
+		t.Fatalf("got %+v", got.Bots)
+	}
+	if all, err := w.svc.All(w.ctx, w.tenant); err != nil || len(all) != 0 {
+		t.Errorf("listed %+v, %v", all, err)
+	}
+	w.ok(w.svc.Report(w.ctx, w.runner, w.bot, botrun.Report{State: botrun.StateRunning}))
+	if len(w.work("").Bots) != 1 {
+		t.Error("the runner had not deleted it yet")
+	}
+	w.ok(w.svc.Report(w.ctx, w.runner, w.bot, botrun.Report{State: botrun.StateStopped, Gone: true}))
+	if left := w.work("").Bots; len(left) != 0 {
+		t.Errorf("left %+v", left)
+	}
+}
+
+func TestThePackageIsATarOfItsFolder(t *testing.T) {
+	w := newWorld(t)
+	raw, err := w.svc.Package(w.ctx, w.runner, w.bot, w.pack)
+	w.ok(err)
+	names := []string{}
+	for in := tar.NewReader(raw); ; {
+		h, err := in.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		w.ok(err)
+		names = append(names, h.Name)
+	}
+	if want := []string{"AGENTS.md", "Dockerfile", "bot.yaml"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("got %v", names)
+	}
+	old := w.pack
+	w.install()
+	_, err = w.svc.Package(w.ctx, w.runner, w.bot, old)
+	w.refused("one that was replaced", err, errx.TypeNotFound)
+}
+
+func TestTheLogGoesToWhoAsksForIt(t *testing.T) {
+	w := newWorld(t)
+	mark := w.work("").Mark
+	type answer struct {
+		text string
+		err  error
+	}
+	got := make(chan answer, 2)
+	for range 2 {
+		go func() {
+			text, err := w.svc.Log(w.ctx, w.tenant, w.ann, w.bot)
+			got <- answer{text, err}
+		}()
+	}
+	for answers := 0; answers < 2; {
+		x, err := w.svc.Work(w.ctx, w.runner, botrun.Machine{}, mark, 5*time.Second)
+		w.ok(err)
+		for _, id := range x.Logs {
+			w.ok(w.svc.PassLog(w.ctx, w.runner, id, botrun.Log{Text: "hello"}))
+		}
+		for more := true; more; {
+			select {
+			case a := <-got:
+				if answers++; a.err != nil || a.text != "hello" {
+					t.Errorf("got %+v", a)
+				}
+			case <-time.After(50 * time.Millisecond):
+				more = false
+			}
+		}
+	}
+}

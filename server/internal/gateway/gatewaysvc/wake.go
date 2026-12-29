@@ -4,10 +4,12 @@ import (
 	"context"
 	"time"
 
+	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/gateway"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/live"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
+	"github.com/ahoy-network/ahoy/server/internal/query"
 )
 
 // Wait returns what has to wake the agent of a session, as soon as there is
@@ -70,11 +72,17 @@ func (s *Service) waking(ctx context.Context, c gateway.Connection) (gateway.Wak
 	if err != nil || !ok {
 		return none, err
 	}
-	page, err := s.inbox.Waking(ctx, a.Tenant, a.Owner, a.Workspace)
+	if err := s.share(ctx, a); err != nil {
+		return none, err
+	}
+	page, err := s.inbox.Waking(ctx, a.Tenant, a.Owner, a.Workspace, a.Share.Place)
 	if err != nil {
 		return none, err
 	}
-	asked, err := s.drafts.Waking(ctx, a.Tenant, a.Participant())
+	var asked query.Paginated[draft.Draft]
+	if prepares(a) {
+		asked, err = s.drafts.Waking(ctx, a.Tenant, a.Participant())
+	}
 	if err != nil || len(page.Items)+len(asked.Items) == 0 {
 		return none, err
 	}

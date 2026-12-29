@@ -398,8 +398,15 @@ func (s *Service) Asked(ctx context.Context, a gateway.Agent, page query.Paginat
 	if err := s.require(ctx, a, permission.WorkspaceRead); err != nil {
 		return query.Paginated[draft.View]{}, err
 	}
+	if !prepares(a) {
+		return query.Paginated[draft.View]{Items: []draft.View{}}, nil
+	}
 	return s.drafts.Asked(ctx, a.Tenant, a.Participant(), page)
 }
+
+// prepares reports whether the drafts go to the agent. Of the environments of a
+// bot, they go to the first.
+func prepares(a gateway.Agent) bool { return a.Share.Place <= 1 }
 
 // Prepare leaves the owner of the agent the answer they asked for.
 func (s *Service) Prepare(ctx context.Context, a gateway.Agent, id identity.DraftID, body string, files []identity.FileID) error {
@@ -444,7 +451,25 @@ func (s *Service) Inbox(ctx context.Context, a gateway.Agent, state inbox.State,
 	if state == "" {
 		state = inbox.StatePending
 	}
-	return s.inbox.ListForAgent(ctx, a.Tenant, a.Owner, a.Workspace, state, page)
+	if state == inbox.StatePending && page.Offset == 0 {
+		if err := s.share(ctx, a); err != nil {
+			return query.Paginated[inbox.View]{}, err
+		}
+	}
+	return s.inbox.ListForAgent(ctx, a.Tenant, a.Owner, a.Workspace, a.Share.Place, state, page)
+}
+
+// share gives an environment of a bot the conversations it has room for.
+func (s *Service) share(ctx context.Context, a gateway.Agent) error {
+	if a.Share.Place == 0 {
+		return nil
+	}
+	alive, err := s.presence.Alive(ctx, a.Tenant, a.Workspace)
+	if err != nil {
+		return err
+	}
+	return s.inboxCommands.Share(ctx, a.Tenant, a.Owner, a.Workspace,
+		inbox.Share{Place: a.Share.Place, Places: a.Share.Places, AtOnce: a.Share.AtOnce, Alive: alive})
 }
 
 // Acknowledge closes inbox items, reporting the ones it could not.

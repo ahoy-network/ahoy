@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,6 +29,9 @@ const (
 	signInAgain = time.Minute
 	// lookPlace is how often a bot checks that it is still the one connected.
 	lookPlace = 2 * time.Minute
+	// farewell is how long a bot that is told to stop may take to finish what it
+	// is answering. What is left is answered by the next one.
+	farewell = time.Minute
 	// inboxPage is how many messages are read at a time.
 	inboxPage = 50
 
@@ -104,7 +109,9 @@ type bot struct {
 	places chan struct{} // one per conversation worked on at once
 	look   chan struct{}
 	about  string // who the bot is, for a conversation that begins
-	turns  sync.WaitGroup
+	// leaving is closed when the bot is told to stop: nothing else begins.
+	leaving <-chan struct{}
+	turns   sync.WaitGroup
 
 	mu       sync.Mutex
 	items    map[string]progress
@@ -136,6 +143,12 @@ func (c *CLI) botOptions(name string, args []string) (botOptions, error) {
 	})
 	if err != nil {
 		return o, err
+	}
+	// What the person in charge chose in Ahoy goes before what the image says.
+	if chosen := os.Getenv("AHOY_CONVERSATIONS"); chosen != "" {
+		if o.atOnce, err = strconv.Atoi(chosen); err != nil || o.atOnce < 1 {
+			return o, fmt.Errorf("AHOY_CONVERSATIONS is %q, and it must be a number from 1", chosen)
+		}
 	}
 	if len(o.command) == 0 || o.atOnce < 1 {
 		return o, errUsage
@@ -207,9 +220,13 @@ func (b *bot) run(ctx context.Context) error {
 	c := b.cli
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	go reap(ctx)
+	b.leaving = ctx.Done()
+	// What is being answered goes on for a while after the bot is told to stop.
+	work, end := context.WithCancel(context.WithoutCancel(ctx))
+	defer end()
+	go reap(work)
 	b.tools = &toolbox{list: b.list, run: b.use, of: b.of}
-	if err := b.tools.serve(ctx); err != nil {
+	if err := b.tools.serve(work); err != nil {
 		return err
 	}
 	name, err := b.arrive(ctx)
@@ -226,17 +243,22 @@ func (b *bot) run(ctx context.Context) error {
 
 	b.nudge()
 	go b.listen(ctx)
-	go b.stay(ctx, stop)
+	go b.stay(work, stop)
 	for {
 		select {
 		case <-ctx.Done():
-			b.turns.Wait()
 			if err := context.Cause(ctx); !errors.Is(err, context.Canceled) {
+				end() // it can no longer answer
+				b.turns.Wait()
 				return err
 			}
+			late := time.AfterFunc(cmp.Or(c.Farewell, farewell), end)
+			defer late.Stop()
+			b.turns.Wait()
+			b.settle(ctx)
 			return nil
 		case <-b.look:
-			if err := b.take(ctx); err != nil && ctx.Err() == nil {
+			if err := b.take(work); err != nil && ctx.Err() == nil {
 				if errors.Is(err, errRevoked) {
 					stop(errNoKey)
 					continue
@@ -244,6 +266,28 @@ func (b *bot) run(ctx context.Context) error {
 				c.warn("ahoy: the inbox could not be read: %s\n", err)
 				time.AfterFunc(tryAgain, b.nudge)
 			}
+		}
+	}
+}
+
+// settle closes what was answered since the inbox was last read, so that the
+// next one does not answer it again.
+func (b *bot) settle(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), goodbye)
+	defer cancel()
+	b.mu.Lock()
+	closing := []string{}
+	for id, p := range b.items {
+		if p == answered {
+			closing = append(closing, id)
+		}
+	}
+	b.mu.Unlock()
+	for page := range slices.Chunk(closing, inboxPage) {
+		var left botInbox
+		if err := b.ask(ctx, "inbox", map[string]any{"limit": 1, "offset": 0, "acknowledge": page}, &left); err != nil {
+			b.cli.warn("ahoy: what was answered could not be closed: %s\n", err)
+			return
 		}
 	}
 }
@@ -536,8 +580,13 @@ func (b *bot) converse(ctx context.Context, t *conversation) {
 		}
 		b.mu.Unlock()
 		select {
+		case <-b.leaving:
+			return // what was not begun is still in the inbox
+		default:
+		}
+		select {
 		case b.places <- struct{}{}:
-		case <-ctx.Done():
+		case <-b.leaving:
 			return
 		}
 		b.tell(ctx, false)

@@ -24,11 +24,12 @@ var _ workspacekey.Repository = (*Repository)(nil)
 // New returns a Repository over pool.
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
-const columns = `id, tenant_id, workspace_id, owner_id, name, hint, secret_hash, created_at, last_used_at, revoked_at`
+const columns = `id, tenant_id, workspace_id, owner_id, name, hint, secret_hash, created_at, last_used_at, revoked_at, place, places, at_once`
 
 func scan(row pgx.Row) (workspacekey.Key, error) {
 	var k workspacekey.Key
-	err := row.Scan(&k.ID, &k.Tenant, &k.Workspace, &k.Owner, &k.Name, &k.Hint, &k.Hash, &k.CreatedAt, &k.LastUsedAt, &k.RevokedAt)
+	err := row.Scan(&k.ID, &k.Tenant, &k.Workspace, &k.Owner, &k.Name, &k.Hint, &k.Hash, &k.CreatedAt, &k.LastUsedAt, &k.RevokedAt,
+		&k.Share.Place, &k.Share.Places, &k.Share.AtOnce)
 	return k, err
 }
 
@@ -36,8 +37,9 @@ func notFound() error { return errx.NotFound("workspace key not found") }
 
 // Create implements workspacekey.Repository.
 func (r *Repository) Create(ctx context.Context, k workspacekey.Key) error {
-	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO workspace_keys (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-		k.ID, k.Tenant, k.Workspace, k.Owner, k.Name, k.Hint, k.Hash, k.CreatedAt, k.LastUsedAt, k.RevokedAt)
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO workspace_keys (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		k.ID, k.Tenant, k.Workspace, k.Owner, k.Name, k.Hint, k.Hash, k.CreatedAt, k.LastUsedAt, k.RevokedAt,
+		k.Share.Place, k.Share.Places, k.Share.AtOnce)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return errx.Conflict("this secret already exists")

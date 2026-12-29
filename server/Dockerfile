@@ -13,6 +13,18 @@ RUN CGO_ENABLED=0 go build -trimpath \
     -ldflags="-s -w -X github.com/ahoy-network/ahoy/server/internal/bootstrap.Version=${VERSION}" \
     -o /ahoy-server ./cmd/ahoy-server
 
+# ---- The runner of the bots: `--target runner` ----
+FROM build AS build-ahoy
+RUN CGO_ENABLED=0 go build -trimpath \
+    -ldflags="-s -w -X github.com/ahoy-network/ahoy/server/internal/cli.Version=${VERSION}" \
+    -o /ahoy ./cmd/ahoy
+
+FROM docker:28-cli AS runner
+COPY --from=build-ahoy /ahoy /usr/local/bin/ahoy
+# How the localhost of the machine is called here.
+ENV AHOY_RUNNER_LOCALHOST=host.docker.internal
+ENTRYPOINT ["ahoy", "runner"]
+
 # ---- Runtime stage ----
 FROM alpine:3.21
 

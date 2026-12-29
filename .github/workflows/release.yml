@@ -112,3 +112,38 @@ jobs:
           git add -A
           git commit -qm "feat: ahoy $version"
           git push -q origin HEAD:main
+
+  images:
+    name: the images
+    needs: ahoy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Publish the program for bots to copy, and the runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version=${GITHUB_REF_NAME#v}
+          cd images/ahoy
+          gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" -p checksums.txt -p 'ahoy_linux_*.tar.gz'
+          grep 'ahoy_linux_.*\.tar\.gz$' checksums.txt | sha256sum -c
+          for arch in amd64 arm64; do
+            mkdir "$arch"
+            tar -xzf "ahoy_linux_$arch.tar.gz" -C "$arch" ahoy
+          done
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use
+          for target in program runner; do
+            name=ghcr.io/ahoy-network/ahoy
+            [ "$target" = program ] || name=$name-runner
+            set -- --tag "$name:$version"
+            # A version to try, such as v0.2.0-rc1, is not for everyone.
+            case "$version" in *-*) ;; *) set -- "$@" --tag "$name:${version%%.*}" --tag "$name:latest" ;; esac
+            docker buildx build --platform linux/amd64,linux/arm64 --target "$target" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label org.opencontainers.image.licenses=AGPL-3.0-only \
+              "$@" --push .
+          done

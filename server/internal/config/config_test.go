@@ -143,3 +143,23 @@ func TestStringRedactsSecrets(t *testing.T) {
 		t.Fatalf("secret leaked: %s", s)
 	}
 }
+
+func TestThePagesOfBotsNeedASiteOfTheirOwn(t *testing.T) {
+	for address, want := range map[string]bool{
+		"":                              true,
+		"https://*.ahoybots.net":        true,
+		"https://*.bots.elsewhere.com":  true,
+		"https://bots.elsewhere.com":    false,
+		"https://a.*.elsewhere.com":     false,
+		"https://*.elsewhere.com/pages": false,
+		"http://*.elsewhere.com":        false,
+		"https://*.bots.example.com":    false, // the cookies of Ahoy are there
+		"https://*.example.com":         false,
+	} {
+		c := config.Config{Env: "prod", PublicURL: "https://ahoy.example.com", PagesURL: address}
+		err := c.ValidateServer()
+		if got := err == nil || !strings.Contains(err.Error(), "AHOY_PAGES_URL"); got != want {
+			t.Errorf("%q: %v", address, err)
+		}
+	}
+}

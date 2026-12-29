@@ -140,6 +140,32 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Runs the bots that people upload, in containers of this same Docker, next to
+  # these ones. It starts once deploy/.env has AHOY_RUNNER_KEY. With the socket
+  # it can do anything in this machine: to keep bots away from Ahoy, run it in
+  # another one (docs/integrations/bots.md).
+  runner:
+    profiles: ["bots"]
+    build:
+      context: ../server
+      target: runner
+      args:
+        VERSION: ${AHOY_VERSION:-dev}
+    image: ahoy-runner:local
+    init: true
+    environment:
+      AHOY_URL: ${AHOY_PUBLIC_URL:-http://localhost:8080}
+      AHOY_RUNNER_KEY: ${AHOY_RUNNER_KEY:-}
+      AHOY_RUNNER_ALLOW: ${AHOY_RUNNER_ALLOW:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pgdata:
   files: # what people and agents send; back it up with the database

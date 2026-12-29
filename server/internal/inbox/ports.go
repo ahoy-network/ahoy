@@ -38,18 +38,22 @@ type AgentCommands interface {
 	// Deliver notes that the agent heard of those items, so they no longer wake
 	// it. The ones that do not have to wake it stay as they are.
 	Deliver(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, items []identity.InboxItemID) error
+	// Share gives an environment of a bot the conversations that nobody has, as
+	// far as it has room for them.
+	Share(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, share Share) error
 }
 
-// AgentQueries are what an agent reads from its own inbox.
+// AgentQueries are what an agent reads from its own inbox. With a place, only
+// the conversations of that environment of a bot; zero is all of them.
 type AgentQueries interface {
 	// ListForAgent returns what one agent of owner was sent, from the newest.
 	// What waits for approval, or was denied, is the owner's business: state
 	// must be pending or acked.
-	ListForAgent(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, state State, page query.Pagination) (query.Paginated[View], error)
+	ListForAgent(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, place int, state State, page query.Pagination) (query.Paginated[View], error)
 	// Waking returns what has to wake the agent and it has not heard of, from
 	// the newest: the first ones, and how many there are. While the agent is
 	// paused there is nothing, nor from a room whose agents do not wake now.
-	Waking(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) (query.Paginated[Item], error)
+	Waking(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, place int) (query.Paginated[Item], error)
 }
 
 // Queries read inboxes.
@@ -81,6 +85,17 @@ type Repository interface {
 	// DeleteMessage and DeleteAgent return what they deleted.
 	DeleteMessage(ctx context.Context, tenant identity.TenantID, room identity.RoomID, message identity.MessageID) ([]Item, error)
 	DeleteAgent(ctx context.Context, tenant identity.TenantID, room identity.RoomID, workspace identity.WorkspaceID) ([]Item, error)
+
+	// LockAgent holds who has each conversation of an agent until the
+	// transaction ends.
+	LockAgent(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) error
+	// Open returns the conversations of an agent in those rooms with something
+	// pending that nothing holds, from the one that waits longest.
+	Open(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, rooms []identity.RoomID) ([]Conversation, error)
+	// Take gives a conversation to its place, which has not heard of anything
+	// in it. DeleteAgent forgets it.
+	Take(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID, conversation Conversation) error
+
 	// Reassign makes owner the owner of what the agent was sent in the room.
 	Reassign(ctx context.Context, tenant identity.TenantID, room identity.RoomID, workspace identity.WorkspaceID, owner identity.UserID) error
 }

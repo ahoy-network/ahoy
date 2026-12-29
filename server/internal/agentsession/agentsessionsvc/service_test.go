@@ -464,3 +464,47 @@ func TestALimitedCredentialStaysOnlyInItsTeam(t *testing.T) {
 		t.Fatalf("in %s and %s", f.at(here), f.at(there))
 	}
 }
+
+func TestTheEnvironmentsOfABotShareItsWorkspace(t *testing.T) {
+	f := newFixture(t)
+	key := func() agentsession.Ref {
+		return agentsession.Ref{ID: identity.NewAgentSessionID(), Credential: agentsession.Credential{Key: identity.NewWorkspaceKeyID()}}
+	}
+	attach := func(ref agentsession.Ref, place int) agentsession.Attachment {
+		t.Helper()
+		got, err := f.svc.Attach(ctx, f.tenant, f.ann, agentsession.Attach{Ref: ref, Workspace: f.backend, Place: place, Tool: "bot"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	alive := func(want ...int) {
+		t.Helper()
+		got, err := f.svc.Alive(ctx, f.tenant, f.backend)
+		slices.Sort(got)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("alive %v, want %v (%v)", got, want, err)
+		}
+	}
+	one, two, other := key(), key(), key()
+	attach(one, 1)
+	if attach(two, 2).Replaced {
+		t.Fatal("the second took the place of the first")
+	}
+	alive(1, 2)
+	if _, _, err := f.svc.Report(ctx, one, agentsession.StateWorking); err != nil {
+		t.Fatal(err)
+	}
+	if there := f.list(); len(there) != 1 || there[0].State != agentsession.StateWorking || !there[0].Online {
+		t.Fatalf("they are one agent, that works: %+v", there)
+	}
+	if !attach(other, 2).Replaced || f.at(two) != (identity.WorkspaceID{}) || f.at(one) != f.backend {
+		t.Fatal("another second takes the place of the second only")
+	}
+	f.now = f.now.Add(2 * time.Minute)
+	f.at(one)
+	alive(1) // the other is silent, though its session lasts
+	if chat := f.chat(); !f.attach(chat, f.backend).Replaced || f.at(one) != (identity.WorkspaceID{}) || f.at(other) != (identity.WorkspaceID{}) {
+		t.Fatal("a chat takes the place of all")
+	}
+}

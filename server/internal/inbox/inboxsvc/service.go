@@ -118,7 +118,7 @@ func (s *Service) receive(ctx context.Context, tenant identity.TenantID, id iden
 			}
 			state, hold := inbox.Decide(w, r, m, reasons[w.ID])
 			item := inbox.Item{
-				ID: identity.NewInboxItemID(), Tenant: tenant, Owner: w.Owner, Workspace: w.ID, Room: r.ID, Message: m.ID,
+				ID: identity.NewInboxItemID(), Tenant: tenant, Owner: w.Owner, Workspace: w.ID, Room: r.ID, Message: m.ID, Thread: inbox.ThreadOf(m, r),
 				Reason: reasons[w.ID], State: state, Hold: hold, Version: inbox.VersionOf(m), CreatedAt: at, UpdatedAt: at,
 			}
 			added, err := s.repo.Add(ctx, item)
@@ -448,7 +448,7 @@ func (s *Service) ownAgentItem(ctx context.Context, tenant identity.TenantID, ow
 }
 
 // ListForAgent returns what one agent of owner was sent.
-func (s *Service) ListForAgent(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, state inbox.State, page query.Pagination) (query.Paginated[inbox.View], error) {
+func (s *Service) ListForAgent(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, place int, state inbox.State, page query.Pagination) (query.Paginated[inbox.View], error) {
 	if state != inbox.StatePending && state != inbox.StateAcked {
 		return query.Paginated[inbox.View]{}, errx.Validation("state must be pending or acked").WithDetail("field", "state")
 	}
@@ -460,7 +460,7 @@ func (s *Service) ListForAgent(ctx context.Context, tenant identity.TenantID, ow
 	for i, m := range joined {
 		rooms[i] = m.Room
 	}
-	found, err := s.repo.List(ctx, tenant, owner, rooms, inbox.Filter{State: state, Workspace: workspace}, page)
+	found, err := s.repo.List(ctx, tenant, owner, rooms, inbox.Filter{State: state, Workspace: workspace, Place: place}, page)
 	if err != nil {
 		return query.Paginated[inbox.View]{}, err
 	}
@@ -469,15 +469,57 @@ func (s *Service) ListForAgent(ctx context.Context, tenant identity.TenantID, ow
 }
 
 // Waking returns what has to wake one agent of owner.
-func (s *Service) Waking(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) (query.Paginated[inbox.Item], error) {
-	none := query.Paginated[inbox.Item]{Items: []inbox.Item{}}
+func (s *Service) Waking(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, place int) (query.Paginated[inbox.Item], error) {
+	awake, err := s.awake(ctx, tenant, owner, workspace)
+	if err != nil || len(awake) == 0 {
+		return query.Paginated[inbox.Item]{Items: []inbox.Item{}}, err
+	}
+	return s.repo.List(ctx, tenant, owner, awake, inbox.Filter{Workspace: workspace, Waking: true, Place: place}, query.Pagination{Limit: query.MaxLimit})
+}
+
+// Share gives an environment of a bot the conversations it has room for.
+func (s *Service) Share(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, share inbox.Share) error {
+	if err := share.Validate(); err != nil {
+		return err
+	}
+	awake, err := s.awake(ctx, tenant, owner, workspace)
+	if err != nil || len(awake) == 0 {
+		return err
+	}
+	takes := func(ctx context.Context) ([]inbox.Conversation, error) {
+		open, err := s.repo.Open(ctx, tenant, owner, workspace, awake)
+		return share.Takes(open, s.now()), err
+	}
+	// It is asked all the time, and there is seldom something to take.
+	if some, err := takes(ctx); err != nil || len(some) == 0 {
+		return err
+	}
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		if err := s.repo.LockAgent(ctx, tenant, workspace); err != nil {
+			return err
+		}
+		some, err := takes(ctx)
+		if err != nil {
+			return err
+		}
+		for _, c := range some {
+			if err := s.repo.Take(ctx, tenant, workspace, c); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// awake returns the rooms where an agent of owner may wake now.
+func (s *Service) awake(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) ([]identity.RoomID, error) {
 	joined, err := s.rooms.JoinedAgent(ctx, tenant, owner, workspace)
 	if err != nil || len(joined) == 0 {
-		return none, err
+		return nil, err
 	}
 	agents, err := s.workspaces.GetMany(ctx, tenant, []identity.WorkspaceID{workspace})
 	if err != nil || len(agents) == 0 || agents[0].Deleted() {
-		return none, err
+		return nil, err
 	}
 	ids := make([]identity.RoomID, len(joined))
 	for i, m := range joined {
@@ -485,7 +527,7 @@ func (s *Service) Waking(ctx context.Context, tenant identity.TenantID, owner id
 	}
 	in, err := s.rooms.GetMany(ctx, tenant, ids)
 	if err != nil {
-		return none, err
+		return nil, err
 	}
 	awake := []identity.RoomID{}
 	for _, r := range in {
@@ -493,7 +535,7 @@ func (s *Service) Waking(ctx context.Context, tenant identity.TenantID, owner id
 			awake = append(awake, r.ID)
 		}
 	}
-	return s.repo.List(ctx, tenant, owner, awake, inbox.Filter{Workspace: workspace, Waking: true}, query.Pagination{Limit: query.MaxLimit})
+	return awake, nil
 }
 
 // Deliver notes that the agent heard of items.

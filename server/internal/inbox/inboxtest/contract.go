@@ -86,6 +86,9 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo inbox.
 				ID: identity.NewInboxItemID(), Tenant: tenant, Owner: ann, Workspace: agent, Room: in, Message: message,
 				Reason: inbox.ReasonMention, State: state, Version: when, CreatedAt: when, UpdatedAt: when,
 			}
+			if in == first { // the other room is a direct message, without threads
+				i.Thread = message
+			}
 			ok(t, repo.Lock(ctx, tenant, in))
 			added, err := repo.Add(ctx, i)
 			ok(t, err)
@@ -114,6 +117,56 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo inbox.
 			got, err = repo.Find(ctx, tenant, ann, i.ID)
 			ok(t, err)
 			same(t, "delivered", utc(got), utc(i))
+		}
+	})
+
+	t.Run("who has each conversation", func(t *testing.T) {
+		repo := open(t)
+		repo.put(laptop, first, repo.message(tenant, first), inbox.StateAcked)
+		b := repo.put(laptop, first, repo.message(tenant, first), inbox.StatePending)
+		c := repo.put(laptop, second, repo.message(tenant, second), inbox.StatePending)
+		held := repo.put(laptop, second, repo.message(tenant, second), inbox.StatePending)
+		held.Hold = inbox.HoldPolicy
+		ok(t, repo.Update(ctx, held))
+		repo.put(server, first, repo.message(tenant, first), inbox.StatePending)
+		both := []identity.RoomID{first, second}
+		talks := func(rooms ...identity.RoomID) []inbox.Conversation {
+			t.Helper()
+			got, err := repo.Open(ctx, tenant, ann, laptop, rooms)
+			ok(t, err)
+			for i := range got {
+				got[i].Since = got[i].Since.UTC()
+			}
+			return got
+		}
+		ofB, ofC := inbox.Conversation{Room: first, Thread: b.Thread, Since: b.UpdatedAt.UTC()}, inbox.Conversation{Room: second, Thread: c.Thread, Since: c.UpdatedAt.UTC()}
+		same(t, "open", talks(both...), []inbox.Conversation{ofB, ofC})
+		same(t, "in one room", talks(second), []inbox.Conversation{ofC})
+
+		b.DeliveredAt = &at
+		ok(t, repo.Update(ctx, b))
+		for _, place := range []int{1, 2} {
+			ofB.Place = place
+			ok(t, repo.LockAgent(ctx, tenant, laptop))
+			ok(t, repo.Take(ctx, tenant, laptop, ofB))
+		}
+		ok(t, repo.Take(ctx, tenant, server, inbox.Conversation{Room: second, Thread: c.Thread, Place: 3}))
+		same(t, "taken", talks(both...), []inbox.Conversation{ofB, ofC})
+		of := func(place int) []identity.InboxItemID {
+			t.Helper()
+			got, err := repo.List(ctx, tenant, ann, both, inbox.Filter{Workspace: laptop, Waking: true, Place: place}, query.Pagination{})
+			ok(t, err)
+			return ids(got.Items)
+		}
+		same(t, "of the one that has it, which has not heard", of(2), []identity.InboxItemID{b.ID})
+		same(t, "of the one that had it", of(1), []identity.InboxItemID{})
+		same(t, "of any", of(0), []identity.InboxItemID{c.ID, b.ID})
+
+		_, err := repo.DeleteAgent(ctx, tenant, first, laptop)
+		ok(t, err)
+		repo.put(laptop, first, b.Message, inbox.StatePending)
+		if got := talks(first); len(got) != 1 || got[0].Place != 0 {
+			t.Fatalf("out of the room it is forgotten: %+v", got)
 		}
 	})
 

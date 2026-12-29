@@ -1,7 +1,0 @@
-*
-!server
-!images/bots
-server/e2e
-server/data
-**/*_test.go
-**/*.test

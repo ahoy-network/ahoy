@@ -70,7 +70,7 @@ func (s *Service) Create(ctx context.Context, tenant identity.TenantID, owner id
 	}
 	key := workspacekey.Key{
 		ID: identity.NewWorkspaceKeyID(), Tenant: tenant, Workspace: id, Owner: owner,
-		Name: strings.TrimSpace(input.Name), Hint: workspacekey.HintOf(secret), Hash: workspacekey.HashOf(secret), CreatedAt: s.now(),
+		Name: strings.TrimSpace(input.Name), Hint: workspacekey.HintOf(secret), Hash: workspacekey.HashOf(secret), Share: input.Share, CreatedAt: s.now(),
 	}
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
 		if err := s.repo.Create(ctx, key); err != nil {
@@ -156,7 +156,7 @@ func (s *Service) Authenticate(ctx context.Context, secret string) (workspacekey
 			return workspacekey.Access{}, err
 		}
 	}
-	return workspacekey.Access{Key: k.ID, Name: k.Name, Tenant: k.Tenant, Workspace: k.Workspace, Owner: k.Owner}, nil
+	return workspacekey.Access{Key: k.ID, Name: k.Name, Tenant: k.Tenant, Workspace: k.Workspace, Owner: k.Owner, Share: k.Share}, nil
 }
 
 // List returns the keys of one of the owner's workspaces.

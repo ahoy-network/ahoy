@@ -32,7 +32,7 @@ func (s *Service) take(ctx context.Context, c gateway.Connection, tenant identit
 	if _, err := s.standing(ctx, tenant, c.Owner, permission.WorkspaceRead); err != nil {
 		return agentsession.Attachment{}, err
 	}
-	return s.sessions.Attach(ctx, tenant, c.Owner, agentsession.Attach{Ref: c.Ref(), Workspace: id, Tool: c.Tool})
+	return s.sessions.Attach(ctx, tenant, c.Owner, agentsession.Attach{Ref: c.Ref(), Workspace: id, Place: c.Share.Place, Tool: c.Tool})
 }
 
 // among returns the teams a session may mean with an address: that one or, when
@@ -201,5 +201,5 @@ func (s *Service) Speaker(ctx context.Context, c gateway.Connection) (gateway.Ag
 	if !c.Since.IsZero() && !at.AttachedAt.Equal(c.Since) {
 		return gateway.Agent{}, false, nil
 	}
-	return gateway.Agent{Tenant: at.Tenant, Workspace: at.Workspace, Owner: at.Owner, Tool: c.Tool}, true, nil
+	return gateway.Agent{Tenant: at.Tenant, Workspace: at.Workspace, Owner: at.Owner, Tool: c.Tool, Share: c.Share}, true, nil
 }

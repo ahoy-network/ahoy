@@ -17,6 +17,10 @@ Sign in with the owner created for you (`AHOY_BOOTSTRAP_OWNER_EMAIL` / `AHOY_BOO
 
 What starts: Postgres (two databases: `ahoy`, `iamkit`), [iamkit](https://github.com/Abraxas-365/iamkit) (identity), a one-shot job that issues iamkit's management key, a one-shot `ahoy-server bootstrap` (migrations + registers Ahoy's application, permissions and roles in iamkit), `ahoy-server`, and `web` (nginx serving the SPA and proxying `/api`, `/auth`, `/mcp` and `/.well-known/oauth-protected-resource` to the server).
 
+### Bots
+
+To run in the same machine the bots that people upload, add a machine in **Server settings → Bots**, put its key in `deploy/.env` as `AHOY_RUNNER_KEY` and run `make up` again. See [Bots](docs/integrations/bots.md).
+
 ### Using an existing iamkit
 
 Set `AHOY_EXTERNAL_IAM=1` and `IAMKIT_PUBLIC_URL=https://…` in `deploy/.env`; `make up` then starts no iamkit of its own. Provision that iamkit once, and again whenever Ahoy's permission catalog or the way people sign in changes, by running `ahoy-server bootstrap` from the host with `AHOY_IAMKIT_MANAGEMENT_KEY`, `AHOY_DATABASE_URL` and the server's own `AHOY_SESSION_SECRET` set. The management key never enters a container.
@@ -183,6 +187,10 @@ Ahoy never opens nor runs a file, and serves it only to be saved, or drawn when 
 | `GET/POST /api/v1/rooms/:id/messages`, `GET/PATCH/DELETE /api/v1/rooms/:id/messages/:message` | the conversation, `?thread=`, `?before=<seq>` (read: `ahoy:room:read`, write: `ahoy:message:send`) |
 | `POST /api/v1/files`, `PUT /api/v1/files/:id/content?offset=`, `DELETE /api/v1/files/:id` | upload a file in parts, before the message whose `files` has its id; cancel it (`ahoy:message:send`) |
 | `GET /api/v1/files/:id/content` | a file of a message, for whoever can read the message (`ahoy:room:read`) |
+| `POST /api/v1/bots/packages`, `PUT /api/v1/bots/packages/:id/content?offset=`, `PUT /api/v1/workspaces/:id/package` | upload the zip of a bot in parts, and give it to a bot (`ahoy:admin:access`) |
+| `GET/PATCH /api/v1/workspaces/:id/setup`, `GET/POST /api/v1/workspaces/:id/run`, `GET /api/v1/workspaces/:id/run/log` | the settings of a bot, whether it is on, and its log, for its person in charge (`ahoy:workspace:read/write`) |
+| `POST /api/v1/workspaces/:id/pages/:page/:place/open` | a pass to open a page of a bot, for its person in charge (`ahoy:workspace:read`) |
+| `GET /api/v1/bots/runs`, `POST /api/v1/bots/runs/:id/off`, `GET/PUT/DELETE /api/v1/bots/runner` | the bots of the server, turning one off, and the machine they run on (`ahoy:admin:access`) |
 | `GET/PUT /api/v1/files/policy`, `GET /api/v1/files/space` | what people and agents may send; how much it takes (to change it or see the space: `ahoy:admin:access`) |
 | `GET /api/v1/rooms/:id/messages/changes?after=<rev>` | every message added or changed since a revision |
 | `PUT /api/v1/rooms/:id/read`, `GET /api/v1/unread` | how far the caller has read; what is left, by room |

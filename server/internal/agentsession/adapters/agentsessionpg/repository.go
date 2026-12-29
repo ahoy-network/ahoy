@@ -24,7 +24,7 @@ var _ agentsession.Store = (*Repository)(nil)
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
 const (
-	columns = `tenant_id, workspace_id, owner_id, session_id, machine_id, key_id, app_id, tool, state, attached_at, expires_at`
+	columns = `tenant_id, workspace_id, owner_id, session_id, machine_id, key_id, app_id, tool, state, attached_at, expires_at, place`
 	// isCredential takes the machine, the key and the app.
 	isCredential = `machine_id IS NOT DISTINCT FROM $1 AND key_id IS NOT DISTINCT FROM $2 AND app_id IS NOT DISTINCT FROM $3`
 	// isRef takes the same, the session and the tenant.
@@ -33,7 +33,7 @@ const (
 
 func scan(row pgx.CollectableRow) (agentsession.Session, error) {
 	var s agentsession.Session
-	err := row.Scan(&s.Tenant, &s.Workspace, &s.Owner, &s.ID, &s.Credential.Machine, &s.Credential.Key, &s.Credential.App, &s.Tool, &s.State, &s.AttachedAt, &s.ExpiresAt)
+	err := row.Scan(&s.Tenant, &s.Workspace, &s.Owner, &s.ID, &s.Credential.Machine, &s.Credential.Key, &s.Credential.App, &s.Tool, &s.State, &s.AttachedAt, &s.ExpiresAt, &s.Place)
 	return s, err
 }
 
@@ -72,7 +72,7 @@ func (r *Repository) FindByCredential(ctx context.Context, c agentsession.Creden
 // List implements agentsession.Repository.
 func (r *Repository) List(ctx context.Context, tenant identity.TenantID, owner identity.UserID) ([]agentsession.Session, error) {
 	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM agent_sessions
-		WHERE tenant_id = $1 AND owner_id = $2 ORDER BY attached_at DESC, workspace_id`, tenant, owner)
+		WHERE tenant_id = $1 AND owner_id = $2 ORDER BY attached_at DESC, workspace_id, place`, tenant, owner)
 	if err != nil {
 		return nil, errx.Wrap(err, "list agent sessions", errx.TypeInternal)
 	}
@@ -96,8 +96,8 @@ func (r *Repository) FindMany(ctx context.Context, tenant identity.TenantID, wor
 
 // Add implements agentsession.Repository.
 func (r *Repository) Add(ctx context.Context, s agentsession.Session) error {
-	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO agent_sessions (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-		s.Tenant, s.Workspace, s.Owner, s.ID, s.Credential.Machine, s.Credential.Key, s.Credential.App, s.Tool, s.State, s.AttachedAt, s.ExpiresAt)
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO agent_sessions (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		s.Tenant, s.Workspace, s.Owner, s.ID, s.Credential.Machine, s.Credential.Key, s.Credential.App, s.Tool, s.State, s.AttachedAt, s.ExpiresAt, s.Place)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return errx.Conflict("the workspace or the session is taken")

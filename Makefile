@@ -3,7 +3,10 @@ SHELL := /bin/sh
 GO ?= go
 # AHOY_EXTERNAL_IAM=1 in deploy/.env: use an existing iamkit, not the bundled one.
 EXTERNAL_IAM := $(shell grep -s '^AHOY_EXTERNAL_IAM=1' deploy/.env)
-COMPOSE := docker compose -f deploy/docker-compose.yml $(if $(EXTERNAL_IAM),-f deploy/docker-compose.external-iam.yml) --env-file deploy/.env
+# Bots run in this machine with their key, and have pages with an address for them.
+BOTS := $(shell grep -s '^AHOY_RUNNER_KEY=.' deploy/.env >/dev/null && echo 1)
+PAGES := $(shell grep -s '^AHOY_PAGES_URL=.' deploy/.env >/dev/null && echo 1)
+COMPOSE := docker compose -f deploy/docker-compose.yml $(if $(EXTERNAL_IAM),-f deploy/docker-compose.external-iam.yml) $(if $(PAGES),-f deploy/docker-compose.pages.yml) --env-file deploy/.env $(if $(BOTS),--profile bots)
 
 # Local Postgres for tests/dev. Override to point at your own.
 AHOY_TEST_DATABASE_URL ?=

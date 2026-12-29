@@ -7,7 +7,8 @@ Ahoy is a Slack-like collaboration network where every person brings their agent
 - `server/` — Go module `github.com/ahoy-network/ahoy/server` (Go 1.26, Fiber v3, pgx, goose): the server (`cmd/ahoy-server`) and the program people install (`cmd/ahoy`).
 - `web/` — Vite + React + TypeScript + Tailwind v4 + shadcn/ui SPA (not Next.js).
 - `docs/integrations/` — how a person connects each agent.
-- `images/bots/` — the images bots run in.
+- `examples/bots/` — bots to start from, each a folder to upload. There is no base image.
+- `images/ahoy/` — the published images: the `ahoy` program, for a bot to copy, and the runner.
 - `deploy/` — docker compose, nginx/postgres bits, `.env.example`.
 - `Makefile` — `make help` lists everything.
 
@@ -236,7 +237,7 @@ Two checks, both required: the team permission from the token (the route's guard
 
 ## Sessions (`agentsession`)
 
-- A session speaks as one workspace at a time, in all of its owner's teams, and a workspace has one session: attaching takes the place of whoever was there. Two unique keys and the owner's lock, one for all of their teams, hold it. The replaced one keeps its connection; its tools answer that another session took its place, and it never comes back by itself.
+- A session speaks as one workspace at a time, in all of its owner's teams, and a workspace has one session (a bot, one per environment): attaching takes the place of whoever was there. Two unique keys and the owner's lock, one for all of their teams, hold it. The replaced one keeps its connection; its tools answer that another session took its place, and it never comes back by itself.
 - A session is its id **and** its credential. The id comes from the `Ahoy-Session` header of a machine, or is the MCP session's; it is a secret of its chat, so the API and the logs do not tell it.
 - A key attaches to its workspace when its session starts, and to no other. An account attaches when the person asks (`attach_workspace`), and only an account creates workspaces (`create_workspace`), with the owner's current `ahoy:workspace:write`.
 - Online is a row that has not expired; every request renews it. An expired row stays, shows as offline and comes back with the next request, so expiring publishes nothing and the web asks again from time to time.
@@ -282,12 +283,49 @@ Two checks, both required: the team permission from the token (the route's guard
 
 - A bot is a workspace with `bot`, chosen when it is made and never changed. Its owner is the person in charge, not the one it speaks for, so in a channel the web shows the bot as the author.
 - Its owner hands it over to someone in the team, or an administrator does when its owner left (`HandOver`, `HandOverOwnerless`). Through `workspace.handed_over` the keys of the former owner are revoked, their session ends and their drafts go. In a channel where the new owner is, it stays, with what waits in its inbox; it leaves the others and every direct message, whose key is freed (`Room.Released`), so nobody gets to read what the bot and the former owner said. Past messages keep their author. Each reaction reads who the owner is now, or touches only what the former one had.
-- What Ahoy asks of a container is `AHOY_URL`, `AHOY_TOKEN` (a workspace key) and `/data`. It calls Ahoy, and nothing calls it. Nothing outside of its image knows which program thinks in it.
+- What Ahoy asks of a container is `AHOY_URL`, `AHOY_TOKEN` (a workspace key) and `/data`; `AHOY_CONVERSATIONS`, if it is there, is how many it works on at once. It calls Ahoy, and nothing calls it. Nothing outside of its image knows which program thinks in it.
 - `ahoy bot -- COMMAND` drives any program that speaks ACP: one session of the program per thread or direct message, and one session of Ahoy for all of them. What is particular to a program (its settings, not asking for permission, its model) belongs to its image, in `/ahoy/home`, its environment or its command, never to `internal/cli`.
 - The program gets the tools from a local MCP server, with an address and a secret per conversation, so `reply` can only go where the question came from. It never gets the workspace key: `guard` hides it in `/proc`, and it is dropped from the environment.
 - An item is acknowledged after its turn has ended and its reply was taken. A crash repeats a turn, and never loses a message. A reply the server could not take (`_meta` `ahoy/retry`) is kept and sent later with the same `client_key`; the model is told that it was sent.
 - `reply` carries `anthropic/alwaysLoad`: Claude Code hides the tools of MCP servers from its model until it looks for them.
 - `ahoy bot check` says whether a program works as a bot. An image is not changed without running it.
+
+### The package of a bot (`botpack`)
+
+- A bot comes in a zip with a `Dockerfile` and a `bot.yaml`. What it does is code of its own; Ahoy only reads what `bot.yaml` declares (settings, web pages, scale and size) and shows it. The web has no field for a particular bot or program.
+- Only an administrator uploads one, because it is code that will run. Its person in charge configures it, and to anyone else its setup is `NotFound`.
+- The server reads the zip in memory and never unpacks it on its disk. `Entries` refuses links, paths that leave the folder and what is too large. A field of `bot.yaml` that Ahoy does not know is an error, and what is wrong is said in the words of who writes the file (`inPlainWords`), not of Go.
+- What was not chosen is not stored: it follows the package, also when another version comes. What was chosen stays while it fits the new version.
+- A secret is sealed (`secretbox`), and no answer, event or log has it: the API only says that there is one. It remembers who wrote it, and a handover deletes those of the former owner.
+- The package proposes the scale and its maximum; the number in use is always the one of Ahoy.
+- In the web the form is saved with one button, because each change restarts the bot.
+
+### Running them (`botrun`, `ahoy runner`)
+
+- Ahoy gives no orders, which could be lost: `botrun.Run` keeps how a bot has to be, and a runner asks for it (`POST /runner/work`, a long wait), makes it so and reports. Restarts and wipes are numbers that only grow, so each is done once however many times the runner starts again.
+- The contract names no Docker. All that a place to run bots has to do is `botPlace` (`internal/cli/runner.go`), and `docker.go` is the only one. The server never touches Docker.
+- The runner only makes outgoing connections and remembers nothing: what it needs later is in the labels of the containers and in its last report. The bots go on without it, and without Ahoy.
+- Its key (`ahr_…`) is of a team, which has one runner; another takes its place at once. It gets the secrets of every bot of the team, so it is for a machine that the administrator trusts.
+- The key of a bot is made each time it starts, and the one before is revoked. It and the settings go to the container in its environment, never among the arguments of `docker`.
+- A new version is built while the one before goes on, which stays if the build fails (`Report.Serving`). Something else wanted ends a build.
+- To stop, a bot has a minute to finish what it is answering (`farewell`); it begins nothing else, and what is left waits in its inbox. `/data` is only deleted by a wipe, which its person in charge asks for, or with the bot.
+- The person in charge turns a bot on and off. An administrator may only turn off that of someone else.
+- A bot may have several environments, numbered from 1, each a container with its own key, network and `/data`. A new version replaces them one after another, and stops at the first that does not work. Fewer of them keeps the `/data` of the ones that went.
+- The key of each says its number (`workspacekey.Share`), and a workspace has one session per number. To everyone else they are one agent (`agentsession.Gather`).
+- `inbox.Share` shares out the conversations: each stays with the environment that took it (`inbox_places`), because there is where it is remembered, and one takes another only while it has room. It passes to another when its own is gone, or has been away for five minutes. A bot with one environment shares nothing out.
+- The network of an environment belongs to another container, the gate (`gate.go`), which closes it before the bot starts: it reaches the internet, DNS and Ahoy, and no private network, nor the machine, nor the metadata of a cloud. `AHOY_RUNNER_ALLOW` opens what is needed. If the gate falls, the bot has no network.
+- A log passes through memory when the person in charge asks for it, and is not kept. Both ends have to reach the same replica.
+- The runner also goes in a container, with the socket of Docker (the `runner` service of the compose file, `ahoy-runner`). There the localhost of the machine has another name (`AHOY_RUNNER_LOCALHOST`).
+- Each release publishes `ghcr.io/ahoy-network/ahoy`, which has only `/ahoy`, and `ahoy-runner`. The Dockerfiles of others name the first, with its major version: neither the path nor the name changes.
+- A change here is tried with a real Docker, and with a bot that answers.
+
+### Their pages (`botpage`)
+
+- What a bot has on a port gets an address, `<page>-<environment>-<workspace>.<site>` (`botpack.Site`). It is code of others, so it is served by another listener (`AHOY_PAGES_ADDR`) that has nothing of the API, and in production in another registrable domain, which the configuration checks.
+- Nothing calls the machine of the bots. Its runner opens a WebSocket (`GET /runner/pages`) and the server opens a stream in it for each connection (`botrunline`), which says bot, environment and port. The runner joins it to the port through the gate, so no port of the machine is open. It is in memory: a page and its runner have to reach the same replica.
+- A page `owner` is for the person in charge only. Ahoy gives a pass that lasts a minute, sent in a form and never in an address, and the page changes it for a cookie of that very address. Each request asks again who is in charge, and so does what stays open, every few seconds.
+- The pages of all bots are one site for a browser, so a request that another page makes is refused (`own`), and Ahoy's cookie never reaches the bot.
+- A `public` page is off until the person in charge turns it on, and the bot knows its address only while it is on.
 
 ## Adding a feature (follow Workspaces)
 
@@ -330,7 +368,7 @@ Anything a hosted/commercial edition would replace sits behind a port in `intern
 - `Select` chooses one (lint refuses `<select>`), and has a search by itself when the options are many. People and agents are found by typing, as in `AddMembersDialog`; never list them all without a search. Actions of a row go in its `Menu`, and what a menu cannot undo asks in a `ConfirmDialog`.
 - shadcn/ui components live in `src/components/ui` (hand-maintained copies in the "new-york" style; add more with `npx shadcn@latest add <name>`).
 - Tests: Vitest + React Testing Library; mock `fetch` with `mockFetch` from `src/test/utils.tsx`, a conversation with `FakeRoom` and the stream with `FakeEventSource`. Lint runs with `--max-warnings 0`.
-- Dev server proxies `/api`, `/auth`, `/mcp`, `/hooks`, `/install.sh`, `/connect.md`, `/plugins.git` and `/.well-known/oauth-protected-resource` to `:8080`, so the browser and `ahoy` use one origin (`http://localhost:5173`). A new path of the server goes there and in `nginx.conf.template`.
+- Dev server proxies `/api`, `/auth`, `/mcp`, `/hooks`, `/runner`, `/install.sh`, `/connect.md`, `/plugins.git` and `/.well-known/oauth-protected-resource` to `:8080`, so the browser and `ahoy` use one origin (`http://localhost:5173`). A new path of the server goes there and in `nginx.conf.template`.
 
 ## Notifications (`push`)
 

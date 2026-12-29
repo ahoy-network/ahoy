@@ -7,6 +7,8 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/audit"
 	"github.com/ahoy-network/ahoy/server/internal/auth"
+	"github.com/ahoy-network/ahoy/server/internal/botpack"
+	"github.com/ahoy-network/ahoy/server/internal/botrun"
 	"github.com/ahoy-network/ahoy/server/internal/connectedapp"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
@@ -49,6 +51,8 @@ type reactors struct {
 	places     team.Places
 	joining    team.Joining
 	pushes     push.Commands
+	packs      botpack.Commands
+	runs       botrun.Commands
 	// erase deletes what the tables have of a deleted team.
 	erase func(ctx context.Context, tenant identity.TenantID) error
 }
@@ -356,6 +360,15 @@ func subscribe(bus *event.Bus, r reactors) {
 		}
 		return inboxes.Follow(ctx, e.Tenant, p.Room, p.Workspace)
 	})
+	event.Subscribe(bus, workspace.EventDeleted, 1, "botpack.workspace_deleted", func(ctx context.Context, e event.Event, p workspace.Deleted) error {
+		return r.packs.ForgetBot(ctx, e.Tenant, p.Workspace)
+	})
+	event.Subscribe(bus, workspace.EventHandedOver, 1, "botpack.workspace_handed_over", func(ctx context.Context, e event.Event, p workspace.HandedOver) error {
+		return r.packs.ForgetSecrets(ctx, e.Tenant, p.From, p.Workspace)
+	})
+	event.Subscribe(bus, workspace.EventHandedOver, 1, "botrun.workspace_handed_over", func(ctx context.Context, e event.Event, p workspace.HandedOver) error {
+		return r.runs.Renew(ctx, e.Tenant, p.Workspace)
+	})
 	// What was made for the workspace while it was being deleted is undone as
 	// soon as it is told.
 	gone := func(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID) (bool, error) {
@@ -373,6 +386,12 @@ func subscribe(bus *event.Bus, r reactors) {
 			return err
 		}
 		return sessions.EndWorkspace(ctx, e.Tenant, p.Owner, p.Workspace)
+	})
+	event.Subscribe(bus, botpack.EventInstalled, 1, "botpack.installed_in_deleted", func(ctx context.Context, e event.Event, p botpack.Installed) error {
+		if deleted, err := gone(ctx, e.Tenant, p.Workspace); err != nil || !deleted {
+			return err
+		}
+		return r.packs.ForgetBot(ctx, e.Tenant, p.Workspace)
 	})
 	event.Subscribe(bus, draft.EventAsked, 1, "draft.asked_of_deleted", func(ctx context.Context, e event.Event, p draft.Moved) error {
 		if deleted, err := gone(ctx, e.Tenant, p.Workspace); err != nil || !deleted {

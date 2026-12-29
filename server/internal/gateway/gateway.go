@@ -18,6 +18,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
+	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
 )
 
 // Agent is who is calling. Everything but Tool comes from the credential and
@@ -29,6 +30,8 @@ type Agent struct {
 	Owner     identity.UserID
 	// Tool is what the client calls itself. Nobody verifies it: it is a label.
 	Tool string
+	// Share is which environment of a bot it is; zero for any other agent.
+	Share workspacekey.Share
 }
 
 // Participant is the agent in a room.

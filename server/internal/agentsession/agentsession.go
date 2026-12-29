@@ -1,9 +1,11 @@
 // Package agentsession is the AgentSessions domain: which open session of an
-// agent speaks as each workspace. A workspace has one at most and a session is
-// in one at most, so attaching another takes the place of the first.
+// agent speaks as each workspace. A workspace has one at most, or one for each
+// environment of a bot, and a session is in one at most, so attaching another
+// takes the place of the first.
 package agentsession
 
 import (
+	"slices"
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
@@ -94,14 +96,27 @@ func (s State) Validate() error {
 // Session is an open session attached to a workspace.
 type Session struct {
 	Ref
-	Tenant     identity.TenantID
-	Workspace  identity.WorkspaceID
-	Owner      identity.UserID
+	Tenant    identity.TenantID
+	Workspace identity.WorkspaceID
+	Owner     identity.UserID
+	// Place is the environment of a bot that it is, from 1. Zero is the only
+	// session of its workspace.
+	Place      int
 	Tool       string // what the client calls itself; nobody verifies it
 	State      State  // the last it told; it holds while the session is online
 	AttachedAt time.Time
 	ExpiresAt  time.Time
 }
+
+// GivesWay reports whether it leaves when another attaches there. Only two
+// environments of a bot are in a workspace at once.
+func (s Session) GivesWay(workspace identity.WorkspaceID, place int) bool {
+	return s.Workspace == workspace && (s.Place == place || s.Place == 0 || place == 0)
+}
+
+// Alive reports whether it gave a sign of life just now. A bot gives one as
+// often as a chat, though its lease is longer.
+func (s Session) Alive(now time.Time) bool { return now.Sub(s.LastSeen()) < chatLease }
 
 // Online reports whether the session is known to be alive. One that is not
 // stays attached: it is back as soon as it says something.
@@ -128,10 +143,33 @@ type Presence struct {
 	Online bool
 }
 
+// Gather leaves one presence for each workspace: online if any environment is,
+// and doing what the busiest does.
+func Gather(all []Presence) []Presence {
+	out, at := []Presence{}, map[identity.WorkspaceID]int{}
+	for _, p := range all {
+		i, seen := at[p.Workspace]
+		if !seen {
+			at[p.Workspace] = len(out)
+			out = append(out, p)
+			continue
+		}
+		if have := out[i]; p.Online && (!have.Online || busy(p.State) > busy(have.State)) || p.Online == have.Online && p.State == have.State && p.LastSeen().After(have.LastSeen()) {
+			out[i] = p
+		}
+	}
+	return out
+}
+
+func busy(s State) int {
+	return slices.Index([]State{StateUnknown, StateIdle, StateWaiting, StateWorking}, s)
+}
+
 // Attach is the input to put a session in a workspace.
 type Attach struct {
 	Ref       Ref
 	Workspace identity.WorkspaceID
+	Place     int // see Session
 	Tool      string
 }
 
@@ -139,6 +177,9 @@ type Attach struct {
 func (a Attach) Validate() error {
 	if a.Workspace.IsZero() {
 		return errx.Validation("say which workspace")
+	}
+	if a.Place < 0 {
+		return errx.Validation("an environment has a number from 1")
 	}
 	return a.Ref.Validate()
 }

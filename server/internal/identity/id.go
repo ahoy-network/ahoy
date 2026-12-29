@@ -127,6 +127,8 @@ type (
 	scheduleTag        struct{}
 	pushDeviceTag      struct{}
 	pushNoticeTag      struct{}
+	botPackageTag      struct{}
+	botRunnerTag       struct{}
 )
 
 func tagName[T any]() string {
@@ -176,6 +178,10 @@ func tagName[T any]() string {
 		return "push_notice_id"
 	case scheduleTag:
 		return "schedule_id"
+	case botPackageTag:
+		return "package_id"
+	case botRunnerTag:
+		return "runner_id"
 	case draftTag:
 		return "draft_id"
 	default:
@@ -246,6 +252,12 @@ type PushDeviceID = ID[pushDeviceTag]
 // PushNoticeID identifies a notice on its way to a device.
 type PushNoticeID = ID[pushNoticeTag]
 
+// BotRunnerID identifies the program that runs the bots of a team.
+type BotRunnerID = ID[botRunnerTag]
+
+// BotPackageID identifies an uploaded package of a bot.
+type BotPackageID = ID[botPackageTag]
+
 // InvitationID identifies an invitation to a room.
 type InvitationID = ID[invitationTag]
 
@@ -304,5 +316,11 @@ func ParsePushDeviceID(raw string) (PushDeviceID, error)     { return ParseID[pu
 func NewPushNoticeID() PushNoticeID                          { return NewID[pushNoticeTag]() }
 func NewScheduleID() ScheduleID                              { return NewID[scheduleTag]() }
 func ParseScheduleID(raw string) (ScheduleID, error)         { return ParseID[scheduleTag](raw) }
+func NewBotRunnerID() BotRunnerID                            { return NewID[botRunnerTag]() }
+func NewBotPackageID() BotPackageID                          { return NewID[botPackageTag]() }
+func ParseBotPackageID(raw string) (BotPackageID, error)     { return ParseID[botPackageTag](raw) }
 func NewInvitationID() InvitationID                          { return NewID[invitationTag]() }
 func ParseInvitationID(raw string) (InvitationID, error)     { return ParseID[invitationTag](raw) }
+
+// ParseBotRunnerID reads one written by String.
+func ParseBotRunnerID(raw string) (BotRunnerID, error) { return ParseID[botRunnerTag](raw) }

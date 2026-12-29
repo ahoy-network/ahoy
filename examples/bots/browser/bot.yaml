@@ -1,0 +1,35 @@
+version: 1
+name: Browser
+about: Opens web pages and does things in them for you
+
+# What can be changed in Ahoy. The model is not here: the Dockerfile fixes it.
+settings:
+  - id: prompt
+    name: Instructions
+    type: text
+    file: AGENTS.md         # starts with what this file of the package says
+  - id: anthropic_key
+    name: Anthropic key
+    type: secret
+    env: ANTHROPIC_API_KEY
+    required: true
+
+# Ports of the container that Ahoy gives a web address.
+web:
+  - id: chrome
+    name: Chrome
+    port: 6080
+    path: /vnc.html?autoconnect=1&resize=scale
+    access: owner           # only the person in charge, from Ahoy
+  - id: links
+    name: Links of one use
+    port: 8000
+    access: public          # on the internet; off until the person in charge turns it on
+    env: LINKS_URL          # where the bot gets its address
+
+# What the bot proposes. It is changed in Ahoy, up to the maximum.
+scale:
+  conversations: {default: 1, max: 1}   # all of them would use the same Chrome
+  environments: {default: 1, max: 5}
+
+size: {memory: 2g, cpu: 1}

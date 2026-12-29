@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
@@ -372,7 +373,7 @@ func TestAnAgentReadsAndClosesItsOwnInbox(t *testing.T) {
 	w.say("ann", "for @bob/server")
 	pending := func(owner room.Participant, state inbox.State) []inbox.View {
 		w.t.Helper()
-		page, err := w.svc.ListForAgent(ctx, w.tenant, owner.User, owner.Workspace, state, query.Pagination{})
+		page, err := w.svc.ListForAgent(ctx, w.tenant, owner.User, owner.Workspace, 0, state, query.Pagination{})
 		w.ok(err)
 		return page.Items
 	}
@@ -383,7 +384,7 @@ func TestAnAgentReadsAndClosesItsOwnInbox(t *testing.T) {
 	if waiting := pending(bob, inbox.StatePending); len(waiting) != 0 {
 		t.Fatalf("what waits for the owner's approval is not the agent's: %+v", waiting)
 	}
-	if _, err := w.svc.ListForAgent(ctx, w.tenant, ann.User, ann.Workspace, inbox.StateAwaiting, query.Pagination{}); code(err) != "VALIDATION" {
+	if _, err := w.svc.ListForAgent(ctx, w.tenant, ann.User, ann.Workspace, 0, inbox.StateAwaiting, query.Pagination{}); code(err) != "VALIDATION" {
 		t.Fatalf("the agent cannot ask for the owner's states: %v", err)
 	}
 
@@ -437,7 +438,7 @@ func TestWhatWakesAnAgent(t *testing.T) {
 	ann, bob := w.who["laptop"], w.who["server"]
 	waking := func(want ...string) []identity.InboxItemID {
 		t.Helper()
-		page, err := w.svc.Waking(ctx, w.tenant, ann.User, ann.Workspace)
+		page, err := w.svc.Waking(ctx, w.tenant, ann.User, ann.Workspace, 0)
 		w.ok(err)
 		ids := []identity.InboxItemID{}
 		for _, i := range page.Items {
@@ -475,7 +476,7 @@ func TestWhatWakesAnAgent(t *testing.T) {
 		w.ok(w.svc.Deliver(ctx, w.tenant, ann.User, ann.Workspace, first))
 		waking("two")
 	}
-	if page, err := w.svc.ListForAgent(ctx, w.tenant, ann.User, ann.Workspace, inbox.StatePending, query.Pagination{}); err != nil || len(page.Items) != 2 {
+	if page, err := w.svc.ListForAgent(ctx, w.tenant, ann.User, ann.Workspace, 0, inbox.StatePending, query.Pagination{}); err != nil || len(page.Items) != 2 {
 		t.Fatalf("what it heard of is still pending: %+v %v", page.Items, err)
 	}
 
@@ -489,7 +490,7 @@ func TestAnAgentOutOfTheRoomHasNothingFromIt(t *testing.T) {
 	w.say("bob", "for @ann/laptop")
 	item := w.list("ann", inbox.Filter{})[0]
 	w.ok(w.rooms.RemoveMember(ctx, w.tenant, ann.User, w.room, w.members["laptop"]))
-	if got, err := w.svc.ListForAgent(ctx, w.tenant, ann.User, ann.Workspace, inbox.StatePending, query.Pagination{}); err != nil || len(got.Items) != 0 {
+	if got, err := w.svc.ListForAgent(ctx, w.tenant, ann.User, ann.Workspace, 0, inbox.StatePending, query.Pagination{}); err != nil || len(got.Items) != 0 {
 		t.Fatalf("list: %+v %v", got, err)
 	}
 	if _, err := w.svc.Acknowledge(ctx, w.tenant, ann.User, ann.Workspace, item.ID); code(err) != "NOT_FOUND" {
@@ -789,5 +790,44 @@ func TestAnAnswerToAnAgentIsForIt(t *testing.T) {
 	}
 	if got, err = w.svc.List(ctx, w.tenant, w.who["bob"].User, inbox.Filter{}, query.Pagination{}); err != nil || len(got.Items) != 0 {
 		t.Fatalf("server: %v %+v", err, got.Items)
+	}
+}
+
+func TestTheEnvironmentsOfABotShareItsConversations(t *testing.T) {
+	w := newWorld(t)
+	ann := w.who["laptop"]
+	for _, what := range []string{"one", "two", "three"} {
+		w.say("bob", what+" @ann/laptop")
+	}
+	has := func(place int) []string {
+		t.Helper()
+		w.ok(w.svc.Share(ctx, w.tenant, ann.User, ann.Workspace, inbox.Share{Place: place, Places: 2, AtOnce: 1, Alive: []int{1, 2}}))
+		page, err := w.svc.ListForAgent(ctx, w.tenant, ann.User, ann.Workspace, place, inbox.StatePending, query.Pagination{})
+		w.ok(err)
+		waking, err := w.svc.Waking(ctx, w.tenant, ann.User, ann.Workspace, place)
+		w.ok(err)
+		if len(waking.Items) != len(page.Items) {
+			t.Errorf("it has %d and wakes for %d", len(page.Items), len(waking.Items))
+		}
+		out := []string{}
+		for _, v := range page.Items {
+			out = append(out, strings.Fields(v.Said.Body)[0])
+		}
+		return out
+	}
+	for range 2 { // asking again gives no more
+		if first, second := has(1), has(2); !slices.Equal(first, []string{"one"}) || !slices.Equal(second, []string{"two"}) {
+			t.Fatalf("the first has %v and the second %v", first, second)
+		}
+	}
+	page, err := w.svc.ListForAgent(ctx, w.tenant, ann.User, ann.Workspace, 2, inbox.StatePending, query.Pagination{})
+	w.ok(err)
+	_, err = w.svc.Acknowledge(ctx, w.tenant, ann.User, ann.Workspace, page.Items[0].ID)
+	w.ok(err)
+	if got := has(2); !slices.Equal(got, []string{"three"}) {
+		t.Errorf("once it ends one it takes another, got %v", got)
+	}
+	if err := w.svc.Share(ctx, w.tenant, ann.User, ann.Workspace, inbox.Share{Place: 3, Places: 2, AtOnce: 1}); code(err) != "VALIDATION" {
+		t.Errorf("got %v", err)
 	}
 }

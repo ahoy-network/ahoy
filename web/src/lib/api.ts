@@ -363,6 +363,111 @@ export interface Upload {
   part_bytes: number
 }
 
+/** The zip of a bot on its way. What it says of itself comes once it is complete. */
+export interface BotPackage extends Upload {
+  name?: string
+  about?: string
+}
+
+/** Something that the package of a bot lets the person in charge change. */
+export interface BotSetting {
+  id: string
+  name: string
+  hint?: string
+  type: 'text' | 'number' | 'select' | 'boolean' | 'secret'
+  multiline?: boolean
+  required?: boolean
+  options?: { value: string; name: string }[]
+  min?: number
+  max?: number
+  default: string
+  /** Always empty in a secret, which is never shown. */
+  value: string
+  /** Someone wrote it, instead of what the package brings. */
+  chosen: boolean
+}
+
+export interface BotNumber {
+  value: number
+  max: number
+  chosen: boolean
+}
+
+/** A page that a bot has on the web. */
+export interface BotPage {
+  id: string
+  name: string
+  access: 'owner' | 'public'
+  on: boolean
+  /** One for each environment. None when this server has no place for pages. */
+  addresses: string[]
+}
+
+/** What a bot was uploaded with, and what was chosen for it. */
+export interface BotSetup {
+  name: string
+  about: string
+  settings: BotSetting[]
+  /** Ids of the settings it cannot start without. */
+  missing: string[]
+  conversations: BotNumber
+  environments: BotNumber
+  pages: BotPage[]
+  updated_at: string
+}
+
+/** How a bot has to be, and what the machine that runs it says of it. */
+export interface BotRun {
+  on: boolean
+  /** Empty until the machine says something. */
+  state: '' | 'building' | 'starting' | 'running' | 'stopped' | 'failed'
+  detail?: string
+  /** It answers, maybe with the version before. */
+  serving: boolean
+  /** How many of its environments answer, of the ones there have to be. */
+  up: number
+  environments: number
+  /** What the machine says is about what is wanted now. */
+  current: boolean
+  runner: 'none' | 'online' | 'silent'
+  missing: string[]
+  at?: string
+}
+
+export type BotAction = 'on' | 'off' | 'restart' | 'wipe'
+
+/** A bot as an administrator sees it. */
+export interface ListedBot {
+  id: string
+  name: string
+  owner_id: string
+  on: boolean
+  state: BotRun['state']
+}
+
+/** The machine where the bots of the server run. */
+export interface BotRunner {
+  state: BotRun['runner']
+  name?: string
+  hint?: string
+  version?: string
+  memory_mb?: number
+  cpus?: number
+  created_at?: string
+  seen_at?: string
+  /** Only in the answer that made it. */
+  secret?: string
+}
+
+/** What to change. A null value, and a zero, go back to what the package says. */
+export interface BotChanges {
+  values?: Record<string, string | null>
+  conversations?: number
+  environments?: number
+  /** Public pages to turn on or off. */
+  published?: Record<string, boolean>
+}
+
 export interface Message {
   id: string
   room_id: string
@@ -1139,6 +1244,45 @@ export const sendPart = (id: string, offset: number, part: Blob): Promise<Upload
   request('PUT', `/api/v1/files/${encodeURIComponent(id)}/content?offset=${offset}`, part)
 
 export const cancelUpload = (id: string): Promise<void> => request('DELETE', `/api/v1/files/${encodeURIComponent(id)}`)
+
+export const startPackage = (size: number): Promise<BotPackage> => request('POST', '/api/v1/bots/packages', { size })
+
+/** Sends the part of a package that starts there. The answer to the last one says what is wrong with it. */
+export const sendPackagePart = (id: string, offset: number, part: Blob): Promise<BotPackage> =>
+  request('PUT', `/api/v1/bots/packages/${encodeURIComponent(id)}/content?offset=${offset}`, part)
+
+export const installPackage = (bot: string, pack: string): Promise<BotSetup> =>
+  request('PUT', `/api/v1/workspaces/${encodeURIComponent(bot)}/package`, {
+    package_id: pack,
+  })
+
+export const fetchBotSetup = (bot: string): Promise<BotSetup> => request('GET', `/api/v1/workspaces/${encodeURIComponent(bot)}/setup`)
+
+export const configureBot = (bot: string, changes: BotChanges): Promise<BotSetup> =>
+  request('PATCH', `/api/v1/workspaces/${encodeURIComponent(bot)}/setup`, changes)
+
+/** Lets the caller into a page of their bot: the pass is sent to the address in a form, within a minute. */
+export const openBotPage = (bot: string, page: string, place: number): Promise<{ address: string; pass: string }> =>
+  request('POST', `/api/v1/workspaces/${encodeURIComponent(bot)}/pages/${encodeURIComponent(page)}/${place}/open`)
+
+export const fetchBotRun = (bot: string): Promise<BotRun> => request('GET', `/api/v1/workspaces/${encodeURIComponent(bot)}/run`)
+
+export const askBot = (bot: string, action: BotAction): Promise<BotRun> =>
+  request('POST', `/api/v1/workspaces/${encodeURIComponent(bot)}/run`, {
+    action,
+  })
+
+export const fetchBotLog = (bot: string): Promise<{ text: string }> => request('GET', `/api/v1/workspaces/${encodeURIComponent(bot)}/run/log`)
+
+export const fetchBots = (): Promise<ListedBot[]> => request('GET', '/api/v1/bots/runs')
+
+export const turnOffBot = (bot: string): Promise<void> => request('POST', `/api/v1/bots/runs/${encodeURIComponent(bot)}/off`)
+
+export const fetchRunner = (): Promise<BotRunner> => request('GET', '/api/v1/bots/runner')
+
+export const addRunner = (name: string): Promise<BotRunner> => request('PUT', '/api/v1/bots/runner', { name })
+
+export const removeRunner = (): Promise<void> => request('DELETE', '/api/v1/bots/runner')
 
 export const fetchFilePolicy = (): Promise<FilePolicy> => request('GET', '/api/v1/files/policy')
 

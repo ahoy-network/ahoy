@@ -3,6 +3,7 @@
 package agentsessionmem
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -71,7 +72,7 @@ func (r *Repository) List(_ context.Context, tenant identity.TenantID, owner ide
 		if c := b.AttachedAt.Compare(a.AttachedAt); c != 0 {
 			return c
 		}
-		return strings.Compare(a.Workspace.String(), b.Workspace.String())
+		return cmp.Or(strings.Compare(a.Workspace.String(), b.Workspace.String()), cmp.Compare(a.Place, b.Place))
 	})
 	return out, nil
 }
@@ -94,7 +95,7 @@ func (r *Repository) Add(_ context.Context, s agentsession.Session) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, x := range r.rows {
-		if x.Tenant == s.Tenant && x.Workspace == s.Workspace || x.Ref == s.Ref {
+		if x.Tenant == s.Tenant && x.Workspace == s.Workspace && x.Place == s.Place || x.Ref == s.Ref {
 			return errx.Conflict("the workspace or the session is taken")
 		}
 	}

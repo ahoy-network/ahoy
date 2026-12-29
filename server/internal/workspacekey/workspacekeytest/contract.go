@@ -50,6 +50,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 		return workspacekey.Key{
 			ID: identity.NewWorkspaceKeyID(), Tenant: w.Tenant, Workspace: w.ID, Owner: w.Owner, Name: name,
 			Hint: workspacekey.HintOf(secret), Hash: workspacekey.HashOf(secret), CreatedAt: at,
+			Share: workspacekey.Share{Place: 2, Places: 3, AtOnce: 4},
 		}
 	}
 
@@ -63,7 +64,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.ID != k.ID || got.Workspace != wsA.ID || got.Owner != owner || got.Name != "laptop" || got.Hint != k.Hint ||
+		if got.ID != k.ID || got.Workspace != wsA.ID || got.Owner != owner || got.Name != "laptop" || got.Hint != k.Hint || got.Share != k.Share ||
 			!bytes.Equal(got.Hash, k.Hash) || !got.CreatedAt.Equal(t0) || got.LastUsedAt != nil || got.Revoked() {
 			t.Fatalf("round trip mismatch: %+v", got)
 		}

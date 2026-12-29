@@ -30,6 +30,8 @@ type Connection struct {
 	// Only is the one workspace a key speaks for. An account has none: it may
 	// take any of its person's.
 	Only identity.WorkspaceID
+	// Share is which environment of a bot a key is for.
+	Share workspacekey.Share
 	// Since is when the session was attached, for whoever may only wait for the
 	// messages of that attachment. Zero is any.
 	Since time.Time
@@ -39,7 +41,7 @@ type Connection struct {
 
 // WithKey returns the connection a workspace key opens.
 func WithKey(a workspacekey.Access) Connection {
-	return Connection{Key: a.Key, Name: a.Name, Tenant: a.Tenant, Owner: a.Owner, Only: a.Workspace}
+	return Connection{Key: a.Key, Name: a.Name, Tenant: a.Tenant, Owner: a.Owner, Only: a.Workspace, Share: a.Share}
 }
 
 // WithAccount returns the connection the account of a person opens.

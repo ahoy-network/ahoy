@@ -1,0 +1,26 @@
+version: 1
+name: Assistant
+about: Answers what the team asks
+
+settings:
+  - id: prompt
+    name: Instructions
+    type: text
+    file: AGENTS.md
+  - id: model
+    name: Model
+    type: text
+    env: MODEL
+    default: anthropic/claude-sonnet-5-5
+    required: true
+  - id: anthropic_key
+    name: Anthropic key
+    type: secret
+    env: ANTHROPIC_API_KEY
+    required: true
+
+scale:
+  conversations: {default: 4, max: 10}
+  environments: {default: 1, max: 3}
+
+size: {memory: 2g, cpu: 1}

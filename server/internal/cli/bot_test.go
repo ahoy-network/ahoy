@@ -43,6 +43,8 @@ type tools struct{ url, secret string }
 //	die        ends the first time it is asked
 //	ask        asks for a permission, and replies what it was told
 //	list       replies the names of its tools
+//	slow       replies after a while
+//	stuck      never ends
 func pretendProgram(how string) {
 	sessions := map[string]tools{}
 	var out sync.Mutex
@@ -150,6 +152,13 @@ func obey(at tools, session, text string, ask func() string) {
 		reply("alive")
 	case strings.Contains(text, "ask"):
 		reply("told " + ask())
+	case strings.Contains(text, "slow"):
+		_ = os.WriteFile("slow", nil, 0o600)
+		time.Sleep(500 * time.Millisecond)
+		reply("slowly")
+	case strings.Contains(text, "stuck"):
+		_ = os.WriteFile("stuck", nil, 0o600)
+		time.Sleep(time.Hour)
 	case strings.Contains(text, "list"):
 		reply(call(at, "", nil))
 	case strings.Contains(text, "session"):
@@ -334,6 +343,7 @@ func startBot(t *testing.T, o *office, data string) running {
 	m := newMachine(t)
 	log := &bytes.Buffer{}
 	m.Err = log
+	m.Farewell = 2 * time.Second
 	m.Wait = func(ctx context.Context, d time.Duration) error {
 		select {
 		case <-time.After(min(d, 20*time.Millisecond)):
@@ -375,6 +385,53 @@ func TestBotAnswersEachMessageWhereItWasSaid(t *testing.T) {
 	o.quiet(t)
 	if slices.Contains(o.closed, "4") {
 		t.Error("a message that waits for its owner was closed")
+	}
+}
+
+// waitFor waits until the program of a bot wrote that file where it works.
+func (r running) waitFor(t *testing.T, name string) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(r.data, "work", name)); err == nil {
+			return
+		}
+	}
+	t.Fatalf("the program never got to %q", name)
+}
+
+func TestBotThatIsToldToStopFinishesItsAnswer(t *testing.T) {
+	t.Setenv("AHOY_CONVERSATIONS", "1")
+	o := newOffice(t)
+	o.say("1", "room", "general", "", "slow", nil)
+	r := startBot(t, o, t.TempDir())
+	r.waitFor(t, "slow")
+	o.say("2", "room", "general", "", "say later", nil)
+	time.Sleep(100 * time.Millisecond) // it waits for its turn
+	if code := r.stop(); code != 0 {
+		t.Errorf("ended with %d: %s", code, r.log)
+	}
+	if in := o.next(t); in["body"] != "slowly" {
+		t.Errorf("said %v", in)
+	}
+	o.quiet(t)
+	o.waitClosed(t, "1")
+	if slices.Contains(o.closed, "2") {
+		t.Error("a message that nobody answered was closed")
+	}
+}
+
+func TestBotThatIsToldToStopDoesNotWaitForever(t *testing.T) {
+	o := newOffice(t)
+	o.say("1", "room", "general", "", "stuck", nil)
+	r := startBot(t, o, t.TempDir())
+	r.waitFor(t, "stuck")
+	began := time.Now()
+	r.stop()
+	if took := time.Since(began); took > 8*time.Second {
+		t.Errorf("it took %s", took)
+	}
+	if slices.Contains(o.closed, "1") {
+		t.Error("a message that nobody answered was closed")
 	}
 }
 

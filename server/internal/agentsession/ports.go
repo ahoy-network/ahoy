@@ -46,6 +46,8 @@ type Queries interface {
 	// Presence returns the sessions in the given workspaces, whoever owns them,
 	// in no particular order. The caller answers for who may see the result.
 	Presence(ctx context.Context, tenant identity.TenantID, workspaces []identity.WorkspaceID) ([]Presence, error)
+	// Alive returns which environments of a bot gave a sign of life just now.
+	Alive(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) ([]int, error)
 }
 
 // Repository persists attached sessions.
@@ -59,7 +61,8 @@ type Repository interface {
 	// FindMany returns the sessions in the given workspaces, whoever owns them,
 	// in no particular order.
 	FindMany(ctx context.Context, tenant identity.TenantID, workspaces []identity.WorkspaceID) ([]Session, error)
-	// Add returns Conflict when the workspace or the session is taken.
+	// Add returns Conflict when the place in the workspace or the session is
+	// taken.
 	Add(ctx context.Context, session Session) error
 	// Remove takes the session out; one that is not there changes nothing.
 	Remove(ctx context.Context, session Session) error

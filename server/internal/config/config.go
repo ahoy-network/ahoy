@@ -13,6 +13,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
+	"golang.org/x/net/publicsuffix"
 )
 
 // DefaultTenantID is the fixed tenant of the single-tenant (open core) build.
@@ -29,6 +30,12 @@ type Config struct {
 
 	DatabaseURL string
 	AutoMigrate bool
+
+	// PagesURL is where the pages of bots are, with a * in place of each one:
+	// https://*.bots.example.com. Empty when there are none. PagesAddr is where
+	// they are served, apart from everything else.
+	PagesURL  string
+	PagesAddr string
 
 	// FilesDir is where the files people and agents send are kept.
 	FilesDir string
@@ -122,6 +129,8 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		LogFormat:       get("AHOY_LOG_FORMAT", "text"),
 		DatabaseURL:     get("AHOY_DATABASE_URL", ""),
 		AutoMigrate:     boolean("AHOY_AUTO_MIGRATE", true),
+		PagesURL:        strings.TrimRight(get("AHOY_PAGES_URL", ""), "/"),
+		PagesAddr:       get("AHOY_PAGES_ADDR", ":8090"),
 		FilesDir:        get("AHOY_FILES_DIR", "data/files"),
 		SessionSecret:   get("AHOY_SESSION_SECRET", ""),
 		SessionTTL:      duration("AHOY_SESSION_TTL", 90*24*time.Hour),
@@ -186,6 +195,9 @@ func (c Config) ValidateServer() error {
 	if c.IAM.AutoProvision && c.IAM.ManagementKey == "" && c.IAM.ManagementKeyFile == "" {
 		problems = append(problems, "AHOY_IAMKIT_AUTO_PROVISION needs AHOY_IAMKIT_MANAGEMENT_KEY or AHOY_IAMKIT_MANAGEMENT_KEY_FILE")
 	}
+	if p := c.problemPages(); p != "" {
+		problems = append(problems, p)
+	}
 	return joinProblems(problems)
 }
 
@@ -215,6 +227,39 @@ func (c Config) problemsDatabase() []string {
 		return []string{"AHOY_DATABASE_URL is required"}
 	}
 	return nil
+}
+
+// problemPages says what is wrong with the address of the pages. They are code
+// of others, so they need a site of their own: a page may write the cookies of
+// its whole site, and those of Ahoy must not be among them.
+func (c Config) problemPages() string {
+	if c.PagesURL == "" {
+		return ""
+	}
+	u, err := url.Parse(c.PagesURL)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Path != "" || u.RawQuery != "" || u.User != nil ||
+		!strings.HasPrefix(u.Host, "*.") || strings.Count(u.Host, "*") != 1 {
+		return "AHOY_PAGES_URL must be like https://*.bots.example.com"
+	}
+	if c.Env != "prod" {
+		return ""
+	}
+	if u.Scheme != "https" {
+		return "AHOY_PAGES_URL must be https in prod"
+	}
+	own, err := url.Parse(c.PublicURL)
+	if err == nil && siteOf(own.Hostname()) == siteOf(strings.TrimPrefix(u.Hostname(), "*.")) {
+		return "AHOY_PAGES_URL must be in another domain than AHOY_PUBLIC_URL, not only in another subdomain"
+	}
+	return ""
+}
+
+// siteOf is the part of a name that shares cookies.
+func siteOf(host string) string {
+	if site, err := publicsuffix.EffectiveTLDPlusOne(host); err == nil {
+		return site
+	}
+	return host
 }
 
 func joinProblems(p []string) error {

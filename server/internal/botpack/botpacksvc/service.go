@@ -1,0 +1,245 @@
+// Package botpacksvc implements botpack.Commands and botpack.Queries.
+package botpacksvc
+
+import (
+	"context"
+	"maps"
+	"time"
+
+	"github.com/ahoy-network/ahoy/server/internal/botpack"
+	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/event"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/txn"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
+)
+
+// Service orchestrates the use cases of packages.
+type Service struct {
+	repo       botpack.Store
+	workspaces workspace.Queries
+	tx         txn.Runner
+	events     event.Publisher
+	now        func() time.Time
+}
+
+var (
+	_ botpack.Commands = (*Service)(nil)
+	_ botpack.Queries  = (*Service)(nil)
+)
+
+// New builds the service.
+func New(repo botpack.Store, workspaces workspace.Queries, tx txn.Runner, events event.Publisher) *Service {
+	return &Service{repo: repo, workspaces: workspaces, tx: tx, events: events, now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }}
+}
+
+func isNotFound(err error) bool {
+	var ex *errx.Error
+	return errx.As(err, &ex) && ex.Type == errx.TypeNotFound
+}
+
+// Start announces a package.
+func (s *Service) Start(ctx context.Context, tenant identity.TenantID, by identity.UserID, input botpack.Upload) (botpack.Package, error) {
+	if err := input.Validate(); err != nil {
+		return botpack.Package{}, err
+	}
+	p := botpack.Package{ID: identity.NewBotPackageID(), Tenant: tenant, By: by, Size: input.Size, CreatedAt: s.now()}
+	return p, s.tx.Do(ctx, func(ctx context.Context) error {
+		if err := s.repo.DropUnused(ctx, tenant, by); err != nil {
+			return err
+		}
+		return s.repo.Create(ctx, p)
+	})
+}
+
+// uploaded returns a package that by has not installed yet, and holds it.
+func (s *Service) uploaded(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.BotPackageID) (botpack.Package, error) {
+	p, err := s.repo.Lock(ctx, tenant, id)
+	if err == nil && (p.By != by || !p.Workspace.IsZero()) {
+		err = botpack.NotFound()
+	}
+	return p, err
+}
+
+// Append adds the next part, and reads the package with the last one.
+func (s *Service) Append(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.BotPackageID, input botpack.Part) (botpack.Package, error) {
+	if err := input.Validate(); err != nil {
+		return botpack.Package{}, err
+	}
+	var p botpack.Package
+	var wrong error // kept out of the transaction, which has to delete it
+	err := s.tx.Do(ctx, func(ctx context.Context) error {
+		var err error
+		if p, err = s.uploaded(ctx, tenant, by, id); err != nil {
+			return err
+		}
+		added, err := p.Take(input)
+		if err != nil || !added {
+			return err
+		}
+		if err := s.repo.AddPart(ctx, tenant, id, input); err != nil {
+			return err
+		}
+		if p.Received == p.Size {
+			content, err := s.repo.Content(ctx, tenant, id)
+			if err != nil {
+				return err
+			}
+			m, err := botpack.Read(content)
+			if err != nil {
+				wrong = err
+				return s.repo.Delete(ctx, tenant, id)
+			}
+			p.Manifest = &m
+		}
+		return s.repo.Update(ctx, p)
+	})
+	if err == nil {
+		err = wrong
+	}
+	return p, err
+}
+
+// botOf is NotFound for anything but a bot of owner.
+func (s *Service) botOf(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) error {
+	w, err := s.workspaces.Get(ctx, tenant, owner, id)
+	if err != nil {
+		return err
+	}
+	if !w.Bot {
+		return errx.Business("only a bot has a package")
+	}
+	return nil
+}
+
+// Install puts a package in a bot.
+func (s *Service) Install(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, id identity.BotPackageID) (botpack.Setup, error) {
+	if err := s.botOf(ctx, tenant, owner, workspace); err != nil {
+		return botpack.Setup{}, err
+	}
+	var next botpack.Setup
+	err := s.tx.Do(ctx, func(ctx context.Context) error {
+		had, err := s.repo.LockSetup(ctx, tenant, workspace)
+		if isNotFound(err) {
+			had, err = botpack.Setup{Tenant: tenant, Workspace: workspace}, nil
+		}
+		if err != nil {
+			return err
+		}
+		p, err := s.uploaded(ctx, tenant, owner, id)
+		if err != nil {
+			return err
+		}
+		if p.Manifest == nil {
+			return errx.Conflict("the package has not arrived completely")
+		}
+		next = had.Install(id, *p.Manifest, s.now())
+		p.Workspace = workspace
+		if err := s.repo.Update(ctx, p); err != nil {
+			return err
+		}
+		if err := s.repo.SaveSetup(ctx, next); err != nil {
+			return err
+		}
+		if !had.Package.IsZero() {
+			if err := s.repo.Delete(ctx, tenant, had.Package); err != nil {
+				return err
+			}
+		}
+		return s.events.Publish(ctx, botpack.NewInstalled(next, owner))
+	})
+	return next, err
+}
+
+// Configure changes what the person in charge chose.
+func (s *Service) Configure(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, input botpack.Configure) (botpack.Setup, error) {
+	if err := input.Validate(); err != nil {
+		return botpack.Setup{}, err
+	}
+	if err := s.botOf(ctx, tenant, owner, workspace); err != nil {
+		return botpack.Setup{}, err
+	}
+	var next botpack.Setup
+	err := s.tx.Do(ctx, func(ctx context.Context) error {
+		had, err := s.repo.LockSetup(ctx, tenant, workspace)
+		if err != nil {
+			return err
+		}
+		var changed []string
+		if next, changed, err = had.Configure(owner, input, s.now()); err != nil || len(changed) == 0 {
+			return err
+		}
+		if err := s.repo.SaveSetup(ctx, next); err != nil {
+			return err
+		}
+		return s.events.Publish(ctx, botpack.NewConfigured(next, owner, changed))
+	})
+	return next, err
+}
+
+// Get returns what a bot of owner has.
+func (s *Service) Get(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) (botpack.Setup, error) {
+	if err := s.botOf(ctx, tenant, owner, workspace); err != nil {
+		return botpack.Setup{}, err
+	}
+	return s.repo.Setup(ctx, tenant, workspace)
+}
+
+// TenantOf returns where a bot is.
+func (s *Service) TenantOf(ctx context.Context, workspace identity.WorkspaceID) (identity.TenantID, error) {
+	return s.repo.FindTenant(ctx, workspace)
+}
+
+// Of returns the setup of a bot.
+func (s *Service) Of(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) (botpack.Setup, error) {
+	return s.repo.Setup(ctx, tenant, workspace)
+}
+
+// Revisions returns the revision of every setup.
+func (s *Service) Revisions(ctx context.Context, tenant identity.TenantID) (map[identity.WorkspaceID]int64, error) {
+	return s.repo.Revisions(ctx, tenant)
+}
+
+// Content returns the zip of a package installed in a bot.
+func (s *Service) Content(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID, id identity.BotPackageID) ([]byte, error) {
+	setup, err := s.repo.Setup(ctx, tenant, workspace)
+	if err != nil {
+		return nil, err
+	}
+	if setup.Package != id {
+		return nil, botpack.NotFound()
+	}
+	return s.repo.Content(ctx, tenant, id)
+}
+
+// ForgetBot deletes what a deleted bot had. Doing it again is a no-op.
+func (s *Service) ForgetBot(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) error {
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		if _, err := s.repo.LockSetup(ctx, tenant, workspace); isNotFound(err) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		return s.repo.ForgetSetup(ctx, tenant, workspace)
+	})
+}
+
+// ForgetSecrets deletes the secrets that from wrote.
+func (s *Service) ForgetSecrets(ctx context.Context, tenant identity.TenantID, from identity.UserID, workspace identity.WorkspaceID) error {
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		setup, err := s.repo.LockSetup(ctx, tenant, workspace)
+		if isNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		kept := maps.Clone(setup.Secrets)
+		maps.DeleteFunc(kept, func(_ string, x botpack.Secret) bool { return x.By == from })
+		if len(kept) == len(setup.Secrets) {
+			return nil
+		}
+		setup.Secrets, setup.Revision, setup.UpdatedAt = kept, setup.Revision+1, s.now()
+		return s.repo.SaveSetup(ctx, setup)
+	})
+}

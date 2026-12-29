@@ -38,7 +38,7 @@ jobs:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
       - run: go vet ./...
-      - run: shellcheck internal/server/install.sh internal/server/plugins/files/codex/hooks/listen.sh ../.github/homebrew-formula.sh ../.github/apt-repository.sh
+      - run: shellcheck internal/server/install.sh internal/server/plugins/files/codex/hooks/listen.sh ../.github/homebrew-formula.sh ../.github/apt-repository.sh ../examples/bots/browser/start.sh
       - uses: golangci/golangci-lint-action@v8
         with:
           version: v2.5.0

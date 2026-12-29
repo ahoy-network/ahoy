@@ -21,6 +21,7 @@ export default defineConfig({
       '/auth': { target: backend, changeOrigin: false },
       '/mcp': { target: backend, changeOrigin: false },
       '/hooks': { target: backend, changeOrigin: false },
+      '/runner': { target: backend, changeOrigin: false, ws: true },
       '/install.sh': { target: backend, changeOrigin: false },
       '/plugins.git': { target: backend, changeOrigin: false },
       '/connect.md': { target: backend, changeOrigin: false },

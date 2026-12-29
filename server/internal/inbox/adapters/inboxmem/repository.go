@@ -4,6 +4,7 @@ package inboxmem
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"sync"
 
@@ -15,14 +16,25 @@ import (
 
 // Repository keeps items in memory.
 type Repository struct {
-	mu    sync.Mutex
-	items []inbox.Item
+	mu     sync.Mutex
+	items  []inbox.Item
+	places map[talk]int
 }
+
+// talk is a conversation of an agent.
+type talk struct {
+	tenant identity.TenantID
+	agent  identity.WorkspaceID
+	room   identity.RoomID
+	thread identity.MessageID
+}
+
+func talkOf(x inbox.Item) talk { return talk{x.Tenant, x.Workspace, x.Room, x.Thread} }
 
 var _ inbox.Repository = (*Repository)(nil)
 
 // New returns an empty Repository.
-func New() *Repository { return &Repository{} }
+func New() *Repository { return &Repository{places: map[talk]int{}} }
 
 // Lock implements inbox.Repository, without holding anything.
 func (r *Repository) Lock(context.Context, identity.TenantID, identity.RoomID) error { return nil }
@@ -88,7 +100,8 @@ func (r *Repository) List(_ context.Context, tenant identity.TenantID, owner ide
 	for _, x := range r.items {
 		if x.Tenant == tenant && x.Owner == owner && slices.Contains(rooms, x.Room) &&
 			(f.State == "" || x.State == f.State) && (f.Workspace.IsZero() || x.Workspace == f.Workspace) &&
-			(f.Items == nil || slices.Contains(f.Items, x.ID)) && (!f.Waking || x.Waking()) {
+			(f.Items == nil || slices.Contains(f.Items, x.ID)) && (!f.Waking || x.Waking()) &&
+			(f.Place == 0 || r.places[talkOf(x)] == f.Place) {
 			found = append(found, x)
 		}
 	}
@@ -121,6 +134,44 @@ func (r *Repository) DeleteMessage(_ context.Context, tenant identity.TenantID, 
 	return r.remove(func(x inbox.Item) bool { return x.Tenant == tenant && x.Room == room && x.Message == message }), nil
 }
 
+// LockAgent implements inbox.Repository, without holding anything.
+func (r *Repository) LockAgent(context.Context, identity.TenantID, identity.WorkspaceID) error {
+	return nil
+}
+
+// Open implements inbox.Repository.
+func (r *Repository) Open(_ context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, rooms []identity.RoomID) ([]inbox.Conversation, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	open := map[talk]inbox.Conversation{}
+	for _, x := range r.items {
+		if x.Tenant != tenant || x.Owner != owner || x.Workspace != workspace || !slices.Contains(rooms, x.Room) || x.State != inbox.StatePending || x.Hold != inbox.HoldNone {
+			continue
+		}
+		t := talkOf(x)
+		if c, known := open[t]; !known || x.UpdatedAt.Before(c.Since) {
+			open[t] = inbox.Conversation{Room: x.Room, Thread: x.Thread, Place: r.places[t], Since: x.UpdatedAt}
+		}
+	}
+	return slices.SortedFunc(maps.Values(open), func(a, b inbox.Conversation) int {
+		return cmp.Or(a.Since.Compare(b.Since), cmp.Compare(a.Room.String(), b.Room.String()), cmp.Compare(a.Thread.String(), b.Thread.String()))
+	}), nil
+}
+
+// Take implements inbox.Repository.
+func (r *Repository) Take(_ context.Context, tenant identity.TenantID, workspace identity.WorkspaceID, c inbox.Conversation) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t := talk{tenant, workspace, c.Room, c.Thread}
+	r.places[t] = c.Place
+	for i, x := range r.items {
+		if talkOf(x) == t && x.State == inbox.StatePending {
+			r.items[i].DeliveredAt = nil
+		}
+	}
+	return nil
+}
+
 // Reassign implements inbox.Repository.
 func (r *Repository) Reassign(_ context.Context, tenant identity.TenantID, room identity.RoomID, workspace identity.WorkspaceID, owner identity.UserID) error {
 	r.mu.Lock()
@@ -135,5 +186,8 @@ func (r *Repository) Reassign(_ context.Context, tenant identity.TenantID, room 
 
 // DeleteAgent implements inbox.Repository.
 func (r *Repository) DeleteAgent(_ context.Context, tenant identity.TenantID, room identity.RoomID, workspace identity.WorkspaceID) ([]inbox.Item, error) {
+	r.mu.Lock()
+	maps.DeleteFunc(r.places, func(t talk, _ int) bool { return t.tenant == tenant && t.room == room && t.agent == workspace })
+	r.mu.Unlock()
 	return r.remove(func(x inbox.Item) bool { return x.Tenant == tenant && x.Room == room && x.Workspace == workspace }), nil
 }

@@ -1,0 +1,17 @@
+# The web addresses of the pages of bots.
+#
+# Set in deploy/.env, then `make up` as usual:
+#
+#   AHOY_PAGES_URL=https://*.bots.example.net
+#
+# They are served apart from Ahoy, in a port of their own. Put in front of it a
+# proxy with a wildcard certificate, which keeps the Host and lets WebSockets
+# through.
+
+services:
+  ahoy-server:
+    environment:
+      AHOY_PAGES_URL: ${AHOY_PAGES_URL:?}
+      AHOY_PAGES_ADDR: ":8090"
+    ports:
+      - "127.0.0.1:${PAGES_PORT:-8090}:8090"

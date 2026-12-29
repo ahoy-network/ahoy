@@ -36,6 +36,11 @@ type PublicRegistrar interface {
 	RegisterPublic(r fiber.Router)
 }
 
+// RunnerRegistrar mounts the routes of the runner of the bots.
+type RunnerRegistrar interface {
+	RegisterRunner(r fiber.Router)
+}
+
 // Deps are what the app needs.
 type Deps struct {
 	Log     *slog.Logger
@@ -50,6 +55,9 @@ type Deps struct {
 	// Hooks takes what other systems send to httpx.Hooks + :secret, which is
 	// their credential. Nil takes nothing.
 	Hooks fiber.Handler
+	// Runner serves what the runner of the bots calls, under /runner. It checks
+	// its own credential.
+	Runner RunnerRegistrar
 	// AppSignIn serves the document that tells an app where to sign in to use
 	// /mcp. Nil says that none may.
 	AppSignIn fiber.Handler
@@ -124,6 +132,10 @@ func New(d Deps) *fiber.App {
 		app.All("/mcp/session", d.Agents)
 		app.All("/mcp/files", d.Agents)
 		app.All("/mcp/files/:id", d.Agents)
+	}
+
+	if d.Runner != nil {
+		d.Runner.RegisterRunner(app.Group("/runner"))
 	}
 
 	if d.AppSignIn != nil {

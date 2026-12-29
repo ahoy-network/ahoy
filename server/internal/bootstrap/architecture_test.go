@@ -393,6 +393,7 @@ var tenantlessFinders = map[string]string{
 	"machine":      "a machine is of a person, in every team of theirs",
 	"push":         "a device is of a person, in every team of theirs, and notices are sent in any team",
 	"schedule":     "the clock is one for every team: it looks for what has reached its time in any of them",
+	"botpack":      "the address of a page names the bot, before the tenant is known",
 	"agentsession": "the credential of a machine serves every team of its owner, and the session says in which it is",
 }
 

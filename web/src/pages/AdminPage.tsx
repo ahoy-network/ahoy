@@ -3,6 +3,7 @@ import { useState } from 'react'
 
 import { useAuth } from '@/auth/context'
 import { ServerLogo } from '@/components/Avatar'
+import { BotMachine } from '@/components/BotMachine'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { Field, FormError } from '@/components/Field'
 import { FileRules } from '@/components/FileRules'
@@ -45,6 +46,7 @@ export function AdminPage() {
       </Section>
       <FileRules />
       {can(Permission.RoomAdmin) && <Ownerless />}
+      {can(Permission.AdminAccess) && <BotMachine />}
       {can(Permission.AdminAccess) && <OwnerlessBots />}
     </div>
   )

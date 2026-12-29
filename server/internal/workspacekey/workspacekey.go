@@ -32,6 +32,7 @@ type Key struct {
 	Name       string
 	Hint       string // the last characters of the secret, to recognise the key
 	Hash       []byte
+	Share      Share
 	CreatedAt  time.Time
 	LastUsedAt *time.Time
 	RevokedAt  *time.Time
@@ -40,14 +41,29 @@ type Key struct {
 // Revoked reports whether the key no longer opens anything.
 func (k Key) Revoked() bool { return k.RevokedAt != nil }
 
+// Share is which environment of a bot a key is for: its number, from 1, of how
+// many, and how many conversations each has at once. It is zero for an agent
+// that is not shared out.
+type Share struct {
+	Place  int
+	Places int
+	AtOnce int
+}
+
 // Create is the input to make a key.
-type Create struct{ Name string }
+type Create struct {
+	Name  string
+	Share Share
+}
 
 // Validate checks the input.
 func (c Create) Validate() error {
 	name := strings.TrimSpace(c.Name)
 	if name == "" || len([]rune(name)) > MaxNameLen {
 		return errx.Validation("name is required and at most 80 characters").WithDetail("field", "name")
+	}
+	if s := c.Share; s != (Share{}) && (s.Place < 1 || s.Place > s.Places || s.AtOnce < 1) {
+		return errx.Validation("a key is for one of the environments there are").WithDetail("field", "share")
 	}
 	return nil
 }
@@ -65,6 +81,7 @@ type Access struct {
 	Tenant    identity.TenantID
 	Workspace identity.WorkspaceID
 	Owner     identity.UserID
+	Share     Share
 }
 
 // NewSecret returns a secret for the tenant: ahk_<tenant>_<random>. The tenant
