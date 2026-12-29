@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 
 import type { ContextDocument, ContextProposal, ContextSection, ContextVersion, Room } from '@/lib/api'
 import { FakeEventSource } from '@/test/eventSource'
-import { json, makeMe, renderApp } from '@/test/utils'
+import { choose, json, makeMe, renderApp } from '@/test/utils'
 
 const READ = ['ahoy:workspace:read', 'ahoy:room:read']
 const AT = '2026-01-02T12:00:00Z'
@@ -247,7 +247,7 @@ describe('context of a room', () => {
     await press('Compare version 2')
     expect(linesOf(await screen.findByRole('list', { name: 'What version 2 changed' }))).toEqual(['one', '−two', '+2'])
     const choice = screen.getByRole('combobox', { name: 'Compare version 2 with' })
-    await userEvent.selectOptions(choice, 'What has changed since')
+    await choose(choice, 'What has changed since')
     expect(linesOf(await screen.findByRole('list', { name: 'What has changed since version 2' }))).toEqual([
       'one',
       '−2',

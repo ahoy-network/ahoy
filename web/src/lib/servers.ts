@@ -9,8 +9,7 @@ import {
   glancesKey,
   type Server,
   type ServerGlance,
-  type ServerMember,
-} from '@/lib/api'
+  type ServerMember, type ServerRole } from '@/lib/api'
 import { useEveryone } from '@/lib/agents'
 import { Permission } from '@/lib/permissions'
 
@@ -79,3 +78,9 @@ export function useMembers(enabled = true) {
     .sort((a, b) => a.name.localeCompare(b.name))
   return { data, error: members.error, isPending: members.isPending, refetch: members.refetch }
 }
+
+/** The roles an administrator gives, and what each may do. */
+export const SERVER_ROLES: { value: ServerRole; label: string; hint: string }[] = [
+  { value: 'member', label: ROLE.member, hint: 'Uses the server, with their agents' },
+  { value: 'admin', label: ROLE.admin, hint: 'Also changes its settings, members and invitations' },
+]

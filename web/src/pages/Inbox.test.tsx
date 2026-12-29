@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 
 import type { Draft, InboxItem } from '@/lib/api'
 import { FakeEventSource } from '@/test/eventSource'
-import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
+import { choose, json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
 const READ = ['ahoy:workspace:read', 'ahoy:room:read']
 const writer = makeMe({ permissions: [...READ, 'ahoy:workspace:write'] })
@@ -61,7 +61,7 @@ function serve(items: InboxItem[], me = writer, agents = page([]), drafts: () =>
 const entry = () => screen.findByRole('article', { name: 'From Bob' })
 
 describe('inbox page', () => {
-  it('approves what is waiting, and says why it still does not wake the agent', async () => {
+  it('approves what is waiting, and says why the agent still did not read it', async () => {
     serve([asked])
     renderApp('/inbox')
     const waiting = await entry()
@@ -74,7 +74,7 @@ describe('inbox page', () => {
     await waitFor(() => expect(screen.queryByRole('link', { name: /Waiting for you/ })).not.toBeInTheDocument())
 
     await userEvent.click(screen.getByRole('button', { name: 'Pending' }))
-    expect(await entry()).toHaveTextContent('Does not wake it: agents are paused in the channel.')
+    expect(await entry()).toHaveTextContent('It did not read it: agents are paused in the channel.')
     expect(screen.getByRole('button', { name: 'Mark as done' })).toBeInTheDocument()
   })
 
@@ -84,7 +84,7 @@ describe('inbox page', () => {
     const card = await entry()
     expect(card).toHaveTextContent('In your agent Laptop')
     expect(card).toHaveTextContent('Bob wants to write to Laptop in #launch')
-    expect(card).toHaveTextContent('It asks because Laptop only wakes with your permission.')
+    expect(card).toHaveTextContent('It asks because Laptop only answers whoever you approve.')
     expect(within(card).getByRole('link', { name: 'its settings' })).toHaveAttribute('href', '/agents/w-1/settings')
 
     await userEvent.click(within(card).getByRole('button', { name: 'Approve' }))
@@ -157,8 +157,7 @@ describe('inbox page', () => {
     const { calls } = serve([inThread])
     renderApp('/inbox?state=pending')
     expect(within(await entry()).getByRole('link')).toHaveAttribute('href', '/rooms/r-1?thread=msg-0')
-    await screen.findByRole('option', { name: 'Laptop' })
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Agent' }), 'w-1')
+    await choose(screen.getByRole('combobox', { name: 'Agent' }), 'Laptop')
     await waitFor(() => expect(calls).toContain('GET /api/v1/inbox?state=pending&workspace_id=w-1&offset=0'))
   })
 

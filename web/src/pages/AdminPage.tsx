@@ -6,6 +6,7 @@ import { ServerLogo } from '@/components/Avatar'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { Field, FormError } from '@/components/Field'
 import { FileRules } from '@/components/FileRules'
+import { Section } from '@/components/Section'
 import { PictureField } from '@/components/PictureField'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -21,16 +22,15 @@ export function AdminPage() {
   const { me, can } = useAuth()
   if (!me) return null
   return (
-    <div className="space-y-8">
-      <section aria-labelledby="server-identity" className="space-y-4">
-        <h2 id="server-identity" className="font-semibold">
-          Identity
-        </h2>
+    <div className="space-y-10">
+      <Section title="General">
+        <div className="space-y-4 rounded-lg border p-4">
         <PictureField kind="team" id={me.tenant.id} label="Logo">
           <ServerLogo id={me.tenant.id} name={me.tenant.name} size={56} />
         </PictureField>
         <Name key={me.tenant.name} current={me.tenant.name} />
-      </section>
+        </div>
+      </Section>
       <FileRules />
       {can(Permission.RoomAdmin) && <Ownerless />}
     </div>
@@ -71,14 +71,10 @@ function Name({ current }: { current: string }) {
 function Ownerless() {
   const rooms = useQuery({ queryKey: roomKeys.ownerless, queryFn: fetchOwnerless })
   return (
-    <section className="space-y-4">
-      <div className="space-y-1">
-        <h2 className="font-semibold">Channels without an owner</h2>
-        <p className="text-muted-foreground">
-          Their owner left the server. Give each one to someone in it, or delete it. You cannot read what is said there, and
-          what you do is recorded.
-        </p>
-      </div>
+    <Section
+      title="Channels without an owner"
+      about="Their owner left the server. Give each one to someone in it, or delete it. You cannot read what is said there, and what you do is recorded."
+    >
       {rooms.isPending && (
         <p role="status" className="text-muted-foreground">
           Loading…
@@ -102,7 +98,7 @@ function Ownerless() {
           ))}
         </ul>
       )}
-    </section>
+    </Section>
   )
 }
 
@@ -130,15 +126,10 @@ function Row({ room }: { room: OwnerlessRoom }) {
             aria-label={`New owner of ${room.name}`}
             value={next}
             disabled={busy}
-            onChange={(e) => setNext(e.target.value)}
-          >
-            <option value="">Choose a new owner…</option>
-            {room.people.map((p) => (
-              <option key={p.id} value={p.id}>
-                {nameOf(p)} (@{p.handle})
-              </option>
-            ))}
-          </Select>
+            placeholder="Choose a new owner…"
+            options={room.people.map((p) => ({ value: p.id, label: nameOf(p), hint: `@${p.handle}`, also: p.handle }))}
+            onChange={setNext}
+          />
         ) : (
           <p className="text-sm text-muted-foreground">Nobody of the server is left in it.</p>
         )}
@@ -152,6 +143,7 @@ function Row({ room }: { room: OwnerlessRoom }) {
           />
         )}
         <ConfirmButton
+          danger
           label="Delete channel"
           question="Delete it for everyone? This cannot be undone."
           disabled={busy}

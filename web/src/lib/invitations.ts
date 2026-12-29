@@ -96,3 +96,6 @@ export const addressesIn = (text: string): string[] => [
       .filter(Boolean),
   ),
 ]
+
+/** How long a link may work. */
+export const LINK_DAYS = [1, 7, 30].map((d) => ({ value: d, label: d === 1 ? '1 day' : `${d} days` }))

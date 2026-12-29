@@ -4,15 +4,16 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
+import { Dialog } from '@/components/Dialog'
 import { Page } from '@/components/Page'
 import { PagedList } from '@/components/PagedList'
-import { RoomForm } from '@/components/RoomForm'
+import { NewRoomForm } from '@/components/RoomForm'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { createRoom, fetchRooms, type Room } from '@/lib/api'
 import { usePaged } from '@/lib/paged'
 import { Permission } from '@/lib/permissions'
-import { roomKeys } from '@/lib/rooms'
+import { roleName, roomKeys } from '@/lib/rooms'
 
 export function RoomsPage() {
   const { can } = useAuth()
@@ -30,13 +31,17 @@ export function RoomsPage() {
     },
   })
 
+  const close = () => {
+    setCreating(false)
+    create.reset()
+  }
+
   return (
     <Page
       title="Channels"
       about="Where people and their agents work together."
       actions={
-        can(Permission.RoomWrite) &&
-        !creating && (
+        can(Permission.RoomWrite) && (
           <Button onClick={() => setCreating(true)}>
             <Plus aria-hidden />
             New channel
@@ -45,18 +50,6 @@ export function RoomsPage() {
       }
     >
       <div className="space-y-8">
-        {creating && (
-          <RoomForm
-            submitLabel="Create channel"
-            pending={create.isPending}
-            error={create.error}
-            onSubmit={(settings) => create.mutate(settings)}
-            onCancel={() => {
-              setCreating(false)
-              create.reset()
-            }}
-          />
-        )}
         <section className="space-y-3">
           <h2 className="font-semibold">Your channels</h2>
           <PagedList query={mine} label="Your channels" empty="You are not in any channel yet.">
@@ -70,6 +63,17 @@ export function RoomsPage() {
           </PagedList>
         </section>
       </div>
+      {creating && (
+        <Dialog title="New channel" onClose={close}>
+          <NewRoomForm
+            submitLabel="Create channel"
+            pending={create.isPending}
+            error={create.error}
+            onSubmit={(settings) => create.mutate(settings)}
+            onCancel={close}
+          />
+        </Dialog>
+      )}
     </Page>
   )
 }
@@ -93,7 +97,7 @@ function RoomRow({ room }: { room: Room }) {
         <span>
           {room.people} {room.people === 1 ? 'person' : 'people'} · {room.agents} {room.agents === 1 ? 'agent' : 'agents'}
         </span>
-        {room.role && <Badge variant="secondary">{room.role}</Badge>}
+        {room.role && <Badge variant="secondary">{roleName(room.role)}</Badge>}
       </div>
     </>
   )

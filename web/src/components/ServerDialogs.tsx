@@ -106,13 +106,13 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
       {hands && (
         <Field label="You are the owner. Who takes over?">
           {(props) => (
-            <Select {...props} className="w-full" value={heir} onChange={(e) => setChosen(e.target.value)}>
-              {others.map((m) => (
-                <option key={m.user_id} value={m.user_id}>
-                  {m.name}
-                </option>
-              ))}
-            </Select>
+            <Select
+              {...props}
+              className="w-full"
+              value={heir ?? ''}
+              options={others.map((m) => ({ value: m.user_id, label: m.name, also: m.email }))}
+              onChange={setChosen}
+            />
           )}
         </Field>
       )}

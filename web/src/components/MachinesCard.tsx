@@ -1,13 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
+import { Section } from '@/components/Section'
 import { ConnectComputer } from '@/components/ConnectComputer'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { FormError } from '@/components/Field'
 import { PagedList } from '@/components/PagedList'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select } from '@/components/ui/select'
 import { fetchMachines, limitMachine, revokeMachine, type Machine, type Server } from '@/lib/api'
 import { machinesKey } from '@/lib/machines'
@@ -24,11 +24,7 @@ export function MachinesCard() {
   const machines = usePaged(machinesKey, fetchMachines)
   const { servers } = useServers()
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Machines</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
+    <Section title="Machines">
         <p className="text-sm text-muted-foreground">
           Where you signed in with <code>ahoy login</code>. Your agents there connect to any server you are in
           {servers.length > 1 && ', or only to the one you choose'}.
@@ -40,8 +36,7 @@ export function MachinesCard() {
           Connect this computer…
         </Button>
         {connecting && <ConnectComputer onClose={() => setConnecting(false)} />}
-      </CardContent>
-    </Card>
+    </Section>
   )
 }
 
@@ -68,28 +63,23 @@ function Entry({ machine, servers }: { machine: Machine; servers: Server[] }) {
           {machine.last_used_at ? `last used ${when(machine.last_used_at)}` : 'never used'}
         </p>
         {!machine.revoked_at && (servers.length > 1 || machine.limited) && (
-          <label className="mt-1.5 flex items-center gap-2 text-sm">
+          <div className="mt-1.5 flex items-center gap-2 text-[13px]">
             Works in
             <Select
               aria-label={`Where ${machine.name} works`}
               value={limit.isPending ? limit.variables : machine.limited ? (machine.server ?? GONE) : ''}
               disabled={limit.isPending}
-              onChange={(e) => limit.mutate(e.target.value)}
-            >
-              <option value="">Every server</option>
-              {machine.limited && !machine.server && (
-                <option value={GONE} disabled>
-                  A server you are not in
-                </option>
-              )}
-              {servers.map((s) => (
-                <option key={s.id} value={s.slug}>
-                  Only {s.name}
-                  {servers.some((other) => other.id !== s.id && other.name === s.name) && ` (${s.slug})`}
-                </option>
-              ))}
-            </Select>
-          </label>
+              options={[
+                { value: '', label: 'Every server' },
+                ...(machine.limited && !machine.server ? [{ value: GONE, label: 'A server you are not in', disabled: true }] : []),
+                ...servers.map((s) => ({
+                  value: s.slug,
+                  label: `Only ${s.name}${servers.some((other) => other.id !== s.id && other.name === s.name) ? ` (${s.slug})` : ''}`,
+                })),
+              ]}
+              onChange={(server) => limit.mutate(server)}
+            />
+          </div>
         )}
         <FormError error={limit.error ?? revoke.error} />
       </div>

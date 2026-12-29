@@ -23,7 +23,7 @@ export function Field({
       </label>
       {children({ id, 'aria-describedby': hint ? `${id}-hint` : undefined })}
       {hint && (
-        <p id={`${id}-hint`} className="text-sm text-muted-foreground">
+        <p id={`${id}-hint`} className="text-[13px] text-muted-foreground">
           {hint}
         </p>
       )}

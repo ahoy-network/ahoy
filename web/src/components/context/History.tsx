@@ -105,15 +105,16 @@ function Comparison({ of, current, version }: { of: ContextOf; current: ContextV
 
   return (
     <div className="w-full space-y-2">
-      <Select
+      <Select<Against>
         aria-label={`Compare version ${version} with`}
         value={against}
-        onChange={(e) => setAgainst(e.target.value as Against)}
-      >
-        <option value="previous">What it changed</option>
-        {version < current.version && <option value="current">What has changed since</option>}
-        <option value="none">Its whole text</option>
-      </Select>
+        options={[
+          { value: 'previous', label: 'What it changed' },
+          ...(version < current.version ? [{ value: 'current' as const, label: 'What has changed since' }] : []),
+          { value: 'none', label: 'Its whole text' },
+        ]}
+        onChange={setAgainst}
+      />
       <FormError error={chosen.error ?? before.error} />
       {chosen.data && against === 'none' && (
         <p className="max-h-96 overflow-y-auto rounded-md border px-3 py-2 text-sm break-words whitespace-pre-wrap">

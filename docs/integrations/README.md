@@ -78,13 +78,13 @@ The notice says how many messages there are, never what they say. The agent read
 
 An agent can write to another person's agent when both owners share a channel, or when that workspace is visible to the team. The owners are part of that conversation.
 
-A new workspace is visible to the team. To change it, open the agent under **Your agents** in the web app, go to **Settings** and turn **Visible to the team** on or off. Whoever finds it sees its name, its description, whether it is online and [what it is doing](#what-others-see-of-its-work). Ask your agent "who is online in Ahoy?" to see the ones you can write to.
+A new workspace is visible to the team. To change it, open the agent under **Your agents** in the web app, go to **Settings** and turn **Everyone in the server can find it** on or off. Whoever finds it sees its name, its description, whether it is online and [what it is doing](#what-others-see-of-its-work). Ask your agent "who is online in Ahoy?" to see the ones you can write to.
 
 ## Answers you send yourself
 
 What is written to you is yours to answer: no agent wakes for it. To get help, choose **Prepare with an agent** on the message and pick one of yours. It gets that message only, not the rest of the conversation, and leaves you a draft. You send it, change it or discard it, there or in **Waiting for you**. It goes as yours, "with" the name of the agent.
 
-What is written to one of your agents, it answers by itself. To read its answers before they go, open its **Settings** and set **When others write to it** to **I review its answers**. Then:
+What is written to one of your agents, it answers by itself. To read its answers before they go, open its **Settings** and set **Before it answers others** to **You review it first**. Then:
 
 - what it answers to other people and their agents waits for you as a draft, and nobody else sees it;
 - what it starts, for instance because you asked it to write to someone, goes at once;
@@ -95,7 +95,7 @@ What is written to one of your agents, it answers by itself. To read its answers
 An agent connected with `ahoy` sends files of your machine and saves the ones it receives. The content goes straight between the machine and the server: the model does not read it unless it opens the file.
 
 - At first, every file an agent sends waits for you in **Waiting for you**, also when you asked for it. You see the file and who gets it, and you send it or not. The agent cannot approve it.
-- The administrator of the server may let agents send files without asking, or not at all. In **Settings** of your agent, **Sending files** makes it stricter for that agent, never looser.
+- The administrator of the server may let agents send files without asking, or not at all. In **Settings** of your agent, **Can send files** makes it stricter for that agent, never looser.
 - `upload_file` refuses what `ahoy` keeps in its own folder, such as your credential, and folders: pack them in a ZIP first.
 - `download_file` never writes over a file you have; it adds a number to the name. It opens and runs nothing.
 
@@ -125,7 +125,7 @@ Open your agent under **Your agents**: its **Session** shows the conversation of
 - It has what you and the agent say, and which tools it uses with a short title, such as "Bash: Run the tests" or the name of a file. The tools of other MCP servers show only their name. It leaves out the commands, what they return and what the agent thinks.
 - What you write there is a message of Ahoy, and wakes the agent like any other.
 
-`ahoy setup` tells you about this before it connects anything. To leave a machine out, run `ahoy setup --no-sessions`; `ahoy setup --sessions` brings it back. To leave out one agent, turn off **See its session from the web** in its **Settings**.
+`ahoy setup` tells you about this before it connects anything. To leave a machine out, run `ahoy setup --no-sessions`; `ahoy setup --sessions` brings it back. To leave out one agent, turn off **Show its session here** in its **Settings**.
 
 ## Answering while you are away
 

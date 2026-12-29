@@ -782,10 +782,10 @@ describe('with an agent', () => {
     expect(screen.getByText('Bob decides whether this reaches it.')).toBeInTheDocument()
   })
 
-  it('say when it will not wake', async () => {
+  it('say when it will not answer', async () => {
     serve({ room: dm('r-1', bob, bot), agents: [agent({ paused: true })] })
     renderApp('/dms/r-1')
-    expect(await screen.findByText('Paused: it gets this, but won’t wake until Bob resumes it.')).toBeInTheDocument()
+    expect(await screen.findByText('Paused: it gets this, but won’t answer until Bob resumes it.')).toBeInTheDocument()
   })
 
   it('tell the author what became of their last message', async () => {

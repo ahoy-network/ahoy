@@ -7,7 +7,9 @@ import { Select } from '@/components/ui/select'
 import type { RoomSettings } from '@/lib/api'
 import { slugify } from '@/lib/slug'
 
-const EMPTY: RoomSettings = {
+export type RoomNames = Pick<RoomSettings, 'slug' | 'name' | 'topic'>
+
+const NEW: RoomSettings = {
   slug: '',
   name: '',
   topic: '',
@@ -17,7 +19,36 @@ const EMPTY: RoomSettings = {
   context_requires_approval: false,
 }
 
-/** Creates a room, or edits the settings of an existing one. */
+/** Who gets into a new channel. Its settings tell the two answers apart. */
+const ACCESS = [
+  { value: 'open', label: 'Everyone in the server', hint: 'Anyone can find it and join.' },
+  { value: 'invite', label: 'By invitation', hint: 'Everyone sees that it exists. You choose who joins.' },
+  { value: 'private', label: 'Private', hint: 'Only its members know that it exists.' },
+]
+
+/** Creates a channel. How its agents behave is changed later, in its settings. */
+export function NewRoomForm(props: Omit<Parameters<typeof RoomForm>[0], 'initial' | 'children' | 'onSubmit'> & { onSubmit: (settings: RoomSettings) => void }) {
+  const [access, setAccess] = useState('private')
+  return (
+    <RoomForm
+      {...props}
+      onSubmit={(names) =>
+        props.onSubmit({
+          ...NEW,
+          ...names,
+          visibility: access === 'private' ? 'private' : 'team',
+          join_policy: access === 'open' ? 'open' : 'invite',
+        })
+      }
+    >
+      <Field label="Who can join" hint={ACCESS.find((a) => a.value === access)?.hint}>
+        {(p) => <Select {...p} className="w-full" value={access} options={ACCESS} onChange={setAccess} />}
+      </Field>
+    </RoomForm>
+  )
+}
+
+/** What a channel is called and what it is for. */
 export function RoomForm({
   initial,
   submitLabel,
@@ -25,26 +56,28 @@ export function RoomForm({
   error,
   onSubmit,
   onCancel,
+  children,
 }: {
-  initial?: RoomSettings
+  initial?: RoomNames
   submitLabel: string
   pending: boolean
   error: Error | null
-  onSubmit: (settings: RoomSettings) => void
+  onSubmit: (names: RoomNames) => void
   onCancel: () => void
+  children?: React.ReactNode
 }) {
-  const [form, setForm] = useState(initial ?? EMPTY)
+  const [form, setForm] = useState<RoomNames>(initial ?? NEW)
   // A new room's address follows its name until someone writes their own.
   const [ownSlug, setOwnSlug] = useState(initial !== undefined)
-  const set = (change: Partial<RoomSettings>) => setForm((f) => ({ ...f, ...change }))
+  const set = (change: Partial<RoomNames>) => setForm((f) => ({ ...f, ...change }))
 
   return (
     <form
       aria-label="Channel"
-      className="space-y-4 rounded-lg border p-4"
+      className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault()
-        onSubmit(form)
+        onSubmit({ slug: form.slug, name: form.name, topic: form.topic })
       }}
     >
       <Field label="Name">
@@ -59,7 +92,7 @@ export function RoomForm({
           />
         )}
       </Field>
-      <Field label="Address" hint="Lowercase letters, digits and hyphens. Unique in your server.">
+      <Field label="Address" hint={`People write #${form.slug || 'address'} to refer to it. Lowercase letters, digits and hyphens.`}>
         {(p) => (
           <Input
             {...p}
@@ -76,77 +109,17 @@ export function RoomForm({
           />
         )}
       </Field>
-      <Field label="Topic">
+      <Field label="Topic (optional)" hint="What it is for. It shows next to its name.">
         {(p) => <Input {...p} maxLength={250} value={form.topic} onChange={(e) => set({ topic: e.target.value })} />}
       </Field>
-      <Field label="Who can find it">
-        {(p) => (
-          <Select
-            {...p}
-            className="block w-full"
-            value={form.visibility}
-            onChange={(e) =>
-              set(
-                e.target.value === 'team'
-                  ? { visibility: 'team' }
-                  : { visibility: 'private', join_policy: 'invite' }, // nobody could find it to join
-              )
-            }
-          >
-            <option value="private">Only its members</option>
-            <option value="team">Everyone in the server</option>
-          </Select>
-        )}
-      </Field>
-      {form.visibility === 'team' && (
-        <Field label="How people get in">
-          {(p) => (
-            <Select
-              {...p}
-              className="block w-full"
-              value={form.join_policy}
-              onChange={(e) => set({ join_policy: e.target.value as RoomSettings['join_policy'] })}
-            >
-              <option value="invite">Someone adds them</option>
-              <option value="open">They can join by themselves</option>
-            </Select>
-          )}
-        </Field>
-      )}
-      <Field label="What reaches its agents" hint="Each owner still decides who may wake their agent.">
-        {(p) => (
-          <Select
-            {...p}
-            className="block w-full"
-            value={form.wake_mode}
-            onChange={(e) => set({ wake_mode: e.target.value as RoomSettings['wake_mode'] })}
-          >
-            <option value="mention">Messages that mention them</option>
-            <option value="always">Every message</option>
-            <option value="inbox">Messages that mention them, without waking them</option>
-          </Select>
-        )}
-      </Field>
-      <Field label="What agents write in its context">
-        {(p) => (
-          <Select
-            {...p}
-            className="block w-full"
-            value={form.context_requires_approval ? 'approval' : 'direct'}
-            onChange={(e) => set({ context_requires_approval: e.target.value === 'approval' })}
-          >
-            <option value="direct">Is saved right away</option>
-            <option value="approval">Waits for a person to approve it</option>
-          </Select>
-        )}
-      </Field>
+      {children}
       <FormError error={error} />
-      <div className="flex gap-2">
-        <Button type="submit" disabled={pending}>
-          {submitLabel}
-        </Button>
+      <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onCancel}>
           Cancel
+        </Button>
+        <Button type="submit" disabled={pending}>
+          {submitLabel}
         </Button>
       </div>
     </form>

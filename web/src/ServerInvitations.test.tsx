@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import type { Room, ServerInvitation } from '@/lib/api'
 import { greet } from '@/lib/hello'
 import type * as server from '@/lib/server'
-import { json, makeMe, mockFetch, renderApp, unauthorized } from '@/test/utils'
+import { choose, json, makeMe, mockFetch, renderApp, unauthorized } from '@/test/utils'
 
 const visit = vi.hoisted(() => vi.fn())
 const load = vi.hoisted(() => vi.fn())
@@ -110,7 +110,7 @@ describe('inviting people to the server', () => {
     expect(await within(dialog).findByRole('button', { name: '#general' })).toBeDisabled()
     expect(within(dialog).queryByRole('button', { name: '#secret' })).not.toBeInTheDocument()
     await userEvent.click(within(dialog).getByRole('button', { name: '#sales' }))
-    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Role' }), 'admin')
+    await choose(within(dialog).getByRole('combobox', { name: 'Role' }), 'Admin')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Invite' }))
     expect(await within(dialog).findByRole('textbox', { name: 'Link for a@acme.test' })).toHaveValue(
       `${window.location.origin}/invite#server=a%2Bb`,
@@ -187,7 +187,7 @@ describe('the invitations of the server', () => {
       'DELETE /api/v1/team/invitations/i-2': done,
     })
     renderApp('/admin/invitations')
-    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Who can invite' }), 'admins')
+    await choose(await screen.findByRole('combobox', { name: 'Who can invite' }), 'Only admins')
     await userEvent.click(screen.getByRole('switch', { name: 'Pause invitations' }))
     await waitFor(() =>
       expect(bodies(fetch, 'PUT', '/api/v1/team/door')).toEqual([

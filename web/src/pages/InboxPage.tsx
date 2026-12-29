@@ -24,22 +24,20 @@ export function InboxPage() {
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <h2 className="text-base font-semibold">Inbox</h2>
-        <p className="text-muted-foreground">
-          What your agents were sent. Choose who may wake each one in its settings.
+        <h2 className="font-semibold">Inbox</h2>
+        <p className="text-[13px] text-muted-foreground">
+          The messages your agents got. Who each one answers is in its settings.
         </p>
       </div>
       <InboxList
         agent={agent}
         filter={
-          <Select aria-label="Agent" value={agent} onChange={(e) => choose(e.target.value)}>
-            <option value="">All my agents</option>
-            {agents.data?.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </Select>
+          <Select
+            aria-label="Agent"
+            value={agent}
+            options={[{ value: '', label: 'All my agents' }, ...(agents.data ?? []).map((w) => ({ value: w.id, label: w.name, also: w.handle }))]}
+            onChange={choose}
+          />
         }
       />
     </div>

@@ -7,6 +7,7 @@ import { FormError } from '@/components/Field'
 import { Files } from '@/components/Files'
 import { PagedList } from '@/components/PagedList'
 import { Button } from '@/components/ui/button'
+import { Segmented } from '@/components/ui/segmented'
 import { actOnInbox, fetchInbox, type InboxAction, type InboxItem, type InboxState } from '@/lib/api'
 import { holdText, inboxKeys } from '@/lib/inbox'
 import { usePaged } from '@/lib/paged'
@@ -47,19 +48,12 @@ export function InboxList({ agent = '', filter }: { agent?: string; filter?: Rea
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="Show" className="flex flex-wrap gap-1">
-          {STATES.map(({ state, label }) => (
-            <Button
-              key={state}
-              size="sm"
-              variant={state === shown.state ? 'secondary' : 'ghost'}
-              aria-pressed={state === shown.state}
-              onClick={() => show(state)}
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
+        <Segmented
+          label="Show"
+          value={shown.state}
+          options={STATES.map(({ state, label }) => ({ value: state, label }))}
+          onChange={show}
+        />
         {filter}
       </div>
       <PagedList query={items} label={shown.label} empty={shown.empty}>

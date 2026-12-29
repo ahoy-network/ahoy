@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import type { Machine, Workspace } from '@/lib/api'
-import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
+import { choose, json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
 const desk: Machine = {
   id: 'm-1',
@@ -79,11 +79,11 @@ describe('machines on the Me page', () => {
         .map(([, init]) => JSON.parse(init!.body as string) as { server: string })
     renderApp('/me')
     const where = await screen.findByRole('combobox', { name: 'Where Desk works' })
-    expect(where).toHaveDisplayValue('Every server')
-    await userEvent.selectOptions(where, 'Only Labs')
-    await waitFor(() => expect(where).toHaveDisplayValue('Only Labs'))
+    expect(where).toHaveTextContent('Every server')
+    await choose(where, 'Only Labs')
+    await waitFor(() => expect(where).toHaveTextContent('Only Labs'))
     await waitFor(() => expect(where).toBeEnabled())
-    await userEvent.selectOptions(where, 'Every server')
+    await choose(where, 'Every server')
     await waitFor(() => expect(sent()).toEqual([{ server: 'labs' }, { server: '' }]))
   })
 
@@ -93,7 +93,7 @@ describe('machines on the Me page', () => {
       'GET /api/v1/machines?offset=0': page({ ...desk, limited: true }),
     })
     renderApp('/me')
-    expect(await screen.findByRole('combobox', { name: 'Where Desk works' })).toHaveDisplayValue(
+    expect(await screen.findByRole('combobox', { name: 'Where Desk works' })).toHaveTextContent(
       'A server you are not in',
     )
   })

@@ -10,10 +10,13 @@ import { Field, FormError } from '@/components/Field'
 import { InvitationList } from '@/components/InvitationList'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Segmented } from '@/components/ui/segmented'
 import { Select } from '@/components/ui/select'
-import { inviteToServer, makeServerLink, saveDoor, type IssuedServerInvitation, type Room } from '@/lib/api'
+import { Textarea } from '@/components/ui/textarea'
+import { inviteToServer, makeServerLink, saveDoor, type IssuedServerInvitation, type Room, type ServerRole } from '@/lib/api'
 import {
   addressesIn,
+  LINK_DAYS,
   deliveryText,
   doorKey,
   linkOf,
@@ -24,11 +27,9 @@ import {
   useVisibleRooms,
 } from '@/lib/invitations'
 import { Permission } from '@/lib/permissions'
-import { ROLE } from '@/lib/servers'
-import { cn } from '@/lib/utils'
+import { SERVER_ROLES } from '@/lib/servers'
 
-const DAYS = [1, 7, 30]
-const USES = [1, 10, 25, 100]
+const USES = [1, 10, 25, 100].map((n) => ({ value: n, label: String(n) }))
 
 /** Opens the dialog, for whoever may invite. */
 export function InviteButton({ className }: { className?: string }) {
@@ -54,22 +55,15 @@ export function InviteDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title={title} onClose={onClose}>
       {!asks && (
-        <div role="group" aria-label="How to invite" className="flex gap-1">
-          {(['email', 'link'] as const).map((w) => (
-            <button
-              key={w}
-              type="button"
-              aria-pressed={way === w}
-              className={cn(
-                'h-8 rounded-md px-2.5 text-[13px] font-medium text-muted-foreground hover:bg-hover max-md:h-10',
-                way === w && 'bg-selected text-foreground hover:bg-selected',
-              )}
-              onClick={() => setWay(w)}
-            >
-              {w === 'email' ? 'By email' : 'With a link'}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="How to invite"
+          value={way}
+          options={[
+            { value: 'email', label: 'By email' },
+            { value: 'link', label: 'With a link' },
+          ]}
+          onChange={setWay}
+        />
       )}
       {asks || way === 'email' ? <ByEmail asks={asks} /> : <ByLink />}
       {!can(Permission.AdminAccess) && <Own />}
@@ -141,7 +135,7 @@ function ByEmail({ asks }: { asks: boolean }) {
   const boss = useAuth().can(Permission.AdminAccess)
   const refresh = useRefreshInvitations()
   const [text, setText] = useState('')
-  const [role, setRole] = useState<'member' | 'admin'>('member')
+  const [role, setRole] = useState<ServerRole>('member')
   const [note, setNote] = useState('')
   const { chosen, field } = useChosenRooms()
   const invite = useMutation({
@@ -180,13 +174,12 @@ function ByEmail({ asks }: { asks: boolean }) {
         hint={asks ? 'An administrator has to approve it.' : 'Each invitation only works for its address.'}
       >
         {(p) => (
-          <textarea
+          <Textarea
             {...p}
             required
             autoFocus
             rows={2}
             placeholder="ana@company.com, luis@company.com"
-            className="w-full rounded-md border border-input bg-raised px-2.5 py-1.5 text-sm outline-none placeholder:text-faint focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
@@ -196,10 +189,7 @@ function ByEmail({ asks }: { asks: boolean }) {
       {boss && (
         <Field label="Role">
           {(p) => (
-            <Select {...p} className="block" value={role} onChange={(e) => setRole(e.target.value as typeof role)}>
-              <option value="member">{ROLE.member}</option>
-              <option value="admin">{ROLE.admin}</option>
-            </Select>
+            <Select {...p} className="w-full" value={role} options={SERVER_ROLES} onChange={setRole} />
           )}
         </Field>
       )}
@@ -255,24 +245,12 @@ function ByLink() {
       <div className="flex flex-wrap gap-3">
         <Field label="Works for">
           {(p) => (
-            <Select {...p} className="block" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-              {DAYS.map((d) => (
-                <option key={d} value={d}>
-                  {d === 1 ? '1 day' : `${d} days`}
-                </option>
-              ))}
-            </Select>
+            <Select {...p} className="w-32" value={days} options={LINK_DAYS} onChange={setDays} />
           )}
         </Field>
         <Field label="People who can use it">
           {(p) => (
-            <Select {...p} className="block" value={uses} onChange={(e) => setUses(Number(e.target.value))}>
-              {USES.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </Select>
+            <Select {...p} className="w-32" value={uses} options={USES} onChange={setUses} />
           )}
         </Field>
       </div>

@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 
 import { AuthProvider } from '@/auth/AuthProvider'
@@ -52,4 +53,10 @@ export function renderApp(path = '/') {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+}
+
+/** Opens a Select and takes the option with that label. */
+export async function choose(select: HTMLElement, label: string) {
+  await userEvent.click(select)
+  await userEvent.click(await screen.findByRole('option', { name: label }))
 }

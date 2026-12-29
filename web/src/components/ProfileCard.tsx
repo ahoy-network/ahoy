@@ -1,13 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
+import { Section } from '@/components/Section'
 import { Avatar } from '@/components/Avatar'
 import { Field, FormError } from '@/components/Field'
 import { PictureField } from '@/components/PictureField'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import { changeProfile, type Person, type Profile } from '@/lib/api'
 import { isMissing, myPersonKey, useMyPerson } from '@/lib/people'
 
@@ -15,12 +16,7 @@ import { isMissing, myPersonKey, useMyPerson } from '@/lib/people'
 export function ProfileCard() {
   const person = useMyPerson()
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Profile</CardTitle>
-        <CardDescription>What everyone in the server sees of you.</CardDescription>
-      </CardHeader>
-      <CardContent>
+    <Section title="Profile" about="What everyone in the server sees of you.">
         {person.isPending && <p className="text-muted-foreground">Loading…</p>}
         {person.isError && (
           <p role="alert">
@@ -30,8 +26,7 @@ export function ProfileCard() {
           </p>
         )}
         {person.data && <ProfileForm person={person.data} />}
-      </CardContent>
-    </Card>
+    </Section>
   )
 }
 
@@ -88,18 +83,17 @@ function ProfileForm({ person }: { person: Person }) {
       >
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Name">{(p) => <Input {...p} required {...text('name', 80)} />}</Field>
-          <Field label="Role">{(p) => <Input {...p} placeholder="What you do" {...text('title', 80)} />}</Field>
+          <Field label="Job title">{(p) => <Input {...p} placeholder="What you do" {...text('title', 80)} />}</Field>
           <Field label="City">{(p) => <Input {...p} {...text('location', 80)} />}</Field>
           <Field label="Time zone">
             {(p) => (
-              <Select {...p} className="w-full" value={value.timezone} onChange={(e) => set({ timezone: e.target.value })}>
-                <option value="">Not set</option>
-                {zones(value.timezone).map((z) => (
-                  <option key={z} value={z}>
-                    {z.replaceAll('_', ' ')}
-                  </option>
-                ))}
-              </Select>
+              <Select
+                {...p}
+                className="w-full"
+                value={value.timezone}
+                options={[{ value: '', label: 'Not set' }, ...zones(value.timezone).map((z) => ({ value: z, label: z.replaceAll('_', ' ') }))]}
+                onChange={(timezone) => set({ timezone })}
+              />
             )}
           </Field>
         </div>
@@ -108,11 +102,10 @@ function ProfileForm({ person }: { person: Person }) {
         </Field>
         <Field label="About you">
           {(p) => (
-            <textarea
+            <Textarea
               {...p}
               rows={3}
               maxLength={500}
-              className="block w-full rounded-md border border-input bg-raised px-2.5 py-1.5 text-sm outline-none max-md:text-base focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
               value={value.about}
               onChange={(e) => set({ about: e.target.value })}
             />

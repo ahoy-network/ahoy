@@ -4,7 +4,7 @@ import { useAuth } from '@/auth/context'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { FormError } from '@/components/Field'
 import { PagedList } from '@/components/PagedList'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Section } from '@/components/Section'
 import { fetchWorkspaces, type Workspace } from '@/lib/api'
 import { useDeleteAgent } from '@/lib/agents'
 import { usePaged } from '@/lib/paged'
@@ -15,19 +15,11 @@ export function AgentsCard() {
   const agents = usePaged(['workspaces', 'mine'], fetchWorkspaces)
   const canWrite = useAuth().can(Permission.WorkspaceWrite)
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Agents</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <p className="text-sm text-muted-foreground">
-          Deleting one takes its keys, session, context and your chat with it. What it said to others stays.
-        </p>
+    <Section title="Agents" about="Deleting one deletes its keys, its context and your chat with it. What it said to others stays.">
         <PagedList query={agents} label="Agents" empty="You have no agents.">
           {(agent) => <Entry agent={agent} canWrite={canWrite} />}
         </PagedList>
-      </CardContent>
-    </Card>
+    </Section>
   )
 }
 
@@ -45,6 +37,7 @@ function Entry({ agent, canWrite }: { agent: Workspace; canWrite: boolean }) {
       </div>
       {canWrite && (
         <ConfirmButton
+          danger
           label={`Delete ${name}`}
           question={`Delete ${name}? This cannot be undone.`}
           disabled={remove.isPending}

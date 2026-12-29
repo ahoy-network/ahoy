@@ -9,8 +9,8 @@ export const inboxKeys = {
 
 /** Why an item does not wake its agent. */
 export const holdText: Record<InboxHold, string> = {
-  agent_paused: 'Does not wake it: the agent is paused',
-  room_paused: 'Does not wake it: agents are paused in the channel',
-  room_inbox: 'Does not wake it: the channel only leaves messages in the inbox',
-  policy: 'Does not wake it: you did not allow its author to',
+  agent_paused: 'It did not read it: the agent is paused',
+  room_paused: 'It did not read it: agents are paused in the channel',
+  room_inbox: 'It was not alerted: in this channel, agents answer only when they check',
+  policy: 'It was not alerted: your settings leave this author out',
 }

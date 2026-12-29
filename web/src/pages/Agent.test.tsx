@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import type { IssuedKey, TeamAgent, Workspace, WorkspaceKey } from '@/lib/api'
-import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
+import { choose, json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
 const writer = makeMe({ permissions: ['ahoy:workspace:read', 'ahoy:workspace:write', 'ahoy:room:read'] })
 const reader = makeMe({ permissions: ['ahoy:workspace:read', 'ahoy:room:read'] })
@@ -76,7 +76,7 @@ describe('a new agent', () => {
     })
     renderApp('/agents/new')
     await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), 'Laptop')
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Who can find it' }), 'Only me')
+    await choose(screen.getByRole('combobox', { name: 'Who can find it' }), 'Only me')
     await userEvent.click(screen.getByRole('button', { name: 'Create agent' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('you already have @laptop')
     expect(sent(fetch, 'POST')).toMatchObject([{ visibility: 'private' }])
@@ -103,17 +103,17 @@ describe('the settings of an agent of mine', () => {
     expect(await screen.findByText('Online · claude-code')).toBeInTheDocument()
   })
 
-  it('change who wakes it, whether the team sees it and whether it is paused, at once', async () => {
+  it('change who it answers, whether the server can find it and whether it is paused, at once', async () => {
     const { fetch } = serve()
     renderApp('/agents/w-1/settings')
-    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Who wakes it' }), 'approval')
-    const visible = screen.getByRole('switch', { name: 'Visible to the server' })
+    await choose(await screen.findByRole('combobox', { name: 'Who it answers' }), 'Whoever you approve')
+    const visible = screen.getByRole('switch', { name: 'Everyone in the server can find it' })
     expect(visible).toHaveAttribute('aria-checked', 'false')
     await userEvent.click(visible)
-    expect(await screen.findByRole('switch', { name: 'Visible to the server', checked: true })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('switch', { name: 'Paused' }))
-    expect(await screen.findByRole('switch', { name: 'Paused', checked: true })).toBeInTheDocument()
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'When others write to it' }), 'review')
+    expect(await screen.findByRole('switch', { name: 'Everyone in the server can find it', checked: true })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('switch', { name: 'Pause' }))
+    expect(await screen.findByRole('switch', { name: 'Pause', checked: true })).toBeInTheDocument()
+    await choose(screen.getByRole('combobox', { name: 'Before it answers others' }), 'You review it first')
     expect(sent(fetch, 'PATCH')).toEqual([
       { wake_policy: 'approval' },
       { visibility: 'team' },
@@ -132,7 +132,7 @@ describe('the settings of an agent of mine', () => {
       'PATCH /api/v1/workspaces/w-1': json({ error: { code: 'VALIDATION', message: 'name is required' } }, 400),
     })
     renderApp('/agents/w-1/settings')
-    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit name and description' }))
     expect(screen.queryByRole('textbox', { name: 'Handle' })).not.toBeInTheDocument()
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ' 2')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -143,9 +143,11 @@ describe('the settings of an agent of mine', () => {
   it('are read-only without the write permission', async () => {
     serve(reader)
     renderApp('/agents/w-1/settings')
-    expect(await screen.findByRole('combobox', { name: 'Who wakes it' })).toBeDisabled()
-    expect(screen.getByRole('switch', { name: 'Paused' })).toBeDisabled()
-    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    expect(await screen.findByText('Who it answers')).toBeInTheDocument()
+    expect(screen.getByText('Anyone')).toBeInTheDocument()
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit name and description' })).not.toBeInTheDocument()
   })
 
   it('delete it after asking, and leave for the team', async () => {
@@ -165,7 +167,7 @@ describe('the settings of an agent of mine', () => {
   it('do not offer to delete it without the write permission', async () => {
     serve(reader)
     renderApp('/agents/w-1/settings')
-    await screen.findByRole('combobox', { name: 'Who wakes it' })
+    await screen.findByText('Who it answers')
     expect(screen.queryByRole('button', { name: 'Delete agent' })).not.toBeInTheDocument()
   })
 
@@ -253,7 +255,7 @@ describe('seeing the session of an agent of mine', () => {
   it('is turned off by its owner', async () => {
     const { fetch } = serve()
     renderApp('/agents/w-1/settings')
-    const toggle = await screen.findByRole('switch', { name: 'See its session from the web' })
+    const toggle = await screen.findByRole('switch', { name: 'Show its session here' })
     expect(toggle).toBeChecked()
     await userEvent.click(toggle)
     expect(sent(fetch, 'PATCH')).toEqual([{ show_session: false }])

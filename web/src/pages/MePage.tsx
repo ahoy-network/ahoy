@@ -4,76 +4,31 @@ import { ConnectedAppsCard } from '@/components/ConnectedAppsCard'
 import { HandleCard } from '@/components/HandleCard'
 import { MachinesCard } from '@/components/MachinesCard'
 import { ProfileCard } from '@/components/ProfileCard'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Row, Rows } from '@/components/Rows'
+import { Section } from '@/components/Section'
 import { Permission } from '@/lib/permissions'
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="grid grid-cols-[8rem_1fr] gap-2 py-1.5 text-sm">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="break-all">{children}</dd>
-    </div>
-  )
-}
-
+/** The caller: what others see of them, and where they and their agents are connected. */
 export function MePage() {
   const { me, can } = useAuth()
   if (!me) return null
 
   return (
-    <div className="space-y-6">
-      <h2 className="text-base font-semibold">Me</h2>
+    <div className="space-y-10">
+      <h2 className="sr-only">Me</h2>
       <ProfileCard />
       <HandleCard />
-      <Card>
-        <CardHeader>
-          <CardTitle>Account</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <dl>
-            <Row label="Email">{me.user.email}</Row>
-            <Row label="User ID">
-              <code>{me.user.id}</code>
-            </Row>
-          </dl>
-        </CardContent>
-      </Card>
       {can(Permission.WorkspaceRead) && <AgentsCard />}
       <ConnectedAppsCard />
       <MachinesCard />
-      <Card>
-        <CardHeader>
-          <CardTitle>Server</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <dl>
-            <Row label="Name">{me.tenant.name}</Row>
-            <Row label="Server ID">
-              <code>{me.tenant.id}</code>
-            </Row>
-            <Row label="Edition">{me.edition}</Row>
-          </dl>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Permissions</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {me.permissions.length === 0 ? (
-            <p className="text-sm text-muted-foreground">You have no permissions in this server.</p>
-          ) : (
-            <ul aria-label="Permissions" className="flex flex-wrap gap-2">
-              {me.permissions.map((p) => (
-                <li key={p}>
-                  <Badge variant="secondary">{p}</Badge>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+      <Section title="Account" about="If you ask for help, whoever runs the server may need these.">
+        <Rows label="Account">
+          <Row title="Email" hint={me.user.email} />
+          <Row title="User ID" hint={<code className="break-all">{me.user.id}</code>} />
+          <Row title="Server" hint={<>{me.tenant.name} · <code className="break-all">{me.tenant.id}</code></>} />
+          <Row title="Edition" hint={me.edition} />
+        </Rows>
+      </Section>
     </div>
   )
 }

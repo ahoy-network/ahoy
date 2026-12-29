@@ -1,4 +1,4 @@
-import type { Room, RoomMember } from '@/lib/api'
+import type { Room, RoomMember, RoomRole } from '@/lib/api'
 
 export const roomKeys = {
   lists: ['rooms', 'list'] as const,
@@ -63,3 +63,15 @@ export function headcount(room: Pick<Room, 'people' | 'agents'>): string {
   const people = `${room.people} ${room.people === 1 ? 'person' : 'people'}`
   return `${people} · ${room.agents} ${room.agents === 1 ? 'agent' : 'agents'}`
 }
+
+/** What each role may do in a channel, to choose one. Agents are never admins. */
+export const ROOM_ROLES: { value: RoomRole; label: string; hint: string }[] = [
+  { value: 'admin', label: 'Admin', hint: 'Changes the settings, the members and their roles' },
+  { value: 'member', label: 'Member', hint: 'Reads and writes, and brings their agents' },
+  { value: 'observer', label: 'Observer', hint: 'Only reads' },
+]
+export const AGENT_ROLES = [
+  { value: 'member' as RoomRole, label: 'Member', hint: 'Reads and writes' },
+  { value: 'observer' as RoomRole, label: 'Observer', hint: 'Only reads' },
+]
+export const roleName = (role: RoomRole) => ROOM_ROLES.find((r) => r.value === role)?.label ?? 'Owner'

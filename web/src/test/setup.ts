@@ -4,9 +4,12 @@ import { afterEach, beforeEach, vi } from 'vitest'
 
 import { FakeEventSource } from '@/test/eventSource'
 
-// jsdom has the element but not how it opens.
+// jsdom has these elements but not how they open.
 HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
   this.open = true
+}
+HTMLElement.prototype.showPopover ??= function (this: HTMLElement) {
+  this.style.display = 'flex'
 }
 
 beforeEach(() => {

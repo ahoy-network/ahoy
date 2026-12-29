@@ -245,7 +245,7 @@ function Ask({ item, onDecided }: { item: InboxItem; onDecided: (note: string) =
         <Files files={message.files} />
       </blockquote>
       <p className="text-sm text-muted-foreground">
-        It asks because {agent.name} only wakes with your permission. You can change it in{' '}
+        It asks because {agent.name} only answers whoever you approve. You can change it in{' '}
         <Link to={`/agents/${agent.workspace_id}/settings`} className="text-link underline-offset-4 hover:underline">
           its settings
         </Link>

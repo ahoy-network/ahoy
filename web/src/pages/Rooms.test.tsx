@@ -1,8 +1,8 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import type { Paginated, Person, Room, RoomMember } from '@/lib/api'
-import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
+import { choose, json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
 const READ = ['ahoy:workspace:read', 'ahoy:room:read']
 const writer = makeMe({ permissions: [...READ, 'ahoy:room:write'] })
@@ -56,7 +56,7 @@ const person = (id: string, handle: string): Person => ({ id, handle, name: '', 
 const room = (me = writer, r: Room = launch, members = [ann, bob, bot]) => ({
   'GET /api/v1/me': json(me),
   'GET /api/v1/rooms/r-1': json(r),
-  'GET /api/v1/rooms/r-1/members?offset=0': list(...members),
+  'GET /api/v1/rooms/r-1/members?limit=200&offset=0': list(...members),
   'GET /api/v1/rooms/r-1/invitations?offset=0': list(),
   'GET /api/v1/people?limit=200&offset=0': list(person('u-1', 'ann'), person('u-2', 'bob'), person('u-3', 'cat')),
   'GET /api/v1/workspaces?limit=200&offset=0': list(),
@@ -70,8 +70,10 @@ function sent(fetch: ReturnType<typeof mockFetch>['fetch'], method: string): unk
   return typeof body === 'string' ? JSON.parse(body) : body
 }
 
-const row = async (name: string) =>
-  (await screen.findByText(name, { selector: 'li span' })).closest('li') as HTMLLIElement
+const row = (name: string) => screen.findByRole('listitem', { name })
+
+/** Opens what else can be done with a member. */
+const more = async (name: string) => userEvent.click(await screen.findByRole('button', { name: `More about ${name}` }))
 
 describe('rooms page', () => {
   it('separates my rooms from the ones I could join', async () => {
@@ -83,7 +85,7 @@ describe('rooms page', () => {
     renderApp('/rooms')
     const mine = await screen.findByRole('list', { name: 'Your channels' })
     expect(within(mine).getByRole('link', { name: 'Launch' })).toHaveAttribute('href', '/rooms/r-1')
-    expect(within(mine).getByText('owner')).toBeInTheDocument()
+    expect(within(mine).getByText('Owner')).toBeInTheDocument()
     expect(within(mine).getByText('2 people · 1 agent')).toBeInTheDocument()
     const others = await screen.findByRole('list', { name: 'Other channels in the server' })
     expect(within(others).getByRole('link', { name: 'Lounge' })).toBeInTheDocument()
@@ -95,8 +97,7 @@ describe('rooms page', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'New channel' }))
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Lanzamiento Q3 ñandú!')
     expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('lanzamiento-q3-nandu')
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Who can find it' }), 'team')
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'How people get in' }), 'open')
+    await choose(screen.getByRole('combobox', { name: 'Who can join' }), 'Everyone in the server')
     await userEvent.click(screen.getByRole('button', { name: 'Create channel' }))
     expect(await screen.findByRole('heading', { name: '#launch' })).toBeInTheDocument()
     expect(sent(fetch, 'POST')).toEqual({
@@ -110,7 +111,7 @@ describe('rooms page', () => {
     })
   })
 
-  it('going back to private also closes the door', async () => {
+  it('makes a private one unless told otherwise, and keeps what was typed when it is refused', async () => {
     const { fetch } = mockFetch({
       ...room(),
       'POST /api/v1/rooms': json({ error: { code: 'CONFLICT', message: 'there is already a channel #x' } }, 409),
@@ -118,13 +119,10 @@ describe('rooms page', () => {
     renderApp('/rooms')
     await userEvent.click(await screen.findByRole('button', { name: 'New channel' }))
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'x')
-    const visibility = screen.getByRole('combobox', { name: 'Who can find it' })
-    await userEvent.selectOptions(visibility, 'team')
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'How people get in' }), 'open')
-    await userEvent.selectOptions(visibility, 'private')
     await userEvent.click(screen.getByRole('button', { name: 'Create channel' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('there is already a channel #x')
     expect(sent(fetch, 'POST')).toMatchObject({ visibility: 'private', join_policy: 'invite' })
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('x')
   })
 
   it('does not offer to create without the permission', async () => {
@@ -145,12 +143,13 @@ describe('room page', () => {
     })
     renderApp('/rooms/r-1/settings')
     const bobRow = await row('Bob')
-    await userEvent.selectOptions(within(bobRow).getByRole('combobox', { name: 'Role of Bob' }), 'admin')
+    await choose(within(bobRow).getByRole('combobox', { name: 'Role of Bob' }), 'Admin')
     expect(sent(fetch, 'PATCH')).toEqual({ role: 'admin' })
 
-    await userEvent.click(within(await row('Bob')).getByRole('button', { name: 'Make owner' }))
+    await more('Bob')
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Make owner…' }))
     expect(calls).not.toContain('POST /api/v1/rooms/r-1/transfer')
-    await userEvent.click(within(await row('Bob')).getByRole('button', { name: 'Make owner' }))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Make owner' }))
     expect(sent(fetch, 'POST')).toEqual({ member_id: 'm-2' })
 
     const annRow = await row('Ann')
@@ -164,53 +163,110 @@ describe('room page', () => {
     expect(calls).toContain('DELETE /api/v1/rooms/r-1')
   })
 
-  it('pauses its agents, and changes what reaches them', async () => {
+  it('changes how its agents take part, one setting at a time', async () => {
     let stored = launch
+    const changes: unknown[] = []
     const { fetch } = mockFetch({
       ...room(),
       'GET /api/v1/rooms/r-1': () => json(stored),
       'PATCH /api/v1/rooms/r-1': () => {
-        stored = { ...launch, agents_paused: true }
+        const change = JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body)) as Partial<Room>
+        changes.push(change)
+        stored = { ...stored, ...change }
         return json(stored)
       },
     })
     renderApp('/rooms/r-1/settings')
-    await userEvent.click(await screen.findByRole('switch', { name: 'Pause agents', checked: false }))
-    expect(sent(fetch, 'PATCH')).toEqual({ agents_paused: true })
-    expect(await screen.findByRole('switch', { name: 'Pause agents', checked: true })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('switch', { name: 'Pause all agents', checked: false }))
+    expect(await screen.findByRole('switch', { name: 'Pause all agents', checked: true })).toBeInTheDocument()
 
-    fetch.mockClear()
-    await userEvent.click(screen.getByRole('button', { name: 'Edit settings' }))
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'What reaches its agents' }), 'always')
-    await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: 'What agents write in its context' }),
-      'Waits for a person to approve it',
-    )
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect(sent(fetch, 'PATCH')).toMatchObject({ slug: 'launch', wake_mode: 'always', context_requires_approval: true })
+    await choose(screen.getByRole('combobox', { name: 'When they answer' }), 'To any message')
+    expect(await screen.findByText('They read every message as it arrives, and may answer it.')).toBeInTheDocument()
+    await choose(screen.getByRole('combobox', { name: 'Changes to the context' }), 'Ask for approval')
+    expect(await screen.findByText('A person approves what agents write in the context.')).toBeInTheDocument()
+    expect(changes).toEqual([{ agents_paused: true }, { wake_mode: 'always' }, { context_requires_approval: true }])
+  })
+
+  it('going back to private also closes the door', async () => {
+    const { fetch } = mockFetch({
+      ...room(writer, { ...launch, visibility: 'team', join_policy: 'open' }),
+      'PATCH /api/v1/rooms/r-1': json(launch),
+    })
+    renderApp('/rooms/r-1/settings')
+    expect(await screen.findByRole('combobox', { name: 'How people join' })).toHaveTextContent('Anyone can join')
+    await choose(screen.getByRole('combobox', { name: 'Who can see it' }), 'Only its members')
+    expect(sent(fetch, 'PATCH')).toEqual({ visibility: 'private', join_policy: 'invite' })
   })
 
   it('offers agents only the roles they can have, and says when the owner caps them', async () => {
     mockFetch(room())
     renderApp('/rooms/r-1/settings')
     const agent = await row('Laptop')
-    const roles = within(within(agent).getByRole('combobox')).getAllByRole('option')
-    expect(roles.map((o) => o.textContent)).toEqual(['member', 'observer'])
-    expect(within(agent).queryByRole('button', { name: 'Make owner' })).not.toBeInTheDocument()
-    expect(within(agent).getByText('Acts as observer, like its owner.')).toBeInTheDocument()
+    expect(within(agent).getByText(/Acts as observer, like its owner/)).toBeInTheDocument()
+    await userEvent.click(within(agent).getByRole('combobox'))
+    expect(screen.getByRole('option', { name: 'Member' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Observer' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Admin' })).not.toBeInTheDocument()
+    await more('Laptop')
+    expect(screen.getByRole('menuitem', { name: 'Remove from channel…' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Make owner…' })).not.toBeInTheDocument()
   })
 
-  it('adds someone who is not in yet', async () => {
-    const { fetch } = mockFetch({ ...room(), 'POST /api/v1/rooms/r-1/members': json({ ...bob, id: 'm-9' }, 201) })
+  it('adds several who are not in yet, found by name without its accents', async () => {
+    const { fetch } = mockFetch({
+      ...room(),
+      'GET /api/v1/people?limit=200&offset=0': list(
+        person('u-2', 'bob'),
+        { ...person('u-3', 'cat'), name: 'Cat Núñez' },
+        { ...person('u-4', 'dan'), name: 'Dan Díaz' },
+      ),
+      'POST /api/v1/rooms/r-1/members': () => json({ ...bob, id: 'm-9' }, 201),
+    })
     renderApp('/rooms/r-1/settings')
     await row('Bob')
-    const form = await screen.findByRole('form', { name: 'Add person' })
-    const picker = within(form).getByRole('combobox', { name: 'Person' })
-    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose…', '@cat'])
-    await userEvent.selectOptions(picker, 'u-3')
-    await userEvent.selectOptions(within(form).getByRole('combobox', { name: 'Role' }), 'observer')
-    await userEvent.click(within(form).getByRole('button', { name: 'Add person' }))
-    expect(sent(fetch, 'POST')).toEqual({ user_id: 'u-3', role: 'observer' })
+    await userEvent.click(screen.getByRole('button', { name: 'Add members…' }))
+    const dialog = screen.getByRole('dialog', { name: 'Add to #launch' })
+    expect(await within(dialog).findAllByRole('option')).toHaveLength(2)
+    const search = within(dialog).getByRole('combobox', { name: /^Search/ })
+    await userEvent.type(search, 'nunez{Enter}')
+    expect(within(dialog).getAllByRole('option')).toHaveLength(1)
+    await userEvent.clear(search)
+    await userEvent.click(within(dialog).getByRole('option', { name: 'Dan Díaz' }))
+    await choose(within(dialog).getByRole('combobox', { name: 'Role' }), 'Observer')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add 2' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const added = fetch.mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init?.body)))
+    expect(added).toEqual([
+      { user_id: 'u-3', role: 'observer' },
+      { user_id: 'u-4', role: 'observer' },
+    ])
+  })
+
+  it('keeps chosen only who could not be added', async () => {
+    let left = 1
+    mockFetch({
+      ...room(),
+      'GET /api/v1/people?limit=200&offset=0': list(person('u-3', 'cat'), person('u-4', 'dan')),
+      'POST /api/v1/rooms/r-1/members': () =>
+        left-- > 0 ? json({ ...bob, id: 'm-9' }, 201) : json({ error: { code: 'BUSINESS', message: 'the channel is full' } }, 422),
+    })
+    renderApp('/rooms/r-1/settings')
+    await userEvent.click(await screen.findByRole('button', { name: 'Add members…' }))
+    for (const option of await screen.findAllByRole('option')) await userEvent.click(option)
+    await userEvent.click(screen.getByRole('button', { name: 'Add 2' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('the channel is full')
+    expect(screen.getByRole('button', { name: 'Add 1' })).toBeEnabled()
+  })
+
+  it('finds a member among many', async () => {
+    const many = Array.from({ length: 60 }, (_, i) => ({ ...bob, id: `m-${i}`, user_id: `u-${i}`, name: `Person ${i}`, handle: `p${i}` }))
+    mockFetch(room(writer, launch, many))
+    renderApp('/rooms/r-1/settings')
+    const members = await screen.findByRole('list', { name: 'Members' })
+    expect(within(members).getAllByRole('listitem')).toHaveLength(50)
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search members' }), 'p57')
+    expect(within(members).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(members).getByText('Person 57')).toBeInTheDocument()
   })
 
   it('a member brings and removes their own agent, and nothing else', async () => {
@@ -224,16 +280,19 @@ describe('room page', () => {
       'DELETE /api/v1/rooms/r-1/members/m-3': new Response(null, { status: 204 }),
     })
     renderApp('/rooms/r-1/settings')
-    const desk = await row('Desk')
+    await row('Desk')
     expect(within(await row('Bob')).queryByRole('button')).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Role of Desk' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('form', { name: 'Add person' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Edit settings' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit name and topic' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: 'Pause all agents' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Delete channel' })).not.toBeInTheDocument()
-    expect(await screen.findByText('Create a workspace to bring your agent.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Leave channel' })).toBeInTheDocument()
-    await userEvent.click(within(desk).getByRole('button', { name: 'Remove' }))
-    await userEvent.click(within(desk).getByRole('button', { name: 'Remove' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add your agents…' }))
+    expect(await screen.findByText('All your agents are already here.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await more('Desk')
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Remove from channel…' }))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
     expect(calls).toContain('DELETE /api/v1/rooms/r-1/members/m-3')
   })
 
@@ -254,7 +313,7 @@ describe('room page', () => {
     expect(screen.queryByRole('button', { name: 'Join channel' })).not.toBeInTheDocument()
   })
 
-  it('edits the settings and shows a refusal without losing what was typed', async () => {
+  it('edits its name and shows a refusal without losing what was typed', async () => {
     let refuse = true
     const { fetch } = mockFetch({
       ...room(),
@@ -262,17 +321,17 @@ describe('room page', () => {
         refuse ? json({ error: { code: 'CONFLICT', message: 'there is already a channel #ship' } }, 409) : json(launch),
     })
     renderApp('/rooms/r-1/settings')
-    await userEvent.click(await screen.findByRole('button', { name: 'Edit settings' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit name and topic' }))
     const address = screen.getByRole('textbox', { name: 'Address' })
     await userEvent.clear(address)
     await userEvent.type(address, 'ship')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('there is already a channel #ship')
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('there is already a channel #ship')
     expect(address).toHaveValue('ship')
     expect(sent(fetch, 'PATCH')).toMatchObject({ slug: 'ship', name: 'Launch' })
     refuse = false
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByRole('button', { name: 'Edit settings' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
   it('does not tell a hidden room from a missing one', async () => {

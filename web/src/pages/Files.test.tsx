@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import type { Draft, FilePolicy, Room } from '@/lib/api'
 import { Attachments, sizeText, stricter } from '@/lib/files'
 import { FakeRoom } from '@/test/room'
-import { json, makeMe, renderApp } from '@/test/utils'
+import { choose, json, makeMe, renderApp } from '@/test/utils'
 
 const PERMISSIONS = ['ahoy:workspace:read', 'ahoy:workspace:write', 'ahoy:room:read', 'ahoy:message:send', 'ahoy:admin:access']
 const POLICY: FilePolicy = { people: true, agents: 'ask', max_bytes: 25 * 2 ** 20, space_bytes: 10 * 2 ** 30 }
@@ -197,7 +197,7 @@ describe('the rule about files', () => {
     renderApp('/admin')
     const rules = await screen.findByRole('list', { name: 'Files' })
     expect(await within(rules).findByText(/3 GB of 10 GB in use/)).toBeInTheDocument()
-    await userEvent.selectOptions(within(rules).getByRole('combobox', { name: 'Files of agents' }), 'none')
+    await choose(within(rules).getByRole('combobox', { name: 'Agents can send files' }), 'No')
     await waitFor(() => expect(kept.policy).toEqual({ ...POLICY, agents: 'none' }))
     const space = within(rules).getByRole('spinbutton', { name: 'Space in GB' })
     await userEvent.clear(space)
@@ -209,10 +209,12 @@ describe('the rule about files', () => {
   it('lets a person only be stricter with their agent', async () => {
     const { kept } = serve()
     renderApp('/agents/w-1/settings')
-    const files = await screen.findByRole('combobox', { name: 'Sending files' })
-    await waitFor(() => expect(files).toHaveValue('ask'))
-    expect(within(files).getByRole('option', { name: 'On its own' })).toBeDisabled()
-    await userEvent.selectOptions(files, 'none')
+    const files = await screen.findByRole('combobox', { name: 'Can send files' })
+    await waitFor(() => expect(files).toHaveTextContent('With your approval'))
+    await userEvent.click(files)
+    expect(screen.getByRole('option', { name: 'Yes' })).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.keyboard('{Escape}')
+    await choose(files, 'No')
     await waitFor(() => expect(kept.calls).toContain('PATCH /api/v1/workspaces/w-1 {"files":"none"}'))
   })
 

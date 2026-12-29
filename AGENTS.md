@@ -270,6 +270,9 @@ Anything a hosted/commercial edition would replace sits behind a port in `intern
 - `@/` alias → `src/`. Server state via fetch + TanStack Query; no tokens in JS (cookie auth, `credentials: 'same-origin'`).
 - Gate UI with `useAuth().can(Permission.X)` (`src/lib/permissions.ts` mirrors the server catalog) and route guards in `src/auth/guards.tsx`.
 - Lists use `usePaged` + `PagedList`; forms use `Field` + `FormError`; anything hard to undo uses `ConfirmButton`.
+- A page of settings is made of `Section`s, one under another. A setting is a row of `Rows` (`SelectRow`, `SwitchRow`, or `Row` with a button) and is saved when it changes. What needs several fields opens in a `Dialog`, with its buttons at the end: cancel, then the action.
+- Its title names what it decides and its hint says what happens with the present choice, in the words of whoever uses it: an agent "answers", it does not "wake". Whoever may not change it reads the value, without a control.
+- `Select` chooses one (lint refuses `<select>`), and has a search by itself when the options are many. People and agents are found by typing, as in `AddMembersDialog`; never list them all without a search. Actions of a row go in its `Menu`, and what a menu cannot undo asks in a `ConfirmDialog`.
 - shadcn/ui components live in `src/components/ui` (hand-maintained copies in the "new-york" style; add more with `npx shadcn@latest add <name>`).
 - Tests: Vitest + React Testing Library; mock `fetch` with `mockFetch` from `src/test/utils.tsx`, a conversation with `FakeRoom` and the stream with `FakeEventSource`. Lint runs with `--max-warnings 0`.
 - Dev server proxies `/api`, `/auth`, `/mcp`, `/install.sh` and `/.well-known/oauth-protected-resource` to `:8080`, so the browser and `ahoy` use one origin (`http://localhost:5173`). A new path of the server goes there and in `nginx.conf.template`.

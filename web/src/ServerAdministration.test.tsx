@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 
 import type * as server from '@/lib/server'
 import { FakeEventSource } from '@/test/eventSource'
-import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
+import { choose, json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
 const visit = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/server', async (original) => ({ ...(await original<typeof server>()), visit }))
@@ -98,7 +98,7 @@ describe('leaving the server', () => {
 
   it('asks the owner who takes over', async () => {
     const { fetch, dialog } = await leave({}, 'Leave Acme')
-    await userEvent.selectOptions(await within(dialog).findByRole('combobox', { name: 'You are the owner. Who takes over?' }), 'Cat')
+    await choose(await within(dialog).findByRole('combobox', { name: 'You are the owner. Who takes over?' }), 'Cat')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Hand over and leave' }))
     await waitFor(() => expect(sent(fetch)).toEqual([{ heir: 'u-3' }]))
   })
@@ -116,13 +116,14 @@ describe('the members of the server', () => {
     renderApp('/admin/members')
     const list = await screen.findByRole('list', { name: 'Members' })
     const row = (name: string) => within(within(list).getByRole('listitem', { name }))
-    expect(row('Ann').getByText('(you)')).toBeInTheDocument()
+    expect(row('Ann').getByText('You')).toBeInTheDocument()
     expect(row('Cat').getByText('Admin')).toBeInTheDocument()
     expect(row('Cat').queryByRole('combobox')).not.toBeInTheDocument()
 
-    await userEvent.selectOptions(row('Bob').getByRole('combobox', { name: 'Role of Bob' }), 'admin')
+    await choose(row('Bob').getByRole('combobox', { name: 'Role of Bob' }), 'Admin')
     await waitFor(() => expect(bodies(fetch, 'PATCH', '/api/v1/team/members/u-2')).toEqual([{ role: 'admin' }]))
-    await userEvent.click(row('Bob').getByRole('button', { name: 'Remove Bob…' }))
+    await userEvent.click(row('Bob').getByRole('button', { name: 'More about Bob' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Remove from server…' }))
     const dialog = screen.getByRole('dialog', { name: 'Remove Bob' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove from the server' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -134,9 +135,9 @@ describe('the members of the server', () => {
       more: { 'PATCH /api/v1/team/members/u-2': json({ error: { code: 'FORBIDDEN', message: 'only the owner can do this' } }, 403) },
     })
     renderApp('/admin/members')
-    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Role of Bob' }), 'admin')
+    await choose(await screen.findByRole('combobox', { name: 'Role of Bob' }), 'Admin')
     expect(await screen.findByText('only the owner can do this')).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Role of Bob' })).toHaveValue('member')
+    expect(screen.getByRole('combobox', { name: 'Role of Bob' })).toHaveTextContent('Member')
   })
 })
 

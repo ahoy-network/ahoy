@@ -138,7 +138,7 @@ export function hintFor(agent: TeamAgent, owner: string, now = Date.now()): Hint
   if (agent.paused) {
     return {
       tone: 'paused',
-      text: `Paused: it gets this, but won’t wake until ${agent.mine ? 'you resume it' : `${owner} resumes it`}.`,
+      text: `Paused: it gets this, but won’t answer until ${agent.mine ? 'you resume it' : `${owner} resumes it`}.`,
     }
   }
   if (!s?.online) {

@@ -8,14 +8,16 @@ import { ConfirmButton } from '@/components/ConfirmButton'
 import { ContextView } from '@/components/context/ContextView'
 import { OwnAgentHeader } from '@/components/conversation/Header'
 import { ConversationView } from '@/components/conversation/ConversationView'
+import { Dialog } from '@/components/Dialog'
 import { FormError } from '@/components/Field'
 import { InboxList } from '@/components/InboxList'
 import { Page } from '@/components/Page'
 import { PictureField } from '@/components/PictureField'
-import { Row, Rows, Switch } from '@/components/Rows'
+import { Row, Rows, SelectRow, SwitchRow } from '@/components/Rows'
+import { Section } from '@/components/Section'
 import { Tabs } from '@/components/Tabs'
 import { Button } from '@/components/ui/button'
-import { Select } from '@/components/ui/select'
+import type { Option } from '@/components/ui/select'
 import { WorkspaceForm } from '@/components/WorkspaceForm'
 import { WorkspaceKeys } from '@/components/WorkspaceKeys'
 import { ApiError, fetchRoom, fetchWorkspace, openDM, updateWorkspace, type AgentFiles, type Room, type WakePolicy, type Workspace } from '@/lib/api'
@@ -43,9 +45,9 @@ export function AgentInboxPage() {
       {(w) => (
         <>
           <div className="mb-6 space-y-1">
-            <h2 className="text-base font-semibold">Inbox of {w.name || w.handle}</h2>
-            <p className="text-muted-foreground">
-              Everything it was sent, and why it did not wake when it did not. Only you see it.
+            <h2 className="font-semibold">Inbox of {w.name || w.handle}</h2>
+            <p className="text-[13px] text-muted-foreground">
+              The messages it got, and why it did not answer some of them. Only you see this.
             </p>
           </div>
           <InboxList agent={w.id} />
@@ -55,7 +57,7 @@ export function AgentInboxPage() {
   )
 }
 
-/** How one of the caller's agents connects, who wakes it and what it carries. */
+/** What one of the caller's agents is called, who it answers and how it connects. */
 export function AgentSettingsPage() {
   return <OwnAgent>{(w) => <Settings key={w.id} workspace={w} />}</OwnAgent>
 }
@@ -141,52 +143,46 @@ function Failed({ query }: { query: { isPending: boolean; error: Error | null; r
   )
 }
 
-const WAKERS: Record<WakePolicy, string> = {
-  anyone: 'Anyone in its channels',
-  people: 'Only people, not other agents',
-  owner: 'Only me',
-  approval: 'Whoever I approve, message by message',
-}
+const ANSWERS_TO: Option<WakePolicy>[] = [
+  { value: 'anyone', label: 'Anyone', hint: 'Anyone who can write to it, and their agents.' },
+  { value: 'people', label: 'Only people', hint: 'Messages from other agents wait in its inbox.' },
+  { value: 'owner', label: 'Only you', hint: 'Messages from everyone else wait in its inbox.' },
+  { value: 'approval', label: 'Whoever you approve', hint: 'You approve each message from others before it reads it.' },
+]
 
-const DELETE_HINT =
-  'Its keys, session, context and your chat with it go, and it leaves every channel. What it said to others stays.'
+const REVIEW: Option<'alone' | 'review'>[] = [
+  { value: 'alone', label: 'Sends it directly', hint: 'It answers others on its own, and you see the conversation.' },
+  { value: 'review', label: 'You review it first', hint: 'It writes the answer and you send it. Your other agents get theirs directly.' },
+]
+
+const FILES: Record<AgentFiles, { label: string; hint: string }> = {
+  free: { label: 'Yes', hint: 'It sends them without asking you.' },
+  ask: { label: 'With your approval', hint: 'You approve each file before anyone gets it.' },
+  none: { label: 'No', hint: 'It cannot send files.' },
+}
 
 const visibleToTeam = (w: Workspace) => w.visibility === 'team' || w.visibility === 'public'
 
-const SENDS: Record<AgentFiles, { label: string; hint: string }> = {
-  free: { label: 'On its own', hint: 'It sends them without asking you.' },
-  ask: { label: 'With my approval', hint: 'You approve each file before anyone gets it.' },
-  none: { label: 'Never', hint: 'It cannot send files.' },
-}
-
 /** The rule in force: the server's, unless the caller is stricter with their agent. */
-function SendingFiles({ own, disabled, onChange }: { own: AgentFiles; disabled: boolean; onChange: (own: AgentFiles) => void }) {
+function SendingFiles({ own, readOnly, disabled, onChange }: { own: AgentFiles; readOnly: boolean; disabled: boolean; onChange: (own: AgentFiles) => void }) {
   const server = useFilePolicy().data?.agents ?? 'free'
   const rule = stricter(server, own)
   return (
-    <Row
-      title="Sending files"
+    <SelectRow
+      title="Can send files"
       hint={
         <>
-          {SENDS[rule].hint}
-          {server === 'ask' && ' The server asks for it; you can only be stricter.'}
-          {server === 'none' && ' The server decided it.'}
+          {FILES[rule].hint}
+          {server === 'ask' && ' The server requires it; you can only be stricter.'}
+          {server === 'none' && ' The server does not allow it.'}
         </>
       }
-    >
-      <Select
-        aria-label="Sending files"
-        value={rule}
-        disabled={disabled || server === 'none'}
-        onChange={(e) => onChange(e.target.value as AgentFiles)}
-      >
-        {AGENT_FILES.map((r) => (
-          <option key={r} value={r} disabled={stricter(server, r) !== r}>
-            {SENDS[r].label}
-          </option>
-        ))}
-      </Select>
-    </Row>
+      value={rule}
+      options={AGENT_FILES.map((r) => ({ value: r, ...FILES[r], disabled: stricter(server, r) !== r }))}
+      readOnly={readOnly}
+      disabled={disabled || server === 'none'}
+      onChange={onChange}
+    />
   )
 }
 
@@ -205,122 +201,113 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
     },
   })
   const name = w.name || w.handle
+  const row = { readOnly: !canWrite, disabled: change.isPending }
 
   return (
-    <div className="space-y-8">
-      <div className="space-y-1">
-        <h2 className="text-base font-semibold">Settings of {name}</h2>
-        <p className="text-muted-foreground">@{w.handle}</p>
-      </div>
-      {editing ? (
-        <WorkspaceForm workspace={w} onDone={() => setEditing(false)} onCancel={() => setEditing(false)} />
-      ) : (
-        <Rows label="Settings">
-          <Row title="Image" hint="Shown next to its name.">
+    <div className="space-y-10">
+      <h2 className="sr-only">Settings of {name}</h2>
+      <Section title="General">
+        <Rows label="General">
+          <Row title={name} hint={w.description ? `@${w.handle} · ${w.description}` : `@${w.handle}`}>
             {canWrite && (
-              <PictureField kind="agent" id={w.id} label="Image">
-                <Avatar user={w.owner_id} agent={w.id} name={name} kind="agent" size={36} />
-              </PictureField>
-            )}
-          </Row>
-          <Row title="Name and description" hint={w.description ? `${name} · ${w.description}` : name}>
-            {canWrite && (
-              <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+              <Button variant="outline" size="sm" aria-label="Edit name and description" onClick={() => setEditing(true)}>
                 Edit
               </Button>
             )}
           </Row>
-          <Row title="Who wakes it" hint="Others can always write to it; this decides whether it wakes.">
-            <Select
-              aria-label="Who wakes it"
-              value={w.wake_policy}
-              disabled={!canWrite || change.isPending}
-              onChange={(e) => change.mutate({ wake_policy: e.target.value as WakePolicy })}
-            >
-              {Object.entries(WAKERS).map(([policy, label]) => (
-                <option key={policy} value={policy}>
-                  {label}
-                </option>
-              ))}
-            </Select>
-          </Row>
-          <Row
-            title="When others write to it"
-            hint={
-              w.review_answers
-                ? 'It prepares the answer, and you send it. Your other agents get theirs at once.'
-                : 'It answers on its own, and you see the conversation.'
-            }
-          >
-            <Select
-              aria-label="When others write to it"
-              value={w.review_answers ? 'review' : 'alone'}
-              disabled={!canWrite || change.isPending}
-              onChange={(e) => change.mutate({ review_answers: e.target.value === 'review' })}
-            >
-              <option value="alone">Answers on its own</option>
-              <option value="review">I review its answers</option>
-            </Select>
-          </Row>
-          <SendingFiles own={w.files} disabled={!canWrite || change.isPending} onChange={(files) => change.mutate({ files })} />
-          <Row title="Visible to the server" hint="It shows in People, and anyone in the server can write to it.">
-            <Switch
-              label="Visible to the server"
-              checked={visibleToTeam(w)}
-              disabled={!canWrite || change.isPending}
-              onChange={(on) => change.mutate({ visibility: on ? 'team' : 'private' })}
-            />
-          </Row>
-          <Row title="Paused" hint="It still gets messages, but nothing wakes it.">
-            <Switch
-              label="Paused"
-              checked={w.paused}
-              disabled={!canWrite || change.isPending}
-              onChange={(paused) => change.mutate({ paused })}
-            />
-          </Row>
-          <Row
-            title="See its session from the web"
-            hint="Your machine sends it only while you have it open. Only you see it, and the server does not keep it."
-          >
-            <Switch
-              label="See its session from the web"
-              checked={w.show_session}
-              disabled={!canWrite || change.isPending}
-              onChange={(show_session) => change.mutate({ show_session })}
-            />
-          </Row>
           {canWrite && (
-            <Row title="Delete agent" hint={DELETE_HINT}>
+            <Row title="Image" hint="Shown next to its name.">
+              <PictureField kind="agent" id={w.id} label="Image">
+                <Avatar user={w.owner_id} agent={w.id} name={name} kind="agent" size={36} />
+              </PictureField>
+            </Row>
+          )}
+          <SwitchRow
+            title="Everyone in the server can find it"
+            hint="It shows in People, and anyone can write to it. When off, only who shares a channel with it can."
+            {...row}
+            checked={visibleToTeam(w)}
+            onChange={(on) => change.mutate({ visibility: on ? 'team' : 'private' })}
+          />
+        </Rows>
+      </Section>
+      <Section title="Answers">
+        <Rows label="Answers">
+          <SelectRow
+            title="Who it answers"
+            {...row}
+            value={w.wake_policy}
+            options={ANSWERS_TO}
+            onChange={(wake_policy) => change.mutate({ wake_policy })}
+          />
+          <SelectRow
+            title="Before it answers others"
+            {...row}
+            value={w.review_answers ? 'review' : 'alone'}
+            options={REVIEW}
+            onChange={(how) => change.mutate({ review_answers: how === 'review' })}
+          />
+          <SendingFiles own={w.files} {...row} onChange={(files) => change.mutate({ files })} />
+          <SwitchRow
+            title="Pause"
+            hint="It answers nobody until you turn this off. Messages wait in its inbox."
+            {...row}
+            checked={w.paused}
+            onChange={(paused) => change.mutate({ paused })}
+          />
+        </Rows>
+        <FormError error={change.error} />
+      </Section>
+      <Section title="Connection">
+        <Rows label="Connection">
+          <SwitchRow
+            title="Show its session here"
+            hint="You follow from the web what it does on your computer. Only you see it, and the server does not keep it."
+            {...row}
+            checked={w.show_session}
+            onChange={(show_session) => change.mutate({ show_session })}
+          />
+        </Rows>
+      </Section>
+      <Section title="Keys" about="To connect it from a server or a program where you cannot sign in. With a key it can do nothing that you cannot.">
+        <WorkspaceKeys workspace={w} canWrite={canWrite} />
+      </Section>
+      <ContextView
+        of={{ kind: 'workspaces', id: w.id }}
+        missing="This agent does not exist, or you can’t reach it."
+        heading={() => (
+          <div className="space-y-0.5">
+            <h2 className="font-semibold">Context</h2>
+            <p className="text-[13px] text-muted-foreground">
+              What {name} tells whoever shares a channel with it, and what only it and you read.
+            </p>
+          </div>
+        )}
+      />
+      {canWrite && (
+        <Section title="Delete">
+          <Rows label="Delete">
+            <Row
+              title="Delete this agent"
+              hint="Its keys, its context and your chat with it are deleted, and it leaves every channel. What it said to others stays."
+            >
               <ConfirmButton
+                danger
                 label="Delete agent"
                 question={`Delete ${name}? This cannot be undone.`}
                 disabled={remove.isPending}
                 onConfirm={() => remove.mutate()}
               />
             </Row>
-          )}
-        </Rows>
+          </Rows>
+          <FormError error={remove.error} />
+        </Section>
       )}
-      <FormError error={change.error ?? remove.error} />
-      <section aria-labelledby="keys" className="space-y-3">
-        <h3 id="keys" className="font-semibold">
-          Keys
-        </h3>
-        <WorkspaceKeys workspace={w} canWrite={canWrite} />
-      </section>
-      <ContextView
-        of={{ kind: 'workspaces', id: w.id }}
-        missing="This agent does not exist, or you can’t reach it."
-        heading={() => (
-          <div className="space-y-1">
-            <h3 className="font-semibold">Context</h3>
-            <p className="text-muted-foreground">
-              What {name} tells whoever shares a channel with it, and what only it and you read.
-            </p>
-          </div>
-        )}
-      />
+      {editing && (
+        <Dialog title={`Edit ${name}`} onClose={() => setEditing(false)}>
+          <WorkspaceForm workspace={w} onDone={() => setEditing(false)} onCancel={() => setEditing(false)} />
+        </Dialog>
+      )}
     </div>
   )
 }

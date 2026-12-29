@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import type { Invitation, OwnerlessRoom, Room, RoomMember } from '@/lib/api'
-import { json, makeMe, mockFetch, renderApp, unauthorized } from '@/test/utils'
+import { choose, json, makeMe, mockFetch, renderApp, unauthorized } from '@/test/utils'
 
 const list = (...items: unknown[]) => json({ items, page: { total: items.length, limit: 50, offset: 0 } })
 const refused = (message: string, status = 404) => json({ error: { code: 'NOT_FOUND', message } }, status)
@@ -41,7 +41,7 @@ const link: Invitation = {
 const room = (me = manager, r = launch) => ({
   'GET /api/v1/me': json(me),
   'GET /api/v1/rooms/r-1': json(r),
-  'GET /api/v1/rooms/r-1/members?offset=0': list(),
+  'GET /api/v1/rooms/r-1/members?limit=200&offset=0': list(),
   'GET /api/v1/rooms/r-1/invitations?offset=0': list(link),
   'GET /api/v1/people?limit=200&offset=0': list(),
 })
@@ -59,10 +59,12 @@ describe('invitations of a room', () => {
       'POST /api/v1/rooms/r-1/invitations/link': json({ ...link, id: 'i-2', token: 'a+b' }, 201),
     })
     renderApp('/rooms/r-1/settings')
+    await userEvent.click(await screen.findByRole('button', { name: 'Invite…' }))
+    await userEvent.click(screen.getByRole('button', { name: 'With a link' }))
     const form = await screen.findByRole('form', { name: 'Invite with a link' })
-    await userEvent.selectOptions(within(form).getByRole('combobox', { name: 'Role' }), 'observer')
-    await userEvent.selectOptions(within(form).getByRole('combobox', { name: 'Works for' }), '1 day')
-    await userEvent.type(within(form).getByRole('spinbutton', { name: 'Uses' }), '5')
+    await choose(within(form).getByRole('combobox', { name: 'Role' }), 'Observer')
+    await choose(within(form).getByRole('combobox', { name: 'Works for' }), '1 day')
+    await userEvent.type(within(form).getByRole('spinbutton', { name: 'People who can use it' }), '5')
     await userEvent.click(within(form).getByRole('button', { name: 'Create link' }))
     expect(await screen.findByRole('textbox', { name: 'Invitation link' })).toHaveValue(
       `${window.location.origin}/invite#link=a%2Bb`,
@@ -83,7 +85,8 @@ describe('invitations of a room', () => {
       ),
     })
     renderApp('/rooms/r-1/settings')
-    const form = await screen.findByRole('form', { name: 'Invite someone new' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Invite…' }))
+    const form = await screen.findByRole('form', { name: 'Invite by email' })
     await userEvent.type(within(form).getByRole('textbox', { name: 'Email' }), 'new@acme.test')
     await userEvent.click(within(form).getByRole('button', { name: 'Invite' }))
     expect(await screen.findByText(text)).toBeInTheDocument()
@@ -97,7 +100,7 @@ describe('invitations of a room', () => {
     })
     renderApp('/rooms/r-1/settings')
     const open = await screen.findByRole('list', { name: 'Invitations' })
-    expect(open).toHaveTextContent('member · 2 of 5 uses · by @ann')
+    expect(open).toHaveTextContent('Member · 2 of 5 uses · by @ann')
     await userEvent.click(within(open).getByRole('button', { name: 'Revoke' }))
     await userEvent.click(await within(open).findByRole('button', { name: 'Revoke' }))
     expect(calls).toContain('DELETE /api/v1/rooms/r-1/invitations/i-1')
@@ -106,13 +109,14 @@ describe('invitations of a room', () => {
   it('shows what the role and the permissions allow', async () => {
     mockFetch(room(makeMe({ permissions: ['ahoy:room:read', 'ahoy:room:write'] })))
     const { unmount } = renderApp('/rooms/r-1/settings')
-    await screen.findByRole('form', { name: 'Invite with a link' })
-    expect(screen.queryByRole('form', { name: 'Invite someone new' })).not.toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Invite…' }))
+    expect(screen.getByRole('form', { name: 'Invite with a link' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'By email' })).not.toBeInTheDocument()
     unmount()
 
     const { calls } = mockFetch(room(manager, { ...launch, role: 'member', actions: ['post'] }))
     renderApp('/rooms/r-1/settings')
-    await screen.findByRole('heading', { name: 'Members' })
+    await screen.findByRole('heading', { name: /^Members/ })
     expect(screen.queryByRole('heading', { name: 'Invitations' })).not.toBeInTheDocument()
     expect(calls).not.toContain('GET /api/v1/rooms/r-1/invitations?offset=0')
   })
@@ -232,7 +236,7 @@ describe('rooms without an owner', () => {
     })
     renderApp('/admin')
     expect(await screen.findByText('It was Zoe’s.')).toBeInTheDocument()
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'New owner of Launch' }), 'm-2')
+    await choose(screen.getByRole('combobox', { name: 'New owner of Launch' }), 'Bob')
     await userEvent.click(screen.getByRole('button', { name: 'Make owner' }))
     await userEvent.click(within(screen.getByRole('group')).getByRole('button', { name: 'Make owner' }))
     expect(sent(fetch, '/api/v1/admin/rooms/r-1/transfer')).toEqual({ member_id: 'm-2' })

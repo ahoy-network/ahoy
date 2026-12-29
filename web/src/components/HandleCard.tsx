@@ -1,8 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
+import { Section } from '@/components/Section'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { changeHandle, type Person } from '@/lib/api'
 import { isMissing, myPersonKey, useMyPerson } from '@/lib/people'
@@ -12,12 +12,7 @@ export function HandleCard() {
   const person = useMyPerson()
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Handle</CardTitle>
-        <CardDescription>How others mention you.</CardDescription>
-      </CardHeader>
-      <CardContent>
+    <Section title="Handle" about="How others mention you.">
         {person.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
         {person.isError && (
           <p role="alert" className="text-sm">
@@ -27,8 +22,7 @@ export function HandleCard() {
           </p>
         )}
         {person.data && <HandleForm person={person.data} />}
-      </CardContent>
-    </Card>
+    </Section>
   )
 }
 

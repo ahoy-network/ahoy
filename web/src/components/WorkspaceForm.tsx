@@ -37,7 +37,7 @@ export function WorkspaceForm({
   return (
     <form
       aria-label="Agent"
-      className="w-full space-y-4 rounded-lg border p-4"
+      className="w-full space-y-4"
       onSubmit={(e) => {
         e.preventDefault()
         save.mutate()
@@ -73,25 +73,26 @@ export function WorkspaceForm({
           hint="Whoever finds it sees its name, its description and whether it is online, and can write to it."
         >
           {(p) => (
-            <Select
+            <Select<Workspace['visibility']>
               {...p}
-              className="block w-full"
+              className="w-full"
               value={visibility}
-              onChange={(e) => setVisibility(e.target.value as Workspace['visibility'])}
-            >
-              <option value="team">Everyone in the server</option>
-              <option value="private">Only me</option>
-            </Select>
+              options={[
+                { value: 'team', label: 'Everyone in the server' },
+                { value: 'private', label: 'Only me' },
+              ]}
+              onChange={setVisibility}
+            />
           )}
         </Field>
       )}
       <FormError error={save.error} />
-      <div className="flex gap-2">
-        <Button type="submit" disabled={save.isPending}>
-          {workspace ? 'Save' : 'Create agent'}
-        </Button>
+      <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onCancel}>
           Cancel
+        </Button>
+        <Button type="submit" disabled={save.isPending}>
+          {workspace ? 'Save' : 'Create agent'}
         </Button>
       </div>
     </form>

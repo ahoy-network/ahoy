@@ -36,10 +36,7 @@ export function WorkspaceKeys({ workspace, canWrite }: { workspace: Workspace; c
   })
 
   return (
-    <section aria-label={`Keys of ${workspace.name}`} className="w-full basis-full space-y-3 border-t pt-3">
-      <p className="text-sm text-muted-foreground">
-        An agent connects with a key and speaks as this workspace, for you. It can do nothing you cannot.
-      </p>
+    <div className="space-y-3">
       {issued && <NewSecret issued={issued} onDone={() => setIssued(undefined)} />}
       {canWrite && (
         <form
@@ -62,7 +59,7 @@ export function WorkspaceKeys({ workspace, canWrite }: { workspace: Workspace; c
               />
             )}
           </Field>
-          <Button type="submit" size="sm" disabled={create.isPending}>
+          <Button type="submit" variant="outline" disabled={create.isPending}>
             Create key
           </Button>
         </form>
@@ -71,7 +68,7 @@ export function WorkspaceKeys({ workspace, canWrite }: { workspace: Workspace; c
       <PagedList query={keys} label="Keys" empty="No keys yet.">
         {(key) => <Entry workspace={workspace} item={key} canWrite={canWrite} queryKey={queryKey} />}
       </PagedList>
-    </section>
+    </div>
   )
 }
 

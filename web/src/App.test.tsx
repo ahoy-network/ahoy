@@ -131,24 +131,13 @@ describe('the settings of the server', () => {
 })
 
 describe('me page', () => {
-  it('shows user, server and permissions', async () => {
+  it('says who the caller is and where', async () => {
     mockFetch({ 'GET /api/v1/me': json(admin) })
     renderApp('/me')
     expect(await screen.findByRole('heading', { name: 'Me' })).toBeInTheDocument()
     expect(screen.getByText('ann@acme.test')).toBeInTheDocument()
-    expect(within(screen.getByRole('main')).getByText('Acme')).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Account' })).toHaveTextContent('Acme')
     expect(screen.getByText('community')).toBeInTheDocument()
-    const list = screen.getByRole('list', { name: 'Permissions' })
-    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'ahoy:workspace:read',
-      'ahoy:admin:access',
-    ])
-  })
-
-  it('says so when there are no permissions', async () => {
-    mockFetch({ 'GET /api/v1/me': json(makeMe({ permissions: [] })) })
-    renderApp('/me')
-    expect(await screen.findByText(/no permissions/)).toBeInTheDocument()
   })
 })
 

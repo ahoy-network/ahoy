@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
+import { Section } from '@/components/Section'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { FormError } from '@/components/Field'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { agentSessionsKey, useAgentSessions } from '@/lib/agentSessions'
 import { ago, useTeamAgents } from '@/lib/agents'
 import { disconnectApp, fetchConnectedApps, type ConnectedApp } from '@/lib/api'
@@ -15,18 +15,14 @@ const queryKey = ['connected-apps']
 export function ConnectedAppsCard() {
   const apps = useQuery({ queryKey, queryFn: fetchConnectedApps })
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Connected apps</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
+    <Section title="Connected apps">
         {apps.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
         <FormError error={apps.error} />
         {apps.data && (apps.data.address ? <Address address={apps.data.address} /> : <NotOffered />)}
         {apps.data && apps.data.items.length > 0 && (
-          <ul aria-label="Connected apps" className="divide-y">
+          <ul aria-label="Connected apps" className="divide-y rounded-lg border">
             {apps.data.items.map((app) => (
-              <li key={app.id} className="flex items-center justify-between gap-3 py-3">
+              <li key={app.id} className="flex items-center justify-between gap-3 px-4 py-3">
                 <Entry app={app} />
               </li>
             ))}
@@ -35,8 +31,7 @@ export function ConnectedAppsCard() {
         {apps.data?.address && apps.data.items.length === 0 && (
           <p className="text-sm text-muted-foreground">You have not connected any app.</p>
         )}
-      </CardContent>
-    </Card>
+    </Section>
   )
 }
 

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import type { Person, PictureInfo, Profile } from '@/lib/api'
 import { timeIn, whereabouts } from '@/lib/people'
 import { FakeEventSource } from '@/test/eventSource'
-import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
+import { choose, json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
 const ann: Person = {
   id: 'u-1',
@@ -67,7 +67,7 @@ describe('own profile', () => {
     const name = within(form).getByRole('textbox', { name: 'Name' })
     await userEvent.clear(name)
     await userEvent.type(name, 'Annie')
-    await userEvent.selectOptions(within(form).getByRole('combobox', { name: 'Time zone' }), 'Europe/Madrid')
+    await choose(within(form).getByRole('combobox', { name: 'Time zone' }), 'Europe/Madrid')
     await userEvent.click(within(form).getByRole('button', { name: 'Save profile' }))
 
     expect(await screen.findByText('Saved.')).toBeInTheDocument()
