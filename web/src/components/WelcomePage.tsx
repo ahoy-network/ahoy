@@ -1,4 +1,3 @@
-import { Anchor } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -26,9 +25,7 @@ export function WelcomePage({
           {logo ? (
             <div className="mb-4">{logo}</div>
           ) : (
-            <span className="mb-4 grid size-9 place-items-center rounded-lg bg-primary text-primary-foreground">
-              <Anchor className="size-5" aria-hidden />
-            </span>
+            <img src="/favicon.svg" alt="" className="mb-4 size-9" />
           )}
           <CardTitle className="text-lg leading-6">{title}</CardTitle>
           {text && <CardDescription>{text}</CardDescription>}
