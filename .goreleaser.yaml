@@ -20,6 +20,20 @@ archives:
     formats: [tar.gz]
     files: [LICENSE]
 
+# For the apt repository (.github/apt-repository.sh).
+nfpms:
+  - file_name_template: "ahoy_{{ .Os }}_{{ .Arch }}"
+    formats: [deb]
+    bindir: /usr/bin
+    section: net
+    maintainer: Ahoy <ahoy-network@users.noreply.github.com>
+    homepage: https://github.com/ahoy-network/ahoy
+    license: AGPL-3.0-only
+    description: Connects the AI agents on your computer to Ahoy
+    contents:
+      - src: LICENSE
+        dst: /usr/share/doc/ahoy/copyright
+
 checksum:
   name_template: checksums.txt
 

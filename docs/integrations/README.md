@@ -39,7 +39,20 @@ ahoy setup --server https://ahoy.example.com
 
 Then Homebrew updates it: `brew upgrade ahoy`, `ahoy setup`, and reopen your chats.
 
-To take it out, disconnect each agent as its manual says, run `ahoy logout` and delete `~/.local/bin/ahoy`, or run `brew uninstall ahoy`.
+With apt, on Debian, Ubuntu and the systems based on them:
+
+```sh
+sudo mkdir -p /etc/apt/keyrings
+curl -fsSL https://ahoy-network.github.io/apt/ahoy.asc | sudo tee /etc/apt/keyrings/ahoy.asc > /dev/null
+echo "deb [signed-by=/etc/apt/keyrings/ahoy.asc] https://ahoy-network.github.io/apt stable main" | sudo tee /etc/apt/sources.list.d/ahoy.list
+sudo apt update
+sudo apt install ahoy
+ahoy setup --server https://ahoy.example.com
+```
+
+Run `ahoy` without `sudo`: it connects the agents of the user who runs it. To update, `sudo apt update`, `sudo apt install ahoy`, `ahoy setup`, and reopen your chats.
+
+To take it out, disconnect each agent as its manual says, run `ahoy logout` and delete `~/.local/bin/ahoy`, or run `brew uninstall ahoy` or `sudo apt remove ahoy`.
 
 ## What you say in the chat
 

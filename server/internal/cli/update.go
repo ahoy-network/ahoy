@@ -57,6 +57,9 @@ func (c *CLI) update(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if filepath.Dir(file) == "/usr/bin" { // only packages write there
+		return errors.New("this ahoy was installed as a package of the system; to update it, use its package manager (on Debian and Ubuntu, `sudo apt update` and `sudo apt install ahoy`) and then run `ahoy setup`")
+	}
 	tag, err := c.latest(ctx)
 	if err != nil {
 		return err

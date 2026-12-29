@@ -171,6 +171,15 @@ func TestAProgramOfHomebrewIsLeftToHomebrew(t *testing.T) {
 	}
 }
 
+func TestAProgramOfASystemPackageIsLeftToItsManager(t *testing.T) {
+	setVersion(t, "1.2.0")
+	m, ran, _, _ := installed(t, publish(t, "v1.2.3", "new", false))
+	m.Exe = func() (string, error) { return "/usr/bin/env", nil } // any program there will do
+	if said := m.run(t, 1, "update"); !strings.Contains(said, "package manager") || len(*ran) != 0 {
+		t.Errorf("it said %s and ran %q", said, *ran)
+	}
+}
+
 func TestSetupWithAServerSignsInOnce(t *testing.T) {
 	a := newAhoy(t)
 	m, ran := newDesk(t, "claude")
