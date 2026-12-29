@@ -224,7 +224,7 @@ describe('room page', () => {
     })
     renderApp('/rooms/r-1/settings')
     await row('Bob')
-    await userEvent.click(screen.getByRole('button', { name: 'Add members…' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add people…' }))
     const dialog = screen.getByRole('dialog', { name: 'Add to #launch' })
     expect(await within(dialog).findAllByRole('option')).toHaveLength(2)
     const search = within(dialog).getByRole('combobox', { name: /^Search/ })
@@ -251,7 +251,7 @@ describe('room page', () => {
         left-- > 0 ? json({ ...bob, id: 'm-9' }, 201) : json({ error: { code: 'BUSINESS', message: 'the channel is full' } }, 422),
     })
     renderApp('/rooms/r-1/settings')
-    await userEvent.click(await screen.findByRole('button', { name: 'Add members…' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Add people…' }))
     for (const option of await screen.findAllByRole('option')) await userEvent.click(option)
     await userEvent.click(screen.getByRole('button', { name: 'Add 2' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('the channel is full')

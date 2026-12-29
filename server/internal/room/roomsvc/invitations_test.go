@@ -255,6 +255,40 @@ func TestWithdrawFromTeam(t *testing.T) {
 	}
 }
 
+func TestRenewInvitation(t *testing.T) {
+	w := newWorld(t, platformoss.UnlimitedPlans{}, everyone...)
+	id := w.room(room.VisibilityPrivate).ID
+	made, link := w.email(id), w.link(id, room.InviteByLink{})
+	renew := func(user string, room identity.RoomID, inv identity.InvitationID) (string, error) {
+		again, err := w.svc.RenewInvitation(ctx, w.tenant, w.users[user], room, inv)
+		return again.Token, err
+	}
+	for user, want := range map[string]string{"member": "FORBIDDEN", "outsider": "NOT_FOUND"} {
+		_, err := renew(user, id, made.ID)
+		w.want(want, err)
+	}
+	second, err := w.svc.Create(ctx, w.tenant, w.users["outsider"], room.Settings{Slug: "second", Name: "Second"})
+	w.ok(err)
+	_, err = renew("outsider", second.ID, made.ID)
+	w.want("NOT_FOUND", err)
+	_, err = renew("owner", id, link.ID)
+	w.want("CONFLICT", err)
+
+	token, err := renew("owner", id, made.ID)
+	w.ok(err)
+	if token == "" || token == made.Token || len(w.open(id)) != 2 {
+		t.Fatalf("renewed: %q, open %+v", token, w.open(id))
+	}
+	w.team.AcceptAs(invitee, w.users["newcomer"])
+	w.want("NOT_FOUND", w.redeem("newcomer", made.Token))
+	w.ok(w.redeem("newcomer", token))
+	if w.member(id, "newcomer").Role != room.RoleObserver {
+		t.Fatal("wrong role")
+	}
+	_, err = renew("owner", id, made.ID)
+	w.want("CONFLICT", err)
+}
+
 func TestFailedEmailInvitationLeavesNothing(t *testing.T) {
 	w := newWorld(t, platformoss.UnlimitedPlans{}, everyone...)
 	id := w.room(room.VisibilityTeam).ID

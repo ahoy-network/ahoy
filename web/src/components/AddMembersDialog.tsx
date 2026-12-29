@@ -5,37 +5,66 @@ import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
 import { Dialog } from '@/components/Dialog'
 import { FormError } from '@/components/Field'
+import { MadeInvitation } from '@/components/MadeInvitation'
 import { Button } from '@/components/ui/button'
-import { found, OptionList, OptionSearch, useOptionKeys, type Option } from '@/components/ui/option-list'
+import { OptionList, OptionSearch, useOptionKeys, type Option } from '@/components/ui/option-list'
 import { Select } from '@/components/ui/select'
 import { useEveryone } from '@/lib/agents'
-import { addMember, fetchEveryWorkspace, type Room, type RoomMember, type RoomRole } from '@/lib/api'
+import {
+  addMember,
+  fetchEveryWorkspace,
+  inviteByEmail,
+  type IssuedInvitation,
+  type Room,
+  type RoomMember,
+  type RoomRole,
+} from '@/lib/api'
+import { addressesIn, isAddress } from '@/lib/invitations'
 import { Permission } from '@/lib/permissions'
 import { nameOf, ROOM_ROLES } from '@/lib/rooms'
+import { matches } from '@/lib/search'
 
+const NEW = 'Not in the server yet'
 const PEOPLE = 'People'
 const AGENTS = 'Your agents'
 
-/** Brings people of the server and the caller's agents to a channel, several at once. */
+/**
+ * Brings people and the caller's agents to a channel, several at once. An email
+ * that nobody in the server has invites its owner to both.
+ */
 export function AddMembersDialog({ room, members, onClose }: { room: Room; members: RoomMember[]; onClose: () => void }) {
-  const { can } = useAuth()
+  const { me, can } = useAuth()
   const client = useQueryClient()
   const list = useId()
   const bringsPeople = room.actions.includes('manage')
   const bringsAgents = room.actions.includes('add_agents') && can(Permission.WorkspaceRead)
+  const invites = bringsPeople && can(Permission.PeopleInvite)
   const people = useEveryone(bringsPeople)
   const agents = useQuery({ queryKey: ['workspaces', 'all'], queryFn: fetchEveryWorkspace, enabled: bringsAgents })
   const [query, setQuery] = useState('')
   const [chosen, setChosen] = useState<string[]>([])
+  const [made, setMade] = useState<IssuedInvitation[]>([])
   const [wanted, setRole] = useState<RoomRole>('member')
 
+  const server = me?.tenant.name ?? 'the server'
   const inside = new Set(members.map((m) => m.workspace_id ?? m.user_id))
-  const options: Option[] = [
+  const typed = addressesIn(query).filter(isAddress)
+  const known = new Map(people.data?.map((p) => [p.email.toLowerCase(), p]))
+  const strangers = people.data && bringsPeople ? typed.filter((a) => !known.has(a)) : []
+  const invited = chosen.filter(isAddress)
+  const everyone: Option[] = [
+    ...(invites ? [...new Set([...invited, ...strangers])] : []).map((email) => ({
+      value: email,
+      label: email,
+      hint: `Invite to ${server} and #${room.slug}`,
+      group: NEW,
+      lead: <Avatar user="" name={email} size={28} />,
+    })),
     ...(people.data ?? []).map((p) => ({
       value: p.id,
       label: nameOf(p),
       hint: `@${p.handle}`,
-      also: p.handle,
+      also: `${p.handle} ${p.email}`,
       group: PEOPLE,
       lead: <Avatar user={p.id} name={nameOf(p)} size={28} />,
     })),
@@ -47,29 +76,62 @@ export function AddMembersDialog({ room, members, onClose }: { room: Room; membe
       group: AGENTS,
       lead: <Avatar user={w.owner_id} agent={w.id} name={nameOf(w)} kind="agent" size={28} />,
     })),
-  ].filter((o) => !inside.has(o.value))
-  const shown = found(options, query)
+  ]
+  const options = everyone.filter((o) => !inside.has(o.value))
+  const searches = typed.length > 0 ? typed : [query]
+  const shown = options.filter((o) => searches.some((q) => matches(`${o.label} ${o.also ?? ''}`, q)))
   const isAgent = (id: string) => !!agents.data?.some((w) => w.id === id)
   const withAgent = chosen.some(isAgent)
   const role = withAgent && wanted === 'admin' ? 'member' : wanted
 
-  const toggle = ({ value }: Option) =>
-    setChosen((now) => (now.includes(value) ? now.filter((id) => id !== value) : [...now, value]))
   const { active, setActive, onKeyDown } = useOptionKeys(shown, 0, toggle)
+  function toggle({ value }: Option) {
+    setChosen((now) => (now.includes(value) ? now.filter((id) => id !== value) : [...now, value]))
+    // The next one is another address, not more of this one.
+    if (value === query.trim().toLowerCase()) setQuery('')
+  }
 
   const add = useMutation({
     // One by one: who could not be added stays chosen, to try again.
     mutationFn: async () => {
       for (const id of chosen) {
-        await addMember(room.id, { ...(isAgent(id) ? { workspace_id: id } : { user_id: id }), role })
+        if (isAddress(id)) {
+          const invitation = await inviteByEmail(room.id, { email: id, role })
+          setMade((now) => [...now, invitation])
+        } else await addMember(room.id, { ...(isAgent(id) ? { workspace_id: id } : { user_id: id }), role })
         setChosen((now) => now.filter((x) => x !== id))
       }
+      return invited.length > 0
     },
-    onSuccess: onClose,
+    // A link is shown once, so whoever got one closes this.
+    onSuccess: (withLinks) => {
+      if (!withLinks && made.length === 0) onClose()
+    },
     onSettled: () => client.invalidateQueries({ queryKey: ['rooms'] }),
   })
   const pending = (bringsPeople && people.isPending) || (bringsAgents && agents.isPending)
   const what = !bringsPeople ? 'agents' : bringsAgents ? 'people or agents' : 'people'
+
+  if (made.length > 0 && chosen.length === 0 && !add.isPending) {
+    return (
+      <Dialog title={made.length > 1 ? 'Share their links' : 'Share the link'} onClose={onClose} actions={<Button onClick={onClose}>Done</Button>}>
+        <Made made={made} />
+      </Dialog>
+    )
+  }
+
+  const already = strangers.length === 0 && shown.length === 0 && typed.some((a) => inside.has(known.get(a)?.id ?? ''))
+  const nobody = already
+    ? 'They are already here.'
+    : strangers.length > 0
+      ? 'They are not in the server. Ask an administrator of the server to invite them.'
+      : invites
+        ? 'Nobody by that name. To invite someone new, type their whole email.'
+        : 'Nobody by that name.'
+
+  const everybody = bringsPeople
+    ? `Everyone in the server is already here.${invites ? ' To invite someone new, type their email.' : ''}`
+    : 'All your agents are already here.'
 
   return (
     <Dialog
@@ -91,7 +153,7 @@ export function AddMembersDialog({ room, members, onClose }: { room: Room; membe
             Cancel
           </Button>
           <Button disabled={chosen.length === 0 || add.isPending} onClick={() => add.mutate()}>
-            {add.isPending ? 'Adding…' : chosen.length > 0 ? `Add ${chosen.length}` : 'Add'}
+            {add.isPending ? 'Adding…' : chosen.length > 0 ? `${invited.length === chosen.length ? 'Invite' : 'Add'} ${chosen.length}` : 'Add'}
           </Button>
         </>
       }
@@ -101,7 +163,7 @@ export function AddMembersDialog({ room, members, onClose }: { room: Room; membe
           autoFocus
           list={list}
           active={active}
-          label={`Search ${what}`}
+          label={`Search ${what}${invites ? ', or type an email' : ''}`}
           className="rounded-md border border-input bg-raised px-2.5 focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50"
           value={query}
           onChange={(e) => {
@@ -109,30 +171,45 @@ export function AddMembersDialog({ room, members, onClose }: { room: Room; membe
             setActive(0)
           }}
         />
-        <OptionList
-          id={list}
-          multiple
-          aria-label="Who to add"
-          className="-mx-2 h-72"
-          options={shown}
-          active={active}
-          chosen={(id) => chosen.includes(id)}
-          onActive={setActive}
-          onChoose={toggle}
-        />
+        {shown.length > 0 ? (
+          <OptionList
+            id={list}
+            multiple
+            aria-label="Who to add"
+            className="-mx-2 h-72"
+            options={shown}
+            active={active}
+            chosen={(id) => chosen.includes(id)}
+            onActive={setActive}
+            onChoose={toggle}
+          />
+        ) : (
+          <p role="status" className="h-72 py-2 text-muted-foreground">
+            {pending ? 'Loading…' : query ? nobody : everybody}
+          </p>
+        )}
       </div>
-      {pending && (
-        <p role="status" className="text-muted-foreground">
-          Loading…
+      {invited.length > 0 && (
+        <p role="status" className="rounded-lg border bg-muted px-3 py-2.5 text-[13px]">
+          <strong>{invited.join(', ')}</strong> will join <strong>{server}</strong>, as a member, and{' '}
+          <strong>#{room.slug}</strong>. They will see the people and the open channels of the server. You get a link to share
+          with {invited.length > 1 ? 'each one' : 'them'}.
         </p>
       )}
-      {!pending && options.length === 0 && (
-        <p className="text-muted-foreground">
-          {bringsPeople ? 'Everyone in the server is already here.' : 'All your agents are already here.'}
-        </p>
-      )}
-      {options.length > 0 && shown.length === 0 && <p className="text-muted-foreground">Nobody by that name.</p>}
+      {made.length > 0 && <Made made={made} />}
       <FormError error={add.error ?? people.error ?? agents.error} />
     </Dialog>
+  )
+}
+
+function Made({ made }: { made: IssuedInvitation[] }) {
+  return (
+    <ul aria-label="Invited" className="space-y-4">
+      {made.map((i) => (
+        <li key={i.id}>
+          <MadeInvitation invitation={i} />
+        </li>
+      ))}
+    </ul>
   )
 }

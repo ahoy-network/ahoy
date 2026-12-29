@@ -164,19 +164,58 @@ func (s *Service) invitationViews(ctx context.Context, tenant identity.TenantID,
 	return out, nil
 }
 
+// RenewInvitation gives an invitation by email another token and more time.
+func (s *Service) RenewInvitation(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, invitation identity.InvitationID) (room.IssuedInvitation, error) {
+	var inv room.Invitation
+	waiting := func(ctx context.Context) error {
+		var err error
+		if _, inv, err = s.managed(ctx, tenant, user, id, invitation); err != nil {
+			return err
+		}
+		if inv.Kind != room.InvitationEmail || inv.Spent() {
+			return errx.Conflict("this invitation cannot be sent again: make another")
+		}
+		return nil
+	}
+	if err := s.tx.Do(ctx, waiting); err != nil {
+		return room.IssuedInvitation{}, err
+	}
+	again, err := s.invitations.Reissue(ctx, tenant, inv.TeamInvitation)
+	if err != nil {
+		return room.IssuedInvitation{}, err
+	}
+	err = s.tx.Do(ctx, func(ctx context.Context) error {
+		if err := waiting(ctx); err != nil {
+			return err
+		}
+		inv.TokenHash, inv.ExpiresAt = room.HashInvitationToken(again.Token), again.ExpiresAt
+		return s.repo.UpdateInvitation(ctx, inv)
+	})
+	if err != nil {
+		return room.IssuedInvitation{}, err
+	}
+	return s.issued(ctx, inv, again.Token, again.Delivery)
+}
+
+// managed returns an invitation to a room that user manages, under its lock.
+func (s *Service) managed(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, invitation identity.InvitationID) (room.Room, room.Invitation, error) {
+	r, _, err := s.authorize(ctx, tenant, user, id, room.ActionManage)
+	if err != nil {
+		return room.Room{}, room.Invitation{}, err
+	}
+	inv, err := s.repo.FindInvitation(ctx, tenant, invitation)
+	if err == nil && inv.Room != id {
+		err = errx.NotFound("invitation not found")
+	}
+	return r, inv, err
+}
+
 // RevokeInvitation ends an invitation.
 func (s *Service) RevokeInvitation(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, invitation identity.InvitationID) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {
-		r, _, err := s.authorize(ctx, tenant, user, id, room.ActionManage)
+		r, inv, err := s.managed(ctx, tenant, user, id, invitation)
 		if err != nil {
 			return err
-		}
-		inv, err := s.repo.FindInvitation(ctx, tenant, invitation)
-		if err != nil {
-			return err
-		}
-		if inv.Room != id {
-			return errx.NotFound("invitation not found")
 		}
 		if inv.Spent() {
 			return nil

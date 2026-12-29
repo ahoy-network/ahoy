@@ -445,6 +445,7 @@ func TestPausedLetsNobodyIn(t *testing.T) {
 		"answer":      func() error { _, err := s.svc.Answer(ctx, s.visitor(), email.ID, true); return err },
 		"approve":     func() error { _, err := s.svc.Decide(ctx, s.team.Tenant, s.admin, proposal.ID, true); return err },
 		"a channel's": func() error { _, err := s.svc.Invite(ctx, s.team.Tenant, "e@acme.test"); return err },
+		"again":       func() error { _, err := s.svc.Reissue(ctx, s.team.Tenant, email.ProviderID); return err },
 		"another link": func() error {
 			_, err := s.svc.InviteByLink(ctx, s.team.Tenant, s.owner, team.InviteByLink{})
 			return err

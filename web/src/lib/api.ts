@@ -885,6 +885,10 @@ export function inviteByEmail(id: string, input: { email: string; role: RoomRole
   return request('POST', `${roomPath(id)}/invitations/email`, input)
 }
 
+/** Another link for an invitation by email. The one before stops working. */
+export const renewRoomInvitation = (id: string, invitationId: string): Promise<IssuedInvitation> =>
+  request('POST', `${roomPath(id)}/invitations/${invitationId}/renew`)
+
 export function revokeInvitation(id: string, invitationId: string): Promise<void> {
   return request('DELETE', `${roomPath(id)}/invitations/${invitationId}`)
 }

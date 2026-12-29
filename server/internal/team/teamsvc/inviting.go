@@ -419,14 +419,26 @@ func (s *Service) closeAll(ctx context.Context, tenant identity.TenantID, by ide
 
 // Invite implements team.Invitations.
 func (s *Service) Invite(ctx context.Context, tenant identity.TenantID, email string) (team.Invited, error) {
-	door, err := s.repo.Door(ctx, tenant)
-	if err != nil {
+	if err := s.opened(ctx, tenant); err != nil {
 		return team.Invited{}, err
 	}
-	if door.Paused {
-		return team.Invited{}, team.ErrPaused()
-	}
 	return s.recruitment.Recruit(ctx, tenant, email, permission.RoleMember)
+}
+
+// Reissue implements team.Invitations.
+func (s *Service) Reissue(ctx context.Context, tenant identity.TenantID, id string) (team.Invited, error) {
+	if err := s.opened(ctx, tenant); err != nil {
+		return team.Invited{}, err
+	}
+	return s.recruitment.Reissue(ctx, tenant, id)
+}
+
+func (s *Service) opened(ctx context.Context, tenant identity.TenantID) error {
+	door, err := s.repo.Door(ctx, tenant)
+	if err == nil && door.Paused {
+		err = team.ErrPaused()
+	}
+	return err
 }
 
 // Revoke implements team.Invitations. One that the team made or shares stays.

@@ -467,6 +467,11 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) room.Reposit
 		if a, b, c := waiting(); a != 1 || b != 1 || c != 1 {
 			t.Fatalf("waiting: %d %d %d", a, b, c)
 		}
+		email.TokenHash, email.ExpiresAt = room.HashInvitationToken("two"), at.Add(3*time.Hour)
+		ok(t, repo.UpdateInvitation(ctx, email))
+		if got, err := repo.FindInvitationByToken(ctx, tenant, email.TokenHash); err != nil || got.ID != email.ID || !got.ExpiresAt.Equal(email.ExpiresAt) {
+			t.Fatalf("with another token: %+v %v", got, err)
+		}
 		email.Uses = 1
 		ok(t, repo.UpdateInvitation(ctx, email))
 		if a, b, c := waiting(); a != 0 || b != 1 || c != 0 {

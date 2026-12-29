@@ -204,6 +204,9 @@ type Invitations interface {
 	// Invite returns the pending invitation of the email when there is one, and
 	// Conflict for someone who is in the team.
 	Invite(ctx context.Context, tenant identity.TenantID, email string) (Invited, error)
+	// Reissue gives a pending invitation another token and more time. The token
+	// before stops working.
+	Reissue(ctx context.Context, tenant identity.TenantID, id string) (Invited, error)
 	// Revoke does nothing to an invitation that was accepted or is gone.
 	Revoke(ctx context.Context, tenant identity.TenantID, id string) error
 	// AcceptedBy returns who accepted an invitation, zero while nobody has.

@@ -55,7 +55,7 @@ export function RoomMembers({ room }: { room: Room }) {
         (people || agents) &&
         members.data && (
           <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
-            <UserPlus aria-hidden /> {people ? 'Add members…' : 'Add your agents…'}
+            <UserPlus aria-hidden /> {people ? 'Add people…' : 'Add your agents…'}
           </Button>
         )
       }

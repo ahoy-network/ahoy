@@ -16,6 +16,7 @@ func (h *Handler) registerInvitations(r fiber.Router, guard httpx.Guard) {
 	r.Get("/rooms/:id/invitations", guard(permission.RoomWrite), h.invitations)
 	r.Post("/rooms/:id/invitations/link", guard(permission.RoomWrite), h.inviteByLink)
 	r.Post("/rooms/:id/invitations/email", guard(permission.PeopleInvite), h.inviteByEmail)
+	r.Post("/rooms/:id/invitations/:invitation/renew", guard(permission.PeopleInvite), h.renewInvitation)
 	r.Delete("/rooms/:id/invitations/:invitation", guard(permission.RoomWrite), h.revokeInvitation)
 	r.Post("/invitations/redeem", guard(permission.RoomRead), h.redeem)
 
@@ -114,10 +115,12 @@ func invited(c fiber.Ctx, i room.IssuedInvitation, err error) error {
 		return err
 	}
 	httpx.SetLocation(c, "/rooms/"+i.Room.String()+"/invitations/"+i.ID.String())
+	return issued(c.Status(fiber.StatusCreated), i)
+}
+
+func issued(c fiber.Ctx, i room.IssuedInvitation) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
-	return c.Status(fiber.StatusCreated).JSON(IssuedInvitation{
-		Invitation: invitationToWire(i.InvitationView), Token: i.Token, Delivery: i.Delivery,
-	})
+	return c.JSON(IssuedInvitation{Invitation: invitationToWire(i.InvitationView), Token: i.Token, Delivery: i.Delivery})
 }
 
 func (h *Handler) inviteByLink(c fiber.Ctx) error {
@@ -146,14 +149,34 @@ func (h *Handler) inviteByEmail(c fiber.Ctx) error {
 	return invited(c, i, err)
 }
 
-func (h *Handler) revokeInvitation(c fiber.Ctx) error {
+func invitationOf(c fiber.Ctx) (identity.Principal, identity.RoomID, identity.InvitationID, error) {
 	p, id, err := target(c)
 	if err != nil {
-		return err
+		return p, id, identity.InvitationID{}, err
 	}
 	invitation, err := identity.ParseInvitationID(c.Params("invitation"))
 	if err != nil {
-		return errx.NotFound("invitation not found")
+		err = errx.NotFound("invitation not found")
+	}
+	return p, id, invitation, err
+}
+
+func (h *Handler) renewInvitation(c fiber.Ctx) error {
+	p, id, invitation, err := invitationOf(c)
+	if err != nil {
+		return err
+	}
+	i, err := h.commands.RenewInvitation(c.Context(), p.Tenant, p.User, id, invitation)
+	if err != nil {
+		return err
+	}
+	return issued(c, i)
+}
+
+func (h *Handler) revokeInvitation(c fiber.Ctx) error {
+	p, id, invitation, err := invitationOf(c)
+	if err != nil {
+		return err
 	}
 	if err := h.commands.RevokeInvitation(c.Context(), p.Tenant, p.User, id, invitation); err != nil {
 		return err

@@ -66,6 +66,7 @@ func (r *Repository) UpdateInvitation(_ context.Context, x room.Invitation) erro
 		return errx.NotFound("invitation not found")
 	}
 	r.invitations[i].Uses, r.invitations[i].RevokedAt = x.Uses, x.RevokedAt
+	r.invitations[i].TokenHash, r.invitations[i].ExpiresAt = x.TokenHash, x.ExpiresAt
 	return nil
 }
 

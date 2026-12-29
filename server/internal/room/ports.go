@@ -41,6 +41,9 @@ type Commands interface {
 	// InviteByEmail invites someone to the team and to the room. It is Conflict
 	// for someone who is in the team, or already invited to the room.
 	InviteByEmail(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, input InviteByEmail) (IssuedInvitation, error)
+	// RenewInvitation gives one by email another token and more time. The token
+	// before stops working. It is Conflict for any that is not waiting.
+	RenewInvitation(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, invitation identity.InvitationID) (IssuedInvitation, error)
 	// RevokeInvitation does nothing to one that is used up or revoked.
 	RevokeInvitation(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, invitation identity.InvitationID) error
 	// Redeem lets user into the room the token is for, or returns it when they
@@ -177,7 +180,8 @@ type Repository interface {
 	AddInvitation(ctx context.Context, i Invitation) error
 	FindInvitation(ctx context.Context, tenant identity.TenantID, id identity.InvitationID) (Invitation, error)
 	FindInvitationByToken(ctx context.Context, tenant identity.TenantID, hash []byte) (Invitation, error)
-	// UpdateInvitation stores its uses and when it was revoked.
+	// UpdateInvitation stores its uses, its token, its end and when it was
+	// revoked.
 	UpdateInvitation(ctx context.Context, i Invitation) error
 	// OpenInvitations returns the room's that are Redeemable at some time,
 	// newest first.

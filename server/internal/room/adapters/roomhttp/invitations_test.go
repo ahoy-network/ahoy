@@ -21,6 +21,11 @@ func TestInvitations(t *testing.T) {
 	if email["token"] == "" || email["delivery"] != "skipped" || email["email"] != "new@acme.test" || email["role"] != "member" {
 		t.Fatalf("email: %v", email)
 	}
+	again := a.must(200, "ann", "POST", fmt.Sprintf("%s/%s/renew", path, email["id"]), "")
+	if again["id"] != email["id"] || again["token"] == "" || again["token"] == email["token"] {
+		t.Fatalf("renewed: %v", again)
+	}
+	a.must(404, "ann", "POST", path+"/nope/renew", "")
 	items := a.must(200, "ann", "GET", path, "")["items"].([]any)
 	if len(items) != 2 {
 		t.Fatalf("open: %v", items)
@@ -76,6 +81,7 @@ func TestInvitationGuards(t *testing.T) {
 		{"GET", "/rooms/" + id + "/invitations", permission.RoomWrite},
 		{"POST", "/rooms/" + id + "/invitations/link", permission.RoomWrite},
 		{"POST", "/rooms/" + id + "/invitations/email", permission.PeopleInvite},
+		{"POST", "/rooms/" + id + "/invitations/" + id + "/renew", permission.PeopleInvite},
 		{"DELETE", "/rooms/" + id + "/invitations/" + id, permission.RoomWrite},
 		{"POST", "/invitations/redeem", permission.RoomRead},
 		{"GET", "/admin/rooms/ownerless", permission.RoomAdmin},

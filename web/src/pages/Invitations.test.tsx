@@ -52,6 +52,12 @@ function sent(fetch: ReturnType<typeof mockFetch>['fetch'], path: string): unkno
 
 beforeEach(() => sessionStorage.clear())
 
+/** Types where people are added to the channel. */
+async function typeInto(text: string) {
+  await userEvent.click(await screen.findByRole('button', { name: 'Add people…' }))
+  await userEvent.type(screen.getByRole('combobox', { name: /^Search/ }), text)
+}
+
 describe('invitations of a room', () => {
   it('makes a link and shows it once, with the token out of reach of any server', async () => {
     const { fetch } = mockFetch({
@@ -59,8 +65,7 @@ describe('invitations of a room', () => {
       'POST /api/v1/rooms/r-1/invitations/link': json({ ...link, id: 'i-2', token: 'a+b' }, 201),
     })
     renderApp('/rooms/r-1/settings')
-    await userEvent.click(await screen.findByRole('button', { name: 'Invite…' }))
-    await userEvent.click(screen.getByRole('button', { name: 'With a link' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Create link…' }))
     const form = await screen.findByRole('form', { name: 'Invite with a link' })
     await choose(within(form).getByRole('combobox', { name: 'Role' }), 'Observer')
     await choose(within(form).getByRole('combobox', { name: 'Works for' }), '1 day')
@@ -73,7 +78,7 @@ describe('invitations of a room', () => {
   })
 
   it.each([
-    ['skipped', 'tok', /No email is sent from here/],
+    ['skipped', 'tok', /Ahoy did not send an email/],
     ['sent', 'tok', /on its way/],
     ['pending', undefined, /already had an invitation/],
   ])('says what became of the email: %s', async (delivery, token, text) => {
@@ -85,12 +90,51 @@ describe('invitations of a room', () => {
       ),
     })
     renderApp('/rooms/r-1/settings')
-    await userEvent.click(await screen.findByRole('button', { name: 'Invite…' }))
-    const form = await screen.findByRole('form', { name: 'Invite by email' })
-    await userEvent.type(within(form).getByRole('textbox', { name: 'Email' }), 'new@acme.test')
-    await userEvent.click(within(form).getByRole('button', { name: 'Invite' }))
+    await typeInto('New@acme.test')
+    await userEvent.click(await screen.findByRole('option', { name: 'new@acme.test' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Invite 1' }))
     expect(await screen.findByText(text)).toBeInTheDocument()
-    expect(!!screen.queryByRole('textbox', { name: 'Invitation link' })).toBe(!!token)
+    expect(!!screen.queryByRole('textbox', { name: 'Link for new@acme.test' })).toBe(!!token)
+  })
+
+  it('says before inviting that they join the server too, and takes several addresses', async () => {
+    const { fetch } = mockFetch({
+      ...room(),
+      'POST /api/v1/rooms/r-1/invitations/email': () => {
+        const { email } = JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body)) as { email: string }
+        return email === 'b@acme.test'
+          ? json({ error: { code: 'CONFLICT', message: 'already invited' } }, 409)
+          : json({ ...link, id: email, kind: 'email', email, token: 't', delivery: 'skipped' }, 201)
+      },
+    })
+    renderApp('/rooms/r-1/settings')
+    await typeInto('a@acme.test, b@acme.test')
+    for (const name of ['a@acme.test', 'b@acme.test']) await userEvent.click(await screen.findByRole('option', { name }))
+    expect(screen.getByText(/will join/)).toHaveTextContent('a@acme.test, b@acme.test will join Acme, as a member, and #launch')
+    await userEvent.click(screen.getByRole('button', { name: 'Invite 2' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('already invited')
+    expect(screen.getByRole('textbox', { name: 'Link for a@acme.test' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Invite 1' })).toBeEnabled()
+  })
+
+  it('finds by email who is in the server, without inviting them', async () => {
+    const cat = { id: 'u-3', handle: 'cat', name: 'Cat', email: 'cat@acme.test', last_seen_at: '', title: '', status: '', location: '', timezone: '', about: '' }
+    mockFetch({ ...room(), 'GET /api/v1/people?limit=200&offset=0': list(cat) })
+    renderApp('/rooms/r-1/settings')
+    await typeInto('CAT@acme.test')
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([expect.stringContaining('Cat@cat')])
+  })
+
+  it('gives another link for one by email', async () => {
+    mockFetch({
+      ...room(),
+      'GET /api/v1/rooms/r-1/invitations?offset=0': () => list(link, { ...link, id: 'i-2', kind: 'email', email: 'new@acme.test' }),
+      'POST /api/v1/rooms/r-1/invitations/i-2/renew': json({ ...link, id: 'i-2', kind: 'email', email: 'new@acme.test', token: 'again', delivery: 'skipped' }),
+    })
+    renderApp('/rooms/r-1/settings')
+    await userEvent.click(await screen.findByRole('button', { name: 'New link for new@acme.test' }))
+    expect(await screen.findByRole('textbox', { name: 'Link for new@acme.test' })).toHaveValue(`${window.location.origin}/invite#email=again`)
+    expect(screen.getByText('The earlier link no longer works.')).toBeInTheDocument()
   })
 
   it('lists and revokes', async () => {
@@ -109,9 +153,10 @@ describe('invitations of a room', () => {
   it('shows what the role and the permissions allow', async () => {
     mockFetch(room(makeMe({ permissions: ['ahoy:room:read', 'ahoy:room:write'] })))
     const { unmount } = renderApp('/rooms/r-1/settings')
-    await userEvent.click(await screen.findByRole('button', { name: 'Invite…' }))
-    expect(screen.getByRole('form', { name: 'Invite with a link' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'By email' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Create link…' })).toBeInTheDocument()
+    await typeInto('new@acme.test')
+    expect(await screen.findByText(/Ask an administrator of the server/)).toBeInTheDocument()
+    expect(screen.queryByRole('option')).not.toBeInTheDocument()
     unmount()
 
     const { calls } = mockFetch(room(manager, { ...launch, role: 'member', actions: ['post'] }))

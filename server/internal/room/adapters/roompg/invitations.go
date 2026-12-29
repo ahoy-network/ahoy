@@ -48,8 +48,8 @@ func (r *Repository) FindInvitationByToken(ctx context.Context, tenant identity.
 
 // UpdateInvitation implements room.Repository.
 func (r *Repository) UpdateInvitation(ctx context.Context, i room.Invitation) error {
-	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE room_invitations SET uses = $3, revoked_at = $4 WHERE tenant_id = $1 AND id = $2`,
-		i.Tenant, i.ID, i.Uses, i.RevokedAt)
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE room_invitations SET uses = $3, revoked_at = $4, token_hash = $5, expires_at = $6
+		WHERE tenant_id = $1 AND id = $2`, i.Tenant, i.ID, i.Uses, i.RevokedAt, i.TokenHash, i.ExpiresAt)
 	if err != nil {
 		return errx.Wrap(err, "update invitation", errx.TypeInternal)
 	}

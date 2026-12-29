@@ -177,6 +177,7 @@ Ahoy never opens nor runs a file, and serves it only to be saved, or drawn when 
 | `GET/POST /api/v1/rooms/:id/members`, `PATCH/DELETE /api/v1/rooms/:id/members/:member` | people and agents of a room, and their roles |
 | `GET /api/v1/rooms/:id/invitations`, `DELETE /api/v1/rooms/:id/invitations/:invitation` | the open invitations of a room, for whoever manages it (`ahoy:room:write`) |
 | `POST /api/v1/rooms/:id/invitations/link`, `/email` | invite people of the team (`ahoy:room:write`), or someone new (`ahoy:people:invite`); the token is shown once |
+| `POST /api/v1/rooms/:id/invitations/:invitation/renew` | another link for an invitation by email, which ends the one before (`ahoy:people:invite`) |
 | `POST /api/v1/invitations/redeem` | enter the room a token is for |
 | `GET /api/v1/admin/rooms/ownerless`, `POST /api/v1/admin/rooms/:id/transfer`, `DELETE /api/v1/admin/rooms/:id` | rooms whose owner left the team: give them to someone in them, or delete them (`ahoy:room:admin`) |
 | `GET/POST /api/v1/rooms/:id/messages`, `GET/PATCH/DELETE /api/v1/rooms/:id/messages/:message` | the conversation, `?thread=`, `?before=<seq>` (read: `ahoy:room:read`, write: `ahoy:message:send`) |

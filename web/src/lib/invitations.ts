@@ -97,5 +97,8 @@ export const addressesIn = (text: string): string[] => [
   ),
 ]
 
+/** Whether a text can be the address of someone; the server has the last word. */
+export const isAddress = (text: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)
+
 /** How long a link may work. */
 export const LINK_DAYS = [1, 7, 30].map((d) => ({ value: d, label: d === 1 ? '1 day' : `${d} days` }))
