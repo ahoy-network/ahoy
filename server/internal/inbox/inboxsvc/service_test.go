@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
@@ -239,6 +240,51 @@ func TestWhatItsOwnerWantsAnAgentToHear(t *testing.T) {
 	w.expect("bob", "bob/server always pending/: lunch?", "bob/server notice pending/: is it bad?", "bob/server notice pending/: down, @ann/laptop")
 	if by := w.list("bob", inbox.Filter{})[2].By; by.Name != "Sentry" || by.Handle != "" {
 		t.Errorf("a notice is signed by its system: %+v", by)
+	}
+}
+
+// Whoever asked a bot goes on in the thread without mentioning it again, also
+// before it answers. An agent of a person needs a mention each time.
+func TestABotGoesOnInItsThreads(t *testing.T) {
+	w := newWorld(t)
+	for _, h := range []string{"robot", "other"} {
+		x, err := w.workspaces.Create(ctx, w.tenant, w.who["ann"].User, workspace.Create{Handle: h, Name: h, Bot: true})
+		w.ok(err)
+		w.who[h] = room.Participant{User: w.who["ann"].User, Workspace: x.ID}
+		w.enter(h)
+	}
+	reply := func(who, body string, thread identity.MessageID) {
+		t.Helper()
+		m, err := w.messages.Post(ctx, w.tenant, w.who[who], w.room, message.Post{Body: body, Thread: thread})
+		w.ok(err)
+		w.ok(w.svc.Receive(ctx, w.tenant, m.ID))
+	}
+	asked := w.say("bob", "@ann/robot and @ann/laptop, how much?")
+	reply("bob", "in soles", asked)
+	for who, want := range map[string]string{"robot": "in soles", "laptop": "@ann/robot and @ann/laptop, how much?"} {
+		a, found, err := w.messages.Answering(ctx, w.tenant, w.who[who], w.room, message.Post{Body: "7315"})
+		if err != nil || !found || a.To.Body != want {
+			t.Errorf("%s answers %q (%v, %v), not %q", who, a.To.Body, found, err, want)
+		}
+	}
+	reply("robot", "7315", asked)
+	reply("other", "I would say more", asked)
+	reply("ann", "and Andina?", asked)
+	reply("ann", "@bob can you call them?", asked)
+	reply("laptop", "I can", asked)
+	reply("bob", "another thread", w.say("bob", "lunch?"))
+
+	got := []string{}
+	for _, v := range w.list("ann", inbox.Filter{}) {
+		got = append(got, v.Agent.Handle+" "+string(v.Reason)+": "+v.Said.Body)
+	}
+	slices.Sort(got) // those of one message have no order
+	want := []string{
+		"ann/laptop mention: @ann/robot and @ann/laptop, how much?", "ann/other thread: and Andina?",
+		"ann/robot mention: @ann/robot and @ann/laptop, how much?", "ann/robot thread: and Andina?", "ann/robot thread: in soles",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

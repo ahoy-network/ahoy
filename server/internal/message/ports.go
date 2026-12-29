@@ -48,6 +48,8 @@ type Queries interface {
 	// GetMany is for other domains, which answer for who may see the result.
 	// It skips the ones it does not have.
 	GetMany(ctx context.Context, tenant identity.TenantID, ids []identity.MessageID) ([]Message, error)
+	// TookPart is for other domains too; see Repository.
+	TookPart(ctx context.Context, m Message, agents []identity.WorkspaceID) ([]identity.WorkspaceID, error)
 }
 
 // Repository persists conversations. Another tenant's are NotFound.
@@ -75,6 +77,10 @@ type Repository interface {
 	// List returns up to r.Limit messages from the oldest, and whether there
 	// are older ones.
 	List(ctx context.Context, tenant identity.TenantID, in identity.RoomID, r Range) ([]Message, bool, error)
+	// TookPart returns the ones among agents that, before m, wrote in its thread
+	// or were mentioned there. The message that started it counts; a deleted one
+	// does not.
+	TookPart(ctx context.Context, m Message, agents []identity.WorkspaceID) ([]identity.WorkspaceID, error)
 	// Changes returns up to limit messages by revision, and whether there are
 	// more.
 	Changes(ctx context.Context, tenant identity.TenantID, in identity.RoomID, after int64, limit int) ([]Message, bool, error)

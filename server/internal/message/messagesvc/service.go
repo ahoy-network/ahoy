@@ -367,6 +367,11 @@ func (s *Service) GetMany(ctx context.Context, tenant identity.TenantID, ids []i
 	return s.repo.FindMany(ctx, tenant, ids)
 }
 
+// TookPart returns the agents that are in the thread of m, for another domain.
+func (s *Service) TookPart(ctx context.Context, m message.Message, agents []identity.WorkspaceID) ([]identity.WorkspaceID, error) {
+	return s.repo.TookPart(ctx, m, agents)
+}
+
 func (s *Service) mentions(ctx context.Context, tenant identity.TenantID, in identity.RoomID, body string) ([]message.Mention, error) {
 	if !message.HasMentions(body) {
 		return nil, nil

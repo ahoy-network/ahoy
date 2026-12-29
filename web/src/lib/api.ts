@@ -419,7 +419,7 @@ export type InboxHold = 'agent_paused' | 'room_paused' | 'room_inbox' | 'policy'
 /** A message sent to one of the caller's agents. */
 export interface InboxItem {
   id: string
-  reason: 'mention' | 'dm' | 'reply' | 'always' | 'notice'
+  reason: 'mention' | 'dm' | 'reply' | 'thread' | 'always' | 'notice'
   state: InboxState
   /** Why it does not wake the agent; empty when it does. */
   hold: InboxHold | ''

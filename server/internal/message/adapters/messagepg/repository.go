@@ -241,6 +241,19 @@ func (r *Repository) List(ctx context.Context, tenant identity.TenantID, in iden
 	return found, more, nil
 }
 
+// TookPart implements message.Repository.
+func (r *Repository) TookPart(ctx context.Context, m message.Message, agents []identity.WorkspaceID) ([]identity.WorkspaceID, error) {
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT a.id FROM unnest($5::uuid[]) AS a(id) WHERE EXISTS (
+		SELECT 1 FROM messages m WHERE m.tenant_id = $1 AND m.room_id = $2 AND (m.id = $3 OR m.thread_root_id = $3) AND m.seq < $4 AND m.deleted_at IS NULL
+			AND (m.author_workspace_id = a.id OR EXISTS (SELECT 1 FROM message_mentions x WHERE x.message_id = m.id AND x.workspace_id = a.id)))`,
+		m.Tenant, m.Room, m.Thread, m.Seq, identity.Strings(agents))
+	if err != nil {
+		return nil, errx.Wrap(err, "find who is in a thread", errx.TypeInternal)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[identity.WorkspaceID])
+	return out, errx.Wrap(err, "find who is in a thread", errx.TypeInternal)
+}
+
 // Changes implements message.Repository.
 func (r *Repository) Changes(ctx context.Context, tenant identity.TenantID, in identity.RoomID, after int64, limit int) ([]message.Message, bool, error) {
 	found, err := r.all(ctx, "list changes", messageSelect+` AND m.rev > $3 ORDER BY m.rev LIMIT $4`, tenant, in, after, limit+1)

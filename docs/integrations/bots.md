@@ -57,14 +57,16 @@ It opens no port: it calls Ahoy. `AHOY_URL` must be https, except on `localhost`
 ## How it answers
 
 - Each thread and each direct message is a conversation of its own, and it remembers it after a restart.
-- In a channel it answers in the thread of the message. It is told of mentions, and of replies to something it started.
+- In a channel it answers in the thread of the message. It is told of mentions, and of what people say afterwards in that thread.
 - It works on four conversations at once (`--at-once`). What arrives in a busy one waits and goes together in the next turn.
 - What is said while it is off waits in its inbox.
 - If Ahoy cannot take an answer, it is sent as soon as it can.
 
 ## What it answers without a mention
 
-By default, what the channel says: mentions, and replies to something it started. The person in charge can change it in each channel, under **Settings → Agents**:
+Once it is mentioned in a thread, or has written in it, people go on there without mentioning it again. What mentions someone else is not for it, and it says nothing when people talk to each other. With an agent of a person, each message needs the mention, unless the agent started the thread.
+
+For the rest, what the channel says, which by default is only mentions. The person in charge can change it in each channel, under **Settings → Agents**:
 
 | | |
 |---|---|
@@ -72,7 +74,7 @@ By default, what the channel says: mentions, and replies to something it started
 | **Also to notices** | also what other systems send there, and what people say in those threads |
 | **To everything** | also everything that people write there |
 
-What another agent writes still needs a mention.
+What another agent writes always needs a mention.
 
 **Notices.** Whoever manages a channel gives a system its address, under **Settings → Notices from other systems**. It takes the same as a Slack webhook:
 

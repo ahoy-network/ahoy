@@ -94,9 +94,13 @@ func (s *Service) receive(ctx context.Context, tenant identity.TenantID, id iden
 		if err != nil {
 			return err
 		}
+		going, err := s.goingOn(ctx, r, m, members)
+		if err != nil {
+			return err
+		}
 		reasons, ids := map[identity.WorkspaceID]inbox.Reason{}, []identity.WorkspaceID{}
 		for _, a := range members {
-			if reason := reasonFor(a.Member, r, m, root, mentionsOnly); reason != "" {
+			if reason := reasonFor(a.Member, r, m, root, slices.Contains(going, a.Workspace), mentionsOnly); reason != "" {
 				reasons[a.Workspace] = reason
 				ids = append(ids, a.Workspace)
 			}
@@ -181,9 +185,26 @@ func (s *Service) rootOf(ctx context.Context, m message.Message) (message.Messag
 	return root, err
 }
 
+// goingOn returns the bots among members of r that m goes on with.
+func (s *Service) goingOn(ctx context.Context, r room.Room, m message.Message, members []room.Profile) ([]identity.WorkspaceID, error) {
+	if r.Kind == room.KindDM || !m.GoesOn() {
+		return nil, nil
+	}
+	bots := []identity.WorkspaceID{}
+	for _, a := range members {
+		if a.Bot {
+			bots = append(bots, a.Workspace)
+		}
+	}
+	if len(bots) == 0 {
+		return nil, nil
+	}
+	return s.messages.TookPart(ctx, m, bots)
+}
+
 // reasonFor is why m, which replies to root, is for a member of r; empty when
-// it is not.
-func reasonFor(a room.Member, r room.Room, m, root message.Message, mentionsOnly bool) inbox.Reason {
+// it is not. going says that a is one of goingOn.
+func reasonFor(a room.Member, r room.Room, m, root message.Message, going, mentionsOnly bool) inbox.Reason {
 	if a.Kind != room.KindAgent || a.Participant() == m.Author.Participant {
 		return ""
 	}
@@ -202,6 +223,9 @@ func reasonFor(a room.Member, r room.Room, m, root message.Message, mentionsOnly
 	}
 	if m.Reaches(a, root) && (m.Notice() || root.Notice()) {
 		return inbox.ReasonNotice
+	}
+	if going {
+		return inbox.ReasonThread
 	}
 	if m.Reaches(a, root) || r.WakeMode == room.WakeAlways && !m.Notice() {
 		return inbox.ReasonAlways

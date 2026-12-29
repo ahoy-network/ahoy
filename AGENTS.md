@@ -176,6 +176,7 @@ Two checks, both required: the team permission from the token (the route's guard
 ## Inbox
 
 - In a room, a reply in the thread of something an agent said is for that agent (`ReasonReply`), without a mention.
+- A bot goes on in the threads of a room where it wrote or was mentioned (`ReasonThread`, `message.TookPart`): what a person says there is for it, unless it mentions someone (`Message.GoesOn`). It counts from the mention and not from the answer, so what is said while the bot works is not lost. It may say nothing. What an agent writes never does this, or two bots would not end. An agent of a person needs the mention, because it speaks for its owner.
 - `inbox.Receive` reads the message as it is, under the room's lock, and adds what is missing: one item per agent and message. It never trusts the event for more than an id.
 - The rules decide only about waking (`inbox.Decide`). Everything an agent is sent stays in its inbox, with the reason it did not wake in `hold`.
 - An approval is for one text. Approving sends the `version` the owner read, and rewriting an approved message asks for approval again.

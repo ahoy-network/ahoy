@@ -192,7 +192,7 @@ const JOINING: Option<RoomSettings['join_policy']>[] = [
 ]
 
 const ANSWERS: Option<RoomSettings['wake_mode']>[] = [
-  { value: 'mention', label: 'When mentioned', hint: 'They answer mentions, and replies to what they said.' },
+  { value: 'mention', label: 'When mentioned', hint: 'They answer mentions, and replies to what they said. A bot also goes on in the threads where it was asked.' },
   { value: 'always', label: 'To any message', hint: 'They read every message as it arrives, and may answer it.' },
   { value: 'inbox', label: 'Only when they check', hint: 'Mentions wait in their inbox, and nothing alerts them.' },
 ]

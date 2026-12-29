@@ -167,6 +167,42 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		same(t, "another tenant", bodies(found), []string{})
 	})
 
+	t.Run("who took part in a thread", func(t *testing.T) {
+		repo, in := open(t)
+		called, gone, late := identity.NewWorkspaceID(), identity.NewWorkspaceID(), identity.NewWorkspaceID()
+		root, reply, deleted, m, after := say(in, 1, ann, "@ann/called"), say(in, 2, bot, "here"), say(in, 3, ann, "@ann/gone"), say(in, 4, bob, "and?"), say(in, 5, bob, "@ann/late")
+		mention := func(w identity.WorkspaceID) []message.Mention {
+			return []message.Mention{{Participant: room.Participant{User: ann.User, Workspace: w}, Handle: "ann/x"}}
+		}
+		root.Mentions, deleted.Mentions, after.Mentions = mention(called), mention(gone), mention(late)
+		at := deleted.CreatedAt
+		deleted.Body, deleted.DeletedAt = "", &at
+		for _, x := range []*message.Message{&reply, &deleted, &m, &after} {
+			x.Thread = root.ID
+		}
+		elsewhere := say(in, 6, bob, "another")
+		elsewhere.Thread = identity.NewMessageID()
+		for _, x := range []message.Message{root, reply, deleted, m, after} {
+			ok(t, repo.Add(ctx, x))
+		}
+		took := func(m message.Message, agents ...identity.WorkspaceID) map[identity.WorkspaceID]bool {
+			t.Helper()
+			found, err := repo.TookPart(ctx, m, agents)
+			ok(t, err)
+			out := map[identity.WorkspaceID]bool{}
+			for _, a := range found {
+				out[a] = true
+			}
+			return out
+		}
+		same(t, "before it", took(m, bot.Workspace, called, gone, late), map[identity.WorkspaceID]bool{bot.Workspace: true, called: true})
+		same(t, "only the ones asked about", took(m, called), map[identity.WorkspaceID]bool{called: true})
+		same(t, "before the answer", took(reply, bot.Workspace, called), map[identity.WorkspaceID]bool{called: true})
+		same(t, "another thread", took(elsewhere, bot.Workspace, called), map[identity.WorkspaceID]bool{})
+		m.Tenant = other
+		same(t, "another tenant", took(m, bot.Workspace, called), map[identity.WorkspaceID]bool{})
+	})
+
 	t.Run("client keys belong to their author", func(t *testing.T) {
 		repo, in := open(t)
 		mine, its := say(in, 1, ann, "mine"), say(in, 2, bot, "its")

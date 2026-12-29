@@ -90,8 +90,13 @@ func (s *Service) toAgent(ctx context.Context, stream message.Stream, access roo
 		byID[m.ID] = m
 		mine[m.ID] = m.Author.Participant == agent
 	}
+	inThread, err := s.threadsOfBot(ctx, agent, stream.Tenant, lately)
+	if err != nil {
+		return nil, err
+	}
 	return slices.DeleteFunc(slices.Clone(lately), func(m message.Message) bool {
 		if (access.Room.WakeMode != room.WakeAlways || m.Notice()) && !mine[m.Thread] && !m.Reaches(access.Member, byID[m.Thread]) &&
+			(!m.GoesOn() || !inThread[m.Thread]) &&
 			!slices.ContainsFunc(m.Mentions, func(x message.Mention) bool { return x.Participant == agent }) {
 			return true
 		}
@@ -99,4 +104,26 @@ func (s *Service) toAgent(ctx context.Context, stream message.Stream, access roo
 			return mine[o.ID] && o.Seq > m.Seq && (o.Thread.IsZero() || o.Thread == m.Thread || o.Thread == m.ID)
 		})
 	}), nil
+}
+
+// threadsOfBot returns the threads of those messages, from the oldest, where
+// agent takes part and goes on without a mention; none when it is not a bot.
+func (s *Service) threadsOfBot(ctx context.Context, agent room.Participant, tenant identity.TenantID, said []message.Message) (map[identity.MessageID]bool, error) {
+	names, err := s.rooms.Names(ctx, tenant, []room.Participant{agent})
+	if err != nil || !names[agent].Bot {
+		return nil, err
+	}
+	in, seen := map[identity.MessageID]bool{}, map[identity.MessageID]bool{}
+	for _, m := range slices.Backward(said) {
+		if !m.GoesOn() || seen[m.Thread] {
+			continue
+		}
+		seen[m.Thread] = true
+		took, err := s.repo.TookPart(ctx, m, []identity.WorkspaceID{agent.Workspace})
+		if err != nil {
+			return nil, err
+		}
+		in[m.Thread] = len(took) > 0
+	}
+	return in, nil
 }

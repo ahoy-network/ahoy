@@ -22,6 +22,7 @@ const (
 	ReasonMention Reason = "mention" // it mentions the agent
 	ReasonDM      Reason = "dm"      // it was said in a direct message with the agent
 	ReasonReply   Reason = "reply"   // it answers, in its thread, something the agent said in a room
+	ReasonThread  Reason = "thread"  // a person goes on in a thread of a room where the bot answered or was called
 	ReasonAlways  Reason = "always"  // the room sends everything to its agents, or its owner wants it to hear everything
 	ReasonNotice  Reason = "notice"  // its owner wants it to hear the notices, and what is said about them
 )

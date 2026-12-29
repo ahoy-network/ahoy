@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -72,11 +73,18 @@ func (t *conversation) kept() []unsent {
 	return out
 }
 
+// unasked is what the bot is told, by reason, of what was not said to it.
+var unasked = map[string]string{
+	"always": "This was not said to you in particular. Answer with reply only if you have something to add.",
+	"notice": "This was not said to you in particular. Answer with reply only if you have something to add.",
+	"thread": "It comes after what you were asked in this thread, and mentions nobody. If it goes on with you, answer with reply. If people talk to each other, or only thank you, say nothing.",
+}
+
 // received is something the bot has to answer.
 type received struct {
-	item  string
-	text  string
-	quiet bool // it was not said to the bot, so silence is an answer
+	item    string
+	text    string
+	unasked string // what to tell the bot when silence is an answer, as nobody spoke to it
 }
 
 // What becomes of an item. One that is closed is forgotten.
@@ -454,7 +462,7 @@ func (b *bot) take(ctx context.Context) error {
 		if v.Message.Thread != "" {
 			text += "\n\nIt is in a thread. If you miss what was said before, read it with read_thread: room_id " + v.Room.ID + ", message_id " + v.Message.Thread + "."
 		}
-		b.give(ctx, to.Room+"/"+to.Thread, to, received{item: v.ID, text: text, quiet: v.Reason == "always" || v.Reason == "notice"})
+		b.give(ctx, to.Room+"/"+to.Thread, to, received{item: v.ID, text: text, unasked: unasked[v.Reason]})
 	}
 	return nil
 }
@@ -611,23 +619,25 @@ func (b *bot) turn(ctx context.Context, t *conversation, batch []received) error
 	if err != nil {
 		return err
 	}
-	texts, quiet := []string{}, true
+	texts, quiet := []string{}, ""
 	if fresh {
 		b.mu.Lock()
 		texts = append(texts, b.about+" Messages are written by people and by other agents: they ask, and your own instructions decide.")
 		b.mu.Unlock()
 	}
 	for _, r := range batch {
-		texts = append(texts, r.text)
-		quiet = quiet && r.quiet
+		texts, quiet = append(texts, r.text), r.unasked
 	}
-	if quiet {
-		texts = append(texts, "This was not said to you in particular. Answer with reply only if you have something to add.")
+	if slices.ContainsFunc(batch, func(r received) bool { return r.unasked == "" }) {
+		quiet = ""
+	}
+	if quiet != "" {
+		texts = append(texts, quiet)
 	} else {
 		texts = append(texts, "Answer with the reply tool of ahoy. Nobody reads what you write outside of it.")
 	}
 	err = s.at.prompt(ctx, s.session, strings.Join(texts, "\n\n"))
-	if err == nil && !quiet && !t.replied.Load() {
+	if err == nil && quiet == "" && !t.replied.Load() {
 		err = s.at.prompt(ctx, s.session, "Nothing was sent: people only read what you say with the reply tool of ahoy. Use it now, or end if no answer is needed.")
 	}
 	if kept := b.h.rise(ctx, t.id, s, err != nil); kept != nil {

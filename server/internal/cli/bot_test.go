@@ -396,7 +396,8 @@ func TestBotIsRemindedToReplyOnlyWhenItWasAsked(t *testing.T) {
 	}
 	o.waitClosed(t, "1")
 	o.say("2", "room", "general", "", "silent", map[string]any{"reason": "always"})
-	o.waitClosed(t, "2")
+	o.say("3", "room", "general", "t1", "silent", map[string]any{"reason": "thread"})
+	o.waitClosed(t, "2", "3")
 	o.quiet(t)
 }
 

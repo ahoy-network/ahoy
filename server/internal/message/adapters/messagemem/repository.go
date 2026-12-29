@@ -169,6 +169,18 @@ func (r *Repository) List(_ context.Context, tenant identity.TenantID, in identi
 	return found[extra:], extra > 0, nil
 }
 
+// TookPart implements message.Repository.
+func (r *Repository) TookPart(_ context.Context, m message.Message, agents []identity.WorkspaceID) ([]identity.WorkspaceID, error) {
+	thread := r.filter(m.Tenant, m.Room, func(o message.Message) bool {
+		return (o.ID == m.Thread || o.Thread == m.Thread) && o.Seq < m.Seq && o.DeletedAt == nil
+	})
+	return slices.DeleteFunc(slices.Clone(agents), func(a identity.WorkspaceID) bool {
+		return !slices.ContainsFunc(thread, func(o message.Message) bool {
+			return o.Author.Workspace == a || slices.ContainsFunc(o.Mentions, func(x message.Mention) bool { return x.Workspace == a })
+		})
+	}), nil
+}
+
 // Changes implements message.Repository.
 func (r *Repository) Changes(_ context.Context, tenant identity.TenantID, in identity.RoomID, after int64, limit int) ([]message.Message, bool, error) {
 	found := r.filter(tenant, in, func(m message.Message) bool { return m.Rev > after })

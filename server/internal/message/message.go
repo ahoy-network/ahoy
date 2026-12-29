@@ -109,6 +109,12 @@ func (m Message) Reaches(a room.Member, root Message) bool {
 	return a.Hears == room.HearsNotices && (m.Notice() || root.Notice())
 }
 
+// GoesOn reports whether m goes on with the bots that take part in its thread:
+// a person wrote it, and to nobody in particular.
+func (m Message) GoesOn() bool {
+	return !m.Thread.IsZero() && m.Author.Workspace.IsZero() && !m.Notice() && len(m.Mentions) == 0
+}
+
 // Stream holds the counters of a room's conversation. Seq is the position of
 // the last message. Rev grows with every change to any message, so a reader
 // who asks for what changed after a Rev misses nothing.
