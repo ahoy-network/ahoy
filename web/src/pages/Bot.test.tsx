@@ -85,7 +85,7 @@ describe('a bot', () => {
       'GET /api/v1/workspaces/w-1': json(bot),
       'GET /api/v1/workspaces/w-1/setup': json(setup()),
     })
-    renderApp('/agents/new')
+    renderApp('/bots/new')
     await userEvent.upload(await screen.findByLabelText('Choose a zip: file'), zip)
     const form = await screen.findByRole('form', { name: 'Bot' })
     expect(within(form).getByLabelText('Name')).toHaveValue('Browser')
@@ -118,7 +118,7 @@ describe('a bot', () => {
         400,
       ),
     })
-    renderApp('/agents/new')
+    renderApp('/bots/new')
     await userEvent.upload(await screen.findByLabelText('Choose a zip: file'), zip)
     expect(await screen.findByRole('alert')).toHaveTextContent('needs a Dockerfile')
     expect(screen.queryByRole('form', { name: 'Bot' })).not.toBeInTheDocument()

@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils'
 import { useLive } from '@/live/context'
 
 // What a phone reaches from its bottom bar; anything else fills the screen and goes back.
-const TOP = ['/chats', '/team', '/waiting', '/rooms', '/me', '/inbox', '/admin', '/admin/invitations', '/admin/members']
+const TOP = ['/chats', '/team', '/waiting', '/rooms', '/me', '/inbox', '/admin', '/admin/invitations', '/admin/members', '/bots', '/bots/machine']
 
 // Where someone lands, and so where a server greets them.
 const START = ['/chats', '/team']

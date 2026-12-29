@@ -321,7 +321,7 @@ describe('rooms without an owner', () => {
 
 describe('bots without a person in charge', () => {
   const bot = { id: 'w-7', owner_id: 'u-9', handle: 'helper', name: 'Helper', bot: true }
-  const admin = makeMe({ permissions: ['ahoy:admin:access'] })
+  const admin = makeMe({ permissions: ['ahoy:admin:access', 'ahoy:team:read'] })
   const people = {
     items: [
       { id: 'u-2', handle: 'bob', name: 'Bob' },
@@ -337,19 +337,10 @@ describe('bots without a person in charge', () => {
       'GET /api/v1/people?limit=200&offset=0': json(people),
       'POST /api/v1/admin/bots/w-7/transfer': () => new Response(null, { status: 204 }),
     })
-    renderApp('/admin')
+    renderApp('/bots')
     await choose(await screen.findByRole('combobox', { name: 'Person in charge of Helper' }), 'Cy')
     await userEvent.click(screen.getByRole('button', { name: 'Hand over' }))
     await userEvent.click(within(screen.getByRole('group')).getByRole('button', { name: 'Hand over' }))
     expect(sent(fetch, '/api/v1/admin/bots/w-7/transfer')).toEqual({ user_id: 'u-3' })
-  })
-
-  it('says so when every bot has someone', async () => {
-    mockFetch({
-      'GET /api/v1/me': json(admin),
-      'GET /api/v1/admin/bots/ownerless': json({ items: [] }),
-    })
-    renderApp('/admin')
-    expect(await screen.findByText('Every bot has a person in charge.')).toBeInTheDocument()
   })
 })

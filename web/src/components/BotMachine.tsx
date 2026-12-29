@@ -1,66 +1,88 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
-import { ConfirmButton } from '@/components/ConfirmButton'
+import { ConfirmDialog } from '@/components/ConfirmButton'
 import { FormError } from '@/components/Field'
 import { Row, Rows } from '@/components/Rows'
-import { Section } from '@/components/Section'
 import { Button } from '@/components/ui/button'
-import { useEveryone } from '@/lib/agents'
-import { addRunner, fetchBots, fetchRunner, removeRunner, turnOffBot, type BotRunner, type ListedBot } from '@/lib/api'
-import { botsKey, runnerKey } from '@/lib/bots'
-import { nameOf } from '@/lib/rooms'
+import { Menu } from '@/components/ui/menu'
+import { addRunner, fetchRunner, removeRunner, type BotRunner } from '@/lib/api'
+import { runnerKey } from '@/lib/bots'
 
-/** Where the bots of the server run, and which are on. */
+/** Where the bots of the server run. */
 export function BotMachine() {
   const client = useQueryClient()
+  const [asking, setAsking] = useState<'key' | 'remove'>()
   const runner = useQuery({ queryKey: runnerKey, queryFn: fetchRunner, refetchInterval: 10_000 })
-  const bots = useQuery({ queryKey: botsKey, queryFn: fetchBots, refetchInterval: 30_000 })
-  const add = useMutation({ mutationFn: () => addRunner('Machine'), onSuccess: () => client.invalidateQueries({ queryKey: runnerKey }) })
+  const add = useMutation({
+    mutationFn: () => addRunner('Machine'),
+    onSuccess: () => {
+      setAsking(undefined)
+      return client.invalidateQueries({ queryKey: runnerKey })
+    },
+  })
   const remove = useMutation({
     mutationFn: removeRunner,
     onSuccess: () => {
       add.reset()
+      setAsking(undefined)
       return client.invalidateQueries({ queryKey: runnerKey })
     },
   })
   const busy = add.isPending || remove.isPending
-  const there = runner.data && runner.data.state !== 'none'
+  const ask = (what: 'key' | 'remove') => () => {
+    add.reset()
+    remove.reset()
+    setAsking(what)
+  }
   return (
-    <Section title="Bots" about="Bots that someone uploads run on a Linux machine of yours with Docker. A bot is code: give it a machine without anything else of value.">
+    <div className="space-y-4">
+      <p className="text-muted-foreground">
+        The computer where every bot of this server runs: Linux, with Docker. A bot is code that someone uploaded, so use one with nothing else of value.
+      </p>
       {add.data?.secret && <Command secret={add.data.secret} />}
       {runner.data && (
-        <Rows label="Bots">
-          <Row title="Machine" hint={saysOf(runner.data)}>
-            {there ? (
-              <>
-                <ConfirmButton label="New key" question="The key it has stops working. Go on?" disabled={busy} onConfirm={() => add.mutate()} />
-                <ConfirmButton
-                  danger
-                  label="Remove"
-                  question="Its bots go on there until you stop them, and nobody can manage them from here. Remove it?"
-                  disabled={busy}
-                  onConfirm={() => remove.mutate()}
-                />
-              </>
-            ) : (
-              <Button variant="outline" size="sm" disabled={busy} onClick={() => add.mutate()}>
+        <Rows label="Machine">
+          {runner.data.state === 'none' ? (
+            <Row title="No machine yet" hint="Without one, no bot can be turned on.">
+              <Button size="sm" disabled={busy} onClick={() => add.mutate()}>
                 Add a machine
               </Button>
-            )}
-          </Row>
-          {bots.data?.map((b) => <Entry key={b.id} bot={b} />)}
+            </Row>
+          ) : (
+            <Row title={TITLE[runner.data.state]} hint={saysOf(runner.data)}>
+              <Menu
+                label="More about the machine"
+                disabled={busy}
+                items={[
+                  { label: 'Change its key…', onSelect: ask('key') },
+                  { label: 'Remove…', danger: true, onSelect: ask('remove') },
+                ]}
+              />
+            </Row>
+          )}
         </Rows>
       )}
-      <FormError error={runner.error ?? bots.error ?? add.error ?? remove.error} />
-    </Section>
+      <FormError error={runner.error ?? (asking ? null : add.error)} />
+      {asking === 'key' && (
+        <ConfirmDialog title="Change the key of the machine?" action="Change its key" danger pending={busy} error={add.error} onConfirm={() => add.mutate()} onClose={() => setAsking(undefined)}>
+          The key it has stops working at once. The bots that are on go on, but nobody can turn them on, off or change them until you put the new key in the machine.
+        </ConfirmDialog>
+      )}
+      {asking === 'remove' && (
+        <ConfirmDialog title="Remove the machine?" action="Remove" danger pending={busy} error={remove.error} onConfirm={() => remove.mutate()} onClose={() => setAsking(undefined)}>
+          Its bots go on there until you stop them in the machine itself, and nobody can manage them from Ahoy.
+        </ConfirmDialog>
+      )}
+    </div>
   )
 }
 
+const TITLE = { online: 'Connected', silent: 'Not connected' }
+
 function saysOf(r: BotRunner): string {
-  if (r.state === 'none') return 'There is none yet, so no bot can be turned on.'
   if (r.state === 'silent') return r.seen_at ? `It does not answer since ${new Date(r.seen_at).toLocaleString()}. Its bots may go on.` : 'Waiting for it to connect.'
-  return `Connected · ${((r.memory_mb ?? 0) / 1024).toFixed(1)} GB of memory · ${r.cpus} CPUs`
+  return `${((r.memory_mb ?? 0) / 1024).toFixed(1)} GB of memory · ${r.cpus} CPUs`
 }
 
 /** The only time the key is on screen. */
@@ -82,18 +104,5 @@ function Command({ secret }: { secret: string }) {
         {copied ? 'Copied' : 'Copy'}
       </Button>
     </div>
-  )
-}
-
-function Entry({ bot }: { bot: ListedBot }) {
-  const client = useQueryClient()
-  const owner = useEveryone().data?.find((p) => p.id === bot.owner_id)
-  const off = useMutation({ mutationFn: () => turnOffBot(bot.id), onSuccess: () => client.invalidateQueries({ queryKey: botsKey }) })
-  const state = !bot.on ? 'Off' : bot.state === 'failed' ? 'It does not work' : bot.state === 'running' ? 'On' : 'Starting'
-  return (
-    <Row title={bot.name} hint={owner ? `${state} · ${nameOf(owner)} is in charge` : state}>
-      {bot.on && <ConfirmButton label="Turn off" question={`Turn off ${bot.name}?`} disabled={off.isPending} onConfirm={() => off.mutate()} />}
-      <FormError error={off.error} />
-    </Row>
   )
 }

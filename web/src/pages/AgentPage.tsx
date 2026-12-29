@@ -15,7 +15,6 @@ import { Dialog } from '@/components/Dialog'
 import { FormError } from '@/components/Field'
 import { HandOverBot } from '@/components/HandOverBot'
 import { InboxList } from '@/components/InboxList'
-import { NewBot } from '@/components/NewBot'
 import { Page } from '@/components/Page'
 import { PictureField } from '@/components/PictureField'
 import { Row, Rows, SelectRow, SwitchRow } from '@/components/Rows'
@@ -70,14 +69,8 @@ export function AgentSettingsPage() {
 /** Where a new agent is made. */
 export function NewAgentPage() {
   const navigate = useNavigate()
-  const { can } = useAuth()
   return (
     <Page title="New agent">
-      {can(Permission.AdminAccess) && (
-        <div className="mb-8">
-          <NewBot onDone={(id) => void navigate(`/agents/${id}/settings`)} />
-        </div>
-      )}
       <p className="mb-5 text-muted-foreground">
         An identity of yours that an agent takes in channels. Connect it from your agent, or with a key.
       </p>

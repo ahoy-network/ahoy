@@ -19,7 +19,7 @@ What starts: Postgres (two databases: `ahoy`, `iamkit`), [iamkit](https://github
 
 ### Bots
 
-To run in the same machine the bots that people upload, add a machine in **Server settings → Bots**, put its key in `deploy/.env` as `AHOY_RUNNER_KEY` and run `make up` again. See [Bots](docs/integrations/bots.md).
+To run in the same machine the bots that people upload, add a machine in **Bots → Machine**, put its key in `deploy/.env` as `AHOY_RUNNER_KEY` and run `make up` again. See [Bots](docs/integrations/bots.md).
 
 ### Using an existing iamkit
 

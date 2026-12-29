@@ -3,11 +3,9 @@ import { useState } from 'react'
 
 import { useAuth } from '@/auth/context'
 import { ServerLogo } from '@/components/Avatar'
-import { BotMachine } from '@/components/BotMachine'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { Field, FormError } from '@/components/Field'
 import { FileRules } from '@/components/FileRules'
-import { HandOverBot } from '@/components/HandOverBot'
 import { PictureField } from '@/components/PictureField'
 import { Section } from '@/components/Section'
 import { Badge } from '@/components/ui/badge'
@@ -18,17 +16,13 @@ import {
   accountKey,
   deleteOwnerless,
   fetchOwnerless,
-  fetchOwnerlessBots,
   renameServer,
   transferOwnerless,
-  transferOwnerlessBot,
   type OwnerlessRoom,
 } from '@/lib/api'
 import { Permission } from '@/lib/permissions'
 import { nameOf, roomKeys } from '@/lib/rooms'
 import { serverPath } from '@/lib/server'
-
-const ownerlessBotsKey = ['workspaces', 'ownerless'] as const
 
 /** The server itself: its name, its logo and its rules. */
 export function AdminPage() {
@@ -46,8 +40,6 @@ export function AdminPage() {
       </Section>
       <FileRules />
       {can(Permission.RoomAdmin) && <Ownerless />}
-      {can(Permission.AdminAccess) && <BotMachine />}
-      {can(Permission.AdminAccess) && <OwnerlessBots />}
     </div>
   )
 }
@@ -109,48 +101,6 @@ function Ownerless() {
           {rooms.data.map((r) => (
             <li key={r.id} className="space-y-3 px-4 py-3">
               <Row room={r} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </Section>
-  )
-}
-
-function OwnerlessBots() {
-  const client = useQueryClient()
-  const bots = useQuery({ queryKey: ownerlessBotsKey, queryFn: fetchOwnerlessBots })
-  return (
-    <Section
-      title="Bots without a person in charge"
-      about="Whoever was in charge left the server. Give each bot to someone in it. Its keys stop working, and what you do is recorded."
-    >
-      {bots.isPending && (
-        <p role="status" className="text-muted-foreground">
-          Loading…
-        </p>
-      )}
-      {bots.isError && (
-        <div className="space-y-3">
-          <FormError error={bots.error} />
-          <Button variant="outline" onClick={() => void bots.refetch()}>
-            Try again
-          </Button>
-        </div>
-      )}
-      {bots.data?.length === 0 && <p className="text-muted-foreground">Every bot has a person in charge.</p>}
-      {!!bots.data?.length && (
-        <ul aria-label="Bots without a person in charge" className="divide-y rounded-lg border">
-          {bots.data.map((b) => (
-            <li key={b.id} className="space-y-3 px-4 py-3">
-              <p className="font-medium">
-                {b.name || b.handle} <span className="font-normal text-muted-foreground">@{b.handle}</span>
-              </p>
-              <HandOverBot
-                bot={b}
-                hand={(user) => transferOwnerlessBot(b.id, user)}
-                onDone={() => client.invalidateQueries({ queryKey: ['workspaces'] })}
-              />
             </li>
           ))}
         </ul>

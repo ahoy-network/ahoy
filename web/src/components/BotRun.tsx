@@ -28,7 +28,7 @@ export function BotRun({ bot }: { bot: Workspace }) {
   const canWrite = can(Permission.WorkspaceWrite)
   const blocked = !now.on && (now.missing.length > 0 || now.runner === 'none')
   const why =
-    now.runner === 'none' ? 'This server has no machine for its bots yet. An administrator adds it in the settings of the server.' : 'Fill in the settings it needs, below, to turn it on.'
+    now.runner === 'none' ? 'This server has no machine for its bots yet. An administrator adds it in Bots.' : 'Fill in the settings it needs, below, to turn it on.'
   return (
     <Section title="Running">
       <Rows label="Running">

@@ -1,10 +1,11 @@
-import { ApiError, sendPackagePart, startPackage, type BotPackage, type BotRun } from '@/lib/api'
+import { ApiError, sendPackagePart, startPackage, type BotPackage, type BotRun, type ListedBot } from '@/lib/api'
 
 // Under the keys of the agents, so that a notice about them asks again.
 export const botSetupKey = (bot: string) => ['workspaces', 'setup', bot] as const
 export const botRunKey = (bot: string) => ['workspaces', 'team', 'run', bot] as const
 export const botsKey = ['workspaces', 'team', 'runs'] as const
 export const runnerKey = ['workspaces', 'team', 'runner'] as const
+export const ownerlessBotsKey = ['workspaces', 'ownerless'] as const
 
 const TRIES = 4
 
@@ -22,6 +23,24 @@ export async function uploadPackage(file: File, onProgress: (done: number) => vo
     }
   }
   return up
+}
+
+/** How a bot is, in a word or two. `run` is only for administrators, and missing too in one that Ahoy never ran. */
+export function stateOf(run: ListedBot | undefined, online: boolean): string {
+  if (!run) return online ? 'On' : 'Off'
+  if (!run.on) return 'Off'
+  switch (run.state) {
+    case 'building':
+      return online ? 'On, and preparing a new version' : 'Preparing'
+    case 'failed':
+      return online ? 'On, but its new version does not work' : 'It does not work'
+    case 'running':
+      return 'On'
+    case '':
+      return 'Waiting for the machine'
+    default:
+      return 'Starting'
+  }
 }
 
 /** What a bot is doing, in the words of its person in charge. `online` is that it is connected to Ahoy. */

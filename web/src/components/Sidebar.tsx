@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Inbox, LogOut, Moon, Plus, Search, Settings, Sun, UsersRound } from 'lucide-react'
+import { Bot, Inbox, LogOut, Moon, Plus, Search, Settings, Sun, UsersRound } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 
@@ -7,7 +7,7 @@ import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
 import { ConnectAgent } from '@/components/ConnectAgent'
 import { ServerMenu } from '@/components/ServerMenu'
-import { fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type RoomMember, type Unread } from '@/lib/api'
+import { fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type RoomMember, type TeamAgent, type Unread } from '@/lib/api'
 import { firstName, presenceOf, useTeamAgents, type Presence } from '@/lib/agents'
 import { useOpenDM } from '@/lib/dm'
 import { isReady, useDrafts } from '@/lib/drafts'
@@ -40,10 +40,12 @@ export function Sidebar({ full = false }: { full?: boolean }) {
   const pending = new Map(unread.data?.map((u) => [u.room_id, u]))
   const user = me?.user.id ?? ''
 
-  const mine = agents.data?.filter((a) => a.mine) ?? []
+  const every = agents.data?.filter((a) => a.mine) ?? []
+  const mine = every.filter((a) => !a.bot)
+  const bots = every.filter((a) => a.bot)
   const withAgent = new Map<string, Room>()
-  const { direct: every, ofAgent } = arrange(dms.data ?? [])
-  const direct = every.filter(({ dm }) => {
+  const { direct: talks, ofAgent } = arrange(dms.data ?? [])
+  const direct = talks.filter(({ dm }) => {
     const own = dm && ownAgentIn(dm, user)
     if (!dm || !own?.workspace_id) return true
     withAgent.set(own.workspace_id, dm)
@@ -66,6 +68,19 @@ export function Sidebar({ full = false }: { full?: boolean }) {
   const name = useMyName()
   const [connecting, setConnecting] = useState(false)
   const connect = can(Permission.WorkspaceWrite) ? () => setConnecting(true) : undefined
+
+  const own = (a: TeamAgent) => (
+    <Entry
+      key={a.id}
+      to={`/agents/${a.id}`}
+      lead={<Avatar user={a.owner_id} agent={a.id} name={a.name || a.handle} kind="agent" size={18} />}
+      label={a.name || a.handle}
+      unread={unreadIn(withAgent.get(a.id), ...(ofAgent.get(a.id) ?? []))}
+      doing={presenceOf(a)}
+      draft={draftIn(...(ofAgent.get(a.id) ?? []))}
+      direct
+    />
+  )
 
   return (
     <aside
@@ -99,6 +114,14 @@ export function Sidebar({ full = false }: { full?: boolean }) {
               <UsersRound className="size-[15px]" aria-hidden />
             </span>
             People
+          </NavLink>
+        )}
+        {reads && can(Permission.TeamRead) && (
+          <NavLink to="/bots" className={({ isActive }) => row(isActive)}>
+            <span className="grid w-[18px] shrink-0 place-items-center">
+              <Bot className="size-[15px]" aria-hidden />
+            </span>
+            Bots
           </NavLink>
         )}
         {reads && (
@@ -148,18 +171,12 @@ export function Sidebar({ full = false }: { full?: boolean }) {
                 Connect your agent
               </button>
             )}
-            {mine.map((a) => (
-              <Entry
-                key={a.id}
-                to={`/agents/${a.id}`}
-                lead={<Avatar user={a.owner_id} agent={a.id} name={a.name || a.handle} kind="agent" size={18} />}
-                label={a.name || a.handle}
-                unread={unreadIn(withAgent.get(a.id), ...(ofAgent.get(a.id) ?? []))}
-                doing={presenceOf(a)}
-                draft={draftIn(...(ofAgent.get(a.id) ?? []))}
-                direct
-              />
-            ))}
+            {mine.map(own)}
+          </Section>
+        )}
+        {bots.length > 0 && (
+          <Section title="Your bots" add={can(Permission.AdminAccess) ? { to: '/bots/new', label: 'New bot' } : undefined}>
+            {bots.map(own)}
           </Section>
         )}
       </nav>

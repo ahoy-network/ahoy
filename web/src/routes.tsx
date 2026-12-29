@@ -4,6 +4,7 @@ import { Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { useAuth } from '@/auth/context'
 import { RequireAuth, RequirePermission } from '@/auth/guards'
 import { AppShell } from '@/components/AppShell'
+import { BotMachine } from '@/components/BotMachine'
 import { ServerSettingsLayout, SettingsLayout } from '@/components/SettingsLayout'
 import { Sidebar } from '@/components/Sidebar'
 import { useNarrow } from '@/lib/media'
@@ -13,6 +14,7 @@ import { LiveProvider } from '@/live/LiveProvider'
 import { AdminPage } from '@/pages/AdminPage'
 import { AgentContextPage } from '@/pages/AgentContextPage'
 import { AgentInboxPage, AgentPage, AgentSettingsPage, NewAgentPage } from '@/pages/AgentPage'
+import { BotsLayout, BotsPage, NewBotPage } from '@/pages/BotsPage'
 import { ConnectionsPage } from '@/pages/ConnectionsPage'
 import { InboxPage } from '@/pages/InboxPage'
 import { InvitePage } from '@/pages/InvitePage'
@@ -86,6 +88,17 @@ export function AppRoutes() {
               <Route path="admin/invitations" element={<ServerInvitationsPage />} />
               <Route path="admin/members" element={<ServerMembersPage />} />
             </Route>
+          </Route>
+          <Route element={<RequirePermission permission={Permission.TeamRead} />}>
+            <Route element={<BotsLayout />}>
+              <Route path="bots" element={<BotsPage />} />
+              <Route element={<RequirePermission permission={Permission.AdminAccess} />}>
+                <Route path="bots/machine" element={<BotMachine />} />
+              </Route>
+            </Route>
+          </Route>
+          <Route element={<RequirePermission permission={Permission.AdminAccess} />}>
+            <Route path="bots/new" element={<NewBotPage />} />
           </Route>
           <Route element={<Padded />}>
             <Route element={<RequirePermission permission={Permission.WorkspaceRead} />}>
