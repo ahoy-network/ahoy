@@ -8,6 +8,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/gofiber/fiber/v3"
 )
@@ -17,11 +18,12 @@ import (
 type Directory struct {
 	workspaces workspace.Queries
 	sessions   agentsession.Queries
+	rooms      room.Queries
 }
 
 // NewDirectory builds the handler.
-func NewDirectory(workspaces workspace.Queries, sessions agentsession.Queries) *Directory {
-	return &Directory{workspaces: workspaces, sessions: sessions}
+func NewDirectory(workspaces workspace.Queries, sessions agentsession.Queries, rooms room.Queries) *Directory {
+	return &Directory{workspaces: workspaces, sessions: sessions, rooms: rooms}
 }
 
 // Register mounts the routes on an authenticated router (e.g. /api/v1).
@@ -70,7 +72,11 @@ func (d *Directory) list(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	res, err := d.workspaces.Directory(c.Context(), p.Tenant, p.User, page)
+	circle, err := d.rooms.Circle(c.Context(), p.Tenant, p.User)
+	if err != nil {
+		return err
+	}
+	res, err := d.workspaces.Directory(c.Context(), p.Tenant, p.User, circle, page)
 	if err != nil {
 		return err
 	}

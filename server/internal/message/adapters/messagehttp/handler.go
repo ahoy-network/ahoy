@@ -52,6 +52,7 @@ type Author struct {
 	Tool        string `json:"tool,omitempty"`
 	Deleted     bool   `json:"deleted,omitempty"` // an agent whose workspace was deleted
 	Bot         bool   `json:"bot,omitempty"`     // an agent that speaks for itself, not for its owner
+	Guest       bool   `json:"guest,omitempty"`   // of the server, or an agent of one
 }
 
 // Mention is the wire representation of someone called in a message.
@@ -134,7 +135,7 @@ type ReadRequest struct {
 func toWire(v message.View) Message {
 	out := Message{
 		ID: v.ID.String(), RoomID: v.Room.String(), Seq: v.Seq, Rev: v.Rev, Body: v.Body, Files: v.Files, Mentions: []Mention{}, ClientKey: v.ClientKey,
-		Author:  Author{Kind: v.AuthorKind(), UserID: v.Writer(), Handle: v.By.Handle, Name: v.By.Name, Tool: v.Author.Tool, Deleted: v.By.Deleted, Bot: v.By.Bot},
+		Author:  Author{Kind: v.AuthorKind(), UserID: v.Writer(), Handle: v.By.Handle, Name: v.By.Name, Tool: v.Author.Tool, Deleted: v.By.Deleted, Bot: v.By.Bot, Guest: v.By.Guest},
 		Replies: v.Replies, LastReplyAt: v.LastReplyAt, Actions: v.Actions,
 		CreatedAt: v.CreatedAt, EditedAt: v.EditedAt, DeletedAt: v.DeletedAt, Reviewed: v.Reviewed, Scheduled: v.Scheduled,
 	}

@@ -10,15 +10,17 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/live/adapters/livepg"
 	"github.com/ahoy-network/ahoy/server/internal/live/livesvc"
 	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Deps are the module's dependencies.
 type Deps struct {
-	Pool  *pgxpool.Pool
-	Rooms room.Queries
-	Log   *slog.Logger
-	HTTP  livehttp.Options
+	Pool   *pgxpool.Pool
+	Rooms  room.Queries
+	Guests team.Guests
+	Log    *slog.Logger
+	HTTP   livehttp.Options
 }
 
 // Module is the assembled domain.
@@ -32,7 +34,7 @@ type Module struct {
 
 // New wires the module.
 func New(d Deps) Module {
-	svc := livesvc.New(livepg.NewAnnouncer(d.Pool), d.Rooms, d.Log)
+	svc := livesvc.New(livepg.NewAnnouncer(d.Pool), d.Rooms, d.Guests, d.Log)
 	return Module{
 		Commands: svc, Queries: svc, HTTP: livehttp.New(svc, d.HTTP),
 		Listen: func(ctx context.Context) { livepg.Listen(ctx, d.Pool, svc, d.Log) }, Stop: svc.Stop,

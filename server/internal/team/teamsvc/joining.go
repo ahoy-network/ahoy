@@ -110,7 +110,7 @@ func (s *Service) admit(ctx context.Context, t team.Team, visitor team.Visitor, 
 	}
 	// Later than a departure of this same moment.
 	at := s.now().Add(time.Microsecond)
-	if err := s.enterTeam(ctx, t, visitor, at); err != nil {
+	if err := s.enterTeam(ctx, t, visitor, at, false); err != nil {
 		return err
 	}
 	return s.events.Publish(ctx, team.NewInvitationUsed(inv, visitor.User, at))
@@ -118,12 +118,12 @@ func (s *Service) admit(ctx context.Context, t team.Team, visitor team.Visitor, 
 
 // enterTeam records an arrival, the first one or another, and does nothing for
 // whoever is in the team.
-func (s *Service) enterTeam(ctx context.Context, t team.Team, visitor team.Visitor, at time.Time) error {
+func (s *Service) enterTeam(ctx context.Context, t team.Team, visitor team.Visitor, at time.Time, guest bool) error {
 	before, err := s.member(ctx, t.Tenant, visitor.User)
 	if err != nil || (!before.JoinedAt.IsZero() && !before.Out()) {
 		return err
 	}
-	joined, err := s.repo.Join(ctx, t.Tenant, visitor.User, at)
+	joined, err := s.repo.Join(ctx, t.Tenant, visitor.User, at, guest)
 	if err != nil || !joined {
 		return err
 	}

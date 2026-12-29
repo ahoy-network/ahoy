@@ -170,13 +170,13 @@ Ahoy never opens nor runs a file, and serves it only to be saved, or drawn when 
 | `GET /api/v1/machines`, `DELETE /api/v1/machines/:id` | the machines the caller is signed in on; sign one out |
 | `POST /auth/invitation/preview`, `/accept` | join the team with the token of an invitation, without a session |
 | `GET /api/v1/me` | user, tenant, permissions |
-| `GET /api/v1/people`, `GET/PATCH /api/v1/people/me` | team directory (`ahoy:room:read`); own handle |
+| `GET /api/v1/people`, `GET/PATCH /api/v1/people/me` | team directory (`ahoy:room:read`; a guest gets only the people they share a room with); own handle |
 | `GET/POST /api/v1/workspaces`, `GET/PATCH /api/v1/workspaces/:id` | the caller's workspaces (`ahoy:workspace:read/write`) |
 | `GET/POST /api/v1/rooms`, `GET/PATCH/DELETE /api/v1/rooms/:id` | rooms the caller can see, `?joined=true\|false` (`ahoy:room:read/write`) |
 | `POST /api/v1/rooms/:id/join`, `/leave`, `/transfer` | enter an open room, leave, hand over the ownership |
 | `GET/POST /api/v1/rooms/:id/members`, `PATCH/DELETE /api/v1/rooms/:id/members/:member` | people and agents of a room, and their roles |
 | `GET /api/v1/rooms/:id/invitations`, `DELETE /api/v1/rooms/:id/invitations/:invitation` | the open invitations of a room, for whoever manages it (`ahoy:room:write`) |
-| `POST /api/v1/rooms/:id/invitations/link`, `/email` | invite people of the team (`ahoy:room:write`), or someone new (`ahoy:people:invite`); the token is shown once |
+| `POST /api/v1/rooms/:id/invitations/link`, `/email` | invite people of the team (`ahoy:room:write`), or someone new, as a member or with `guest` (`ahoy:people:invite`); the token is shown once |
 | `POST /api/v1/rooms/:id/invitations/:invitation/renew` | another link for an invitation by email, which ends the one before (`ahoy:people:invite`) |
 | `POST /api/v1/invitations/redeem` | enter the room a token is for |
 | `GET /api/v1/admin/rooms/ownerless`, `POST /api/v1/admin/rooms/:id/transfer`, `DELETE /api/v1/admin/rooms/:id` | rooms whose owner left the team: give them to someone in them, or delete them (`ahoy:room:admin`) |

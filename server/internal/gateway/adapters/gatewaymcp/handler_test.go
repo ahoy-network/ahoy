@@ -47,6 +47,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
 	"github.com/ahoy-network/ahoy/server/internal/sessionview/sessionviewsvc"
 	"github.com/ahoy-network/ahoy/server/internal/team"
+	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamfake"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacemem"
@@ -157,7 +158,7 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	}
 	workspaces := workspacesvc.New(workspacemem.New(), plans, txn.Inline{}, quiet)
 	peopleSvc := personsvc.New(people, txn.Inline{}, quiet)
-	rooms := roomsvc.New(roomsvc.Deps{Repository: roommem.New(), People: peopleSvc, Workspaces: workspaces, Plans: plans, Tx: txn.Inline{}, Events: quiet})
+	rooms := roomsvc.New(roomsvc.Deps{Guests: teamfake.Guests{}, Repository: roommem.New(), People: peopleSvc, Workspaces: workspaces, Plans: plans, Tx: txn.Inline{}, Events: quiet})
 	var err error
 	made, err := rooms.Create(ctx, r.tenant, r.owner, room.Settings{Slug: "launch", Name: "Launch"})
 	ok(err)
@@ -177,7 +178,7 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	r.keys = workspacekeysvc.New(workspacekeysvc.Deps{Repository: workspacekeymem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	r.sessions = agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	r.messages, r.inbox, r.live, r.rooms = messages, items, livesvc.New(nil, rooms, log), rooms
+	r.messages, r.inbox, r.live, r.rooms = messages, items, livesvc.New(nil, rooms, teamfake.Guests{}, log), rooms
 	r.workspaces, r.views = workspaces, sessionviewsvc.New(workspaces)
 	machines := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
 	svc := gatewaysvc.New(gatewaysvc.Deps{

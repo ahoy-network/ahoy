@@ -85,7 +85,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) person.Repos
 			create(t, repo, sample(tenant, h), true)
 		}
 		create(t, repo, sample(other, "zoe"), true)
-		page, err := repo.List(ctx, tenant, query.Pagination{Limit: 3, Offset: 1})
+		page, err := repo.List(ctx, tenant, identity.Circle{Everyone: true}, query.Pagination{Limit: 3, Offset: 1})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -96,8 +96,22 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) person.Repos
 		if page.Page.Total != 4 || len(got) != 3 || got[0] != "ann-2" || got[1] != "bob" || got[2] != "cid" {
 			t.Fatalf("list: %v %+v", got, page.Page)
 		}
-		if empty, err := repo.List(ctx, identity.NewTenantID(), query.Pagination{}); err != nil || empty.Items == nil || len(empty.Items) != 0 {
+		if empty, err := repo.List(ctx, identity.NewTenantID(), identity.Circle{Everyone: true}, query.Pagination{}); err != nil || empty.Items == nil || len(empty.Items) != 0 {
 			t.Fatalf("empty list must be []: %+v %v", empty, err)
+		}
+	})
+
+	t.Run("list is who is in the circle", func(t *testing.T) {
+		repo := newRepo(t)
+		ann, bob := sample(tenant, "ann"), sample(tenant, "bob")
+		create(t, repo, ann, true)
+		create(t, repo, bob, true)
+		page, err := repo.List(ctx, tenant, identity.Circle{People: []identity.UserID{bob.User}}, query.Pagination{})
+		if err != nil || page.Page.Total != 1 || len(page.Items) != 1 || page.Items[0].User != bob.User {
+			t.Fatalf("%+v %v", page, err)
+		}
+		if page, err := repo.List(ctx, tenant, identity.Circle{}, query.Pagination{}); err != nil || page.Page.Total != 0 || len(page.Items) != 0 {
+			t.Fatalf("the empty circle finds nobody: %+v %v", page, err)
 		}
 	})
 
@@ -186,7 +200,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) person.Repos
 		if _, err := repo.FindByHandle(ctx, tenant, "ann"); code(err) != errx.TypeNotFound {
 			t.Fatalf("by handle: want NotFound, got %v", err)
 		}
-		if page, err := repo.List(ctx, tenant, query.Pagination{}); err != nil || page.Page.Total != 1 || page.Items[0].Handle != "bob" {
+		if page, err := repo.List(ctx, tenant, identity.Circle{Everyone: true}, query.Pagination{}); err != nil || page.Page.Total != 1 || page.Items[0].Handle != "bob" {
 			t.Fatalf("list: %+v %v", page, err)
 		}
 		create(t, repo, sample(tenant, "ann"), false) // the handle stays theirs

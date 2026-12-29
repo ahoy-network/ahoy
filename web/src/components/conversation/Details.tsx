@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
-import { AgentBadge, Avatar } from '@/components/Avatar'
+import { AgentBadge, Avatar, GuestBadge } from '@/components/Avatar'
 import { MessageButton } from '@/components/MessageButton'
 import { Markdown } from '@/components/Markdown'
 import { Button } from '@/components/ui/button'
@@ -167,10 +167,11 @@ function PersonRow({ member, me }: { member: RoomMember; me: boolean }) {
   return (
     <div className="flex min-h-9 items-center gap-2.5 py-1">
       <Avatar user={member.user_id} name={nameOf(member)} size={28} />
-      <span className="min-w-0 flex-1 truncate text-sm">
+      <span className="min-w-0 truncate text-sm">
         {nameOf(member)}
         {me && <span className="text-faint"> (you)</span>}
       </span>
+      {member.guest && <GuestBadge />}
     </div>
   )
 }

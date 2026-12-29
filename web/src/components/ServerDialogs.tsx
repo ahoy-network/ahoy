@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { createServer, leaveServer, removeServerMember } from '@/lib/api'
 import { greet } from '@/lib/hello'
+import { Permission } from '@/lib/permissions'
 import { visit } from '@/lib/server'
 import { membersKey, useMembers, useServers, type Colleague } from '@/lib/servers'
 import { slugify } from '@/lib/slug'
@@ -70,8 +71,10 @@ function NewServer() {
 
 /** Leaves the server of the page: its only owner hands it over, and its last person deletes it. */
 export function LeaveDialog({ onClose }: { onClose: () => void }) {
-  const { me } = useAuth()
+  const { me, can } = useAuth()
   const members = useMembers()
+  // A guest owns nothing here, and does not see who else is in the server.
+  const known = !!members.data || !can(Permission.TeamRead)
   const [chosen, setChosen] = useState('')
   const name = me?.tenant.name ?? ''
   const others = members.data?.filter((m) => m.user_id !== me?.user.id) ?? []
@@ -87,14 +90,14 @@ export function LeaveDialog({ onClose }: { onClose: () => void }) {
       actions={
         <Button
           variant="destructive"
-          disabled={!members.data || leave.isPending || leave.isSuccess}
+          disabled={!known || leave.isPending || leave.isSuccess}
           onClick={() => leave.mutate()}
         >
           {last ? 'Delete server' : hands ? 'Hand over and leave' : 'Leave server'}
         </Button>
       }
     >
-      {members.data ? (
+      {known ? (
         <p>
           {last
             ? 'You are the only person. If you leave, the server is deleted with its channels, agents and files.'

@@ -189,12 +189,25 @@ func (s *Service) enroll(ctx context.Context, inv *team.Invitation, invited *tea
 		return err
 	}
 	*invited = got
-	if got.Delivery == team.DeliveryPending && inv.Role != permission.RoleMember {
-		return errx.Conflict("this person is already invited as a member, by a channel: revoke that invitation first").WithDetail("field", "email")
+	if err := sameRole(got, inv.Role); err != nil {
+		return err
 	}
 	inv.ProviderID, inv.State = got.ID, team.InvitationOpen
 	hold(inv, got)
 	return nil
+}
+
+// sameRole refuses to share an invitation the person had before when it makes
+// something else of them.
+func sameRole(got team.Invited, role string) error {
+	if got.Delivery != team.DeliveryPending || got.Role == role {
+		return nil
+	}
+	as := "as " + got.Role
+	if got.Role == "" {
+		as = "with another role"
+	}
+	return errx.Conflict("this person is already invited to the server "+as+": revoke that invitation first").WithDetail("field", "email")
 }
 
 // hold makes inv the one that a token just issued opens.
@@ -418,11 +431,19 @@ func (s *Service) closeAll(ctx context.Context, tenant identity.TenantID, by ide
 }
 
 // Invite implements team.Invitations.
-func (s *Service) Invite(ctx context.Context, tenant identity.TenantID, email string) (team.Invited, error) {
+func (s *Service) Invite(ctx context.Context, tenant identity.TenantID, email string, guest bool) (team.Invited, error) {
 	if err := s.opened(ctx, tenant); err != nil {
 		return team.Invited{}, err
 	}
-	return s.recruitment.Recruit(ctx, tenant, email, permission.RoleMember)
+	role := permission.RoleMember
+	if guest {
+		role = permission.RoleGuest
+	}
+	got, err := s.recruitment.Recruit(ctx, tenant, email, role)
+	if err != nil {
+		return team.Invited{}, err
+	}
+	return got, sameRole(got, role)
 }
 
 // Reissue implements team.Invitations.

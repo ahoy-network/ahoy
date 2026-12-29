@@ -78,15 +78,16 @@ type Commands interface {
 	// Found gives a new team its first room, where everyone starts. It does
 	// nothing for a team that has rooms.
 	Found(ctx context.Context, tenant identity.TenantID, owner identity.UserID) error
-	// Welcome lets someone who arrived in the team into the default rooms.
+	// Welcome lets someone who arrived in the team into the default rooms, unless
+	// they are a guest.
 	Welcome(ctx context.Context, tenant identity.TenantID, user identity.UserID) error
 	// Bring lets user into the rooms that inviter chose for them: the ones
 	// anyone may join, and the ones inviter manages.
 	Bring(ctx context.Context, tenant identity.TenantID, inviter, user identity.UserID, rooms []identity.RoomID) error
 
 	// TransferOwnerless and DeleteOwnerless are for an administrator of the
-	// team, who may not be in the room. A room whose owner is still in the team
-	// is NotFound.
+	// team, who may not be in the room. A room whose owner is still in the team,
+	// and not as a guest, is NotFound.
 	TransferOwnerless(ctx context.Context, tenant identity.TenantID, admin identity.UserID, id identity.RoomID, to identity.MemberID) error
 	DeleteOwnerless(ctx context.Context, tenant identity.TenantID, admin identity.UserID, id identity.RoomID) error
 }
@@ -99,8 +100,8 @@ type AgentCommands interface {
 	OpenDMAsAgent(ctx context.Context, tenant identity.TenantID, agent Participant, input OpenDM) (Room, error)
 }
 
-// Queries read rooms as user sees them: the ones they are in and the ones
-// visible to the team.
+// Queries read rooms as user sees them: the ones they are in and, unless they
+// are a guest, the ones visible to the team.
 type Queries interface {
 	Get(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID) (View, error)
 	// List returns rooms by slug, and direct messages from the newest.
@@ -108,15 +109,19 @@ type Queries interface {
 	// Members returns people first, then agents, each by role.
 	Members(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, page query.Pagination) (query.Paginated[Profile], error)
 
+	// Circle returns who user finds in the team. It is the only rule for that.
+	Circle(ctx context.Context, tenant identity.TenantID, user identity.UserID) (identity.Circle, error)
+	// Roomless reports whether user is in no room, direct messages aside.
+	Roomless(ctx context.Context, tenant identity.TenantID, user identity.UserID) (bool, error)
 	// Access returns who's place in a room. Someone outside gets NotFound for
-	// a private room, and Forbidden for one they can see.
+	// one they cannot see, and Forbidden for the rest.
 	Access(ctx context.Context, tenant identity.TenantID, who Participant, id identity.RoomID) (Access, error)
 	// Joined returns user's own membership of every room and direct message.
 	Joined(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]Member, error)
 	// Invitations returns the open ones, newest first, to who manages the room.
 	Invitations(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, page query.Pagination) (query.Paginated[InvitationView], error)
-	// Ownerless returns the rooms whose owner left the team, by slug, to an
-	// administrator of the team.
+	// Ownerless returns the rooms whose owner left the team or became a guest,
+	// by slug, to an administrator of the team.
 	Ownerless(ctx context.Context, tenant identity.TenantID, admin identity.UserID) ([]Ownerless, error)
 
 	// JoinedAgent returns the agent's own membership of every room and direct
@@ -182,6 +187,11 @@ type Repository interface {
 	PeopleIn(ctx context.Context, tenant identity.TenantID, room identity.RoomID, users []identity.UserID) ([]identity.UserID, error)
 	// Shared returns the agent's membership of any room user is in, or NotFound.
 	Shared(ctx context.Context, tenant identity.TenantID, user identity.UserID, workspace identity.WorkspaceID) (Member, error)
+	// Companions returns whoever is in some room or direct message with user,
+	// and user's own agents there. Each comes once.
+	Companions(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]Participant, error)
+	// InRooms reports whether user is in some room, direct messages aside.
+	InRooms(ctx context.Context, tenant identity.TenantID, user identity.UserID) (bool, error)
 	Members(ctx context.Context, tenant identity.TenantID, room identity.RoomID, page query.Pagination) (query.Paginated[Member], error)
 	// UpdateRole returns Conflict for a second owner.
 	UpdateRole(ctx context.Context, tenant identity.TenantID, id identity.MemberID, role Role) error

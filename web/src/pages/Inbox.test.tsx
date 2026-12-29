@@ -5,7 +5,7 @@ import type { Draft, InboxItem } from '@/lib/api'
 import { FakeEventSource } from '@/test/eventSource'
 import { choose, json, makeMe, mockFetch, renderApp, writeIn } from '@/test/utils'
 
-const READ = ['ahoy:workspace:read', 'ahoy:room:read']
+const READ = ['ahoy:workspace:read', 'ahoy:room:read', 'ahoy:team:read']
 const writer = makeMe({ permissions: [...READ, 'ahoy:workspace:write'] })
 
 const asked: InboxItem = {

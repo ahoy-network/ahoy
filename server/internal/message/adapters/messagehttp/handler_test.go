@@ -25,6 +25,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/room/adapters/roommem"
 	"github.com/ahoy-network/ahoy/server/internal/room/roomsvc"
+	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamfake"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacemem"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacesvc"
@@ -50,7 +51,7 @@ func newAPI(t *testing.T) *api {
 	}
 	events, plans := &eventtest.Recorder{}, platformoss.UnlimitedPlans{}
 	rooms := roomsvc.New(roomsvc.Deps{
-		Repository: roommem.New(), People: personsvc.New(people, txn.Inline{}, events),
+		Guests: teamfake.Guests{}, Repository: roommem.New(), People: personsvc.New(people, txn.Inline{}, events),
 		Workspaces: workspacesvc.New(workspacemem.New(), plans, txn.Inline{}, events), Plans: plans, Tx: txn.Inline{}, Events: events,
 	})
 	dm, err := rooms.OpenDM(t.Context(), tenant, a.users["ann"], room.OpenDM{User: a.users["bob"]})

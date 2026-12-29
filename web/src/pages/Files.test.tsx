@@ -6,7 +6,7 @@ import { Attachments, sizeText, stricter } from '@/lib/files'
 import { FakeRoom } from '@/test/room'
 import { choose, json, makeMe, renderApp } from '@/test/utils'
 
-const PERMISSIONS = ['ahoy:workspace:read', 'ahoy:workspace:write', 'ahoy:room:read', 'ahoy:message:send', 'ahoy:admin:access']
+const PERMISSIONS = ['ahoy:workspace:read', 'ahoy:workspace:write', 'ahoy:room:read', 'ahoy:team:read', 'ahoy:message:send', 'ahoy:admin:access']
 const POLICY: FilePolicy = { people: true, agents: 'ask', max_bytes: 25 * 2 ** 20, space_bytes: 10 * 2 ** 30 }
 
 const launch: Room = {

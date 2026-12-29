@@ -60,6 +60,7 @@ type Named struct {
 	Name    string
 	Deleted bool // an agent whose workspace was deleted
 	Bot     bool // an agent that speaks for itself, not for its owner
+	Guest   bool // of the team, or an agent of one
 }
 
 // Profile is a member with the names to show.

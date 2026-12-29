@@ -150,7 +150,7 @@ describe('apps in Settings', () => {
 })
 
 describe('connecting an agent', () => {
-  const me = () => json(makeMe({ permissions: ['ahoy:workspace:read', 'ahoy:workspace:write', 'ahoy:room:read'] }))
+  const me = () => json(makeMe({ permissions: ['ahoy:workspace:read', 'ahoy:workspace:write', 'ahoy:room:read', 'ahoy:team:read'] }))
 
   it('gives a sentence to paste, and says when the computer and the agent arrive', async () => {
     let computers = [desk]

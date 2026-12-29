@@ -5,11 +5,13 @@ package livesvc
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/live"
 	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/team"
 )
 
 type connections map[identity.UserID]map[*subscription]struct{}
@@ -18,6 +20,7 @@ type connections map[identity.UserID]map[*subscription]struct{}
 type Service struct {
 	announcer live.Announcer
 	rooms     room.Queries
+	guests    team.Guests
 	log       *slog.Logger
 
 	mu      sync.Mutex
@@ -33,8 +36,8 @@ var (
 )
 
 // New builds the service.
-func New(announcer live.Announcer, rooms room.Queries, log *slog.Logger) *Service {
-	return &Service{announcer: announcer, rooms: rooms, log: log, open: map[identity.TenantID]connections{}, done: make(chan struct{})}
+func New(announcer live.Announcer, rooms room.Queries, guests team.Guests, log *slog.Logger) *Service {
+	return &Service{announcer: announcer, rooms: rooms, guests: guests, log: log, open: map[identity.TenantID]connections{}, done: make(chan struct{})}
 }
 
 // Announce sends a notice to every replica.
@@ -105,7 +108,8 @@ func (s *Service) tell(tenant identity.TenantID, users []identity.UserID, change
 	}
 }
 
-// Deliver passes a notice to the connections it is for.
+// Deliver passes a notice to the connections it is for. One for the whole team
+// does not reach its guests: it would tell them of what they do not see.
 func (s *Service) Deliver(ctx context.Context, n live.Notice) {
 	users := s.connected(n.Tenant)
 	if len(users) == 0 {
@@ -121,6 +125,14 @@ func (s *Service) Deliver(ctx context.Context, n live.Notice) {
 		users = append(inside, n.Users...)
 	} else if len(n.Users) > 0 {
 		users = n.Users
+	} else {
+		guests, err := s.guests.Guests(ctx, n.Tenant)
+		if err != nil {
+			s.log.Error("cannot tell who hears a notice; asking everyone to sync", "err", err)
+			s.tell(n.Tenant, users, func(p *live.Signals) { p.Sync = true })
+			return
+		}
+		users = slices.DeleteFunc(users, func(u identity.UserID) bool { return slices.Contains(guests, u) })
 	}
 	s.tell(n.Tenant, users, func(p *live.Signals) {
 		switch n.Topic {

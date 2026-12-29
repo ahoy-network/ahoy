@@ -41,6 +41,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room/roomsvc"
 	"github.com/ahoy-network/ahoy/server/internal/sessionview/sessionviewsvc"
 	"github.com/ahoy-network/ahoy/server/internal/team"
+	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamfake"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacemem"
@@ -194,7 +195,7 @@ func newWorld(t *testing.T) *world {
 	workspaces := workspacesvc.New(workspacemem.New(), plans, txn.Inline{}, quiet)
 	peopleSvc := personsvc.New(people, txn.Inline{}, quiet)
 	w.rooms = roomsvc.New(roomsvc.Deps{
-		Repository: roommem.New(), People: peopleSvc, Workspaces: workspaces, Plans: plans, Tx: txn.Inline{}, Events: quiet,
+		Guests: teamfake.Guests{}, Repository: roommem.New(), People: peopleSvc, Workspaces: workspaces, Plans: plans, Tx: txn.Inline{}, Events: quiet,
 	})
 	r, err := w.rooms.Create(ctx, w.tenant, users["ann"], room.Settings{Slug: "launch", Name: "Launch"})
 	w.ok(err)

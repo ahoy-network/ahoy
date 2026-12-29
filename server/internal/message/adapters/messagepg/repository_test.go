@@ -20,6 +20,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/room/adapters/roompg"
 	"github.com/ahoy-network/ahoy/server/internal/room/roomsvc"
+	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamfake"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacemem"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacesvc"
@@ -47,7 +48,7 @@ func TestAReaderMissesNothing(t *testing.T) {
 	ctx := t.Context()
 	tx, events := database.NewRunner(pool), &eventtest.Recorder{}
 	rooms := roomsvc.New(roomsvc.Deps{
-		Repository: roompg.New(pool), People: personsvc.New(personmem.New(), txn.Inline{}, events),
+		Guests: teamfake.Guests{}, Repository: roompg.New(pool), People: personsvc.New(personmem.New(), txn.Inline{}, events),
 		Workspaces: workspacesvc.New(workspacemem.New(), platformoss.UnlimitedPlans{}, txn.Inline{}, events),
 		Plans:      platformoss.UnlimitedPlans{}, Tx: tx, Events: events,
 	})

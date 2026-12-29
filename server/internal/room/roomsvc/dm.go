@@ -93,6 +93,13 @@ func (s *Service) createDM(ctx context.Context, tenant identity.TenantID, who ro
 // its owner, who may always read what is said to it.
 func (s *Service) otherSide(ctx context.Context, r room.Room, user identity.UserID, input room.OpenDM) ([]room.Member, error) {
 	if input.Workspace.IsZero() {
+		circle, err := s.Circle(ctx, r.Tenant, user)
+		if err != nil {
+			return nil, err
+		}
+		if !circle.HasPerson(input.User) {
+			return nil, errx.NotFound("person not found")
+		}
 		p, err := s.here(ctx, r.Tenant, input.User)
 		if err != nil {
 			return nil, err
@@ -127,7 +134,8 @@ func (s *Service) otherSide(ctx context.Context, r room.Room, user identity.User
 }
 
 // visibleAgent returns who joins user when the agent shares no room with them
-// but its workspace is visible to the team. Any other is NotFound.
+// but its workspace is visible to the team, and is in their circle. Any other is
+// NotFound.
 func (s *Service) visibleAgent(ctx context.Context, r room.Room, user identity.UserID, agent room.Member) ([]room.Member, error) {
 	w, err := s.workspaces.GetVisible(ctx, r.Tenant, agent.Workspace)
 	if isNotFound(err) {
@@ -135,6 +143,13 @@ func (s *Service) visibleAgent(ctx context.Context, r room.Room, user identity.U
 	}
 	if err != nil {
 		return nil, err
+	}
+	circle, err := s.Circle(ctx, r.Tenant, user)
+	if err != nil {
+		return nil, err
+	}
+	if !circle.HasAgent(w.ID, w.Owner) {
+		return nil, errx.NotFound("workspace not found")
 	}
 	agent.User, agent.MemberTenant = w.Owner, w.Tenant
 	return []room.Member{s.person(r, w.Owner, w.Tenant, room.RoleMember, user), agent}, nil

@@ -2,6 +2,7 @@ package picturehttp_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"image"
 	"image/png"
@@ -22,12 +23,23 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/picture/adapters/picturemem"
 	"github.com/ahoy-network/ahoy/server/internal/picture/picturesvc"
 	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
+	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacemem"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacesvc"
 	"github.com/gofiber/fiber/v3"
 )
+
+// circles answers with the same one to everybody.
+type circles struct {
+	room.Queries
+	circle identity.Circle
+}
+
+func (c *circles) Circle(context.Context, identity.TenantID, identity.UserID) (identity.Circle, error) {
+	return c.circle, nil
+}
 
 type world struct {
 	t            *testing.T
@@ -40,13 +52,14 @@ type world struct {
 	as           identity.UserID
 	authz        authfake.Authorizer
 	app          *fiber.App
+	circles      *circles
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{
 		t: t, tenant: identity.NewTenantID(), ann: identity.NewUserID(), bob: identity.NewUserID(),
-		workspaces: workspacemem.New(), rec: &eventtest.Recorder{}, authz: authfake.Allow(permission.All()...),
+		workspaces: workspacemem.New(), rec: &eventtest.Recorder{}, circles: &circles{circle: identity.Circle{Everyone: true}}, authz: authfake.Allow(permission.All()...),
 	}
 	w.as = w.ann
 	add := func(handle string, v workspace.Visibility) workspace.Workspace {
@@ -59,7 +72,7 @@ func newWorld(t *testing.T) *world {
 		return x
 	}
 	w.seen, w.hidden = add("seen", workspace.VisibilityTeam), add("hidden", workspace.VisibilityPrivate)
-	w.svc = picturesvc.New(picturemem.New(), workspacesvc.New(w.workspaces, platformoss.UnlimitedPlans{}, txn.Inline{}, &eventtest.Recorder{}), txn.Inline{}, w.rec)
+	w.svc = picturesvc.New(picturemem.New(), workspacesvc.New(w.workspaces, platformoss.UnlimitedPlans{}, txn.Inline{}, &eventtest.Recorder{}), w.circles, txn.Inline{}, w.rec)
 	w.app = fiber.New(fiber.Config{Immutable: true, ErrorHandler: httpx.ErrorHandler(slog.New(slog.NewTextHandler(io.Discard, nil)))})
 	api := w.app.Group("/api/v1", func(c fiber.Ctx) error {
 		httpx.SetPrincipal(c, identity.Principal{User: w.as, Tenant: w.tenant})

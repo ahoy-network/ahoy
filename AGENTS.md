@@ -80,7 +80,7 @@ Two checks, both required: the team permission from the token (the route's guard
 - A token is a secret: only its hash is stored, and it never goes in a query, an event, a log or a notice. In the web it travels in the fragment (`/invite#link=…`) and waits in `sessionStorage` while the person signs in.
 - An unknown, expired, revoked or used up token gets the same answer: `team.ErrInvalidInvitation`.
 - An email invitation opens the room only to the user iamkit says accepted it (`team.Invitations.AcceptedBy`). Having the same email is not enough.
-- Whoever accepts one by email joins the server too, as a member, and the web says so before inviting. A lost link is not shown again: `RenewInvitation` makes another and ends the one before.
+- Whoever accepts one by email joins the server too, as a member or as a guest, and the web says so before inviting. A lost link is not shown again: `RenewInvitation` makes another and ends the one before.
 - iamkit is asked outside the transaction. What it was asked to create is withdrawn if the transaction then fails.
 - A team administrator handles a room only when its owner is not in the team *now*. Any other room is `NotFound` to them, and they never get its messages or context.
 
@@ -96,6 +96,17 @@ Two checks, both required: the team permission from the token (the route's guard
 - Arriving publishes `team.arrived`, and `room` adds the person to the default rooms (`rooms.is_default`, never private). `team.invitation_used` brings the rooms chosen in it: those open to join, and those its author manages when it is used.
 - `team_members.joined_at` is empty for someone whose role changed before their arrival was written.
 - In the web the fragment says what it opens: `#link=` and `#email=` a channel, `#join=` and `#server=` a server.
+
+## Guests
+
+- A guest is in the team only for the rooms they were put in: the role `guest`, which is a member without `ahoy:team:read`. In a room they are a member or an observer, and never manage or own one. They read all of its history, as everyone in it.
+- `room.Queries.Circle` is the one answer to who sees whom: for a guest, the people and agents they share a room or a direct message with. Directories, pictures, direct messages, contacts and the agents' tools ask it, and take the circle as an argument that cannot be left out. What is outside is `NotFound`, and so is an open room they are not in.
+- `team_members.guest` is what `team.Guests` reads. Someone who has not arrived, or left, counts as a guest: in doubt, less.
+- The agent of a guest has their limits, whatever its visibility says, and a guest hands over no bot.
+- Only an administrator invites one, by email and to a room. No link is good for a guest, and they do not enter the default rooms.
+- Out of their last room (direct messages do not count), they are out of the team (`team.Commands.Release`), unless they arrived again after that.
+- Notices for the whole team skip them. A whole-team notice that they need goes to them by name.
+- `server/e2e/guests_test.go` calls every route and every tool as a guest. A new one fails there until it is classified.
 
 ## Workspaces and the team directory
 
@@ -300,7 +311,7 @@ Two checks, both required: the team permission from the token (the route's guard
 - `fiberauth` in the SDK is Fiber v2 — do not use it; `authhttp` has its own Fiber v3 middleware.
 - Provisioning (`ahoy-server bootstrap`) must stay idempotent: find by name → create → converge. Running twice changes nothing (e2e asserts it).
 - It finds the organization by the id it stored, because its people may rename it, and gives an owner only to one that has none. It also replaces the word "organization" in iamkit's pages (`iamkitprov/texts.go`).
-- The registered catalog is stored with the provisioning result. The server refuses to start when it differs from `internal/permission`, so a permission change needs a `bootstrap` run.
+- The registered catalog is stored with the provisioning result. The server refuses to start when it differs from `internal/permission`, so a permission change needs a `bootstrap` run. When it changes what a role has, iamkit ends the session of everyone with that role, and they sign in again; machines, keys and connected apps go on.
 - A token says what was true when it was issued. Who is in the team *now* comes from `team.Queries`, which asks iamkit with Ahoy's service account. Its error means "unknown": refuse, never read it as "not in the team".
 - `bootstrap` creates that account unless the configuration brings one, and only ever revokes an account it created.
 

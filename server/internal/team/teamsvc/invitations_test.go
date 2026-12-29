@@ -444,7 +444,7 @@ func TestPausedLetsNobodyIn(t *testing.T) {
 		"accept":      func() error { return s.svc.Accept(ctx, team.Acceptance{Token: email.Token}) },
 		"answer":      func() error { _, err := s.svc.Answer(ctx, s.visitor(), email.ID, true); return err },
 		"approve":     func() error { _, err := s.svc.Decide(ctx, s.team.Tenant, s.admin, proposal.ID, true); return err },
-		"a channel's": func() error { _, err := s.svc.Invite(ctx, s.team.Tenant, "e@acme.test"); return err },
+		"a channel's": func() error { _, err := s.svc.Invite(ctx, s.team.Tenant, "e@acme.test", false); return err },
 		"again":       func() error { _, err := s.svc.Reissue(ctx, s.team.Tenant, email.ProviderID); return err },
 		"another link": func() error {
 			_, err := s.svc.InviteByLink(ctx, s.team.Tenant, s.owner, team.InviteByLink{})
@@ -536,7 +536,7 @@ func TestOnlyAnAdministratorBringsBackWhoWasTakenOut(t *testing.T) {
 
 func TestTakingSomeoneOutEndsWhatAChannelSent(t *testing.T) {
 	ctx, s := t.Context(), invitingTeam(t)
-	if _, err := s.svc.Invite(ctx, s.team.Tenant, bobs); err != nil {
+	if _, err := s.svc.Invite(ctx, s.team.Tenant, bobs, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.svc.JoinByLink(ctx, s.visitor(), s.link(t, 25).Token); err != nil {

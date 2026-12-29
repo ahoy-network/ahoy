@@ -223,6 +223,7 @@ type Invited struct {
 	Token     string // opens it; empty for DeliveryPending
 	ExpiresAt time.Time
 	Delivery  Delivery
+	Role      string // one of permission.Roles; empty when it is none of them
 }
 
 // Preview is what whoever holds the token may know before accepting.

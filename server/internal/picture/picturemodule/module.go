@@ -7,6 +7,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/picture/adapters/picturehttp"
 	"github.com/ahoy-network/ahoy/server/internal/picture/adapters/picturepg"
 	"github.com/ahoy-network/ahoy/server/internal/picture/picturesvc"
+	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,6 +19,7 @@ type Deps struct {
 	Tx         txn.Runner
 	Events     event.Publisher
 	Workspaces workspace.Queries
+	Rooms      room.Queries
 }
 
 // Module is the assembled domain.
@@ -29,6 +31,6 @@ type Module struct {
 
 // New wires the module.
 func New(d Deps) Module {
-	svc := picturesvc.New(picturepg.New(d.Pool), d.Workspaces, d.Tx, d.Events)
+	svc := picturesvc.New(picturepg.New(d.Pool), d.Workspaces, d.Rooms, d.Tx, d.Events)
 	return Module{Commands: svc, Queries: svc, HTTP: picturehttp.New(svc, svc)}
 }

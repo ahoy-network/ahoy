@@ -62,7 +62,7 @@ func newWorld(t *testing.T) *world {
 	quiet, plans := &eventtest.Recorder{}, platformoss.UnlimitedPlans{}
 	w.workspaces = workspacesvc.New(workspacemem.New(), plans, txn.Inline{}, quiet)
 	w.rooms = roomsvc.New(roomsvc.Deps{
-		Repository: roommem.New(), People: personsvc.New(people, txn.Inline{}, quiet), Workspaces: w.workspaces,
+		Guests: teamfake.Guests{}, Repository: roommem.New(), People: personsvc.New(people, txn.Inline{}, quiet), Workspaces: w.workspaces,
 		Plans: plans, Tx: txn.Inline{}, Events: quiet,
 	})
 	r, err := w.rooms.Create(ctx, w.tenant, w.who["ann"].User, room.Settings{Slug: "launch", Name: "Launch"})

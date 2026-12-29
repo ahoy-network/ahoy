@@ -48,8 +48,8 @@ type ChangeRole struct{ Role string }
 
 // Validate checks the input.
 func (c ChangeRole) Validate() error {
-	if c.Role != permission.RoleAdmin && c.Role != permission.RoleMember {
-		return errx.Validation("role must be admin or member").WithDetail("field", "role")
+	if c.Role != permission.RoleAdmin && c.Role != permission.RoleMember && c.Role != permission.RoleGuest {
+		return errx.Validation("role must be admin, member or guest").WithDetail("field", "role")
 	}
 	return nil
 }

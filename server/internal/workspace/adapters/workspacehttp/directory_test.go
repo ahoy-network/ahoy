@@ -19,6 +19,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
+	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacehttp"
@@ -26,6 +27,16 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacesvc"
 	"github.com/gofiber/fiber/v3"
 )
+
+// circles answers with the same one to everybody.
+type circles struct {
+	room.Queries
+	circle identity.Circle
+}
+
+func (c *circles) Circle(context.Context, identity.TenantID, identity.UserID) (identity.Circle, error) {
+	return c.circle, nil
+}
 
 func TestTheDirectoryTellsWhoIsThereAndOnlyWhatTheCallerMayKnow(t *testing.T) {
 	ctx, quiet := context.Background(), &eventtest.Recorder{}
@@ -58,7 +69,7 @@ func TestTheDirectoryTellsWhoIsThereAndOnlyWhatTheCallerMayKnow(t *testing.T) {
 
 	var asked permission.Permission
 	app := fiber.New(fiber.Config{ErrorHandler: httpx.ErrorHandler(slog.New(slog.NewTextHandler(io.Discard, nil)))})
-	workspacehttp.NewDirectory(workspaces, sessions).Register(app.Group("/api/v1", func(c fiber.Ctx) error {
+	workspacehttp.NewDirectory(workspaces, sessions, &circles{circle: identity.Circle{Everyone: true}}).Register(app.Group("/api/v1", func(c fiber.Ctx) error {
 		httpx.SetPrincipal(c, identity.Principal{User: map[string]identity.UserID{"alice": alice, "bob": bob}[c.Get("X-Test-User")], Tenant: tenant})
 		return c.Next()
 	}), func(p permission.Permission) fiber.Handler {

@@ -7,6 +7,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
 	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamfake"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
@@ -34,6 +35,17 @@ func newHanding(t *testing.T) handing {
 		t.Fatal(err)
 	}
 	return h
+}
+
+func TestAGuestHandsOverNothing(t *testing.T) {
+	h := newHanding(t)
+	h.team.Give(alice, permission.RoleGuest)
+	if err := h.svc.HandOver(ctx, tenant, alice, h.bot.ID, bob); !isType(err, errx.TypeAuthorization) {
+		t.Fatalf("a guest's: %v", err)
+	}
+	if got, err := h.svc.Get(ctx, tenant, alice, h.bot.ID); err != nil || got.Owner != alice {
+		t.Fatalf("it is still theirs: %+v %v", got, err)
+	}
 }
 
 func TestHandOverGivesTheBotAndPublishesOnce(t *testing.T) {

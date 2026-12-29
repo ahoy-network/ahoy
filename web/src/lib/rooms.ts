@@ -59,8 +59,9 @@ export const ownerOf = (dm: Room, agent: RoomMember) =>
   dm.with?.find((m) => m.kind === 'person' && m.user_id === agent.user_id)
 
 /** "2 people · 1 agent" */
-export function headcount(room: Pick<Room, 'people' | 'agents'>): string {
-  const people = `${room.people} ${room.people === 1 ? 'person' : 'people'}`
+export function headcount(room: Pick<Room, 'people' | 'agents' | 'guests'>): string {
+  const guests = room.guests ? ` (${room.guests} ${room.guests === 1 ? 'guest' : 'guests'})` : ''
+  const people = `${room.people} ${room.people === 1 ? 'person' : 'people'}${guests}`
   return `${people} · ${room.agents} ${room.agents === 1 ? 'agent' : 'agents'}`
 }
 
@@ -70,6 +71,10 @@ export const ROOM_ROLES: { value: RoomRole; label: string; hint: string }[] = [
   { value: 'member', label: 'Member', hint: 'Reads and writes, and brings their agents' },
   { value: 'observer', label: 'Observer', hint: 'Only reads' },
 ]
+/** They stay in sight of whoever gives a role, with the reason. */
+export const GUEST_ROLES = ROOM_ROLES.map((r) =>
+  r.value === 'admin' ? { ...r, hint: 'Guests of the server cannot be admins', disabled: true } : r,
+)
 export const AGENT_ROLES = [
   { value: 'member' as RoomRole, label: 'Member', hint: 'Reads and writes' },
   { value: 'observer' as RoomRole, label: 'Observer', hint: 'Only reads' },

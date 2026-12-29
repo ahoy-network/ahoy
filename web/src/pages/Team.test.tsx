@@ -5,7 +5,7 @@ import type { Person, TeamAgent } from '@/lib/api'
 import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
 const NOW = Date.parse('2026-01-02T12:00:00Z')
-const reader = makeMe({ permissions: ['ahoy:room:read', 'ahoy:message:send'] })
+const reader = makeMe({ permissions: ['ahoy:room:read', 'ahoy:team:read', 'ahoy:message:send'] })
 const ann: Person = {
   id: 'u-1',
   handle: 'ann',

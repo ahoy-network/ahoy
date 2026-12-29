@@ -20,7 +20,7 @@ const ann: Person = {
 }
 const bob: Person = { ...ann, id: 'u-2', handle: 'bob', name: 'Bob', title: 'Sales', status: 'At a client' }
 
-function serve(permissions = ['ahoy:room:read']) {
+function serve(permissions = ['ahoy:room:read', 'ahoy:team:read']) {
   const state = { me: ann, pictures: [] as PictureInfo[] }
   const list = (items: unknown[]) => json({ items, page: { total: items.length, limit: 200, offset: 0 } })
   const mock = mockFetch({
@@ -127,7 +127,7 @@ describe('profiles of others', () => {
 
 describe('the logo of the server', () => {
   it('is changed by who administers it', async () => {
-    serve(['ahoy:room:read', 'ahoy:admin:access'])
+    serve(['ahoy:room:read', 'ahoy:team:read', 'ahoy:admin:access'])
     renderApp('/admin')
     expect(await screen.findByRole('button', { name: 'Upload an image: Logo' })).toBeInTheDocument()
   })

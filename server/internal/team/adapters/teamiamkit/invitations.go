@@ -24,8 +24,18 @@ var (
 // noDelivery is the source of an environment that sends no email.
 const noDelivery = "none"
 
-func invited(i apiclient.IssuedInvitation) team.Invited {
-	return team.Invited{ID: i.ID, Token: i.Token, ExpiresAt: i.ExpiresAt, Delivery: team.Delivery(i.Delivery)}
+func (d *Directory) invited(i apiclient.IssuedInvitation) team.Invited {
+	return team.Invited{ID: i.ID, Token: i.Token, ExpiresAt: i.ExpiresAt, Delivery: team.Delivery(i.Delivery), Role: d.roleIn(i.RoleIDs)}
+}
+
+// roleIn is what an invitation makes of someone.
+func (d *Directory) roleIn(ids []string) string {
+	for _, r := range permission.Roles() {
+		if id := d.opts.Roles[r.Name]; id != "" && slices.Contains(ids, id) {
+			return r.Name
+		}
+	}
+	return ""
 }
 
 // Recruit implements team.Recruitment.
@@ -38,7 +48,7 @@ func (d *Directory) Recruit(ctx context.Context, tenant identity.TenantID, email
 	err := d.call(ctx, tenant, "invite people", func(env apiclient.Environment, org string) error {
 		issued, err := env.Invite(ctx, org, apiclient.InvitationInput{Email: email, RoleIDs: d.withApps(role)})
 		if status(err) == http.StatusConflict {
-			return pending(ctx, env, org, email, &out)
+			return d.pending(ctx, env, org, email, &out)
 		}
 		var ae *apierror.Error
 		if errors.As(err, &ae) && ae.HTTPStatus == http.StatusBadRequest {
@@ -50,7 +60,7 @@ func (d *Directory) Recruit(ctx context.Context, tenant identity.TenantID, email
 		if err != nil {
 			return err
 		}
-		out = invited(issued)
+		out = d.invited(issued)
 		return nil
 	})
 	return out, err
@@ -65,7 +75,7 @@ func (d *Directory) Reissue(ctx context.Context, tenant identity.TenantID, id st
 		case http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity:
 			return errx.Conflict("this invitation is not open any more: make another")
 		}
-		out = invited(issued)
+		out = d.invited(issued)
 		return err
 	})
 	return out, err
@@ -153,14 +163,14 @@ func (d *Directory) SendsEmail(ctx context.Context) (bool, error) {
 
 // pending finds the open invitation of an email iamkit refuses to invite. When
 // there is none, the person is in the team.
-func pending(ctx context.Context, env apiclient.Environment, org, email string, out *team.Invited) error {
+func (d *Directory) pending(ctx context.Context, env apiclient.Environment, org, email string, out *team.Invited) error {
 	open, err := env.Invitations(ctx, org, "pending")
 	if err != nil {
 		return err
 	}
 	for _, inv := range open {
 		if strings.EqualFold(inv.Email, email) {
-			*out = team.Invited{ID: inv.ID, ExpiresAt: inv.ExpiresAt, Delivery: team.DeliveryPending}
+			*out = team.Invited{ID: inv.ID, ExpiresAt: inv.ExpiresAt, Delivery: team.DeliveryPending, Role: d.roleIn(inv.RoleIDs)}
 			return nil
 		}
 	}

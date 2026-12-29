@@ -102,7 +102,7 @@ export function Sidebar({ full = false }: { full?: boolean }) {
           </NavLink>
         )}
         {reads && (
-          <Section title="Channels" add={{ to: '/rooms', label: 'Find or create a channel' }}>
+          <Section title="Channels" add={can(Permission.TeamRead) ? { to: '/rooms', label: 'Find or create a channel' } : undefined}>
             {rooms.data?.map((r) => (
               <Entry
                 key={r.id}

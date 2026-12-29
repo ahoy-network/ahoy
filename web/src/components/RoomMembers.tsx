@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { AddMembersDialog } from '@/components/AddMembersDialog'
-import { Avatar } from '@/components/Avatar'
+import { Avatar, GuestBadge } from '@/components/Avatar'
 import { ConfirmDialog } from '@/components/ConfirmButton'
 import { FormError } from '@/components/Field'
 import { Section } from '@/components/Section'
@@ -25,7 +25,7 @@ import {
 } from '@/lib/api'
 import { useOpenDM } from '@/lib/dm'
 import { Permission } from '@/lib/permissions'
-import { AGENT_ROLES, nameOf, roleName, roomKeys, ROOM_ROLES } from '@/lib/rooms'
+import { AGENT_ROLES, GUEST_ROLES, nameOf, roleName, roomKeys, ROOM_ROLES } from '@/lib/rooms'
 import { matches } from '@/lib/search'
 
 /** With more members than these, one types to find one. */
@@ -114,7 +114,7 @@ function Member({ room, member, mine, write }: { room: Room; member: RoomMember;
   const manage = write && room.actions.includes('manage') && member.role !== 'owner'
   // One leaves with "Leave channel"; an agent is removed from here.
   const canRemove = (manage && (agent || !mine)) || (write && agent && mine)
-  const canReceive = write && room.actions.includes('transfer') && !agent && !mine
+  const canReceive = write && room.actions.includes('transfer') && !agent && !mine && !member.guest
 
   const role = useMutation({
     mutationFn: (next: RoomRole) => changeMemberRole(room.id, member.id, next),
@@ -148,6 +148,7 @@ function Member({ room, member, mine, write }: { room: Room; member: RoomMember;
         <p className="flex items-center gap-2">
           <span className="truncate font-medium">{name}</span>
           {mine && <Badge variant="secondary">{agent ? 'Yours' : 'You'}</Badge>}
+          {member.guest && <GuestBadge />}
         </p>
         <p className="truncate text-[13px] text-muted-foreground">
           {member.handle && `@${member.handle}`}
@@ -160,7 +161,7 @@ function Member({ room, member, mine, write }: { room: Room; member: RoomMember;
           aria-label={`Role of ${name}`}
           className="w-28"
           value={role.isPending ? role.variables : member.role}
-          options={agent ? AGENT_ROLES : ROOM_ROLES}
+          options={agent ? AGENT_ROLES : member.guest ? GUEST_ROLES : ROOM_ROLES}
           disabled={role.isPending}
           onChange={(next) => role.mutate(next)}
         />
@@ -196,6 +197,7 @@ function Member({ room, member, mine, write }: { room: Room; member: RoomMember;
           onClose={() => setAsking(undefined)}
         >
           {agent ? `${name} leaves` : `${name} and their agents leave`} #{room.slug}. What was said stays.
+          {member.guest && !agent && ' If it is their only channel, they leave the server too.'}
         </ConfirmDialog>
       )}
     </li>

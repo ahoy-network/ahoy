@@ -66,7 +66,7 @@ func newWorld(t *testing.T, plans platform.Plans, handles ...string) *world {
 	w.team = teamfake.New(members...)
 	w.svc = roomsvc.New(roomsvc.Deps{
 		Repository: w.repo, People: personsvc.New(people, txn.Inline{}, quiet), Workspaces: w.workspaces,
-		Team: w.team, Invitations: w.team, Plans: plans, Tx: txn.Inline{}, Events: w.events,
+		Team: w.team, Guests: w.team, Invitations: w.team, Plans: plans, Tx: txn.Inline{}, Events: w.events,
 	}).WithClock(func() time.Time { return at })
 	return w
 }

@@ -19,7 +19,7 @@ export const serverInvitationsKey = ['server', 'invitations'] as const
 export const receivedKey = ['account', 'invitations'] as const
 
 export function useDoor() {
-  return useQuery({ queryKey: doorKey, queryFn: fetchDoor, enabled: useAuth().can(Permission.RoomRead) })
+  return useQuery({ queryKey: doorKey, queryFn: fetchDoor, enabled: useAuth().can(Permission.TeamRead) })
 }
 
 /** Whether the caller may invite, and whether an administrator has to approve it. */
@@ -38,7 +38,7 @@ export function useServerInvitations(enabled = true) {
   return useQuery({
     queryKey: serverInvitationsKey,
     queryFn: fetchServerInvitations,
-    enabled: useAuth().can(Permission.RoomRead) && enabled,
+    enabled: useAuth().can(Permission.TeamRead) && enabled,
   })
 }
 

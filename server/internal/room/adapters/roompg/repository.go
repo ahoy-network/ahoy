@@ -242,6 +242,29 @@ func (r *Repository) Shared(ctx context.Context, tenant identity.TenantID, user 
 		tenant, user, workspace)
 }
 
+// Companions implements room.Repository.
+func (r *Repository) Companions(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]room.Participant, error) {
+	return all(ctx, r, func(row pgx.CollectableRow) (room.Participant, error) {
+		var p room.Participant
+		var workspace *identity.WorkspaceID
+		err := row.Scan(&p.User, &workspace)
+		if workspace != nil {
+			p.Workspace = *workspace
+		}
+		return p, err
+	}, "find companions", `SELECT DISTINCT m.user_id, m.workspace_id FROM room_members me
+		JOIN room_members m ON m.tenant_id = me.tenant_id AND m.room_id = me.room_id
+		WHERE me.tenant_id = $1 AND me.kind = 'person' AND me.user_id = $2 AND (m.kind = 'agent' OR m.user_id <> $2)`, tenant, user)
+}
+
+// InRooms implements room.Repository.
+func (r *Repository) InRooms(ctx context.Context, tenant identity.TenantID, user identity.UserID) (bool, error) {
+	var some bool
+	err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM room_members m JOIN rooms r ON r.id = m.room_id
+		WHERE m.tenant_id = $1 AND m.kind = 'person' AND m.user_id = $2 AND r.kind = 'room')`, tenant, user).Scan(&some)
+	return some, errx.Wrap(err, "look for the rooms of someone", errx.TypeInternal)
+}
+
 // MembershipsOf implements room.Repository.
 func (r *Repository) MembershipsOf(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]room.Member, error) {
 	return all(ctx, r, scanMember, "find memberships", memberSelect+` AND m.kind = 'person' AND m.user_id = $2`, tenant, user)

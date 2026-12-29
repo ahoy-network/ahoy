@@ -77,6 +77,9 @@ type Member struct {
 	// Barred is that another person took them out, so a link does not bring them
 	// back.
 	Barred bool
+	// Guest is that they only find what they share a channel with. It says
+	// nothing before they arrive.
+	Guest bool
 }
 
 // Out reports whether the person left.

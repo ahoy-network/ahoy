@@ -23,6 +23,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/room/adapters/roompg"
 	"github.com/ahoy-network/ahoy/server/internal/room/roomsvc"
+	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamfake"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacepg"
@@ -66,7 +67,7 @@ func TestNothingIsLeftBehind(t *testing.T) {
 	tx, events, plans := database.NewRunner(pool), &eventtest.Recorder{}, platformoss.UnlimitedPlans{}
 	workspaces := workspacesvc.New(workspacepg.New(pool), plans, tx, events)
 	rooms := roomsvc.New(roomsvc.Deps{
-		Repository: roompg.New(pool), People: personsvc.New(personmem.New(), txn.Inline{}, events), Workspaces: workspaces,
+		Guests: teamfake.Guests{}, Repository: roompg.New(pool), People: personsvc.New(personmem.New(), txn.Inline{}, events), Workspaces: workspaces,
 		Plans: plans, Tx: tx, Events: events,
 	})
 	messages := messagesvc.New(messagesvc.Deps{Repository: messagepg.New(pool), Rooms: rooms, Tx: tx, Events: events})

@@ -5,7 +5,7 @@ import type { ContextDocument, ContextProposal, ContextSection, ContextVersion, 
 import { FakeEventSource } from '@/test/eventSource'
 import { choose, json, makeMe, renderApp, writeIn, writtenIn } from '@/test/utils'
 
-const READ = ['ahoy:workspace:read', 'ahoy:room:read']
+const READ = ['ahoy:workspace:read', 'ahoy:room:read', 'ahoy:team:read']
 const AT = '2026-01-02T12:00:00Z'
 
 const launch: Room = {

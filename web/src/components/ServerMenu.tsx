@@ -116,7 +116,7 @@ function Menu({ invited, onClose, onAsk }: { invited: number; onClose: () => voi
           {serverPath('/', me?.tenant.slug)}
         </p>
         <p>
-          {members ? (members.length === 1 ? '1 person' : `${members.length} people`) : '…'}
+          {!can(Permission.TeamRead) ? ROLE.guest : members ? (members.length === 1 ? '1 person' : `${members.length} people`) : '…'}
           {own && ` · ${ROLE[own.role]}`}
         </p>
       </div>

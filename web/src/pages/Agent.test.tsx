@@ -4,8 +4,8 @@ import userEvent from '@testing-library/user-event'
 import type { IssuedKey, TeamAgent, Workspace, WorkspaceKey } from '@/lib/api'
 import { choose, json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
-const writer = makeMe({ permissions: ['ahoy:workspace:read', 'ahoy:workspace:write', 'ahoy:room:read'] })
-const reader = makeMe({ permissions: ['ahoy:workspace:read', 'ahoy:room:read'] })
+const writer = makeMe({ permissions: ['ahoy:workspace:read', 'ahoy:workspace:write', 'ahoy:room:read', 'ahoy:team:read'] })
+const reader = makeMe({ permissions: ['ahoy:workspace:read', 'ahoy:room:read', 'ahoy:team:read'] })
 const laptop: Workspace = {
   id: 'w-1',
   owner_id: 'u-1',

@@ -19,9 +19,20 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/person/adapters/personhttp"
 	"github.com/ahoy-network/ahoy/server/internal/person/adapters/personmem"
 	"github.com/ahoy-network/ahoy/server/internal/person/personsvc"
+	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/gofiber/fiber/v3"
 )
+
+// circles answers with the same one to everybody.
+type circles struct {
+	room.Queries
+	circle identity.Circle
+}
+
+func (c *circles) Circle(context.Context, identity.TenantID, identity.UserID) (identity.Circle, error) {
+	return c.circle, nil
+}
 
 var (
 	tenant = identity.NewTenantID()
@@ -43,7 +54,7 @@ func newApp(t *testing.T, as identity.UserID, authz authfake.Authorizer) *fiber.
 		httpx.SetPrincipal(c, identity.Principal{User: as, Tenant: tenant})
 		return c.Next()
 	})
-	personhttp.New(svc, svc).Register(api, func(p permission.Permission) fiber.Handler {
+	guard := func(p permission.Permission) fiber.Handler {
 		return func(c fiber.Ctx) error {
 			pr, err := httpx.PrincipalOf(c)
 			if err != nil {
@@ -54,7 +65,9 @@ func newApp(t *testing.T, as identity.UserID, authz authfake.Authorizer) *fiber.
 			}
 			return c.Next()
 		}
-	})
+	}
+	personhttp.New(svc, svc).Register(api, guard)
+	personhttp.NewDirectory(svc, &circles{circle: identity.Circle{Everyone: true}}).Register(api, guard)
 	return app
 }
 

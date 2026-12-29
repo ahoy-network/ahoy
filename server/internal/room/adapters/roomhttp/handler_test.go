@@ -61,7 +61,7 @@ func newAPI(t *testing.T) *api {
 	a.team = directory
 	svc := roomsvc.New(roomsvc.Deps{
 		Repository: roommem.New(), People: personsvc.New(people, txn.Inline{}, events), Workspaces: workspaces,
-		Team: directory, Invitations: directory, Plans: platformoss.UnlimitedPlans{}, Tx: txn.Inline{}, Events: events,
+		Team: directory, Guests: directory, Invitations: directory, Plans: platformoss.UnlimitedPlans{}, Tx: txn.Inline{}, Events: events,
 	})
 	a.app = fiber.New(fiber.Config{Immutable: true, ErrorHandler: httpx.ErrorHandler(slog.New(slog.NewTextHandler(io.Discard, nil)))})
 	r := a.app.Group("/api/v1", func(c fiber.Ctx) error {

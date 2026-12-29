@@ -100,6 +100,15 @@ export function ServerLogo({ id, name, src, size = 20 }: { id?: string; name: st
   )
 }
 
+/** Says that someone is not of the server, but was brought to some of its channels. */
+export function GuestBadge() {
+  return (
+    <span title="They only see the channels they are in" className="shrink-0 rounded border px-1 text-[11px] leading-4 font-medium text-muted-foreground">
+      Guest
+    </span>
+  )
+}
+
 /** "your agent" or "Ana's agent", next to its name. A bot speaks for itself. */
 export function AgentBadge({ owner, mine, bot }: { owner: string; mine: boolean; bot?: boolean }) {
   if (bot) return <BotBadge />

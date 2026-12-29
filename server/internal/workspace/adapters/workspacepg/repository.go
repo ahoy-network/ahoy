@@ -161,15 +161,17 @@ func (r *Repository) List(ctx context.Context, tenant identity.TenantID, f works
 const visibleToTeam = `('team', 'public')`
 
 // ListVisible implements workspace.Repository.
-func (r *Repository) ListVisible(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, page query.Pagination) (query.Paginated[workspace.Workspace], error) {
+func (r *Repository) ListVisible(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, circle identity.Circle, page query.Pagination) (query.Paginated[workspace.Workspace], error) {
 	page = page.Normalize()
 	out := query.Paginated[workspace.Workspace]{Items: []workspace.Workspace{}}
-	where := `tenant_id = $1 AND deleted_at IS NULL AND (owner_id = $2 OR NOT owner_away AND visibility IN ` + visibleToTeam + `)`
-	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*) FROM workspaces WHERE `+where, tenant, viewer).Scan(&out.Page.Total); err != nil {
+	where := `tenant_id = $1 AND deleted_at IS NULL AND (owner_id = $2 OR NOT owner_away AND visibility IN ` + visibleToTeam + `
+		AND (id = ANY($3::uuid[]) OR $4 AND owner_id <> ALL($5::uuid[])))`
+	agents, guests := identity.Strings(circle.Agents), identity.Strings(circle.Guests)
+	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*) FROM workspaces WHERE `+where, tenant, viewer, agents, circle.Everyone, guests).Scan(&out.Page.Total); err != nil {
 		return out, errx.Wrap(err, "count workspaces", errx.TypeInternal)
 	}
 	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM workspaces WHERE `+where+
-		` ORDER BY owner_id, handle COLLATE "C" LIMIT $3 OFFSET $4`, tenant, viewer, page.Limit, page.Offset)
+		` ORDER BY owner_id, handle COLLATE "C" LIMIT $6 OFFSET $7`, tenant, viewer, agents, circle.Everyone, guests, page.Limit, page.Offset)
 	if err != nil {
 		return out, errx.Wrap(err, "list workspaces", errx.TypeInternal)
 	}

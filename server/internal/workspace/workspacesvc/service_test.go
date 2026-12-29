@@ -194,7 +194,7 @@ func TestDirectoryAndGetVisible(t *testing.T) {
 	shared := create(bob, "shared", "")
 	hidden := create(bob, "hidden", workspace.VisibilityPrivate)
 
-	page, err := svc.Directory(ctx, tenant, alice, query.Pagination{})
+	page, err := svc.Directory(ctx, tenant, alice, identity.Circle{Everyone: true}, query.Pagination{})
 	if err != nil || len(page.Items) != 2 || page.Page.Limit != query.DefaultLimit {
 		t.Fatalf("directory: %+v %v", page, err)
 	}

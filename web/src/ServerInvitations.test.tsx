@@ -50,7 +50,7 @@ const open: ServerInvitation = {
 const link: ServerInvitation = { ...open, id: 'i-2', kind: 'link', email: undefined, max_uses: 25, uses: 4 }
 const proposed: ServerInvitation = { ...open, id: 'i-3', state: 'proposed', note: 'Joins sales', expires_at: undefined }
 
-const member = ['ahoy:workspace:read', 'ahoy:workspace:write', 'ahoy:room:read', 'ahoy:room:write']
+const member = ['ahoy:workspace:read', 'ahoy:workspace:write', 'ahoy:room:read', 'ahoy:team:read', 'ahoy:room:write']
 const admin = [...member, 'ahoy:admin:access']
 
 function serve(permissions: string[], more: Record<string, Response | (() => Response)> = {}, door = {}) {

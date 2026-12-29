@@ -15,6 +15,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/team"
+	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamfake"
 )
 
 // nobody announces to other replicas.
@@ -23,7 +24,7 @@ type nobody struct{}
 func (nobody) Announce(context.Context, live.Notice) error { return nil }
 
 func newLive(rooms room.Queries) *livesvc.Service {
-	return livesvc.New(nobody{}, rooms, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return livesvc.New(nobody{}, rooms, teamfake.Guests{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 
 const (

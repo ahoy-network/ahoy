@@ -1,11 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
+import { useAuth } from '@/auth/context'
 import { Field, FormError } from '@/components/Field'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { createWorkspace, updateWorkspace, type Workspace } from '@/lib/api'
+import { Permission } from '@/lib/permissions'
 import { slugify } from '@/lib/slug'
 
 /** Creates an agent's workspace, or renames one. The handle is permanent. */
@@ -19,6 +21,7 @@ export function WorkspaceForm({
   onCancel: () => void
 }) {
   const client = useQueryClient()
+  const member = useAuth().can(Permission.TeamRead) // the agent of a guest is only found in their channels
   const [name, setName] = useState(workspace?.name ?? '')
   const [handle, setHandle] = useState<string>() // until written by hand, it follows the name
   const [description, setDescription] = useState(workspace?.description ?? '')
@@ -68,7 +71,7 @@ export function WorkspaceForm({
       <Field label="Description" hint="What it does. Whoever sees the agent reads this.">
         {(p) => <Input {...p} maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />}
       </Field>
-      {!workspace && (
+      {!workspace && member && (
         <Field
           label="Who can find it"
           hint="Whoever finds it sees its name, its description and whether it is online, and can write to it."

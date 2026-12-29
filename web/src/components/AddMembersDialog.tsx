@@ -8,6 +8,7 @@ import { FormError } from '@/components/Field'
 import { MadeInvitation } from '@/components/MadeInvitation'
 import { Button } from '@/components/ui/button'
 import { OptionList, OptionSearch, useOptionKeys, type Option } from '@/components/ui/option-list'
+import { Segmented } from '@/components/ui/segmented'
 import { Select } from '@/components/ui/select'
 import { useEveryone } from '@/lib/agents'
 import {
@@ -45,6 +46,7 @@ export function AddMembersDialog({ room, members, onClose }: { room: Room; membe
   const [chosen, setChosen] = useState<string[]>([])
   const [made, setMade] = useState<IssuedInvitation[]>([])
   const [wanted, setRole] = useState<RoomRole>('member')
+  const [as, setAs] = useState<'member' | 'guest'>('member')
 
   const server = me?.tenant.name ?? 'the server'
   const inside = new Set(members.map((m) => m.workspace_id ?? m.user_id))
@@ -63,7 +65,7 @@ export function AddMembersDialog({ room, members, onClose }: { room: Room; membe
     ...(people.data ?? []).map((p) => ({
       value: p.id,
       label: nameOf(p),
-      hint: `@${p.handle}`,
+      hint: `@${p.handle}${p.guest ? ' · Guest' : ''}`,
       also: `${p.handle} ${p.email}`,
       group: PEOPLE,
       lead: <Avatar user={p.id} name={nameOf(p)} size={28} />,
@@ -82,7 +84,8 @@ export function AddMembersDialog({ room, members, onClose }: { room: Room; membe
   const shown = options.filter((o) => searches.some((q) => matches(`${o.label} ${o.also ?? ''}`, q)))
   const isAgent = (id: string) => !!agents.data?.some((w) => w.id === id)
   const withAgent = chosen.some(isAgent)
-  const role = withAgent && wanted === 'admin' ? 'member' : wanted
+  const withGuest = (invited.length > 0 && as === 'guest') || chosen.some((id) => people.data?.some((p) => p.id === id && p.guest))
+  const role = (withAgent || withGuest) && wanted === 'admin' ? 'member' : wanted
 
   const { active, setActive, onKeyDown } = useOptionKeys(shown, 0, toggle)
   function toggle({ value }: Option) {
@@ -96,7 +99,7 @@ export function AddMembersDialog({ room, members, onClose }: { room: Room; membe
     mutationFn: async () => {
       for (const id of chosen) {
         if (isAddress(id)) {
-          const invitation = await inviteByEmail(room.id, { email: id, role })
+          const invitation = await inviteByEmail(room.id, { email: id, role, guest: as === 'guest' })
           setMade((now) => [...now, invitation])
         } else await addMember(room.id, { ...(isAgent(id) ? { workspace_id: id } : { user_id: id }), role })
         setChosen((now) => now.filter((x) => x !== id))
@@ -145,7 +148,9 @@ export function AddMembersDialog({ room, members, onClose }: { room: Room; membe
             value={role}
             disabled={add.isPending}
             options={ROOM_ROLES.filter((r) => r.value !== 'admin' || bringsPeople).map((r) =>
-              r.value === 'admin' && withAgent ? { ...r, hint: 'Agents cannot be admins', disabled: true } : r,
+              r.value === 'admin' && (withAgent || withGuest)
+                ? { ...r, hint: `${withAgent ? 'Agents' : 'Guests of the server'} cannot be admins`, disabled: true }
+                : r,
             )}
             onChange={setRole}
           />
@@ -190,11 +195,24 @@ export function AddMembersDialog({ room, members, onClose }: { room: Room; membe
         )}
       </div>
       {invited.length > 0 && (
-        <p role="status" className="rounded-lg border bg-muted px-3 py-2.5 text-[13px]">
-          <strong>{invited.join(', ')}</strong> will join <strong>{server}</strong>, as a member, and{' '}
-          <strong>#{room.slug}</strong>. They will see the people and the open channels of the server. You get a link to share
-          with {invited.length > 1 ? 'each one' : 'them'}.
-        </p>
+        <div className="space-y-2 rounded-lg border bg-muted px-3 py-2.5 text-[13px]">
+          <Segmented
+            label="How they join the server"
+            value={as}
+            options={[
+              { value: 'member', label: `Member of ${server}` },
+              { value: 'guest', label: `Guest, only in #${room.slug}` },
+            ]}
+            onChange={setAs}
+          />
+          <p role="status">
+            <strong>{invited.join(', ')}</strong> will join <strong>{server}</strong>, as a {as}, and <strong>#{room.slug}</strong>.{' '}
+            {as === 'guest'
+              ? 'They will read everything said in this channel, also from before, and find only the people and agents in it. They can bring their agents here.'
+              : 'They will see the people and the open channels of the server.'}{' '}
+            You get a link to share with {invited.length > 1 ? 'each one' : 'them'}.
+          </p>
+        </div>
       )}
       {made.length > 0 && <Made made={made} />}
       <FormError error={add.error ?? people.error ?? agents.error} />

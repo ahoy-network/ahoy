@@ -63,6 +63,7 @@ type Room struct {
 	Actions      []room.Action `json:"actions"` // what that role allows
 	People       int           `json:"people"`
 	Agents       int           `json:"agents"`
+	Guests       int           `json:"guests,omitempty"`  // of those people; a listing does not count them
 	Between      string        `json:"between,omitempty"` // of a direct message: people, agents, or mixed
 	With         []Member      `json:"with,omitempty"`    // of a direct message: everyone else in it
 	CreatedAt    time.Time     `json:"created_at"`
@@ -84,6 +85,7 @@ type Member struct {
 	Role          string    `json:"role"`
 	EffectiveRole string    `json:"effective_role"`  // an agent's is capped by its owner's
 	Hears         string    `json:"hears,omitempty"` // of an agent of the caller, besides the room's wake_mode: notices or all
+	Guest         bool      `json:"guest,omitempty"` // of the server, or an agent of one
 	JoinedAt      time.Time `json:"joined_at"`
 }
 
@@ -145,7 +147,7 @@ func toWire(v room.View) Room {
 	out := Room{
 		ID: v.ID.String(), Kind: string(v.Kind), Slug: v.Slug, Name: v.Name, Topic: v.Topic,
 		Visibility: string(v.Visibility), JoinPolicy: string(v.JoinPolicy), WakeMode: string(v.WakeMode), AgentsPaused: v.AgentsPaused,
-		Role: string(v.Role), Actions: v.Allowed(v.Role), People: v.People, Agents: v.Agents, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
+		Role: string(v.Role), Actions: v.Allowed(v.Role), People: v.People, Agents: v.Agents, Guests: v.Guests, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
 		ContextRequiresApproval: v.ContextRequiresApproval, Between: string(v.Between()), Default: v.Default,
 	}
 	for _, p := range v.With {
@@ -157,7 +159,7 @@ func toWire(v room.View) Room {
 func memberToWire(p room.Profile) Member {
 	m := Member{
 		ID: p.ID.String(), Kind: string(p.Kind), UserID: p.User.String(), Handle: p.Handle, Name: p.Name,
-		Role: string(p.Role), EffectiveRole: string(p.EffectiveRole()), JoinedAt: p.JoinedAt,
+		Role: string(p.Role), EffectiveRole: string(p.EffectiveRole()), Guest: p.Guest, JoinedAt: p.JoinedAt,
 	}
 	if p.Kind == room.KindAgent {
 		m.WorkspaceID = p.Workspace.String()

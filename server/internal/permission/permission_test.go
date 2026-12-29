@@ -38,7 +38,7 @@ func TestRolesUseCatalogOnly(t *testing.T) {
 			}
 		}
 	}
-	if !slices.Equal(names, []string{"owner", "admin", "member", "observer"}) {
+	if !slices.Equal(names, []string{"owner", "admin", "member", "observer", "guest"}) {
 		t.Fatalf("roles: %v", names)
 	}
 }

@@ -15,6 +15,14 @@ type Queries interface {
 	Active(ctx context.Context, tenant identity.TenantID) ([]identity.UserID, error)
 }
 
+// Guests says who only finds in a team what they share a channel with. Whoever is
+// not in the team counts as one.
+type Guests interface {
+	IsGuest(ctx context.Context, tenant identity.TenantID, user identity.UserID) (bool, error)
+	// Guests returns the ones who are in the team.
+	Guests(ctx context.Context, tenant identity.TenantID) ([]identity.UserID, error)
+}
+
 // Administration changes teams in the identity provider. Every change is safe to
 // repeat.
 type Administration interface {
@@ -52,6 +60,12 @@ type Commands interface {
 	// Leave takes the caller out. The only owner names an heir, and the last
 	// person deletes the team.
 	Leave(ctx context.Context, tenant identity.TenantID, user identity.UserID, input Leave) error
+	// Release takes a guest out who had no channel left at a moment. It does
+	// nothing for anyone else, nor for a guest who arrived after it.
+	Release(ctx context.Context, tenant identity.TenantID, by, user identity.UserID, at time.Time) error
+	// While runs do for someone who has not left the team, and nobody takes them
+	// out until the transaction ends. For anyone else it does nothing.
+	While(ctx context.Context, tenant identity.TenantID, user identity.UserID, do func(context.Context) error) error
 	// Join records that someone is in a team. An older Join never undoes a
 	// later departure.
 	Join(ctx context.Context, tenant identity.TenantID, user identity.UserID, at time.Time) error
@@ -96,8 +110,10 @@ type Repository interface {
 	Lock(ctx context.Context, tenant identity.TenantID) (Team, error)
 
 	Member(ctx context.Context, tenant identity.TenantID, user identity.UserID) (Member, error)
+	// Guests returns the ones who arrived and have not left.
+	Guests(ctx context.Context, tenant identity.TenantID) ([]identity.UserID, error)
 	// Join returns false when the person was in it already, or left after at.
-	Join(ctx context.Context, tenant identity.TenantID, user identity.UserID, at time.Time) (bool, error)
+	Join(ctx context.Context, tenant identity.TenantID, user identity.UserID, at time.Time, guest bool) (bool, error)
 	// Leave also records someone who was never seen in the team.
 	Leave(ctx context.Context, tenant identity.TenantID, user identity.UserID, at time.Time) error
 	// Bar keeps someone who was taken out, and their email, from returning with
@@ -105,9 +121,9 @@ type Repository interface {
 	Bar(ctx context.Context, tenant identity.TenantID, user identity.UserID, email string) error
 	// Barred reports whether that happened to an email.
 	Barred(ctx context.Context, tenant identity.TenantID, email string) (bool, error)
-	// MarkRole records when the role of someone changed, also before they
-	// arrive: that does not make them arrive.
-	MarkRole(ctx context.Context, tenant identity.TenantID, user identity.UserID, at time.Time) error
+	// MarkRole records when the role of someone changed and whether it is that of
+	// a guest, also before they arrive: that does not make them arrive.
+	MarkRole(ctx context.Context, tenant identity.TenantID, user identity.UserID, at time.Time, guest bool) error
 
 	Door(ctx context.Context, tenant identity.TenantID) (Door, error)
 	SetDoor(ctx context.Context, tenant identity.TenantID, door Door) error
@@ -201,12 +217,12 @@ type Recruitment interface {
 	SendsEmail(ctx context.Context) (bool, error)
 }
 
-// Invitations bring new people to the team, always as plain members, for a room
-// that invites them.
+// Invitations bring new people to the team, as plain members or as guests, for a
+// room that invites them.
 type Invitations interface {
-	// Invite returns the pending invitation of the email when there is one, and
-	// Conflict for someone who is in the team.
-	Invite(ctx context.Context, tenant identity.TenantID, email string) (Invited, error)
+	// Invite returns the pending invitation of the email when there is one. It is
+	// Conflict for someone who is in the team, or was invited as something else.
+	Invite(ctx context.Context, tenant identity.TenantID, email string, guest bool) (Invited, error)
 	// Reissue gives a pending invitation another token and more time. The token
 	// before stops working.
 	Reissue(ctx context.Context, tenant identity.TenantID, id string) (Invited, error)

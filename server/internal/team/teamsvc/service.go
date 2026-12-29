@@ -109,6 +109,7 @@ var (
 	_ team.Commands           = (*Service)(nil)
 	_ team.Queries            = (*Service)(nil)
 	_ team.Places             = (*Service)(nil)
+	_ team.Guests             = (*Service)(nil)
 	_ team.Onboarding         = (*Service)(nil)
 	_ team.Inviting           = (*Service)(nil)
 	_ team.Joining            = (*Service)(nil)
@@ -194,13 +195,18 @@ func (s *Service) Join(ctx context.Context, tenant identity.TenantID, user ident
 			return err
 		}
 		if !before.JoinedAt.IsZero() && !before.Out() {
-			return nil
+			return s.refresh(ctx, before)
 		}
 		door, err := s.repo.Door(ctx, tenant)
 		if err != nil || door.Paused {
 			return err
 		}
-		joined, err := s.repo.Join(ctx, tenant, user, at)
+		// Whoever is no longer in the team counts as a guest until they return.
+		standing, err := s.directory.Standing(ctx, tenant, user)
+		if err != nil {
+			return err
+		}
+		joined, err := s.repo.Join(ctx, tenant, user, at, standing.Guest())
 		if err != nil || !joined {
 			return err
 		}
@@ -214,6 +220,16 @@ func (s *Service) Join(ctx context.Context, tenant identity.TenantID, user ident
 		return nil
 	}
 	return err
+}
+
+// refresh brings what Ahoy knows of someone in the team up to date with the
+// identity provider, where their role may have been changed too.
+func (s *Service) refresh(ctx context.Context, m team.Member) error {
+	standing, err := s.directory.Standing(ctx, m.Tenant, m.User)
+	if err != nil || !standing.Active || standing.Guest() == m.Guest {
+		return err
+	}
+	return s.repo.MarkRole(ctx, m.Tenant, m.User, s.now(), standing.Guest())
 }
 
 // Resolve implements platform.TenantResolver.
@@ -252,6 +268,28 @@ func (s *Service) inside(ctx context.Context, tenant identity.TenantID, user ide
 	return m, err == nil && !shut, err
 }
 
+// IsGuest implements team.Guests. Whoever has not arrived is what the identity
+// provider says.
+func (s *Service) IsGuest(ctx context.Context, tenant identity.TenantID, user identity.UserID) (bool, error) {
+	m, err := s.member(ctx, tenant, user)
+	if err != nil {
+		return false, err
+	}
+	if m.Out() {
+		return true, nil
+	}
+	if !m.JoinedAt.IsZero() {
+		return m.Guest, nil
+	}
+	standing, err := s.standing(ctx, tenant, user, m)
+	return standing.Guest(), err
+}
+
+// Guests implements team.Guests.
+func (s *Service) Guests(ctx context.Context, tenant identity.TenantID) ([]identity.UserID, error) {
+	return s.repo.Guests(ctx, tenant)
+}
+
 // Active implements team.Queries.
 func (s *Service) Active(ctx context.Context, tenant identity.TenantID) ([]identity.UserID, error) {
 	return s.directory.Active(ctx, tenant)
@@ -281,7 +319,7 @@ func (s *Service) Enter(ctx context.Context, visitor team.Visitor, slug string) 
 		return team.Place{}, team.ErrNoTeam()
 	}
 	if m.JoinedAt.IsZero() {
-		if err := s.arrive(ctx, t, visitor); err != nil {
+		if err := s.arrive(ctx, t, visitor, standing.Guest()); err != nil {
 			return team.Place{}, err
 		}
 	}
@@ -327,7 +365,7 @@ func (s *Service) Mine(ctx context.Context, user identity.UserID) ([]team.Team, 
 }
 
 // arrive records someone who enters a team for the first time.
-func (s *Service) arrive(ctx context.Context, t team.Team, visitor team.Visitor) error {
+func (s *Service) arrive(ctx context.Context, t team.Team, visitor team.Visitor, guest bool) error {
 	s.mu.Lock()
 	delete(s.staff, t.Tenant)
 	s.mu.Unlock()
@@ -341,7 +379,7 @@ func (s *Service) arrive(ctx context.Context, t team.Team, visitor team.Visitor)
 		} else if m.Out() { // taken out in the meantime
 			return team.ErrNoTeam()
 		}
-		return s.enterTeam(ctx, t, visitor, now)
+		return s.enterTeam(ctx, t, visitor, now, guest)
 	})
 }
 

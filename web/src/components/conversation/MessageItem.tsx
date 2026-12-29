@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { memo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
-import { AgentBadge, Avatar } from '@/components/Avatar'
+import { AgentBadge, Avatar, GuestBadge } from '@/components/Avatar'
 import { ConfirmButton, ConfirmDialog } from '@/components/ConfirmButton'
 import { AskAgent } from '@/components/conversation/AskAgent'
 import { DraftCard } from '@/components/conversation/DraftCard'
@@ -119,6 +119,7 @@ export const MessageItem = memo(function MessageItem({
             <span title={author.handle ? `@${author.handle}` : undefined} className="truncate font-semibold">
               {mine && (!agent || asPerson) ? 'You' : asPerson ? person || 'Unknown' : nameOf(author)}
             </span>{' '}
+            {author.guest && <GuestBadge />}{' '}
             {asPerson && (
               <span title="Written by their agent" className="shrink-0 text-[13px] text-muted-foreground">
                 with {nameOf(author)}

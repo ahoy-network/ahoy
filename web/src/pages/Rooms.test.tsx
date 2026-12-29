@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import type { NoticeSource, Paginated, Person, Room, RoomMember, Schedule } from '@/lib/api'
 import { choose, json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
-const READ = ['ahoy:workspace:read', 'ahoy:room:read']
+const READ = ['ahoy:workspace:read', 'ahoy:room:read', 'ahoy:team:read']
 const writer = makeMe({ permissions: [...READ, 'ahoy:room:write'] })
 
 function list<T>(...items: T[]): Response {

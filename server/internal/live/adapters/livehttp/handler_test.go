@@ -18,6 +18,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/live/livesvc"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamfake"
 	"github.com/gofiber/fiber/v3"
 )
 
@@ -39,7 +40,7 @@ type rig struct {
 // stream, as in production.
 func serve(t *testing.T, opts livehttp.Options) *rig {
 	t.Helper()
-	r := &rig{t: t, tenant: identity.NewTenantID(), svc: livesvc.New(nil, everyone{}, slog.Default())}
+	r := &rig{t: t, tenant: identity.NewTenantID(), svc: livesvc.New(nil, everyone{}, teamfake.Guests{}, slog.Default())}
 	r.app = fiber.New(fiber.Config{WriteTimeout: 200 * time.Millisecond})
 	user := identity.NewUserID()
 	api := r.app.Group("/api/v1", func(c fiber.Ctx) error {
@@ -172,7 +173,7 @@ func (q closing) Subscribe(user identity.UserID, tenants ...identity.TenantID) l
 func (s closingSub) Close() { s.Subscription.Close(); s.closed <- struct{}{} }
 
 func TestABrowserThatLeavesIsForgotten(t *testing.T) {
-	svc := livesvc.New(nil, everyone{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	svc := livesvc.New(nil, everyone{}, teamfake.Guests{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	q := closing{svc, make(chan struct{}, 1)}
 	app := fiber.New()
 	app.Use(func(c fiber.Ctx) error {

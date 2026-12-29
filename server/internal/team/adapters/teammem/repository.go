@@ -140,19 +140,32 @@ func (r *Repository) Member(_ context.Context, tenant identity.TenantID, user id
 	return team.Member{}, errx.NotFound("this person has not been in the server")
 }
 
+// Guests implements team.Repository.
+func (r *Repository) Guests(_ context.Context, tenant identity.TenantID) ([]identity.UserID, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []identity.UserID
+	for _, m := range r.members {
+		if m.Tenant == tenant && m.Guest && !m.JoinedAt.IsZero() && !m.Out() {
+			out = append(out, m.User)
+		}
+	}
+	return out, nil
+}
+
 // Join implements team.Repository.
-func (r *Repository) Join(_ context.Context, tenant identity.TenantID, user identity.UserID, at time.Time) (bool, error) {
+func (r *Repository) Join(_ context.Context, tenant identity.TenantID, user identity.UserID, at time.Time, guest bool) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	i := r.member(tenant, user)
 	if i < 0 {
-		r.members = append(r.members, team.Member{Tenant: tenant, User: user, JoinedAt: at})
+		r.members = append(r.members, team.Member{Tenant: tenant, User: user, JoinedAt: at, Guest: guest})
 		return true, nil
 	}
 	if m := r.members[i]; !m.JoinedAt.IsZero() && (!m.Out() || !m.LeftAt.Before(at)) {
 		return false, nil
 	}
-	r.members[i].JoinedAt, r.members[i].LeftAt, r.members[i].Barred = at, nil, false
+	r.members[i].JoinedAt, r.members[i].LeftAt, r.members[i].Barred, r.members[i].Guest = at, nil, false, guest
 	return true, nil
 }
 
@@ -191,13 +204,13 @@ func (r *Repository) Barred(_ context.Context, tenant identity.TenantID, email s
 }
 
 // MarkRole implements team.Repository.
-func (r *Repository) MarkRole(_ context.Context, tenant identity.TenantID, user identity.UserID, at time.Time) error {
+func (r *Repository) MarkRole(_ context.Context, tenant identity.TenantID, user identity.UserID, at time.Time, guest bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if i := r.member(tenant, user); i >= 0 {
-		r.members[i].RoleChangedAt = &at
+		r.members[i].RoleChangedAt, r.members[i].Guest = &at, guest
 	} else {
-		r.members = append(r.members, team.Member{Tenant: tenant, User: user, RoleChangedAt: &at})
+		r.members = append(r.members, team.Member{Tenant: tenant, User: user, RoleChangedAt: &at, Guest: guest})
 	}
 	return nil
 }

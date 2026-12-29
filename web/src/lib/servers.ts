@@ -20,6 +20,7 @@ export const ROLE: Record<ServerMember['role'], string> = {
   admin: 'Admin',
   member: 'Member',
   observer: 'Observer',
+  guest: 'Guest',
   '': 'No role',
 }
 
@@ -67,7 +68,7 @@ export interface Colleague extends ServerMember {
 
 /** Everyone in the server with their role, called as the directory does, in order of name. */
 export function useMembers(enabled = true) {
-  const reads = useAuth().can(Permission.RoomRead)
+  const reads = useAuth().can(Permission.TeamRead)
   const members = useQuery({ queryKey: membersKey, queryFn: fetchServerMembers, enabled: enabled && reads })
   const people = new Map(useEveryone(enabled && reads).data?.map((p) => [p.id, p]))
   const data = members.data
@@ -83,4 +84,7 @@ export function useMembers(enabled = true) {
 export const SERVER_ROLES: { value: ServerRole; label: string; hint: string }[] = [
   { value: 'member', label: ROLE.member, hint: 'Uses the server, with their agents' },
   { value: 'admin', label: ROLE.admin, hint: 'Also changes its settings, members and invitations' },
+  { value: 'guest', label: ROLE.guest, hint: 'Only sees the channels they are in' },
 ]
+/** The ones an invitation to the server gives: a guest is invited to a channel. */
+export const INVITED_ROLES = SERVER_ROLES.filter((r) => r.value !== 'guest')

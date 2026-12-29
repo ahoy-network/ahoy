@@ -4,6 +4,7 @@ package teamtest
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -103,7 +104,7 @@ func RunRepositoryContract(t *testing.T, build func(*testing.T) team.Store) {
 		ann, bob := identity.NewUserID(), identity.NewUserID()
 		join := func(tm team.Team, user identity.UserID, at time.Time) {
 			t.Helper()
-			if joined, err := r.Join(ctx, tm.Tenant, user, at); err != nil || !joined {
+			if joined, err := r.Join(ctx, tm.Tenant, user, at, false); err != nil || !joined {
 				t.Fatalf("join: %v %v", joined, err)
 			}
 		}
@@ -131,6 +132,9 @@ func RunRepositoryContract(t *testing.T, build func(*testing.T) team.Store) {
 		leave := func(ctx context.Context, tenant identity.TenantID, user identity.UserID, at time.Time) (bool, error) {
 			return false, r.Leave(ctx, tenant, user, at)
 		}
+		join := func(ctx context.Context, tenant identity.TenantID, user identity.UserID, at time.Time) (bool, error) {
+			return r.Join(ctx, tenant, user, at, false)
+		}
 		for _, step := range []struct {
 			name   string
 			do     func(context.Context, identity.TenantID, identity.UserID, time.Time) (bool, error)
@@ -139,12 +143,12 @@ func RunRepositoryContract(t *testing.T, build func(*testing.T) team.Store) {
 			joined time.Duration
 			out    bool
 		}{
-			{"joins", r.Join, 2 * time.Hour, true, 2 * time.Hour, false},
-			{"joining again changes nothing", r.Join, 3 * time.Hour, false, 2 * time.Hour, false},
+			{"joins", join, 2 * time.Hour, true, 2 * time.Hour, false},
+			{"joining again changes nothing", join, 3 * time.Hour, false, 2 * time.Hour, false},
 			{"an old leave does nothing", leave, time.Hour, false, 2 * time.Hour, false},
 			{"leaves", leave, 4 * time.Hour, false, 2 * time.Hour, true},
-			{"an old join does nothing", r.Join, 3 * time.Hour, false, 2 * time.Hour, true},
-			{"comes back", r.Join, 5 * time.Hour, true, 5 * time.Hour, false},
+			{"an old join does nothing", join, 3 * time.Hour, false, 2 * time.Hour, true},
+			{"comes back", join, 5 * time.Hour, true, 5 * time.Hour, false},
 		} {
 			if enters, err := step.do(ctx, tm.Tenant, user, start.Add(step.at)); err != nil || enters != step.enters {
 				t.Fatalf("%s: %v %v", step.name, enters, err)
@@ -162,7 +166,7 @@ func RunRepositoryContract(t *testing.T, build func(*testing.T) team.Store) {
 		if err := r.Leave(ctx, tm.Tenant, user, start.Add(time.Hour)); err != nil {
 			t.Fatal(err)
 		}
-		if joined, err := r.Join(ctx, tm.Tenant, user, start); err != nil || joined {
+		if joined, err := r.Join(ctx, tm.Tenant, user, start, false); err != nil || joined {
 			t.Fatalf("an old join opened it: %v %v", joined, err)
 		}
 		if m, err := r.Member(ctx, tm.Tenant, user); err != nil || !m.Out() {
@@ -174,7 +178,7 @@ func RunRepositoryContract(t *testing.T, build func(*testing.T) team.Store) {
 		r := build(t)
 		tm, other, user := create(t, r, "acme"), create(t, r, "other"), identity.NewUserID()
 		for _, x := range []team.Team{tm, other} {
-			if _, err := r.Join(ctx, x.Tenant, user, start); err != nil {
+			if _, err := r.Join(ctx, x.Tenant, user, start, false); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -206,13 +210,13 @@ func RunRepositoryContract(t *testing.T, build func(*testing.T) team.Store) {
 	t.Run("remembers when a role changed", func(t *testing.T) {
 		r := build(t)
 		tm, user := create(t, r, "acme"), identity.NewUserID()
-		if _, err := r.Join(ctx, tm.Tenant, user, start); err != nil {
+		if _, err := r.Join(ctx, tm.Tenant, user, start, false); err != nil {
 			t.Fatal(err)
 		}
 		if m, err := r.Member(ctx, tm.Tenant, user); err != nil || m.RoleChangedAt != nil {
 			t.Fatalf("%+v %v", m, err)
 		}
-		if err := r.MarkRole(ctx, tm.Tenant, user, start.Add(time.Hour)); err != nil {
+		if err := r.MarkRole(ctx, tm.Tenant, user, start.Add(time.Hour), false); err != nil {
 			t.Fatal(err)
 		}
 		if m, err := r.Member(ctx, tm.Tenant, user); err != nil || m.RoleChangedAt == nil || !m.RoleChangedAt.Equal(start.Add(time.Hour)) {
@@ -224,7 +228,7 @@ func RunRepositoryContract(t *testing.T, build func(*testing.T) team.Store) {
 		r := build(t)
 		tm, user, gone := create(t, r, "acme"), identity.NewUserID(), identity.NewUserID()
 		for _, u := range []identity.UserID{user, gone} {
-			if err := r.MarkRole(ctx, tm.Tenant, u, start); err != nil {
+			if err := r.MarkRole(ctx, tm.Tenant, u, start, false); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -239,7 +243,7 @@ func RunRepositoryContract(t *testing.T, build func(*testing.T) team.Store) {
 			}
 		}
 		check(user, false, false)
-		if joined, err := r.Join(ctx, tm.Tenant, user, start.Add(time.Minute)); err != nil || !joined {
+		if joined, err := r.Join(ctx, tm.Tenant, user, start.Add(time.Minute), false); err != nil || !joined {
 			t.Fatalf("%v %v", joined, err)
 		}
 		check(user, true, false)
@@ -247,6 +251,40 @@ func RunRepositoryContract(t *testing.T, build func(*testing.T) team.Store) {
 			t.Fatal(err)
 		}
 		check(gone, true, true)
+	})
+
+	t.Run("knows its guests", func(t *testing.T) {
+		r := build(t)
+		tm, elsewhere := create(t, r, "acme"), create(t, r, "labs")
+		gus, eve, bob, early := identity.NewUserID(), identity.NewUserID(), identity.NewUserID(), identity.NewUserID()
+		step := func(_ bool, err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		want := func(users ...identity.UserID) {
+			t.Helper()
+			got, err := r.Guests(ctx, tm.Tenant)
+			if err != nil || !slices.Equal(got, users) {
+				t.Fatalf("%v %v", got, err)
+			}
+		}
+		step(r.Join(ctx, tm.Tenant, gus, start, true))
+		step(r.Join(ctx, tm.Tenant, eve, start.Add(time.Minute), true))
+		step(r.Join(ctx, tm.Tenant, bob, start, false))
+		step(r.Join(ctx, elsewhere.Tenant, bob, start, true))
+		step(false, r.MarkRole(ctx, tm.Tenant, early, start, true))
+		want(gus, eve)
+		if m, err := r.Member(ctx, tm.Tenant, gus); err != nil || !m.Guest {
+			t.Fatalf("%+v %v", m, err)
+		}
+		step(false, r.MarkRole(ctx, tm.Tenant, gus, start.Add(time.Hour), false))
+		want(eve)
+		step(false, r.Leave(ctx, tm.Tenant, eve, start.Add(time.Hour)))
+		want()
+		step(r.Join(ctx, tm.Tenant, eve, start.Add(2*time.Hour), false))
+		want()
 	})
 
 	runInvitations(t, build, create)

@@ -63,7 +63,7 @@ function serve(over: Partial<TeamAgent> = {}) {
   }
   const routes: Record<string, () => Response> = {
     'GET /api/v1/me': () =>
-      json(makeMe({ permissions: ['ahoy:workspace:read', 'ahoy:room:read', 'ahoy:room:write', 'ahoy:message:send'] })),
+      json(makeMe({ permissions: ['ahoy:workspace:read', 'ahoy:room:read', 'ahoy:team:read', 'ahoy:room:write', 'ahoy:message:send'] })),
     'GET /api/v1/rooms/r-1': () => json(dm),
     'POST /api/v1/dms': () => json(dm, 201),
     'GET /api/v1/dms': () => list(dm),

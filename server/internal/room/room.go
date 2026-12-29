@@ -221,6 +221,7 @@ type View struct {
 	People int
 	Agents int
 	With   []Profile // of a direct message: everyone else in it
+	Guests int       // how many of the people are guests; only Queries.Get counts them
 }
 
 // Filter narrows a listing. Joined nil lists every room the viewer can see.

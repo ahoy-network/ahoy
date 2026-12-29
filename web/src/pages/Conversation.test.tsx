@@ -7,7 +7,7 @@ import { FakeEventSource } from '@/test/eventSource'
 import { FakeRoom } from '@/test/room'
 import { json, makeMe, mockFetch, renderApp, writeIn, writtenIn } from '@/test/utils'
 
-const PERMISSIONS = ['ahoy:workspace:read', 'ahoy:room:read', 'ahoy:room:write', 'ahoy:message:send']
+const PERMISSIONS = ['ahoy:workspace:read', 'ahoy:room:read', 'ahoy:team:read', 'ahoy:room:write', 'ahoy:message:send']
 
 function list<T>(...items: T[]): Response {
   return json({ items, page: { total: items.length, limit: 200, offset: 0 } } satisfies Paginated<T>)
@@ -502,7 +502,7 @@ describe('direct messages', () => {
   })
 
   it('are not offered in Go to without the permission to write', async () => {
-    serve({ permissions: ['ahoy:room:read'], agents: [agent({})] })
+    serve({ permissions: ['ahoy:room:read', 'ahoy:team:read'], agents: [agent({})] })
     renderApp('/team')
     await screen.findByRole('list', { name: 'People' })
     expect(screen.queryByRole('button', { name: 'New direct message' })).not.toBeInTheDocument()
@@ -516,7 +516,7 @@ describe('direct messages', () => {
   })
 
   it('are not offered without the permission to write', async () => {
-    serve({ permissions: ['ahoy:room:read'] })
+    serve({ permissions: ['ahoy:room:read', 'ahoy:team:read'] })
     renderApp('/team')
     expect(await screen.findByRole('list', { name: 'People' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Message Bob' })).not.toBeInTheDocument()

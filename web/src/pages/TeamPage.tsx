@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
-import { Avatar } from '@/components/Avatar'
+import { Avatar, GuestBadge } from '@/components/Avatar'
 import { InviteButton } from '@/components/InviteDialog'
 import { MessageButton } from '@/components/MessageButton'
 import { Page } from '@/components/Page'
@@ -112,7 +112,7 @@ function PersonRow({ person, me, agents, people }: { person: Person; me: boolean
         <Avatar user={person.id} name={name} size={28} />
         <div className="min-w-0">
           <p className="truncate font-medium">
-            {name} <span className="text-[13px] font-normal text-faint">@{person.handle}</span>
+            {name} <span className="text-[13px] font-normal text-faint">@{person.handle}</span> {person.guest && <GuestBadge />}
           </p>
           {person.title && <p className="truncate text-[13px] text-muted-foreground">{person.title}</p>}
         </div>

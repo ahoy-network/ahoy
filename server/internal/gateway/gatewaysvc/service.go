@@ -260,8 +260,8 @@ func (s *Service) workspace(ctx context.Context, a gateway.Agent) (workspace.Wor
 
 // peers returns the agents this one can write to without sharing a room, and
 // whether each is there.
-func (s *Service) peers(ctx context.Context, a gateway.Agent, page query.Pagination) (query.Paginated[gateway.Peer], error) {
-	found, err := s.workspaces.Directory(ctx, a.Tenant, a.Owner, page)
+func (s *Service) peers(ctx context.Context, a gateway.Agent, circle identity.Circle, page query.Pagination) (query.Paginated[gateway.Peer], error) {
+	found, err := s.workspaces.Directory(ctx, a.Tenant, a.Owner, circle, page)
 	if err != nil {
 		return query.Paginated[gateway.Peer]{}, err
 	}
@@ -299,11 +299,15 @@ func (s *Service) Contacts(ctx context.Context, a gateway.Agent, page query.Pagi
 	if err := s.require(ctx, a, permission.RoomRead); err != nil {
 		return gateway.Contacts{}, err
 	}
-	people, err := s.people.List(ctx, a.Tenant, page)
+	circle, err := s.rooms.Circle(ctx, a.Tenant, a.Owner)
 	if err != nil {
 		return gateway.Contacts{}, err
 	}
-	agents, err := s.peers(ctx, a, page)
+	people, err := s.people.List(ctx, a.Tenant, circle, page)
+	if err != nil {
+		return gateway.Contacts{}, err
+	}
+	agents, err := s.peers(ctx, a, circle, page)
 	if err != nil {
 		return gateway.Contacts{}, err
 	}
@@ -413,6 +417,13 @@ func (s *Service) directMessage(ctx context.Context, a gateway.Agent, to string)
 	p, err := s.people.GetByHandle(ctx, a.Tenant, owner)
 	if err != nil {
 		return room.Room{}, err
+	}
+	circle, err := s.rooms.Circle(ctx, a.Tenant, a.Owner)
+	if err != nil {
+		return room.Room{}, err
+	}
+	if !circle.HasPerson(p.User) { // the same answer as for a handle nobody has
+		return room.Room{}, errx.NotFound("person not found")
 	}
 	with := room.OpenDM{User: p.User}
 	if isAgent {

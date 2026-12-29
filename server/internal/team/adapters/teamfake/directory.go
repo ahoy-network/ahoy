@@ -42,6 +42,7 @@ var (
 	_ team.Recruitment = (*Directory)(nil)
 	_ team.Enrollment  = (*Directory)(nil)
 	_ team.Invitations = (*Directory)(nil)
+	_ team.Guests      = (*Directory)(nil)
 )
 
 // New returns a team with those members.
@@ -101,6 +102,26 @@ func (d *Directory) Standing(_ context.Context, _ identity.TenantID, user identi
 	return team.Standing{Active: true}, nil
 }
 
+// IsGuest implements team.Guests, which works while the provider does not.
+func (d *Directory) IsGuest(_ context.Context, _ identity.TenantID, user identity.UserID) (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return !slices.Contains(d.members, user) || d.role(user) == permission.RoleGuest, nil
+}
+
+// Guests implements team.Guests.
+func (d *Directory) Guests(context.Context, identity.TenantID) ([]identity.UserID, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []identity.UserID
+	for _, u := range d.members {
+		if d.role(u) == permission.RoleGuest {
+			out = append(out, u)
+		}
+	}
+	return out, nil
+}
+
 // Active implements team.Queries.
 func (d *Directory) Active(context.Context, identity.TenantID) ([]identity.UserID, error) {
 	d.mu.Lock()
@@ -109,7 +130,10 @@ func (d *Directory) Active(context.Context, identity.TenantID) ([]identity.UserI
 }
 
 // Invite implements team.Invitations.
-func (d *Directory) Invite(ctx context.Context, tenant identity.TenantID, email string) (team.Invited, error) {
+func (d *Directory) Invite(ctx context.Context, tenant identity.TenantID, email string, guest bool) (team.Invited, error) {
+	if guest {
+		return d.Recruit(ctx, tenant, email, permission.RoleGuest)
+	}
 	return d.Recruit(ctx, tenant, email, permission.RoleMember)
 }
 
@@ -246,11 +270,11 @@ func (d *Directory) Recruit(_ context.Context, _ identity.TenantID, email, role 
 	}
 	expires := time.Now().Add(7 * 24 * time.Hour)
 	if i := d.open(email); i >= 0 {
-		return team.Invited{ID: strconv.Itoa(i), ExpiresAt: expires, Delivery: team.DeliveryPending}, nil
+		return team.Invited{ID: strconv.Itoa(i), ExpiresAt: expires, Delivery: team.DeliveryPending, Role: d.invitations[i].role}, nil
 	}
 	d.invitations = append(d.invitations, invitation{email: email, role: role})
 	at := len(d.invitations) - 1
-	return team.Invited{ID: strconv.Itoa(at), Token: d.token(at), ExpiresAt: expires, Delivery: d.delivery()}, nil
+	return team.Invited{ID: strconv.Itoa(at), Token: d.token(at), ExpiresAt: expires, Delivery: d.delivery(), Role: role}, nil
 }
 
 func (d *Directory) find(id string) (int, bool) {

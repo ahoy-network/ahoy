@@ -17,7 +17,7 @@ const bob = { user_id: 'u-2', name: 'Bob', email: 'bob@acme.test', role: 'member
 const cat = { user_id: 'u-3', name: 'Cat', email: 'cat@acme.test', role: 'admin', manageable: false }
 
 function serve({ teams = [acme], mayCreate = true, members = [ann, bob, cat], more = {} } = {}) {
-  const permissions = ['ahoy:workspace:read', 'ahoy:room:read', 'ahoy:admin:access']
+  const permissions = ['ahoy:workspace:read', 'ahoy:room:read', 'ahoy:team:read', 'ahoy:admin:access']
   return mockFetch({
     'GET /api/v1/me': json(makeMe({ permissions })),
     'GET /api/v1/account': json({ user: makeMe().user, teams, may_create: mayCreate }),
@@ -128,6 +128,22 @@ describe('the members of the server', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove from the server' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(bodies(fetch, 'DELETE', '/api/v1/team/members/u-2')).toHaveLength(1)
+  })
+
+  it('show the guests apart, and ask before making someone one', async () => {
+    const gus = { user_id: 'u-4', name: 'Gus', email: 'gus@agency.test', role: 'guest', manageable: true }
+    const { fetch } = serve({ members: [ann, bob, cat, gus], more: { 'PATCH /api/v1/team/members/u-2': done } })
+    renderApp('/admin/members')
+    const names = () => screen.getAllByRole('listitem').map((i) => i.getAttribute('aria-label')).filter(Boolean)
+    await screen.findByRole('list', { name: 'Members' })
+    expect(names()).toEqual(['Ann', 'Bob', 'Cat', 'Gus'])
+    await choose(screen.getByRole('combobox', { name: 'Role of Bob' }), 'Guest')
+    const dialog = screen.getByRole('dialog', { name: 'Make Bob a guest' })
+    expect(bodies(fetch, 'PATCH', '/api/v1/team/members/u-2')).toEqual([])
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Make guest' }))
+    await waitFor(() => expect(bodies(fetch, 'PATCH', '/api/v1/team/members/u-2')).toEqual([{ role: 'guest' }]))
+    await userEvent.click(screen.getByRole('button', { name: 'Guests 1' }))
+    expect(names()).toEqual(['Gus'])
   })
 
   it('say why a change was refused', async () => {

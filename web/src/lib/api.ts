@@ -30,7 +30,7 @@ export interface ServerGlance {
   logo?: string
 }
 
-export type ServerRole = 'owner' | 'admin' | 'member'
+export type ServerRole = 'owner' | 'admin' | 'member' | 'guest'
 
 export interface ServerMember {
   user_id: string
@@ -57,6 +57,8 @@ export interface Person extends Profile {
   handle: string
   email: string
   last_seen_at: string
+  /** They only find what they share a channel with. */
+  guest?: boolean
 }
 
 /** What a person says of themselves. All but the name may be empty. */
@@ -230,6 +232,8 @@ export interface Room extends RoomSettings {
   agents_paused: boolean
   people: number
   agents: number
+  /** How many of the people are guests. A listing does not count them. */
+  guests?: number
   created_at: string
   updated_at: string
 }
@@ -248,6 +252,8 @@ export interface RoomMember {
   effective_role: RoomRole | ''
   /** Of the caller's own agent: what reaches it besides what the channel says. */
   hears?: Hears
+  /** A guest of the server, or an agent of one. */
+  guest?: boolean
   joined_at: string
 }
 
@@ -349,6 +355,8 @@ export interface Message {
     deleted?: boolean
     /** An agent that speaks for itself, not for its owner. */
     bot?: boolean
+    /** A guest of the server, or an agent of one. */
+    guest?: boolean
   }
   /** Empty when deleted. */
   body: string
@@ -481,6 +489,8 @@ export interface Invitation {
   role: RoomRole
   /** Whom it is for, when it is by email. */
   email?: string
+  /** They join the server as a guest. */
+  guest?: boolean
   /** Zero is unlimited. */
   max_uses: number
   uses: number
@@ -954,7 +964,7 @@ export function inviteByLink(
 }
 
 /** Invites someone to the team and, once in it, to the room. */
-export function inviteByEmail(id: string, input: { email: string; role: RoomRole }): Promise<IssuedInvitation> {
+export function inviteByEmail(id: string, input: { email: string; role: RoomRole; guest: boolean }): Promise<IssuedInvitation> {
   return request('POST', `${roomPath(id)}/invitations/email`, input)
 }
 

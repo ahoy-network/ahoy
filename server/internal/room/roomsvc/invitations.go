@@ -94,13 +94,13 @@ func (s *Service) InviteByEmail(ctx context.Context, tenant identity.TenantID, u
 	if err := s.tx.Do(ctx, allowed); err != nil {
 		return room.IssuedInvitation{}, err
 	}
-	invited, err := s.invitations.Invite(ctx, tenant, email)
+	invited, err := s.invitations.Invite(ctx, tenant, email, input.Guest)
 	if err != nil {
 		return room.IssuedInvitation{}, err
 	}
 	inv := room.Invitation{
 		ID: identity.NewInvitationID(), Tenant: tenant, Room: id, Kind: room.InvitationEmail, Role: roleOrMember(input.Role),
-		Email: email, TeamInvitation: invited.ID, Issued: invited.Token != "", MaxUses: 1,
+		Email: email, TeamInvitation: invited.ID, Issued: invited.Token != "", MaxUses: 1, Guest: input.Guest,
 		InvitedBy: user, CreatedAt: s.now(), ExpiresAt: invited.ExpiresAt,
 	}
 	if invited.Token != "" {
@@ -135,9 +135,13 @@ func (s *Service) Invitations(ctx context.Context, tenant identity.TenantID, use
 	}
 	me, err := s.repo.FindPerson(ctx, tenant, id, user)
 	if err != nil {
-		return none, outside(r, err)
+		return none, s.outside(ctx, r, user, err)
 	}
-	if !r.Can(me.Role, room.ActionManage) {
+	role, err := s.rank(ctx, tenant, user, me.Role)
+	if err != nil {
+		return none, err
+	}
+	if !r.Can(role, room.ActionManage) {
 		return none, errx.Forbidden("your role in this channel does not allow it")
 	}
 	res, err := s.repo.OpenInvitations(ctx, tenant, id, s.now(), page.Normalize())
@@ -298,6 +302,14 @@ func (s *Service) redeem(ctx context.Context, inv room.Invitation, user identity
 		if by != user {
 			return team.ErrInvalidInvitation()
 		}
+	} else if guest, err := s.guests.IsGuest(ctx, inv.Tenant, user); err != nil {
+		return err
+	} else if guest {
+		return errx.Forbidden("this link is for the members of the server: ask whoever manages the channel to add you")
+	}
+	role, err := s.rank(ctx, inv.Tenant, user, inv.Role)
+	if err != nil {
+		return err
 	}
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		r, err := s.repo.Lock(ctx, inv.Tenant, inv.Room)
@@ -322,7 +334,7 @@ func (s *Service) redeem(ctx context.Context, inv room.Invitation, user identity
 		if err := s.repo.UpdateInvitation(ctx, inv); err != nil || inside {
 			return err
 		}
-		m := s.person(r, user, inv.Tenant, inv.Role, user)
+		m := s.person(r, user, inv.Tenant, role, user)
 		if err := s.repo.AddMember(ctx, m); err != nil {
 			return err
 		}

@@ -9,8 +9,16 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 )
 
-// HandOver gives a bot of owner to another person of the team.
+// HandOver gives a bot of owner to another person of the team. A guest gives
+// theirs to nobody: the answer would tell them who else is in the team.
 func (s *Service) HandOver(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID, to identity.UserID) error {
+	standing, err := s.team.Standing(ctx, tenant, owner)
+	if err != nil {
+		return err
+	}
+	if standing.Guest() {
+		return errx.Forbidden("a guest cannot hand over their agents")
+	}
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		w, err := s.repo.Lock(ctx, tenant, owner, id)
 		if err != nil {

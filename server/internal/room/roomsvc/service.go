@@ -26,6 +26,7 @@ type Deps struct {
 	People      person.Queries
 	Workspaces  workspace.Queries
 	Team        team.Queries
+	Guests      team.Guests
 	Invitations team.Invitations
 	Plans       platform.Plans
 	Tx          txn.Runner
@@ -38,6 +39,7 @@ type Service struct {
 	people      person.Queries
 	workspaces  workspace.Queries
 	team        team.Queries
+	guests      team.Guests
 	invitations team.Invitations
 	plans       platform.Plans
 	tx          txn.Runner
@@ -54,7 +56,7 @@ var (
 // New builds the service.
 func New(d Deps) *Service {
 	return &Service{
-		repo: d.Repository, people: d.People, workspaces: d.Workspaces, team: d.Team, invitations: d.Invitations,
+		repo: d.Repository, people: d.People, workspaces: d.Workspaces, team: d.Team, guests: d.Guests, invitations: d.Invitations,
 		plans: d.Plans, tx: d.Tx, events: d.Events,
 		now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
 	}
@@ -80,27 +82,19 @@ func (s *Service) enter(ctx context.Context, tenant identity.TenantID, user iden
 	}
 	me, err := s.repo.FindPerson(ctx, tenant, id, user)
 	if err != nil {
-		return room.Room{}, room.Member{}, outside(r, err)
+		return room.Room{}, room.Member{}, s.outside(ctx, r, user, err)
 	}
 	return r, me, nil
-}
-
-// outside turns "member not found" into what someone who is not in r may know.
-func outside(r room.Room, err error) error {
-	switch {
-	case !isNotFound(err):
-		return err
-	case r.Visibility == room.VisibilityPrivate:
-		return errx.NotFound("conversation not found")
-	default:
-		return errx.Forbidden("you are not a member of this channel")
-	}
 }
 
 // authorize is enter for a member whose role allows the action.
 func (s *Service) authorize(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, action room.Action) (room.Room, room.Member, error) {
 	r, me, err := s.enter(ctx, tenant, user, id)
-	if err == nil && !r.Can(me.Role, action) {
+	if err != nil {
+		return r, me, err
+	}
+	role, err := s.rank(ctx, tenant, user, me.Role)
+	if err == nil && !r.Can(role, action) {
 		err = errx.Forbidden("your role in this conversation does not allow it")
 	}
 	return r, me, err
@@ -110,6 +104,11 @@ func (s *Service) authorize(ctx context.Context, tenant identity.TenantID, user 
 func (s *Service) Create(ctx context.Context, tenant identity.TenantID, user identity.UserID, input room.Settings) (room.View, error) {
 	if err := input.Validate(); err != nil {
 		return room.View{}, err
+	}
+	if guest, err := s.guests.IsGuest(ctx, tenant, user); err != nil {
+		return room.View{}, err
+	} else if guest {
+		return room.View{}, errx.Forbidden("a guest of the server cannot create channels")
 	}
 	if err := s.plans.Allow(ctx, tenant, platform.ResourceRoom, 1); err != nil {
 		return room.View{}, err
@@ -188,10 +187,20 @@ func (s *Service) drop(ctx context.Context, r room.Room, by identity.UserID) err
 	if err != nil {
 		return err
 	}
+	members, err := s.repo.MembersOf(ctx, r.Tenant, []identity.RoomID{r.ID})
+	if err != nil {
+		return err
+	}
+	people := []identity.UserID{}
+	for _, m := range members {
+		if m.Kind == room.KindPerson {
+			people = append(people, m.User)
+		}
+	}
 	if err := s.repo.Delete(ctx, r.Tenant, r.ID); err != nil {
 		return err
 	}
-	return s.events.Publish(ctx, room.NewDeleted(r, by, withdrawn, s.now()))
+	return s.events.Publish(ctx, room.NewDeleted(r, by, withdrawn, people, s.now()))
 }
 
 // Transfer makes another person of the room its owner.
@@ -208,6 +217,9 @@ func (s *Service) Transfer(ctx context.Context, tenant identity.TenantID, user i
 		}
 		if next.Kind != room.KindPerson || next.ID == me.ID {
 			return errx.Validation("the new owner must be another person of the channel").WithDetail("field", "member_id")
+		}
+		if err := s.mayManage(ctx, tenant, next.User, room.RoleOwner); err != nil {
+			return err
 		}
 		if err := s.handOver(ctx, r, me, next, user); err != nil {
 			return err
@@ -239,7 +251,7 @@ func (s *Service) Join(ctx context.Context, tenant identity.TenantID, user ident
 			return err
 		}
 		// A private room is NotFound here for anyone who is not in it.
-		if view, err = s.repo.View(ctx, tenant, user, id); err != nil || view.Role != "" {
+		if view, err = s.view(ctx, tenant, user, id); err != nil || view.Role != "" {
 			return err
 		}
 		if r.JoinPolicy != room.JoinOpen {
@@ -286,6 +298,9 @@ func (s *Service) AddPerson(ctx context.Context, tenant identity.TenantID, user 
 		}
 		p, err := s.here(ctx, tenant, input.User)
 		if err != nil {
+			return err
+		}
+		if err := s.mayManage(ctx, tenant, p.User, role); err != nil {
 			return err
 		}
 		added = s.person(r, p.User, p.Tenant, role, user)
@@ -362,6 +377,8 @@ func (s *Service) ChangeRole(ctx context.Context, tenant identity.TenantID, user
 			if err := room.ValidateAgentRole(input.Role); err != nil {
 				return err
 			}
+		} else if err := s.mayManage(ctx, tenant, m.User, input.Role); err != nil {
+			return err
 		}
 		if m.Role == input.Role {
 			return nil
@@ -431,8 +448,14 @@ func (s *Service) RemoveMember(ctx context.Context, tenant identity.TenantID, us
 		if err != nil {
 			return err
 		}
-		if m.User != user && !r.Can(me.Role, room.ActionManage) {
-			return errx.Forbidden("your role in this conversation does not allow it")
+		if m.User != user {
+			role, err := s.rank(ctx, tenant, user, me.Role)
+			if err != nil {
+				return err
+			}
+			if !r.Can(role, room.ActionManage) {
+				return errx.Forbidden("your role in this conversation does not allow it")
+			}
 		}
 		return s.remove(ctx, r, m, user)
 	})
@@ -468,9 +491,20 @@ func (s *Service) remove(ctx context.Context, r room.Room, m room.Member, by ide
 
 // Get returns a room user can see.
 func (s *Service) Get(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID) (room.View, error) {
-	v, err := s.repo.View(ctx, tenant, user, id)
+	v, err := s.view(ctx, tenant, user, id)
 	if err != nil {
 		return room.View{}, err
+	}
+	guests, err := s.guests.Guests(ctx, tenant)
+	if err != nil {
+		return room.View{}, err
+	}
+	if v.Kind == room.KindRoom && len(guests) > 0 {
+		inside, err := s.repo.PeopleIn(ctx, tenant, id, guests)
+		if err != nil {
+			return room.View{}, err
+		}
+		v.Guests = len(inside)
 	}
 	views := []room.View{v}
 	err = s.fillWith(ctx, tenant, user, views)
@@ -479,9 +513,28 @@ func (s *Service) Get(ctx context.Context, tenant identity.TenantID, user identi
 
 // List returns the rooms user can see, by slug, or their direct messages.
 func (s *Service) List(ctx context.Context, tenant identity.TenantID, user identity.UserID, filter room.Filter, page query.Pagination) (query.Paginated[room.View], error) {
-	res, err := s.repo.List(ctx, tenant, user, filter, page.Normalize())
+	page = page.Normalize()
+	guest, err := s.guests.IsGuest(ctx, tenant, user)
+	if err != nil {
+		return query.Paginated[room.View]{}, err
+	}
+	if guest {
+		if filter.Joined != nil && !*filter.Joined {
+			return query.Paginated[room.View]{Items: []room.View{}, Page: query.Page{Limit: page.Limit, Offset: page.Offset}}, nil
+		}
+		joined := true
+		filter.Joined = &joined
+	}
+	res, err := s.repo.List(ctx, tenant, user, filter, page)
 	if err != nil {
 		return res, err
+	}
+	if guest {
+		for i := range res.Items {
+			if res.Items[i].Role, err = s.rank(ctx, tenant, user, res.Items[i].Role); err != nil {
+				return res, err
+			}
+		}
 	}
 	return res, s.fillWith(ctx, tenant, user, res.Items)
 }
@@ -529,7 +582,12 @@ func (s *Service) Access(ctx context.Context, tenant identity.TenantID, who room
 		err = errx.NotFound("member not found")
 	}
 	if err != nil {
-		return room.Access{}, outside(r, err)
+		return room.Access{}, s.outside(ctx, r, who.User, err)
+	}
+	if who.Workspace.IsZero() {
+		if m.Role, err = s.rank(ctx, tenant, who.User, m.Role); err != nil {
+			return room.Access{}, err
+		}
 	}
 	return room.Access{Room: r, Member: m}, nil
 }
@@ -569,7 +627,7 @@ func (s *Service) PeopleIn(ctx context.Context, tenant identity.TenantID, id ide
 
 // Members returns who is in a room user can see.
 func (s *Service) Members(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, page query.Pagination) (query.Paginated[room.Profile], error) {
-	if _, err := s.repo.View(ctx, tenant, user, id); err != nil {
+	if _, err := s.view(ctx, tenant, user, id); err != nil {
 		return query.Paginated[room.Profile]{}, err
 	}
 	res, err := s.repo.Members(ctx, tenant, id, page.Normalize())
@@ -601,6 +659,9 @@ func (s *Service) profiles(ctx context.Context, tenant identity.TenantID, member
 	out := make([]room.Profile, len(members))
 	for i, m := range members {
 		out[i] = room.Profile{Member: m, Named: names[who[i]]}
+		if out[i].Guest && m.Role == room.RoleAdmin { // from before they were one
+			out[i].Role = room.RoleMember
+		}
 	}
 	return out, nil
 }
@@ -632,6 +693,10 @@ func (s *Service) Names(ctx context.Context, tenant identity.TenantID, who []roo
 	if err != nil {
 		return nil, err
 	}
+	guests, err := s.guests.Guests(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
 	personOf := map[identity.UserID]person.Person{}
 	for _, p := range people {
 		personOf[p.User] = p
@@ -642,11 +707,11 @@ func (s *Service) Names(ctx context.Context, tenant identity.TenantID, who []roo
 	}
 	out := make(map[room.Participant]room.Named, len(who))
 	for _, w := range who {
-		p := personOf[w.User]
-		out[w] = room.Named{Handle: p.Handle, Name: p.Name}
+		p, guest := personOf[w.User], slices.Contains(guests, w.User)
+		out[w] = room.Named{Handle: p.Handle, Name: p.Name, Guest: guest}
 		if !w.Workspace.IsZero() {
 			agent := agentOf[w.Workspace]
-			out[w] = room.Named{Handle: p.Handle + "/" + agent.Handle, Name: agent.Name, Deleted: agent.Deleted(), Bot: agent.Bot}
+			out[w] = room.Named{Handle: p.Handle + "/" + agent.Handle, Name: agent.Name, Deleted: agent.Deleted(), Bot: agent.Bot, Guest: guest}
 		}
 	}
 	return out, nil

@@ -14,7 +14,7 @@ import (
 
 const (
 	findInvitation = `SELECT id, tenant_id, room_id, kind, role, token_hash, email, team_invitation, issued,
-		max_uses, uses, invited_by, created_at, expires_at, revoked_at
+		max_uses, uses, invited_by, created_at, expires_at, revoked_at, guest
 		FROM room_invitations WHERE tenant_id = $1 AND `
 	unspent = `revoked_at IS NULL AND (max_uses = 0 OR uses < max_uses)`
 )
@@ -22,17 +22,17 @@ const (
 func scanInvitation(row pgx.CollectableRow) (room.Invitation, error) {
 	var i room.Invitation
 	err := row.Scan(&i.ID, &i.Tenant, &i.Room, &i.Kind, &i.Role, &i.TokenHash, &i.Email, &i.TeamInvitation, &i.Issued,
-		&i.MaxUses, &i.Uses, &i.InvitedBy, &i.CreatedAt, &i.ExpiresAt, &i.RevokedAt)
+		&i.MaxUses, &i.Uses, &i.InvitedBy, &i.CreatedAt, &i.ExpiresAt, &i.RevokedAt, &i.Guest)
 	return i, err
 }
 
 // AddInvitation implements room.Repository.
 func (r *Repository) AddInvitation(ctx context.Context, i room.Invitation) error {
 	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO room_invitations
-		(id, tenant_id, room_id, kind, role, token_hash, email, team_invitation, issued, max_uses, uses, invited_by, created_at, expires_at, revoked_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+		(id, tenant_id, room_id, kind, role, token_hash, email, team_invitation, issued, max_uses, uses, invited_by, created_at, expires_at, revoked_at, guest)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
 		i.ID, i.Tenant, i.Room, string(i.Kind), string(i.Role), i.TokenHash, i.Email, i.TeamInvitation, i.Issued,
-		i.MaxUses, i.Uses, i.InvitedBy, i.CreatedAt, i.ExpiresAt, i.RevokedAt)
+		i.MaxUses, i.Uses, i.InvitedBy, i.CreatedAt, i.ExpiresAt, i.RevokedAt, i.Guest)
 	return errx.Wrap(err, "insert invitation", errx.TypeInternal)
 }
 

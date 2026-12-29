@@ -144,8 +144,8 @@ func (s *Service) List(ctx context.Context, tenant identity.TenantID, owner iden
 
 // Directory returns the viewer's own workspaces and the ones of the tenant that
 // the team may see, by owner and handle.
-func (s *Service) Directory(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, page query.Pagination) (query.Paginated[workspace.Workspace], error) {
-	return s.repo.ListVisible(ctx, tenant, viewer, page.Normalize())
+func (s *Service) Directory(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, circle identity.Circle, page query.Pagination) (query.Paginated[workspace.Workspace], error) {
+	return s.repo.ListVisible(ctx, tenant, viewer, circle, page.Normalize())
 }
 
 // GetVisible returns a workspace of any owner that the team may see.

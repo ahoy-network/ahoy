@@ -12,9 +12,9 @@ import (
 )
 
 func (h *Handler) registerInvitations(r fiber.Router, guard httpx.Guard) {
-	r.Get("/team/door", guard(permission.RoomRead), h.door)
+	r.Get("/team/door", guard(permission.TeamRead), h.door)
 	r.Put("/team/door", guard(permission.AdminAccess), h.setDoor)
-	r.Get("/team/invitations", guard(permission.RoomRead), h.invitations)
+	r.Get("/team/invitations", guard(permission.TeamRead), h.invitations)
 	r.Post("/team/invitations/email", guard(permission.RoomWrite), h.inviteByEmail)
 	r.Post("/team/invitations/link", guard(permission.RoomWrite), h.inviteByLink)
 	r.Post("/team/invitations/:id/decision", guard(permission.AdminAccess), h.decide)

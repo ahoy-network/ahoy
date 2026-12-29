@@ -86,7 +86,7 @@ function Ownerless() {
   return (
     <Section
       title="Channels without an owner"
-      about="Their owner left the server. Give each one to someone in it, or delete it. You cannot read what is said there, and what you do is recorded."
+      about="Their owner left the server, or is a guest now. Give each one to someone in it, or delete it. You cannot read what is said there, and what you do is recorded."
     >
       {rooms.isPending && (
         <p role="status" className="text-muted-foreground">

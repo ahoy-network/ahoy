@@ -30,6 +30,7 @@ type reactors struct {
 	people     person.Commands
 	trail      audit.Commands
 	rooms      room.Commands
+	seen       room.Queries
 	inboxes    inbox.Commands
 	sessions   agentsession.Commands
 	keys       workspacekey.Commands
@@ -93,14 +94,9 @@ func subscribe(bus *event.Bus, r reactors) {
 		return rooms.RedeemAccepted(ctx, e.Tenant, p.User, p.Email)
 	})
 
+	// Leaving takes this role away: given meanwhile, it would stay.
 	enroll := func(ctx context.Context, tenant identity.TenantID, user identity.UserID) error {
-		if there, err := r.places.Exists(ctx, tenant); err != nil || !there {
-			return err
-		}
-		if left, err := r.places.HasLeft(ctx, tenant, user); err != nil || left {
-			return err
-		}
-		return r.apps.Enroll(ctx, tenant, user)
+		return teams.While(ctx, tenant, user, func(ctx context.Context) error { return r.apps.Enroll(ctx, tenant, user) })
 	}
 	event.Subscribe(bus, auth.EventSignedIn, 1, "connectedapp.enroll", func(ctx context.Context, e event.Event, p auth.SignedIn) error {
 		return enroll(ctx, e.Tenant, p.User)
@@ -210,6 +206,29 @@ func subscribe(bus *event.Bus, r reactors) {
 	})
 	event.Subscribe(bus, room.EventDeleted, 1, "room.deleted", func(ctx context.Context, e event.Event, p room.Deleted) error {
 		return rooms.WithdrawFromTeam(ctx, e.Tenant, p.TeamInvitations)
+	})
+
+	// A guest is in the team for its channels: without any, they are out. They may
+	// be in another one by the time this arrives.
+	release := func(ctx context.Context, e event.Event, user identity.UserID) error {
+		if out, err := r.seen.Roomless(ctx, e.Tenant, user); err != nil || !out {
+			return err
+		}
+		return teams.Release(ctx, e.Tenant, e.Actor.User, user, e.OccurredAt)
+	}
+	event.Subscribe(bus, room.EventMemberRemoved, 1, "team.release_guest", func(ctx context.Context, e event.Event, p room.MemberRemoved) error {
+		if p.Kind != room.KindPerson {
+			return nil
+		}
+		return release(ctx, e, p.User)
+	})
+	event.Subscribe(bus, room.EventDeleted, 1, "team.release_guests", func(ctx context.Context, e event.Event, p room.Deleted) error {
+		for _, user := range p.People {
+			if err := release(ctx, e, user); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 
 	event.Subscribe(bus, message.EventPosted, 1, "inbox.message_posted", func(ctx context.Context, e event.Event, p message.Posted) error {
@@ -470,9 +489,12 @@ func subscribe(bus *event.Bus, r reactors) {
 		return changed(ctx, e, p.Room, p.User)
 	})
 	// Its members are gone with it, so the whole team hears that some room
-	// changed.
-	event.Subscribe(bus, room.EventDeleted, 1, "live.room_deleted", func(ctx context.Context, e event.Event, _ room.Deleted) error {
-		return changed(ctx, e, identity.RoomID{})
+	// changed. The guests in it are told apart.
+	event.Subscribe(bus, room.EventDeleted, 1, "live.room_deleted", func(ctx context.Context, e event.Event, p room.Deleted) error {
+		if err := changed(ctx, e, identity.RoomID{}); err != nil || len(p.People) == 0 {
+			return err
+		}
+		return changed(ctx, e, identity.RoomID{}, p.People...)
 	})
 
 	whole := func(ctx context.Context, e event.Event) error {
@@ -484,8 +506,11 @@ func subscribe(bus *event.Bus, r reactors) {
 	event.Subscribe(bus, team.EventRenamed, 1, "live.team_renamed", func(ctx context.Context, e event.Event, _ team.Renamed) error {
 		return whole(ctx, e)
 	})
-	event.Subscribe(bus, team.EventRoleChanged, 1, "live.team_role_changed", func(ctx context.Context, e event.Event, _ team.RoleChanged) error {
-		return whole(ctx, e)
+	event.Subscribe(bus, team.EventRoleChanged, 1, "live.team_role_changed", func(ctx context.Context, e event.Event, p team.RoleChanged) error {
+		if err := whole(ctx, e); err != nil {
+			return err
+		}
+		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicTeam, Users: []identity.UserID{p.User}})
 	})
 	event.Subscribe(bus, team.EventLeft, 1, "live.team_left", func(ctx context.Context, e event.Event, _ team.Left) error {
 		return whole(ctx, e)

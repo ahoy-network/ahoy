@@ -27,6 +27,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/room/adapters/roommem"
 	"github.com/ahoy-network/ahoy/server/internal/room/roomsvc"
+	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamfake"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacemem"
@@ -51,7 +52,7 @@ func TestDraftsOverHTTP(t *testing.T) {
 	events, plans := &eventtest.Recorder{}, platformoss.UnlimitedPlans{}
 	workspaces := workspacesvc.New(workspacemem.New(), plans, txn.Inline{}, events)
 	rooms := roomsvc.New(roomsvc.Deps{
-		Repository: roommem.New(), People: personsvc.New(people, txn.Inline{}, events), Workspaces: workspaces, Plans: plans, Tx: txn.Inline{}, Events: events,
+		Guests: teamfake.Guests{}, Repository: roommem.New(), People: personsvc.New(people, txn.Inline{}, events), Workspaces: workspaces, Plans: plans, Tx: txn.Inline{}, Events: events,
 	})
 	messages := messagesvc.New(messagesvc.Deps{Repository: messagemem.New(), Rooms: rooms, Tx: txn.Inline{}, Events: events})
 	svc := draftsvc.New(draftsvc.Deps{

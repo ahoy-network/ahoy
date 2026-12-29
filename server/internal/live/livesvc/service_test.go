@@ -13,6 +13,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/live"
 	"github.com/ahoy-network/ahoy/server/internal/live/livesvc"
 	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamfake"
 )
 
 // inside answers PeopleIn; nothing else is asked.
@@ -48,13 +49,14 @@ func ready(s live.Subscription) bool {
 
 func TestWhoHearsWhat(t *testing.T) {
 	tenant, in, gone := identity.NewTenantID(), identity.NewRoomID(), identity.NewRoomID()
-	ann, bob, eve := identity.NewUserID(), identity.NewUserID(), identity.NewUserID()
+	ann, bob, eve, gus := identity.NewUserID(), identity.NewUserID(), identity.NewUserID(), identity.NewUserID()
 	said := live.Signals{Messages: map[identity.RoomID]int64{in: 7}}
 	rooms, sync, none := live.Signals{Rooms: true}, live.Signals{Sync: true}, live.Signals{}
 	for name, tc := range map[string]struct {
 		n                    live.Notice
 		err                  error
 		ann, bob, eve, other live.Signals
+		guest                live.Signals
 	}{
 		"a message reaches who is in": {n: live.Notice{Topic: live.TopicMessages, Room: in, Rev: 7}, ann: said, bob: said},
 		"a room, and who left it":     {n: live.Notice{Topic: live.TopicRooms, Room: in, Users: []identity.UserID{eve}}, ann: rooms, bob: rooms, eve: rooms},
@@ -66,17 +68,18 @@ func TestWhoHearsWhat(t *testing.T) {
 		"what an agent is doing":      {n: live.Notice{Topic: live.TopicActivity}, ann: live.Signals{Activity: true}, bob: live.Signals{Activity: true}, eve: live.Signals{Activity: true}},
 		"the context of a room":       {n: live.Notice{Topic: live.TopicContext, Room: in}, ann: live.Signals{Context: true}, bob: live.Signals{Context: true}},
 		"the context of an agent":     {n: live.Notice{Topic: live.TopicContext, Users: []identity.UserID{eve}}, eve: live.Signals{Context: true}},
+		"what a guest is told":        {n: live.Notice{Topic: live.TopicRooms, Users: []identity.UserID{gus}}, guest: rooms},
 		"the whole tenant":            {n: live.Notice{Topic: live.TopicRooms}, ann: rooms, bob: rooms, eve: rooms},
 		"a topic from the future":     {n: live.Notice{Topic: "tasks", Room: in}, ann: sync, bob: sync},
-		"not knowing who is in":       {n: live.Notice{Topic: live.TopicMessages, Room: gone, Rev: 1}, err: errors.New("db"), ann: sync, bob: sync, eve: sync},
+		"not knowing who is in":       {n: live.Notice{Topic: live.TopicMessages, Room: gone, Rev: 1}, err: errors.New("db"), ann: sync, bob: sync, eve: sync, guest: sync},
 	} {
 		t.Run(name, func(t *testing.T) {
 			to := &loop{}
-			svc := livesvc.New(to, &inside{people: []identity.UserID{ann, bob}, err: tc.err}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			svc := livesvc.New(to, &inside{people: []identity.UserID{ann, bob}, err: tc.err}, teamfake.Guests{gus}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 			to.to = svc
 			subs := map[string]live.Subscription{
 				"ann": svc.Subscribe(ann, tenant), "ann's phone": svc.Subscribe(ann, tenant), "bob": svc.Subscribe(bob, tenant),
-				"eve": svc.Subscribe(eve, tenant), "other tenant": svc.Subscribe(ann, identity.NewTenantID()),
+				"eve": svc.Subscribe(eve, tenant), "a guest": svc.Subscribe(gus, tenant), "other tenant": svc.Subscribe(ann, identity.NewTenantID()),
 			}
 			for who, s := range subs {
 				if !ready(s) || !reflect.DeepEqual(s.Take(), sync) {
@@ -87,7 +90,7 @@ func TestWhoHearsWhat(t *testing.T) {
 			if err := svc.Announce(t.Context(), tc.n); err != nil {
 				t.Fatal(err)
 			}
-			want := map[string]live.Signals{"ann": tc.ann, "ann's phone": tc.ann, "bob": tc.bob, "eve": tc.eve, "other tenant": tc.other}
+			want := map[string]live.Signals{"ann": tc.ann, "ann's phone": tc.ann, "bob": tc.bob, "eve": tc.eve, "a guest": tc.guest, "other tenant": tc.other}
 			for who, s := range subs {
 				heard := ready(s)
 				if got := s.Take(); !reflect.DeepEqual(got, want[who]) || heard != !reflect.DeepEqual(got, none) {
@@ -101,7 +104,7 @@ func TestWhoHearsWhat(t *testing.T) {
 func TestSlowConnectionsMergeNotices(t *testing.T) {
 	tenant, ann := identity.NewTenantID(), identity.NewUserID()
 	a, b := identity.NewRoomID(), identity.NewRoomID()
-	svc := livesvc.New(nil, &inside{people: []identity.UserID{ann}}, slog.Default())
+	svc := livesvc.New(nil, &inside{people: []identity.UserID{ann}}, teamfake.Guests{}, slog.Default())
 	sub := svc.Subscribe(ann, tenant)
 	sub.Take()
 	for rev := int64(1); rev <= 500; rev++ {
@@ -127,7 +130,7 @@ func TestSlowConnectionsMergeNotices(t *testing.T) {
 
 func TestOneConnectionHearsSeveralTenants(t *testing.T) {
 	ann, here, there := identity.NewUserID(), identity.NewTenantID(), identity.NewTenantID()
-	svc := livesvc.New(nil, &inside{}, slog.Default())
+	svc := livesvc.New(nil, &inside{}, teamfake.Guests{}, slog.Default())
 	sub := svc.Subscribe(ann, here, there)
 	sub.Take()
 	for _, tenant := range []identity.TenantID{here, there} {
@@ -148,7 +151,7 @@ func TestOneConnectionHearsSeveralTenants(t *testing.T) {
 }
 
 func TestStopEndsEveryConnection(t *testing.T) {
-	svc := livesvc.New(nil, &inside{}, slog.Default())
+	svc := livesvc.New(nil, &inside{}, teamfake.Guests{}, slog.Default())
 	before := svc.Subscribe(identity.NewUserID(), identity.NewTenantID())
 	svc.Stop()
 	svc.Stop()

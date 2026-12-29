@@ -30,8 +30,8 @@ type Queries interface {
 	GetByHandle(ctx context.Context, tenant identity.TenantID, handle string) (Person, error)
 	// GetMany returns the known ones among users, in no particular order.
 	GetMany(ctx context.Context, tenant identity.TenantID, users []identity.UserID) ([]Person, error)
-	// List returns who is in the team, by handle.
-	List(ctx context.Context, tenant identity.TenantID, page query.Pagination) (query.Paginated[Person], error)
+	// List returns who is in the team and in circle, by handle.
+	List(ctx context.Context, tenant identity.TenantID, circle identity.Circle, page query.Pagination) (query.Paginated[Person], error)
 }
 
 // Repository persists people. Another tenant's person is NotFound.
@@ -46,7 +46,7 @@ type Repository interface {
 	FindByHandle(ctx context.Context, tenant identity.TenantID, handle string) (Person, error)
 	// FindMany skips the ones it does not have.
 	FindMany(ctx context.Context, tenant identity.TenantID, users []identity.UserID) ([]Person, error)
-	List(ctx context.Context, tenant identity.TenantID, page query.Pagination) (query.Paginated[Person], error)
+	List(ctx context.Context, tenant identity.TenantID, circle identity.Circle, page query.Pagination) (query.Paginated[Person], error)
 	// Refresh stores organization, name, email and last sign-in, unless a later
 	// sign-in was already stored. It leaves a name the person chose, and never
 	// touches the handle or the rest of the profile.

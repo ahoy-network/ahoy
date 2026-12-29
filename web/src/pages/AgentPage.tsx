@@ -230,13 +230,15 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
               </PictureField>
             </Row>
           )}
-          <SwitchRow
-            title="Everyone in the server can find it"
-            hint="It shows in People, and anyone can write to it. When off, only who shares a channel with it can."
-            {...row}
-            checked={visibleToTeam(w)}
-            onChange={(on) => change.mutate({ visibility: on ? 'team' : 'private' })}
-          />
+          {can(Permission.TeamRead) && ( // the agent of a guest is only found in their channels
+            <SwitchRow
+              title="Everyone in the server can find it"
+              hint="It shows in People, and anyone can write to it. When off, only who shares a channel with it can."
+              {...row}
+              checked={visibleToTeam(w)}
+              onChange={(on) => change.mutate({ visibility: on ? 'team' : 'private' })}
+            />
+          )}
         </Rows>
       </Section>
       <Section title="Answers">
@@ -292,7 +294,7 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
           </div>
         )}
       />
-      {canWrite && w.bot && (
+      {canWrite && w.bot && can(Permission.TeamRead) && (
         <Section title="Person in charge">
           <Rows label="Person in charge">
             <Row title="Give it to someone else" hint="They look after it from then on, and you cannot change it any more. It leaves the channels they are not in.">

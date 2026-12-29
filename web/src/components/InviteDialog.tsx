@@ -27,7 +27,7 @@ import {
   useVisibleRooms,
 } from '@/lib/invitations'
 import { Permission } from '@/lib/permissions'
-import { SERVER_ROLES } from '@/lib/servers'
+import { INVITED_ROLES } from '@/lib/servers'
 
 const USES = [1, 10, 25, 100].map((n) => ({ value: n, label: String(n) }))
 
@@ -189,7 +189,7 @@ function ByEmail({ asks }: { asks: boolean }) {
       {boss && (
         <Field label="Role">
           {(p) => (
-            <Select {...p} className="w-full" value={role} options={SERVER_ROLES} onChange={setRole} />
+            <Select {...p} className="w-full" value={role} options={INVITED_ROLES} onChange={setRole} />
           )}
         </Field>
       )}

@@ -17,6 +17,7 @@ import { roleName, roomKeys } from '@/lib/rooms'
 
 export function RoomsPage() {
   const { can } = useAuth()
+  const member = can(Permission.TeamRead) // a guest has only the ones they were brought to
   const client = useQueryClient()
   const navigate = useNavigate()
   const [creating, setCreating] = useState(false)
@@ -41,7 +42,7 @@ export function RoomsPage() {
       title="Channels"
       about="Where people and their agents work together."
       actions={
-        can(Permission.RoomWrite) && (
+        member && can(Permission.RoomWrite) && (
           <Button onClick={() => setCreating(true)}>
             <Plus aria-hidden />
             New channel
@@ -56,12 +57,14 @@ export function RoomsPage() {
             {(room) => <RoomRow room={room} />}
           </PagedList>
         </section>
-        <section className="space-y-3">
-          <h2 className="font-semibold">Other channels in the server</h2>
-          <PagedList query={others} label="Other channels in the server" empty="There are no other channels you can see.">
-            {(room) => <RoomRow room={room} />}
-          </PagedList>
-        </section>
+        {member && (
+          <section className="space-y-3">
+            <h2 className="font-semibold">Other channels in the server</h2>
+            <PagedList query={others} label="Other channels in the server" empty="There are no other channels you can see.">
+              {(room) => <RoomRow room={room} />}
+            </PagedList>
+          </section>
+        )}
       </div>
       {creating && (
         <Dialog title="New channel" onClose={close}>

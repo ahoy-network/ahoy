@@ -42,7 +42,7 @@ type Queries interface {
 	GetMany(ctx context.Context, tenant identity.TenantID, ids []identity.WorkspaceID) ([]Workspace, error)
 	// Directory lists the viewer's own workspaces and, of every other owner of
 	// the tenant, the ones visible to the team, ordered by owner and handle.
-	Directory(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, page query.Pagination) (query.Paginated[Workspace], error)
+	Directory(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, circle identity.Circle, page query.Pagination) (query.Paginated[Workspace], error)
 	// GetVisible returns a workspace of any owner of the tenant when the team
 	// may see it, and NotFound otherwise. The caller answers for what it does
 	// with it.
@@ -69,7 +69,7 @@ type Repository interface {
 	List(ctx context.Context, tenant identity.TenantID, filter Filter, page query.Pagination) (query.Paginated[Workspace], error)
 	// ListVisible pages the viewer's own workspaces and the visible to the team
 	// of the other owners, ordered by owner and handle.
-	ListVisible(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, page query.Pagination) (query.Paginated[Workspace], error)
+	ListVisible(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, circle identity.Circle, page query.Pagination) (query.Paginated[Workspace], error)
 	// SetOwner gives w, which says who owns it now, to another person and shows
 	// it again. It is a Conflict when that person has a workspace with its
 	// handle, and NotFound for one that is not w.Owner's or was deleted.

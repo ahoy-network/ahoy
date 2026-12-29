@@ -154,6 +154,33 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) workspace.Re
 		}
 	})
 
+	t.Run("visible is also who is in the circle", func(t *testing.T) {
+		r := newRepo(t)
+		mine, near, far := sample(tenantA, alice, "mine", t0), sample(tenantA, bob, "near", t0), sample(tenantA, bob, "far", t0)
+		hidden := sample(tenantA, bob, "hidden", t0)
+		mine.Visibility, near.Visibility, far.Visibility = workspace.VisibilityPrivate, workspace.VisibilityTeam, workspace.VisibilityTeam
+		for _, w := range []workspace.Workspace{mine, near, far, hidden} {
+			if err := r.Create(ctx, w); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for name, tc := range map[string]struct {
+			circle identity.Circle
+			want   int
+		}{
+			"nobody":                   {identity.Circle{}, 1},
+			"a guest":                  {identity.Circle{Agents: []identity.WorkspaceID{near.ID, hidden.ID}}, 2},
+			"everyone":                 {identity.Circle{Everyone: true}, 3},
+			"everyone, and bob is out": {identity.Circle{Everyone: true, Guests: []identity.UserID{bob}}, 1},
+			"a guest's, met":           {identity.Circle{Everyone: true, Guests: []identity.UserID{bob}, Agents: []identity.WorkspaceID{near.ID}}, 2},
+		} {
+			page, err := r.ListVisible(ctx, tenantA, alice, tc.circle, query.Pagination{})
+			if err != nil || page.Page.Total != tc.want || len(page.Items) != tc.want {
+				t.Errorf("%s: %+v %v", name, page, err)
+			}
+		}
+	})
+
 	t.Run("the team sees its own and the visible ones, by owner and handle", func(t *testing.T) {
 		r := newRepo(t)
 		mine := sample(tenantA, alice, "z-private", t0)
@@ -168,7 +195,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) workspace.Re
 				t.Fatal(err)
 			}
 		}
-		page, err := r.ListVisible(ctx, tenantA, alice, query.Pagination{})
+		page, err := r.ListVisible(ctx, tenantA, alice, identity.Circle{Everyone: true}, query.Pagination{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -188,7 +215,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) workspace.Re
 		if len(bobs) != 2 || bobs[0] != "a-public" || bobs[1] != "b-team" {
 			t.Fatalf("an owner's are by handle, got %v", bobs)
 		}
-		if first, err := r.ListVisible(ctx, tenantA, alice, query.Pagination{Limit: 1, Offset: 2}); err != nil || len(first.Items) != 1 || first.Page.Total != 3 {
+		if first, err := r.ListVisible(ctx, tenantA, alice, identity.Circle{Everyone: true}, query.Pagination{Limit: 1, Offset: 2}); err != nil || len(first.Items) != 1 || first.Page.Total != 3 {
 			t.Fatalf("paginated: %+v %v", first, err)
 		}
 
@@ -225,7 +252,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) workspace.Re
 			if _, err := r.FindVisible(ctx, tenantA, w.ID); (code(err) == errx.TypeNotFound) != away {
 				t.Fatalf("away %v: find visible: %v", away, err)
 			}
-			page, err := r.ListVisible(ctx, tenantA, bob, query.Pagination{})
+			page, err := r.ListVisible(ctx, tenantA, bob, identity.Circle{Everyone: true}, query.Pagination{})
 			if err != nil || (page.Page.Total == 0) != away {
 				t.Fatalf("away %v: list visible: %+v %v", away, page, err)
 			}
@@ -304,7 +331,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) workspace.Re
 		if page, err := r.List(ctx, tenantA, workspace.Filter{Owner: &alice}, query.Pagination{}); err != nil || page.Page.Total != 0 {
 			t.Fatalf("list: %+v %v", page, err)
 		}
-		if page, err := r.ListVisible(ctx, tenantA, bob, query.Pagination{}); err != nil || page.Page.Total != 0 {
+		if page, err := r.ListVisible(ctx, tenantA, bob, identity.Circle{Everyone: true}, query.Pagination{}); err != nil || page.Page.Total != 0 {
 			t.Fatalf("list visible: %+v %v", page, err)
 		}
 		many, err := r.FindMany(ctx, tenantA, []identity.WorkspaceID{w.ID})

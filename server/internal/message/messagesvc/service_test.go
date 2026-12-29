@@ -21,6 +21,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/room/adapters/roommem"
 	"github.com/ahoy-network/ahoy/server/internal/room/roomsvc"
+	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamfake"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacemem"
@@ -53,7 +54,7 @@ func newWorld(t *testing.T) *world {
 	quiet, plans := &eventtest.Recorder{}, platformoss.UnlimitedPlans{}
 	workspaces := workspacesvc.New(workspacemem.New(), plans, txn.Inline{}, quiet)
 	w.rooms = roomsvc.New(roomsvc.Deps{
-		Repository: roommem.New(), People: personsvc.New(people, txn.Inline{}, quiet), Workspaces: workspaces,
+		Guests: teamfake.Guests{}, Repository: roommem.New(), People: personsvc.New(people, txn.Inline{}, quiet), Workspaces: workspaces,
 		Plans: plans, Tx: txn.Inline{}, Events: quiet,
 	})
 	owner := w.who["owner"].User

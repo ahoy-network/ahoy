@@ -39,7 +39,7 @@ export function RoomInvitations({ room }: { room: Room }) {
   return (
     <Section
       title="Invitations"
-      about="Whoever accepts one by email also joins the server. A link only works for people who are already in it."
+      about="Whoever accepts one by email also joins the server, as a member or as a guest. A link only works for people who are already in it."
       actions={
         <Button size="sm" variant="outline" onClick={() => setLinking(true)}>
           <Link2 aria-hidden /> Create link…
@@ -75,7 +75,7 @@ function LinkForm({ room, onMade }: { room: Room; onMade: () => void }) {
         make.mutate()
       }}
     >
-      <p className="text-muted-foreground">It only works for people who are already in the server.</p>
+      <p className="text-muted-foreground">It only works for the members of the server, not for guests.</p>
       <Field label="Role">
         {(p) => <Select {...p} className="w-full" value={role} options={ROOM_ROLES} onChange={setRole} />}
       </Field>
@@ -118,6 +118,7 @@ function Row({
       <div className="min-w-0">
         <p className="truncate font-medium">{i.email ?? 'Link'}</p>
         <p className="text-[13px] text-muted-foreground">
+          {i.guest && 'Guest · '}
           {roleName(i.role)} · {i.kind === 'link' && `${uses} · `}by @{i.invited_by} ·{' '}
           {i.kind === 'link' ? 'until' : 'to accept by'}{' '}
           <time dateTime={i.expires_at}>{day.format(new Date(i.expires_at))}</time>

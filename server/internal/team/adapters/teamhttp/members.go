@@ -12,7 +12,7 @@ import (
 // needs no permission.
 func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Patch("/team", guard(permission.AdminAccess), h.rename)
-	r.Get("/team/members", guard(permission.RoomRead), h.members)
+	r.Get("/team/members", guard(permission.TeamRead), h.members)
 	r.Patch("/team/members/:user", guard(permission.AdminAccess), h.changeRole)
 	r.Delete("/team/members/:user", guard(permission.AdminAccess), h.expel)
 	r.Post("/team/leave", h.leave)

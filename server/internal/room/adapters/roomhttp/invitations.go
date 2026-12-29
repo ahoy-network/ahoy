@@ -32,7 +32,8 @@ type Invitation struct {
 	Kind      string    `json:"kind"`
 	Role      string    `json:"role"`
 	Email     string    `json:"email,omitempty"`
-	MaxUses   int       `json:"max_uses"` // zero is unlimited
+	Guest     bool      `json:"guest,omitempty"` // they come to the team as a guest
+	MaxUses   int       `json:"max_uses"`        // zero is unlimited
 	Uses      int       `json:"uses"`
 	InvitedBy string    `json:"invited_by"` // handle
 	CreatedAt time.Time `json:"created_at"`
@@ -58,6 +59,7 @@ type InviteByLinkRequest struct {
 type InviteByEmailRequest struct {
 	Email string    `json:"email"`
 	Role  room.Role `json:"role"`
+	Guest bool      `json:"guest"`
 }
 
 // RedeemRequest is the body of POST /invitations/redeem.
@@ -78,7 +80,7 @@ type OwnerlessRoom struct {
 
 func invitationToWire(i room.InvitationView) Invitation {
 	return Invitation{
-		ID: i.ID.String(), Kind: string(i.Kind), Role: string(i.Role), Email: i.Email, MaxUses: i.MaxUses, Uses: i.Uses,
+		ID: i.ID.String(), Kind: string(i.Kind), Role: string(i.Role), Email: i.Email, Guest: i.Guest, MaxUses: i.MaxUses, Uses: i.Uses,
 		InvitedBy: i.Inviter.Handle, CreatedAt: i.CreatedAt, ExpiresAt: i.ExpiresAt,
 	}
 }

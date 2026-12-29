@@ -300,6 +300,28 @@ func (r *Repository) Shared(_ context.Context, tenant identity.TenantID, user id
 	return found[0], nil
 }
 
+// Companions implements room.Repository.
+func (r *Repository) Companions(_ context.Context, tenant identity.TenantID, user identity.UserID) ([]room.Participant, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []room.Participant
+	for _, m := range r.search(tenant, func(m room.Member) bool { return r.roleIn(m.Room, user) != "" }) {
+		if p := m.Participant(); p != (room.Participant{User: user}) && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// InRooms implements room.Repository.
+func (r *Repository) InRooms(_ context.Context, tenant identity.TenantID, user identity.UserID) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.ContainsFunc(r.rooms, func(x room.Room) bool {
+		return x.Tenant == tenant && x.Kind == room.KindRoom && r.roleIn(x.ID, user) != ""
+	}), nil
+}
+
 // MembershipsOf implements room.Repository.
 func (r *Repository) MembershipsOf(_ context.Context, tenant identity.TenantID, user identity.UserID) ([]room.Member, error) {
 	r.mu.Lock()

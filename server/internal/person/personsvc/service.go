@@ -174,9 +174,9 @@ func (s *Service) GetMany(ctx context.Context, tenant identity.TenantID, users [
 	return s.repo.FindMany(ctx, tenant, users)
 }
 
-// List returns the team by handle.
-func (s *Service) List(ctx context.Context, tenant identity.TenantID, page query.Pagination) (query.Paginated[person.Person], error) {
-	return s.repo.List(ctx, tenant, page.Normalize())
+// List returns who is in circle, by handle.
+func (s *Service) List(ctx context.Context, tenant identity.TenantID, circle identity.Circle, page query.Pagination) (query.Paginated[person.Person], error) {
+	return s.repo.List(ctx, tenant, circle, page.Normalize())
 }
 
 // SetAway records whether someone left the team.

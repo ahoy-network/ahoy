@@ -36,7 +36,7 @@ func (s *Service) Create(ctx context.Context, founder team.Visitor, input team.C
 		if t, err = s.register(ctx, t); err != nil {
 			return err
 		}
-		if _, err := s.repo.Join(ctx, t.Tenant, founder.User, at); err != nil {
+		if _, err := s.repo.Join(ctx, t.Tenant, founder.User, at, false); err != nil {
 			return err
 		}
 		return s.events.Publish(ctx, team.NewCreated(t, founder.User), team.NewEntered(t, founder, at))
@@ -214,7 +214,7 @@ func (s *Service) ChangeRole(ctx context.Context, tenant identity.TenantID, by, 
 // keepLinks ends the links of someone whose new role may not make them.
 func (s *Service) keepLinks(ctx context.Context, tenant identity.TenantID, by, user identity.UserID, role string) error {
 	door, err := s.repo.Door(ctx, tenant)
-	if err != nil || administers(role) || door.Policy == team.InviteEveryone {
+	if err != nil || administers(role) || (role == permission.RoleMember && door.Policy == team.InviteEveryone) {
 		return err
 	}
 	return s.closeAll(ctx, tenant, by, func(i team.Invitation) bool { return i.InvitedBy == user && i.Kind == team.InvitationLink })
@@ -222,7 +222,7 @@ func (s *Service) keepLinks(ctx context.Context, tenant identity.TenantID, by, u
 
 func (s *Service) setRole(ctx context.Context, tenant identity.TenantID, by, user identity.UserID, role string) error {
 	at := s.now()
-	if err := s.repo.MarkRole(ctx, tenant, user, at); err != nil {
+	if err := s.repo.MarkRole(ctx, tenant, user, at, role == permission.RoleGuest); err != nil {
 		return err
 	}
 	if err := s.events.Publish(ctx, team.NewRoleChanged(tenant, by, user, role, at)); err != nil {
@@ -292,6 +292,37 @@ func (s *Service) depart(ctx context.Context, tenant identity.TenantID, by, user
 		return err
 	}
 	return s.directory.Expel(ctx, tenant, user)
+}
+
+// Release implements team.Commands.
+func (s *Service) Release(ctx context.Context, tenant identity.TenantID, by, user identity.UserID, at time.Time) error {
+	defer s.forget(tenant, user)
+	err := s.alter(ctx, tenant, func(ctx context.Context, _ team.Team) error {
+		m, err := s.member(ctx, tenant, user)
+		if err != nil || !m.Guest || m.JoinedAt.IsZero() || m.JoinedAt.After(at) || m.Out() {
+			return err
+		}
+		return s.depart(ctx, tenant, by, user)
+	})
+	if isNotFound(err) { // deleted since
+		return nil
+	}
+	return err
+}
+
+// While implements team.Commands.
+func (s *Service) While(ctx context.Context, tenant identity.TenantID, user identity.UserID, do func(context.Context) error) error {
+	err := s.alter(ctx, tenant, func(ctx context.Context, _ team.Team) error {
+		m, err := s.member(ctx, tenant, user)
+		if err != nil || m.Out() {
+			return err
+		}
+		return do(ctx)
+	})
+	if isNotFound(err) { // deleted since
+		return nil
+	}
+	return err
 }
 
 // Leave implements team.Commands.

@@ -33,8 +33,12 @@ func (s *Service) Report(ctx context.Context, c gateway.Connection, state agents
 	if err != nil {
 		return err
 	}
+	circle, err := s.rooms.Circle(ctx, at.Tenant, at.Owner)
+	if err != nil {
+		return err
+	}
 	n := live.Notice{Tenant: at.Tenant, Topic: live.TopicActivity}
-	if !w.Visibility.VisibleToTeam() {
+	if !w.Visibility.VisibleToTeam() || !circle.Everyone {
 		n.Users = []identity.UserID{at.Owner}
 	}
 	return s.notices.Announce(ctx, n)

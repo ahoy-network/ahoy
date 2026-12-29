@@ -47,6 +47,7 @@ type Invitation struct {
 	CreatedAt      time.Time
 	ExpiresAt      time.Time
 	RevokedAt      *time.Time
+	Guest          bool // of InvitationEmail: they come to the team as a guest
 }
 
 // Spent reports whether nobody else can use the invitation, expired or not.
@@ -108,7 +109,8 @@ func (i InviteByLink) Validate() error {
 // InviteByEmail is the input to invite someone who is not in the team.
 type InviteByEmail struct {
 	Email string
-	Role  Role // in the room; empty means member. In the team they are a member
+	Role  Role // in the room; empty means member
+	Guest bool // in the team they are a guest, instead of a member
 }
 
 // Address is the email in the form it is stored and compared.
@@ -119,16 +121,19 @@ func (i InviteByEmail) Validate() error {
 	if a, err := mail.ParseAddress(i.Address()); err != nil || a.Address != i.Address() || len(a.Address) > 254 {
 		return errx.Validation("a valid email is required").WithDetail("field", "email")
 	}
+	if i.Guest && i.Role.Can(ActionManage) {
+		return errx.Validation("a guest of the server cannot manage a channel").WithDetail("field", "role")
+	}
 	if i.Role != "" {
 		return validateRole(i.Role)
 	}
 	return nil
 }
 
-// Ownerless is a room whose owner is no longer in the team, as an
+// Ownerless is a room whose owner left the team or became a guest, as an
 // administrator of the team sees it: who is in it, and nothing said in it.
 type Ownerless struct {
 	Room
 	Owner  Profile
-	People []Profile // who can own it: still in the team
+	People []Profile // who can own it: still in the team, and not a guest
 }

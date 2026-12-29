@@ -96,13 +96,13 @@ func (r *Repository) FindMany(_ context.Context, tenant identity.TenantID, users
 }
 
 // List implements person.Repository.
-func (r *Repository) List(_ context.Context, tenant identity.TenantID, page query.Pagination) (query.Paginated[person.Person], error) {
+func (r *Repository) List(_ context.Context, tenant identity.TenantID, circle identity.Circle, page query.Pagination) (query.Paginated[person.Person], error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	page = page.Normalize()
 	var match []person.Person
 	for _, x := range r.rows {
-		if x.Tenant == tenant && !x.Away {
+		if x.Tenant == tenant && !x.Away && circle.HasPerson(x.User) {
 			match = append(match, x)
 		}
 	}

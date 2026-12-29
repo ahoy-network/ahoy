@@ -6,7 +6,7 @@ import { choose, json, makeMe, mockFetch, renderApp, unauthorized } from '@/test
 
 const list = (...items: unknown[]) => json({ items, page: { total: items.length, limit: 50, offset: 0 } })
 const refused = (message: string, status = 404) => json({ error: { code: 'NOT_FOUND', message } }, status)
-const manager = makeMe({ permissions: ['ahoy:room:read', 'ahoy:room:write', 'ahoy:people:invite'] })
+const manager = makeMe({ permissions: ['ahoy:room:read', 'ahoy:team:read', 'ahoy:room:write', 'ahoy:people:invite'] })
 
 const launch: Room = {
   id: 'r-1',
@@ -118,6 +118,23 @@ describe('invitations of a room', () => {
     expect(screen.getByRole('button', { name: 'Invite 1' })).toBeEnabled()
   })
 
+  it('invites as a guest, who reads the whole channel and runs none', async () => {
+    const { fetch } = mockFetch({
+      ...room(),
+      'POST /api/v1/rooms/r-1/invitations/email': json({ ...link, id: 'i-2', kind: 'email', email: 'gus@agency.test', guest: true, token: 't', delivery: 'skipped' }, 201),
+    })
+    renderApp('/rooms/r-1/settings')
+    await typeInto('gus@agency.test')
+    await userEvent.click(await screen.findByRole('option', { name: 'gus@agency.test' }))
+    await choose(screen.getByRole('combobox', { name: 'Role' }), 'Admin')
+    await userEvent.click(screen.getByRole('button', { name: 'Guest, only in #launch' }))
+    expect(screen.getByText(/will join/)).toHaveTextContent(/as a guest, and #launch.*everything said in this channel, also from before/)
+    expect(screen.getByRole('combobox', { name: 'Role' })).toHaveTextContent('Member')
+    await userEvent.click(screen.getByRole('button', { name: 'Invite 1' }))
+    await screen.findByRole('textbox', { name: 'Link for gus@agency.test' })
+    expect(sent(fetch, '/api/v1/rooms/r-1/invitations/email')).toEqual({ email: 'gus@agency.test', role: 'member', guest: true })
+  })
+
   it('finds by email who is in the server, without inviting them', async () => {
     const cat = { id: 'u-3', handle: 'cat', name: 'Cat', email: 'cat@acme.test', last_seen_at: '', title: '', status: '', location: '', timezone: '', about: '' }
     mockFetch({ ...room(), 'GET /api/v1/people?limit=200&offset=0': list(cat) })
@@ -152,7 +169,7 @@ describe('invitations of a room', () => {
   })
 
   it('shows what the role and the permissions allow', async () => {
-    mockFetch(room(makeMe({ permissions: ['ahoy:room:read', 'ahoy:room:write'] })))
+    mockFetch(room(makeMe({ permissions: ['ahoy:room:read', 'ahoy:team:read', 'ahoy:room:write'] })))
     const { unmount } = renderApp('/rooms/r-1/settings')
     expect(await screen.findByRole('button', { name: 'Create link…' })).toBeInTheDocument()
     await typeInto('new@acme.test')

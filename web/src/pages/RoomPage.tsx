@@ -21,9 +21,10 @@ import { Tabs } from '@/components/Tabs'
 import { YourAgents } from '@/components/YourAgents'
 import { Button } from '@/components/ui/button'
 import type { Option } from '@/components/ui/select'
-import { ApiError, deleteRoom, fetchRoom, joinRoom, leaveRoom, updateRoom, type Room, type RoomSettings } from '@/lib/api'
+import { ApiError, deleteRoom, fetchJoinedRooms, fetchRoom, joinRoom, leaveRoom, updateRoom, type Room, type RoomSettings } from '@/lib/api'
 import { Permission } from '@/lib/permissions'
 import { pathOf, roomKeys } from '@/lib/rooms'
+import { visit } from '@/lib/server'
 
 /** The conversation of a room or a direct message; for someone outside, how to get in. */
 export function RoomPage() {
@@ -210,7 +211,13 @@ function Settings({ room }: { room: Room }) {
   const canManage = can(Permission.RoomWrite) && room.actions.includes('manage')
   const canDelete = can(Permission.RoomWrite) && room.actions.includes('delete')
 
+  // A guest is in the server only for its channels.
+  const guest = !can(Permission.TeamRead)
+  const joined = useQuery({ queryKey: roomKeys.joined, queryFn: fetchJoinedRooms, enabled: guest })
+  const last = guest && joined.data?.length === 1
+
   const goBack = async () => {
+    if (last) return visit()
     await navigate('/rooms')
     client.removeQueries({ queryKey: roomKeys.detail(room.id) })
     void client.invalidateQueries({ queryKey: roomKeys.lists })
@@ -289,10 +296,13 @@ function Settings({ room }: { room: Room }) {
         <Section title={canDelete ? 'Delete' : 'Leave'}>
           <Rows label={canDelete ? 'Delete' : 'Leave'}>
             {room.role !== 'owner' && (
-              <Row title="Leave this channel" hint="Your agents leave with you.">
+              <Row
+                title="Leave this channel"
+                hint={last ? 'It is your only channel, so you also leave the server.' : 'Your agents leave with you.'}
+              >
                 <ConfirmButton
                   label="Leave channel"
-                  question="Leave, along with your agents?"
+                  question={last ? 'Leave the channel and the server, along with your agents?' : 'Leave, along with your agents?'}
                   disabled={leave.isPending}
                   onConfirm={() => leave.mutate()}
                 />

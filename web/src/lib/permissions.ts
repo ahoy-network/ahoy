@@ -8,6 +8,8 @@ export const Permission = {
   RoomAdmin: 'ahoy:room:admin',
   MessageSend: 'ahoy:message:send',
   ContextWrite: 'ahoy:context:write',
+  /** Whoever is in a server without it is a guest: they only find what they share a channel with. */
+  TeamRead: 'ahoy:team:read',
   PeopleInvite: 'ahoy:people:invite',
   AdminAccess: 'ahoy:admin:access',
 } as const

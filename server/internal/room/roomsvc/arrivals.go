@@ -51,6 +51,9 @@ func (s *Service) Found(ctx context.Context, tenant identity.TenantID, owner ide
 
 // Welcome implements room.Commands.
 func (s *Service) Welcome(ctx context.Context, tenant identity.TenantID, user identity.UserID) error {
+	if guest, err := s.guests.IsGuest(ctx, tenant, user); err != nil || guest {
+		return err
+	}
 	rooms, err := s.repo.Defaults(ctx, tenant)
 	if err != nil {
 		return err
@@ -75,7 +78,11 @@ func (s *Service) Bring(ctx context.Context, tenant identity.TenantID, inviter, 
 			if isNotFound(err) {
 				return false, nil
 			}
-			return r.Can(m.Role, room.ActionManage), err
+			if err != nil {
+				return false, err
+			}
+			role, err := s.rank(ctx, tenant, inviter, m.Role)
+			return r.Can(role, room.ActionManage), err
 		})
 		if err != nil {
 			return err

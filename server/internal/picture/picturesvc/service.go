@@ -10,6 +10,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/picture"
+	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 )
@@ -18,6 +19,7 @@ import (
 type Service struct {
 	repo       picture.Repository
 	workspaces workspace.Queries
+	rooms      room.Queries
 	tx         txn.Runner
 	events     event.Publisher
 	now        func() time.Time
@@ -29,8 +31,8 @@ var (
 )
 
 // New builds the service.
-func New(repo picture.Repository, workspaces workspace.Queries, tx txn.Runner, events event.Publisher) *Service {
-	return &Service{repo: repo, workspaces: workspaces, tx: tx, events: events, now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }}
+func New(repo picture.Repository, workspaces workspace.Queries, rooms room.Queries, tx txn.Runner, events event.Publisher) *Service {
+	return &Service{repo: repo, workspaces: workspaces, rooms: rooms, tx: tx, events: events, now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }}
 }
 
 // WithClock replaces the clock (tests).
@@ -103,12 +105,16 @@ func (s *Service) ForgetAgent(ctx context.Context, tenant identity.TenantID, id 
 	return err
 }
 
-func visible(w workspace.Workspace, viewer identity.UserID) bool {
-	return !w.Deleted() && (w.Owner == viewer || w.Visibility.VisibleToTeam())
+func visible(w workspace.Workspace, viewer identity.UserID, circle identity.Circle) bool {
+	return !w.Deleted() && (w.Owner == viewer || w.Visibility.VisibleToTeam() && circle.HasAgent(w.ID, w.Owner))
 }
 
 // List says which pictures the viewer may see.
 func (s *Service) List(ctx context.Context, tenant identity.TenantID, viewer identity.UserID) ([]picture.Info, error) {
+	circle, err := s.rooms.Circle(ctx, tenant, viewer)
+	if err != nil {
+		return nil, err
+	}
 	all, err := s.repo.List(ctx, tenant)
 	if err != nil {
 		return nil, err
@@ -125,25 +131,40 @@ func (s *Service) List(ctx context.Context, tenant identity.TenantID, viewer ide
 	}
 	seen := map[identity.WorkspaceID]bool{}
 	for _, w := range agents {
-		seen[w.ID] = visible(w, viewer)
+		seen[w.ID] = visible(w, viewer, circle)
 	}
 	out := []picture.Info{}
 	for _, i := range all {
-		if i.Subject.Kind != picture.KindAgent || seen[i.Subject.Workspace] {
-			out = append(out, i)
+		switch i.Subject.Kind {
+		case picture.KindAgent:
+			if !seen[i.Subject.Workspace] {
+				continue
+			}
+		case picture.KindPerson:
+			if !circle.HasPerson(i.Subject.User) {
+				continue
+			}
 		}
+		out = append(out, i)
 	}
 	return out, nil
 }
 
 // Get returns a picture the viewer may see.
 func (s *Service) Get(ctx context.Context, tenant identity.TenantID, viewer identity.UserID, subject picture.Subject) (picture.Picture, error) {
+	circle, err := s.rooms.Circle(ctx, tenant, viewer)
+	if err != nil {
+		return picture.Picture{}, err
+	}
+	if subject.Kind == picture.KindPerson && !circle.HasPerson(subject.User) {
+		return picture.Picture{}, picture.NotFound()
+	}
 	if subject.Kind == picture.KindAgent {
 		found, err := s.workspaces.GetMany(ctx, tenant, []identity.WorkspaceID{subject.Workspace})
 		if err != nil {
 			return picture.Picture{}, err
 		}
-		if len(found) == 0 || !visible(found[0], viewer) {
+		if len(found) == 0 || !visible(found[0], viewer, circle) {
 			return picture.Picture{}, picture.NotFound()
 		}
 	}

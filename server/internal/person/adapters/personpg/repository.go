@@ -95,14 +95,15 @@ func (r *Repository) FindMany(ctx context.Context, tenant identity.TenantID, use
 }
 
 // List implements person.Repository.
-func (r *Repository) List(ctx context.Context, tenant identity.TenantID, page query.Pagination) (query.Paginated[person.Person], error) {
+func (r *Repository) List(ctx context.Context, tenant identity.TenantID, circle identity.Circle, page query.Pagination) (query.Paginated[person.Person], error) {
+	const found = ` FROM people WHERE tenant_id = $1 AND NOT away AND ($2 OR user_id = ANY($3::uuid[]))`
 	page = page.Normalize()
 	out := query.Paginated[person.Person]{Items: []person.Person{}, Page: query.Page{Limit: page.Limit, Offset: page.Offset}}
-	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*) FROM people WHERE tenant_id = $1 AND NOT away`, tenant).Scan(&out.Page.Total); err != nil {
+	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*)`+found, tenant, circle.Everyone, identity.Strings(circle.People)).Scan(&out.Page.Total); err != nil {
 		return out, errx.Wrap(err, "count people", errx.TypeInternal)
 	}
-	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM people WHERE tenant_id = $1 AND NOT away
-		ORDER BY handle COLLATE "C" LIMIT $2 OFFSET $3`, tenant, page.Limit, page.Offset)
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+found+` ORDER BY handle COLLATE "C" LIMIT $4 OFFSET $5`,
+		tenant, circle.Everyone, identity.Strings(circle.People), page.Limit, page.Offset)
 	if err != nil {
 		return out, errx.Wrap(err, "list people", errx.TypeInternal)
 	}

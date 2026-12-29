@@ -159,7 +159,7 @@ func runInvitations(t *testing.T, build func(*testing.T) team.Store, create func
 				t.Fatalf("email: %v %v", got, err)
 			}
 		}
-		if _, err := r.Join(ctx, tm.Tenant, user, start); err != nil {
+		if _, err := r.Join(ctx, tm.Tenant, user, start, false); err != nil {
 			t.Fatal(err)
 		}
 		if err := r.Bar(ctx, tm.Tenant, user, email); err != nil { // still in
@@ -177,7 +177,7 @@ func runInvitations(t *testing.T, build func(*testing.T) team.Store, create func
 		if got, err := r.Barred(ctx, other.Tenant, email); err != nil || got {
 			t.Fatalf("in another team: %v %v", got, err)
 		}
-		if _, err := r.Join(ctx, tm.Tenant, user, start.Add(2*time.Hour)); err != nil {
+		if _, err := r.Join(ctx, tm.Tenant, user, start.Add(2*time.Hour), false); err != nil {
 			t.Fatal(err)
 		}
 		check(false)

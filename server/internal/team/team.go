@@ -21,3 +21,6 @@ type Standing struct {
 func (s Standing) Has(p permission.Permission) bool {
 	return s.Active && slices.Contains(s.Permissions, p)
 }
+
+// Guest reports whether the person only finds what they share a channel with.
+func (s Standing) Guest() bool { return !s.Has(permission.TeamRead) }

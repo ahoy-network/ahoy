@@ -24,6 +24,7 @@ type Deps struct {
 	People      person.Queries
 	Workspaces  workspace.Queries
 	Team        team.Queries
+	Guests      team.Guests
 	Invitations team.Invitations
 }
 
@@ -38,7 +39,7 @@ type Module struct {
 // New wires the module.
 func New(d Deps) Module {
 	svc := roomsvc.New(roomsvc.Deps{
-		Repository: roompg.New(d.Pool), People: d.People, Workspaces: d.Workspaces, Team: d.Team, Invitations: d.Invitations,
+		Repository: roompg.New(d.Pool), People: d.People, Workspaces: d.Workspaces, Team: d.Team, Guests: d.Guests, Invitations: d.Invitations,
 		Plans: d.Plans, Tx: d.Tx, Events: d.Events,
 	})
 	return Module{Commands: svc, Queries: svc, Agents: svc, HTTP: roomhttp.New(svc, svc)}

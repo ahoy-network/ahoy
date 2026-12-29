@@ -42,11 +42,13 @@ type Updated struct {
 }
 
 // Deleted v1. Members and invitations are gone with the room: no event for
-// each. TeamInvitations are the ones to the team that the room was waiting for.
+// each. TeamInvitations are the ones to the team that the room was waiting for,
+// and People who was in it.
 type Deleted struct {
-	Room            identity.RoomID `json:"room"`
-	Slug            string          `json:"slug"`
-	TeamInvitations []string        `json:"team_invitations"`
+	Room            identity.RoomID   `json:"room"`
+	Slug            string            `json:"slug"`
+	TeamInvitations []string          `json:"team_invitations"`
+	People          []identity.UserID `json:"people"`
 }
 
 // Transferred v1.
@@ -142,11 +144,11 @@ func NewUpdated(r Room, by identity.UserID, changed []string) event.Event {
 		Updated{Room: r.ID, Slug: r.Slug, Visibility: r.Visibility, JoinPolicy: r.JoinPolicy, Changed: changed})
 }
 
-// NewDeleted is published when r is deleted, while it waited for people with
-// those invitations to the team.
-func NewDeleted(r Room, by identity.UserID, teamInvitations []string, at time.Time) event.Event {
+// NewDeleted is published when r is deleted, with people in it and while it
+// waited for others with those invitations to the team.
+func NewDeleted(r Room, by identity.UserID, teamInvitations []string, people []identity.UserID, at time.Time) event.Event {
 	return newEvent(EventDeleted, r, by, "Deleted room #"+r.Slug, at,
-		Deleted{Room: r.ID, Slug: r.Slug, TeamInvitations: teamInvitations})
+		Deleted{Room: r.ID, Slug: r.Slug, TeamInvitations: teamInvitations, People: people})
 }
 
 // NewTransferred is published when r passes from its owner to another person.

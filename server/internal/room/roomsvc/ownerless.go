@@ -10,7 +10,8 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room"
 )
 
-// active returns who is in the team, for an administrator who still is.
+// active returns who may own a room, for an administrator who still is in the
+// team: everyone in it but the guests.
 func (s *Service) active(ctx context.Context, tenant identity.TenantID, admin identity.UserID) ([]identity.UserID, error) {
 	users, err := s.team.Active(ctx, tenant)
 	if err != nil {
@@ -19,10 +20,15 @@ func (s *Service) active(ctx context.Context, tenant identity.TenantID, admin id
 	if !slices.Contains(users, admin) {
 		return nil, errx.Forbidden("you are no longer in the team")
 	}
-	return users, nil
+	guests, err := s.guests.Guests(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(slices.Clone(users), func(u identity.UserID) bool { return slices.Contains(guests, u) }), nil
 }
 
-// Ownerless returns the rooms whose owner left the team, by slug.
+// Ownerless returns the rooms whose owner left the team or became a guest, by
+// slug.
 func (s *Service) Ownerless(ctx context.Context, tenant identity.TenantID, admin identity.UserID) ([]room.Ownerless, error) {
 	active, err := s.active(ctx, tenant, admin)
 	if err != nil {
@@ -86,9 +92,13 @@ func (s *Service) abandoned(ctx context.Context, tenant identity.TenantID, id id
 }
 
 // TransferOwnerless gives an ownerless room to a person in it. The previous
-// owner leaves with their agents.
+// owner leaves with their agents, unless they are still in the team.
 func (s *Service) TransferOwnerless(ctx context.Context, tenant identity.TenantID, admin identity.UserID, id identity.RoomID, to identity.MemberID) error {
 	active, err := s.active(ctx, tenant, admin)
+	if err != nil {
+		return err
+	}
+	guests, err := s.guests.Guests(ctx, tenant)
 	if err != nil {
 		return err
 	}
@@ -102,10 +112,13 @@ func (s *Service) TransferOwnerless(ctx context.Context, tenant identity.TenantI
 			return err
 		}
 		if next.Kind != room.KindPerson || !slices.Contains(active, next.User) {
-			return errx.Validation("the new owner must be a person of the channel who is still in the team").WithDetail("field", "member_id")
+			return errx.Validation("the new owner must be a person of the channel who is still in the team, and not a guest").WithDetail("field", "member_id")
 		}
 		if err := s.handOver(ctx, r, owner, next, admin); err != nil {
 			return err
+		}
+		if slices.Contains(guests, owner.User) {
+			return s.repo.UpdateRole(ctx, tenant, owner.ID, room.RoleMember)
 		}
 		owner.Role = room.RoleAdmin
 		return s.remove(ctx, r, owner, admin)
