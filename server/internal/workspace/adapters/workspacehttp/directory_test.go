@@ -52,7 +52,7 @@ func TestTheDirectoryTellsWhoIsThereAndOnlyWhatTheCallerMayKnow(t *testing.T) {
 	if _, err := sessions.Attach(ctx, tenant, bob, agentsession.Attach{Ref: chat, Workspace: seen.ID, Tool: "claude-code"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := sessions.Report(ctx, tenant, chat, agentsession.StateWaiting); err != nil {
+	if _, _, err := sessions.Report(ctx, chat, agentsession.StateWaiting); err != nil {
 		t.Fatal(err)
 	}
 

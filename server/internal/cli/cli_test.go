@@ -71,7 +71,7 @@ func newAhoy(t *testing.T, polls ...answer) *ahoy {
 			write(w, refused(401, "AUTHORIZATION"))
 			return
 		}
-		write(w, answer{200, `{"machine":"desk","user":{"name":"Ann","email":"ann@acme.test"}}`})
+		write(w, answer{200, `{"machine":"desk","user":{"name":"Ann","email":"ann@acme.test"},"servers":[{"slug":"acme","name":"Acme","handle":"ann"},{"slug":"labs","name":"Labs","handle":"anna"}]}`})
 	})
 	mux.HandleFunc("POST /auth/device/logout", func(w http.ResponseWriter, r *http.Request) {
 		if a.logout != 0 {
@@ -147,7 +147,7 @@ func TestLoginKeepsTheCredentialForThisUserOnly(t *testing.T) {
 	if left, _ := os.ReadDir(m.Dir); len(left) != 1 {
 		t.Fatalf("files left behind: %v", left)
 	}
-	if said := m.run(t, 0, "whoami"); !strings.Contains(said, "Ann") || !strings.Contains(said, a.URL) {
+	if said := m.run(t, 0, "whoami"); !strings.Contains(said, "Ann") || !strings.Contains(said, a.URL) || !strings.Contains(said, "labs (Labs), as anna") {
 		t.Fatalf("whoami: %s", said)
 	}
 }

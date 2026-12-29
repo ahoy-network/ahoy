@@ -24,12 +24,13 @@ type Commands interface {
 	// Open is the start of a session: with a key it takes the key's workspace,
 	// in place of the session that was there. With an account it takes nothing.
 	Open(ctx context.Context, c Connection) error
-	// CreateWorkspace adds a workspace to the owner's. Only an account does, and
+	// CreateWorkspace adds a workspace to the owner's, in the server with that
+	// address. It may be empty when there is only one. Only an account does, and
 	// the session stays where it is.
-	CreateWorkspace(ctx context.Context, c Connection, input workspace.Create) (workspace.Workspace, error)
-	// Attach puts the session in the owner's workspace with that handle, in
-	// place of the session that was there. A key takes no other than its own.
-	Attach(ctx context.Context, c Connection, handle string) (Attachment, error)
+	CreateWorkspace(ctx context.Context, c Connection, server string, input workspace.Create) (Created, error)
+	// Attach puts the session in a workspace of the owner, in place of the
+	// session that was there. A key takes no other than its own.
+	Attach(ctx context.Context, c Connection, pick Pick) (Attachment, error)
 	// Detach takes the session out of its workspace, and tells which one it
 	// was. It reports false when the session was in none.
 	Detach(ctx context.Context, c Connection) (workspace.Workspace, bool, error)
@@ -81,7 +82,7 @@ type Commands interface {
 type Queries interface {
 	Whoami(ctx context.Context, agent Agent) (Identity, error)
 	// Account returns the person behind a session and the workspaces it may take.
-	Account(ctx context.Context, c Connection, page query.Pagination) (AccountIdentity, error)
+	Account(ctx context.Context, c Connection, page query.Pagination) ([]Server, error)
 	Contacts(ctx context.Context, agent Agent, page query.Pagination) (Contacts, error)
 	// Inbox returns what was sent to the agent, from the newest. State is
 	// pending, the default, or acked.

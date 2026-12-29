@@ -57,7 +57,7 @@ func (w *world) mention(body string) {
 func (w *world) attached(who, handle string) gateway.Connection {
 	w.t.Helper()
 	chat := w.account(who)
-	_, err := w.svc.Attach(ctx, chat, handle)
+	_, err := w.svc.Attach(ctx, chat, gateway.Pick{Handle: handle})
 	w.ok(err)
 	return chat
 }
@@ -113,7 +113,7 @@ func TestASessionHearsWhenItIsAttached(t *testing.T) {
 	w.mention("hi")
 	chat := w.account("ann")
 	waiting := w.waits(chat)
-	_, err := w.svc.Attach(ctx, chat, "laptop")
+	_, err := w.svc.Attach(ctx, chat, gateway.Pick{Handle: "laptop"})
 	w.ok(err)
 	w.live.Deliver(ctx, live.Notice{Tenant: w.tenant, Topic: live.TopicAgents, Users: []identity.UserID{chat.Owner}})
 	if got := <-waiting; got.err != nil || got.found.Total != 1 {

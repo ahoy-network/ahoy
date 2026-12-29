@@ -22,7 +22,7 @@ import (
 
 func TestPostgresRepositoryContract(t *testing.T) {
 	dbtest.URL(t) // skip cleanly when AHOY_TEST_DATABASE_URL is unset
-	agentsessiontest.RunRepositoryContract(t, func(t *testing.T, workspaces []agentsessiontest.Workspace) agentsession.Repository {
+	agentsessiontest.RunRepositoryContract(t, func(t *testing.T, workspaces []agentsessiontest.Workspace) agentsession.Store {
 		pool := dbtest.Pool(t)
 		for _, w := range workspaces {
 			if _, err := pool.Exec(t.Context(), `INSERT INTO workspaces (id, tenant_id, owner_id, handle, name, created_at, updated_at)
@@ -91,5 +91,52 @@ func TestTwoSessionsNeverShareAWorkspace(t *testing.T) {
 				t.Fatalf("session %d ended in %s, asked for %s", i, x.Workspace, last[i])
 			}
 		}
+	}
+}
+
+// TestASessionIsNeverInTwoTeams has the same sessions told to be in two teams at
+// once, while others take those places: none may fail.
+func TestASessionIsNeverInTwoTeams(t *testing.T) {
+	pool := dbtest.Pool(t)
+	ctx := t.Context()
+	tx, events := database.NewRunner(pool), &eventtest.Recorder{}
+	workspaces := workspacesvc.New(workspacepg.New(pool), platformoss.UnlimitedPlans{}, tx, events)
+	svc := agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionpg.New(pool), Workspaces: workspaces, Tx: tx, Events: events})
+	ann, desk := identity.NewUserID(), agentsession.Credential{Machine: identity.NewMachineID()}
+	refs := []agentsession.Ref{{ID: identity.NewAgentSessionID(), Credential: desk}, {ID: identity.NewAgentSessionID(), Credential: desk}}
+	tenants := []identity.TenantID{identity.NewTenantID(), identity.NewTenantID()}
+	var wg sync.WaitGroup
+	for _, tenant := range tenants {
+		w, err := workspaces.Create(ctx, tenant, ann, workspace.Create{Handle: "web", Name: "Web"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, ref := range refs {
+			wg.Go(func() {
+				for range 15 {
+					if _, err := svc.Attach(ctx, tenant, ann, agentsession.Attach{Ref: ref, Workspace: w.ID, Tool: "t"}); err != nil {
+						t.Error(err)
+					}
+				}
+			})
+		}
+	}
+	wg.Wait()
+
+	seen := map[agentsession.Ref]bool{}
+	for _, tenant := range tenants {
+		there, err := svc.List(ctx, tenant, ann)
+		if err != nil || len(there) > 1 {
+			t.Fatalf("attached: %+v %v", there, err)
+		}
+		for _, x := range there {
+			if seen[x.Ref] {
+				t.Fatalf("%s is in both teams", x.ID)
+			}
+			seen[x.Ref] = true
+		}
+	}
+	if len(seen) == 0 {
+		t.Fatal("no session is attached")
 	}
 }

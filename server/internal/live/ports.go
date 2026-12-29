@@ -15,8 +15,9 @@ type Commands interface {
 
 // Queries let a person listen.
 type Queries interface {
-	// Subscribe starts with Sync, and hears everything from then on.
-	Subscribe(tenant identity.TenantID, user identity.UserID) Subscription
+	// Subscribe starts with Sync, and hears everything in those tenants from
+	// then on.
+	Subscribe(user identity.UserID, tenants ...identity.TenantID) Subscription
 }
 
 // Subscription is one connection of a person.

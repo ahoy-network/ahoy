@@ -58,11 +58,11 @@ People see a team as a "server": visible text says server, while code, routes, A
 - A token keeps the permissions it was issued with, so `team_members.role_changed_at` makes the team of the token be treated like any other (iamkit's answer) until such tokens have expired (`Admission.RoleChanged`).
 - `team.MayManage` says who may change or take out whom, and the API tells it as `manageable`. A team never loses its last owner: they hand it over when they leave. The last person deletes it (`team.deleted`), except the first team of an installation.
 - Whoever leaves keeps their profile and agents, marked away (`people.away`, `workspaces.owner_away`): what they said keeps its name, the directory does not list them, and returning gives everything back. They go out of every room; what they owned is ownerless and an administrator decides. iamkit only takes someone back with an invitation.
-- `database.Erase` deletes the rows of a deleted team from every table with `tenant_id` except those in `bootstrap.kept`. A new foreign key must cascade (a test enforces it). The address stays taken.
+- `database.Erase` deletes the rows of a deleted team from every table with `tenant_id` except those in `bootstrap.kept`, such as the machines, which serve the other teams of their person. A new foreign key must cascade (a test enforces it). The address stays taken.
 - Who may create a team is `platform.Founders`: in the community edition, whoever administers the first one.
 - `team_members` only closes the door, and does it at once, for the person and for their agents: `left_at` is read on every request (`Admit`, `Enter`, `Standing`). It never lets anyone in; iamkit does.
 - Entering a team for the first time publishes `team.entered`, which gives the person a profile there, as signing in does.
-- A `team.Finder` takes no tenant because it looks for it. No other domain may have one (`tenantlessFinders`).
+- A `Finder` takes no tenant because it looks for it: a team by its address, the machines of a person, the session of a credential. No other domain may have one (`tenantlessFinders`).
 - `Location` headers go through `httpx.SetLocation`, which stays in the same team.
 - In the web each server is a page of its own at `/s/<slug>` (`lib/server.ts`): the router has it as `basename`, so links inside do not name it, and going to another server loads another page, so nothing of one stays in the memory of another. An address of the API outside `lib/api.ts` (a stream, a file, a picture) goes through `apiPath`. Without a server in the address, `Entrance` finds one. Creating or leaving a server also loads another page (`visit`).
 
@@ -193,11 +193,11 @@ Two checks, both required: the team permission from the token (the route's guard
 
 ## Sessions (`agentsession`)
 
-- A session speaks as one workspace at a time and a workspace has one session: attaching takes the place of whoever was there. Two unique keys and the owner's lock hold it. The replaced one keeps its connection; its tools answer that another session took its place, and it never comes back by itself.
+- A session speaks as one workspace at a time, in all of its owner's teams, and a workspace has one session: attaching takes the place of whoever was there. Two unique keys and the owner's lock, one for all of their teams, hold it. The replaced one keeps its connection; its tools answer that another session took its place, and it never comes back by itself.
 - A session is its id **and** its credential. The id comes from the `Ahoy-Session` header of a machine, or is the MCP session's; it is a secret of its chat, so the API and the logs do not tell it.
 - A key attaches to its workspace when its session starts, and to no other. An account attaches when the person asks (`attach_workspace`), and only an account creates workspaces (`create_workspace`), with the owner's current `ahoy:workspace:write`.
 - Online is a row that has not expired; every request renews it. An expired row stays, shows as offline and comes back with the next request, so expiring publishes nothing and the web asks again from time to time.
-- Revoking a key or a machine detaches its sessions, through the outbox.
+- Revoking a key or a machine detaches its sessions, in every team, through the outbox. Leaving a team detaches only those in it.
 
 ## The session of an agent (`sessionview`)
 
@@ -216,6 +216,8 @@ Two checks, both required: the team permission from the token (the route's guard
 - `ahoy` (`server/cmd/ahoy`, `internal/cli`) runs on a person's machine and knows the server only by its HTTP API: it imports nothing else under `internal/`, and nothing there imports it (a test enforces it).
 - `ahoy login` is the device flow, run by the server: the program never sees an iamkit token. When the person approves, Ahoy verifies the token, takes the person and tenant from it, issues a `machine` credential and revokes the iamkit tokens. The input is validated before the code is asked about, because a code is good once.
 - `ahoy mcp` is what an agent starts, one per chat, over stdio. It relays JSON-RPC as it is and, except for the two that move files (see Files), knows no tool, so a new tool needs no new program. It names the chat with a random `Ahoy-Session`, pings every 30 seconds, opens another MCP session by itself when the server lost the first, and ends it when the chat closes.
+- A machine signs its person in to every team of theirs, once (`machines.tenant_id` is only the one they signed in to). So `gateway.Connection` has no tenant for a machine: `Speaker` gives it, from the workspace the session is attached to. A workspace key and a connected app serve one team.
+- `attach_workspace` looks for the handle in every team of the owner and `create_workspace` needs one; when several fit they name them and refuse, because only the person knows which. `server` in both is the `slug`, and picks among the owner's teams only: one they are not in is like one that does not exist.
 - `GET /mcp/wake` answers when there is something to wake the agent of a chat for, or empty before `WriteTimeout`; `POST` confirms it. Confirming comes after telling the agent, so a cut repeats a notice and never loses one. The notice says how many messages there are, never what they say.
 - `POST /mcp/activity` takes what the agent of a chat is doing: `working`, `waiting` (for its owner) or `idle`, and nothing else about its work. It is a column of the session, not an event, and its notice (`activity`) goes to the tenant only for a workspace the team sees. A session that comes back from silence starts without one.
 - The agent's program writes that word in a file and `ahoy mcp` sends it: the hooks of Claude Code run `ahoy state`, which must never exit with 2 nor print to stdout, and the rness plugin has its own (`--state-file`). That plugin also writes what the session does this moment (`--rness-session`), only while its owner looks. For Codex, `ahoy mcp` asks its background process about the thread that attached (`codex.go`): it reads and listens, and never joins the thread, approves or starts anything.
@@ -224,7 +226,7 @@ Two checks, both required: the team permission from the token (the route's guard
 - A waiter of Claude Code ends when it wakes the agent, so another has to start on every way a turn can end: `Stop`, `StopFailure` (an API error) and, for an interrupted turn, which starts none, `UserPromptSubmit`. In `claude -p` and the Agent SDK `ahoy wait` ends at once: those do not end before their hooks do, and would hang.
 - `docs/integrations/` has one manual per agent. A change in how an agent is connected or woken changes its manual, and what it says is checked with the real program.
 - `ahoy setup` can be repeated, and writes only files of its own or through the agent's own command. It never edits the person's configuration.
-- A machine's credential says who, never what: permissions come from the person's *current* `team.Queries.Standing`. Over MCP it speaks for no workspace until the chat attaches to one. `GET /auth/device` and `POST /auth/device/logout` ask for no permission: they only name the person to themselves and end the credential.
+- A machine's credential says who, never what: permissions come from the person's *current* `team.Queries.Standing`. They are asked in the team of the workspace on every call; only what `whoami` tells may be a minute old (`team.Places.Enter`), because it asks for every team. Over MCP it speaks for no workspace until the chat attaches to one. `GET /auth/device` and `POST /auth/device/logout` ask for no permission: they only name the person to themselves and end the credential.
 - What `ahoy` prints goes through `say` and `warn`, which drop control characters from every argument: names and messages come from others.
 - Only its SHA-256 is stored. It does not expire; `ahoy logout` and the Me page revoke it. Signing in and revoking publish `machine.signed_in` and `machine.revoked`.
 

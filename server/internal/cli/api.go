@@ -43,8 +43,15 @@ type (
 		Secret string `json:"secret"`
 	}
 	whoami struct {
-		Machine string `json:"machine"`
-		User    user   `json:"user"`
+		Machine string     `json:"machine"`
+		User    user       `json:"user"`
+		Servers []serverIn `json:"servers"`
+	}
+	// serverIn is a server the person is in, and what they are called there.
+	serverIn struct {
+		Slug   string `json:"slug"`
+		Name   string `json:"name"`
+		Handle string `json:"handle"`
 	}
 )
 

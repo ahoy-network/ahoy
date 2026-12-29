@@ -61,6 +61,8 @@ var ctx = context.Background()
 
 // slowTeam answers that everyone holds every permission, after a delay.
 type slowTeam struct {
+	team.Places
+	in    team.Team
 	delay time.Duration
 	left  atomic.Bool
 }
@@ -77,8 +79,31 @@ func (t *slowTeam) Standing(ctx context.Context, _ identity.TenantID, _ identity
 	return team.Standing{Active: true, Permissions: permission.All()}, nil
 }
 
+func (t *slowTeam) Mine(context.Context, identity.UserID) ([]team.Team, error) {
+	return []team.Team{t.in}, nil
+}
+
+func (t *slowTeam) Admit(context.Context, identity.TenantID, identity.UserID) (team.Admission, error) {
+	return team.Admission{Team: t.in}, nil
+}
+
+func (t *slowTeam) Enter(ctx context.Context, v team.Visitor, _ string) (team.Place, error) {
+	st, err := t.Standing(ctx, t.in.Tenant, v.User)
+	return team.Place{Team: t.in, Standing: st}, err
+}
+
 func (t *slowTeam) Active(context.Context, identity.TenantID) ([]identity.UserID, error) {
 	return nil, errors.New("not used")
+}
+
+// onlyServer returns what whoami says of the one server there is.
+func onlyServer(t *testing.T, me map[string]any) map[string]any {
+	t.Helper()
+	servers, _ := me["servers"].([]any)
+	if len(servers) != 1 {
+		t.Fatalf("servers: %v", me)
+	}
+	return servers[0].(map[string]any)
 }
 
 type rig struct {
@@ -114,6 +139,7 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 		}
 	}
 	r := &rig{t: t, team: &slowTeam{delay: delay}, tenant: identity.NewTenantID(), owner: identity.NewUserID(), other: identity.NewUserID()}
+	r.team.in = team.Team{Tenant: r.tenant, Slug: "acme", Name: "Acme"}
 	quiet, plans := &eventtest.Recorder{}, platformoss.UnlimitedPlans{}
 	people := personmem.New()
 	for h, u := range map[string]identity.UserID{"ann": r.owner, "bob": r.other} {
@@ -145,7 +171,7 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	r.messages, r.inbox, r.live, r.rooms = messages, items, livesvc.New(nil, rooms, log), rooms
 	r.workspaces, r.views = workspaces, sessionviewsvc.New(workspaces)
 	svc := gatewaysvc.New(gatewaysvc.Deps{
-		Team: r.team, Sessions: r.sessions, Presence: r.sessions, Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
+		Team: r.team, Places: r.team, Sessions: r.sessions, Presence: r.sessions, Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
 		Inbox: items, InboxCommands: items, Drafts: r.drafts, Drafting: r.drafts, Uploading: r.files, Contexts: docs, Writing: docs, Live: r.live, Notices: silent{}, Watching: r.views, Showing: r.views,
 	})
 	machines := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
@@ -284,8 +310,9 @@ func TestAnAccountKnowsItsWorkspacesAndStartsInNone(t *testing.T) {
 	t.Cleanup(func() { _ = s.Close() })
 
 	me := must(t, s, "whoami", nil)
-	spaces, _ := me["workspaces"].([]any)
-	if me["owner"].(map[string]any)["handle"] != "ann" || me["machine"] != "desk" || me["workspace"] != nil || me["key"] != nil || len(spaces) != 1 {
+	server := onlyServer(t, me)
+	spaces, _ := server["workspaces"].([]any)
+	if server["server"] != "acme" || server["owner"].(map[string]any)["handle"] != "ann" || me["machine"] != "desk" || me["workspace"] != nil || me["key"] != nil || len(spaces) != 1 {
 		t.Fatalf("whoami: %v", me)
 	}
 	if spaces[0].(map[string]any)["handle"] != "laptop" {
@@ -301,7 +328,7 @@ func TestAnAccountKnowsItsWorkspacesAndStartsInNone(t *testing.T) {
 		}
 	}
 
-	if _, err := r.machines.Revoke(ctx, r.tenant, r.owner, desk.Machine.ID); err != nil {
+	if _, err := r.machines.Revoke(ctx, r.owner, desk.Machine.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.CallTool(ctx, &mcp.CallToolParams{Name: "whoami"}); err == nil {
@@ -380,7 +407,7 @@ func TestAnAgentTakesPartThroughTheSDKClient(t *testing.T) {
 	}
 
 	me := must(t, s, "whoami", nil)
-	if me["workspace"].(map[string]any)["handle"] != "laptop" || me["owner"].(map[string]any)["handle"] != "ann" || me["key"] != "test" {
+	if me["workspace"].(map[string]any)["handle"] != "laptop" || me["workspace"].(map[string]any)["server"] != "acme" || onlyServer(t, me)["owner"].(map[string]any)["handle"] != "ann" || me["key"] != "test" {
 		t.Fatalf("whoami: %v", me)
 	}
 

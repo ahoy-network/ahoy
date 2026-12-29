@@ -165,8 +165,8 @@ type closingSub struct {
 	closed chan struct{}
 }
 
-func (q closing) Subscribe(tenant identity.TenantID, user identity.UserID) live.Subscription {
-	return closingSub{q.Queries.Subscribe(tenant, user), q.closed}
+func (q closing) Subscribe(user identity.UserID, tenants ...identity.TenantID) live.Subscription {
+	return closingSub{q.Queries.Subscribe(user, tenants...), q.closed}
 }
 
 func (s closingSub) Close() { s.Subscription.Close(); s.closed <- struct{}{} }

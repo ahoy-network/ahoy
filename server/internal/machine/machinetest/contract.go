@@ -22,9 +22,9 @@ func code(err error) errx.Type {
 	return ""
 }
 
-// RunRepositoryContract exercises a machine.Repository. newRepo must return an
+// RunRepositoryContract exercises a machine.Store. newRepo must return an
 // empty repository each call.
-func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) machine.Repository) {
+func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) machine.Store) {
 	ctx := context.Background()
 	tenantA, tenantB := identity.NewTenantID(), identity.NewTenantID()
 	ann, bob := identity.NewUserID(), identity.NewUserID()
@@ -41,7 +41,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) machine.Repo
 			Hint: machine.HintOf(secret), Hash: machine.HashOf(secret), CreatedAt: at,
 		}
 	}
-	stored := func(t *testing.T, r machine.Repository) machine.Machine {
+	stored := func(t *testing.T, r machine.Store) machine.Machine {
 		t.Helper()
 		m := build(t, tenantA, ann, "laptop", t0)
 		if err := r.Create(ctx, m); err != nil {
@@ -136,10 +136,24 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) machine.Repo
 		}
 	})
 
-	t.Run("list is of one person, newest first, revoked included", func(t *testing.T) {
+	t.Run("a machine is found by whose it is, in whichever tenant", func(t *testing.T) {
+		r := newRepo(t)
+		m := stored(t, r)
+		if got, err := r.FindByUser(ctx, ann, m.ID); err != nil || got.ID != m.ID || got.Tenant != tenantA {
+			t.Fatalf("found %+v %v", got, err)
+		}
+		if _, err := r.FindByUser(ctx, bob, m.ID); code(err) != errx.TypeNotFound {
+			t.Fatalf("other person: want NotFound, got %v", err)
+		}
+		if _, err := r.FindByUser(ctx, ann, identity.NewMachineID()); code(err) != errx.TypeNotFound {
+			t.Fatalf("unknown machine: want NotFound, got %v", err)
+		}
+	})
+
+	t.Run("list is of one person in every tenant, newest first, revoked included", func(t *testing.T) {
 		r := newRepo(t)
 		old, mid, recent := build(t, tenantA, ann, "old", t0), build(t, tenantA, ann, "mid", t0.Add(time.Hour)), build(t, tenantA, ann, "recent", t0.Add(2*time.Hour))
-		for _, m := range []machine.Machine{old, recent, mid, build(t, tenantA, bob, "bob's", t0), build(t, tenantB, ann, "foreign", t0)} {
+		for _, m := range []machine.Machine{old, recent, mid, build(t, tenantA, bob, "bob's", t0), build(t, tenantB, ann, "abroad", t0.Add(-time.Hour))} {
 			if err := r.Create(ctx, m); err != nil {
 				t.Fatal(err)
 			}
@@ -149,15 +163,15 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) machine.Repo
 		if err := r.Update(ctx, mid); err != nil {
 			t.Fatal(err)
 		}
-		got, err := r.List(ctx, tenantA, ann, query.Pagination{Limit: 2})
+		got, err := r.ListByUser(ctx, ann, query.Pagination{Limit: 2})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Page.Total != 3 || len(got.Items) != 2 || got.Items[0].Name != "recent" || got.Items[1].Name != "mid" || !got.Items[1].Revoked() {
+		if got.Page.Total != 4 || len(got.Items) != 2 || got.Items[0].Name != "recent" || got.Items[1].Name != "mid" || !got.Items[1].Revoked() {
 			t.Fatalf("unexpected page: %+v", got)
 		}
-		next, err := r.List(ctx, tenantA, ann, query.Pagination{Limit: 2, Offset: 2})
-		if err != nil || len(next.Items) != 1 || next.Items[0].Name != "old" {
+		next, err := r.ListByUser(ctx, ann, query.Pagination{Limit: 2, Offset: 2})
+		if err != nil || len(next.Items) != 2 || next.Items[0].Name != "old" || next.Items[1].Name != "abroad" {
 			t.Fatalf("unexpected second page: %+v %v", next, err)
 		}
 	})

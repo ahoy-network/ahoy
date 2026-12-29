@@ -27,6 +27,7 @@ import (
 // Deps are the ports of the domains the gateway speaks through.
 type Deps struct {
 	Team          team.Queries
+	Places        team.Places
 	Sessions      agentsession.Commands
 	Presence      agentsession.Queries
 	Keys          workspacekey.Commands
@@ -64,7 +65,7 @@ type Module struct {
 // New wires the module.
 func New(d Deps) Module {
 	svc := gatewaysvc.New(gatewaysvc.Deps{
-		Team: d.Team, Sessions: d.Sessions, Presence: d.Presence, Workspaces: d.Workspaces, Creating: d.Creating, People: d.People, Rooms: d.Rooms, DMs: d.DMs, Messages: d.Messages, Posting: d.Posting,
+		Team: d.Team, Places: d.Places, Sessions: d.Sessions, Presence: d.Presence, Workspaces: d.Workspaces, Creating: d.Creating, People: d.People, Rooms: d.Rooms, DMs: d.DMs, Messages: d.Messages, Posting: d.Posting,
 		Inbox: d.Inbox, InboxCommands: d.InboxCommands, Drafts: d.Drafts, Drafting: d.Drafting, Uploading: d.Uploading, Contexts: d.Contexts, Writing: d.Writing, Live: d.Live, Notices: d.Notices, Watching: d.Watching, Showing: d.Showing,
 	})
 	return Module{

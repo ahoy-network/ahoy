@@ -13,6 +13,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/gofiber/fiber/v3"
 )
 
@@ -22,6 +23,7 @@ type Deps struct {
 	Queries  machine.Queries
 	SignIns  auth.Commands
 	People   person.Queries
+	Places   team.Places
 }
 
 // Handler serves /auth/device, for the program, and /machines, for the web.
@@ -30,11 +32,12 @@ type Handler struct {
 	queries  machine.Queries
 	signIns  auth.Commands
 	people   person.Queries
+	places   team.Places
 }
 
 // New builds the handler.
 func New(d Deps) *Handler {
-	return &Handler{commands: d.Commands, queries: d.Queries, signIns: d.SignIns, people: d.People}
+	return &Handler{commands: d.Commands, queries: d.Queries, signIns: d.SignIns, people: d.People, places: d.Places}
 }
 
 // RegisterPublic mounts what the program calls. It has no session: it signs in
@@ -93,10 +96,19 @@ type Issued struct {
 	Secret  string  `json:"secret"`
 }
 
-// Whoami is the answer to GET /auth/device.
+// Whoami is the answer to GET /auth/device. User is the profile in the first of
+// the servers, which are all the ones the person is in.
 type Whoami struct {
-	Machine string `json:"machine"`
-	User    User   `json:"user"`
+	Machine string   `json:"machine"`
+	User    User     `json:"user"`
+	Servers []Server `json:"servers"`
+}
+
+// Server is one the credential serves, and what the person is called there.
+type Server struct {
+	Slug   string `json:"slug"`
+	Name   string `json:"name"`
+	Handle string `json:"handle,omitempty"`
 }
 
 func toWire(m machine.Machine) Machine {
@@ -156,11 +168,23 @@ func (h *Handler) whoami(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	p, err := h.people.Get(c.Context(), a.Tenant, a.User)
+	teams, err := h.places.Mine(c.Context(), a.User)
 	if err != nil {
 		return err
 	}
-	return c.JSON(Whoami{Machine: a.Name, User: User{Handle: p.Handle, Name: p.Name, Email: p.Email}})
+	out := Whoami{Machine: a.Name, Servers: make([]Server, 0, len(teams))}
+	for _, t := range teams {
+		p, err := h.people.Get(c.Context(), t.Tenant, a.User)
+		var e *errx.Error
+		if err != nil && (!errx.As(err, &e) || e.Type != errx.TypeNotFound) { // the profile may be on its way
+			return err
+		}
+		if out.User == (User{}) {
+			out.User = User{Handle: p.Handle, Name: p.Name, Email: p.Email}
+		}
+		out.Servers = append(out.Servers, Server{Slug: t.Slug, Name: t.Name, Handle: p.Handle})
+	}
+	return c.JSON(out)
 }
 
 func (h *Handler) logout(c fiber.Ctx) error {
@@ -168,7 +192,7 @@ func (h *Handler) logout(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if _, err := h.commands.Revoke(c.Context(), a.Tenant, a.User, a.Machine); err != nil {
+	if _, err := h.commands.Revoke(c.Context(), a.User, a.Machine); err != nil {
 		return err
 	}
 	return c.SendStatus(fiber.StatusNoContent)
@@ -183,7 +207,7 @@ func (h *Handler) list(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	res, err := h.queries.List(c.Context(), p.Tenant, p.User, page)
+	res, err := h.queries.List(c.Context(), p.User, page)
 	if err != nil {
 		return err
 	}
@@ -203,7 +227,7 @@ func (h *Handler) revoke(c fiber.Ctx) error {
 	if err != nil {
 		return errx.NotFound("machine not found")
 	}
-	m, err := h.commands.Revoke(c.Context(), p.Tenant, p.User, id)
+	m, err := h.commands.Revoke(c.Context(), p.User, id)
 	if err != nil {
 		return err
 	}

@@ -49,7 +49,7 @@ func (f *fixture) signIn(user identity.UserID, name string) machine.Issued {
 
 func (f *fixture) list(user identity.UserID) []machine.Machine {
 	f.t.Helper()
-	page, err := f.svc.List(ctx, f.tenant, user, query.Pagination{})
+	page, err := f.svc.List(ctx, user, query.Pagination{})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestAuthenticateSaysWhoseItIsAndWhenItWasUsed(t *testing.T) {
 	use := func() time.Time {
 		t.Helper()
 		got, err := f.svc.Authenticate(ctx, issued.Secret)
-		want := machine.Access{Machine: issued.Machine.ID, Name: "macbook", Tenant: f.tenant, User: alice}
+		want := machine.Access{Machine: issued.Machine.ID, Name: "macbook", User: alice}
 		if err != nil || got != want {
 			t.Fatalf("authenticate: %+v %v", got, err)
 		}
@@ -120,14 +120,14 @@ func TestAuthenticateSaysWhoseItIsAndWhenItWasUsed(t *testing.T) {
 func TestARevokedMachineStopsAtOnce(t *testing.T) {
 	f := newFixture(t)
 	issued := f.signIn(alice, "macbook")
-	if _, err := f.svc.Revoke(ctx, f.tenant, bob, issued.Machine.ID); code(err) != errx.TypeNotFound {
+	if _, err := f.svc.Revoke(ctx, bob, issued.Machine.ID); code(err) != errx.TypeNotFound {
 		t.Fatalf("revoke by another person: want NotFound, got %v", err)
 	}
 	if _, err := f.svc.Authenticate(ctx, issued.Secret); err != nil {
 		t.Fatalf("it must still work: %v", err)
 	}
 	for range 2 { // the second time changes nothing
-		m, err := f.svc.Revoke(ctx, f.tenant, alice, issued.Machine.ID)
+		m, err := f.svc.Revoke(ctx, alice, issued.Machine.ID)
 		if err != nil || !m.Revoked() {
 			t.Fatalf("revoke: %+v %v", m, err)
 		}
@@ -140,5 +140,24 @@ func TestARevokedMachineStopsAtOnce(t *testing.T) {
 		if _, err := f.svc.Authenticate(ctx, secret); code(err) != errx.TypeAuthorization || err.Error() != machine.ErrInvalidSecret().Error() {
 			t.Fatalf("%s: got %v", name, err)
 		}
+	}
+}
+
+func TestAMachineIsOfItsPersonInEveryTeam(t *testing.T) {
+	f := newFixture(t)
+	here := f.signIn(alice, "desk")
+	f.tenant = identity.NewTenantID()
+	there := f.signIn(alice, "laptop")
+	if got := f.list(alice); len(got) != 2 {
+		t.Fatalf("listed %+v", got)
+	}
+	if _, err := f.svc.Revoke(ctx, alice, here.Machine.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Authenticate(ctx, here.Secret); code(err) == "" {
+		t.Fatalf("revoked: %v", err)
+	}
+	if _, err := f.svc.Authenticate(ctx, there.Secret); err != nil {
+		t.Fatalf("the other: %v", err)
 	}
 }

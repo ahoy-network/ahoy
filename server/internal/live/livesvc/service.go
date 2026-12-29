@@ -43,31 +43,35 @@ func (s *Service) Announce(ctx context.Context, n live.Notice) error {
 }
 
 // Subscribe opens a connection.
-func (s *Service) Subscribe(tenant identity.TenantID, user identity.UserID) live.Subscription {
+func (s *Service) Subscribe(user identity.UserID, tenants ...identity.TenantID) live.Subscription {
 	sub := &subscription{ready: make(chan struct{}, 1), done: s.done}
-	sub.close = func() { s.remove(tenant, user, sub) }
+	sub.close = func() { s.remove(user, tenants, sub) }
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.open[tenant] == nil {
-		s.open[tenant] = connections{}
+	for _, tenant := range tenants {
+		if s.open[tenant] == nil {
+			s.open[tenant] = connections{}
+		}
+		if s.open[tenant][user] == nil {
+			s.open[tenant][user] = map[*subscription]struct{}{}
+		}
+		s.open[tenant][user][sub] = struct{}{}
 	}
-	if s.open[tenant][user] == nil {
-		s.open[tenant][user] = map[*subscription]struct{}{}
-	}
-	s.open[tenant][user][sub] = struct{}{}
 	sub.add(func(p *live.Signals) { p.Sync = true })
 	return sub
 }
 
-func (s *Service) remove(tenant identity.TenantID, user identity.UserID, sub *subscription) {
+func (s *Service) remove(user identity.UserID, tenants []identity.TenantID, sub *subscription) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.open[tenant][user], sub)
-	if len(s.open[tenant][user]) == 0 {
-		delete(s.open[tenant], user)
-	}
-	if len(s.open[tenant]) == 0 {
-		delete(s.open, tenant)
+	for _, tenant := range tenants {
+		delete(s.open[tenant][user], sub)
+		if len(s.open[tenant][user]) == 0 {
+			delete(s.open[tenant], user)
+		}
+		if len(s.open[tenant]) == 0 {
+			delete(s.open, tenant)
+		}
 	}
 }
 

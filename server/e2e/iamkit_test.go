@@ -331,8 +331,8 @@ func assertSignIn(t *testing.T, cfg config.Config, pool *pgxpool.Pool, authorize
 }
 
 // approveDevice opens the page a program shows, checks the code in it and
-// signs in to approve it.
-func (b *browser) approveDevice(address, email, password string) {
+// signs in to approve it, through that organization when iamkit asks for one.
+func (b *browser) approveDevice(address, email, password, organization string) {
 	b.t.Helper()
 	code := b.do("GET", address, nil).field("user_code")
 	if code == "" {
@@ -346,7 +346,13 @@ func (b *browser) approveDevice(address, email, password string) {
 	if approve.Status != 303 {
 		b.t.Fatalf("approve the device: %d %s", approve.Status, approve.Body)
 	}
-	if done := b.signInAt(approve.Location, email, password); done.Status != 200 {
+	done := b.signInAt(approve.Location, email, password)
+	if asks := strings.Contains(done.Body, "Choose a server"); asks != (organization != "") {
+		b.t.Fatalf("iamkit asks for a server: %v %s", asks, done.Body)
+	} else if asks {
+		done = b.do("POST", hosted[:strings.Index(hosted, "/hosted/")]+"/hosted/login/organization", url.Values{"ticket": {done.field("ticket")}, "organization_id": {organization}})
+	}
+	if done.Status != 200 {
 		b.t.Fatalf("sign in to approve the device: %d %s", done.Status, done.Body)
 	}
 }
@@ -636,11 +642,14 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 		}
 	}
 	var self struct {
-		Workspace, Owner struct{ Handle string }
-		Permissions      []string
+		Workspace struct{ Handle string }
+		Servers   []struct {
+			Owner       struct{ Handle string }
+			Permissions []string
+		}
 	}
 	tool("whoami", nil, &self)
-	if self.Workspace.Handle != "e2e" || self.Owner.Handle != "owner" || len(self.Permissions) != len(permission.All()) {
+	if self.Workspace.Handle != "e2e" || len(self.Servers) != 1 || self.Servers[0].Owner.Handle != "owner" || len(self.Servers[0].Permissions) != len(permission.All()) {
 		t.Fatalf("whoami: %+v", self)
 	}
 	var wrote struct {
@@ -718,7 +727,7 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 	var printed, complained strings.Builder
 	program := cli.New(&printed, &complained)
 	program.Dir = filepath.Join(t.TempDir(), "ahoy")
-	program.Open = func(page string) error { person.approveDevice(page, ownerEmail, ownerPassword); return nil }
+	program.Open = func(page string) error { person.approveDevice(page, ownerEmail, ownerPassword, ""); return nil }
 	runs := func(args ...string) string {
 		t.Helper()
 		printed.Reset()
@@ -977,7 +986,7 @@ func TestAhoyAgainstRealIamkit(t *testing.T) {
 	}
 
 	// ── The same account in another team ───────────────────────────────
-	assertAnotherTeam(t, cfg, iamclient.New(iamURL, mgmtKey).Environment(first.EnvironmentID), pool, first, ahoy, session, room.ID)
+	assertAnotherTeam(t, cfg, iamclient.New(iamURL, mgmtKey).Environment(first.EnvironmentID), pool, first, ahoy, "http://"+ln.Addr().String(), session, room.ID)
 
 	// ── Logout ends the session ────────────────────────────────────────
 	lo := ahoy("POST", "/auth/logout", origin, "", session)
@@ -994,7 +1003,7 @@ type request func(method, path string, headers map[string]string, body string, c
 // assertAnotherTeam creates a second team from Ahoy and follows it until its
 // last person deletes it: one session serves both, whichever it signed in to,
 // and nothing of one is reached from the other.
-func assertAnotherTeam(t *testing.T, cfg config.Config, env iamclient.Environment, pool *pgxpool.Pool, first iam.Result, ahoy request, session *http.Cookie, room string) {
+func assertAnotherTeam(t *testing.T, cfg config.Config, env iamclient.Environment, pool *pgxpool.Pool, first iam.Result, ahoy request, address string, session *http.Cookie, room string) {
 	t.Helper()
 	ctx, origin := context.Background(), map[string]string{"Origin": publicURL}
 	cookie := func(res *http.Response, name string) *http.Cookie {
@@ -1095,6 +1104,9 @@ func assertAnotherTeam(t *testing.T, cfg config.Config, env iamclient.Environmen
 			t.Fatalf("%s signed in through the other organization: %s, want %s", path, got, want)
 		}
 	}
+
+	// One sign-in of a machine, made for the first team, serves both.
+	here, there := assertOneMachineServesBoth(t, address, homeSlug, first.OrganizationID)
 
 	// Someone who is only in the new team, as a member and then as more.
 	const bobEmail = "bob@ahoy.test"
@@ -1201,6 +1213,15 @@ func assertAnotherTeam(t *testing.T, cfg config.Config, env iamclient.Environmen
 	expect(400, "POST", "/api/v1/s/labs/team/leave", `{}`, session)
 	expect(204, "POST", "/api/v1/s/labs/team/leave", `{"heir":"`+bob.ID+`"}`, session)
 	expect(404, "GET", "/api/v1/s/labs/me", "", session)
+	if text, ok := there("list_contacts", nil); ok {
+		t.Fatalf("the agent of whoever left still reads: %s", text)
+	}
+	if text, ok := here("list_contacts", nil); !ok {
+		t.Fatalf("leaving a team stopped the agent in the other: %s", text)
+	}
+	if text, _ := here("whoami", nil); strings.Contains(text, `"server":"labs"`) {
+		t.Fatalf("whoami still names the team they left: %s", text)
+	}
 	if got := roles(theirs); len(got) != 1 || got[bob.ID] != "owner" {
 		t.Fatalf("roles once handed over: %v", got)
 	}
@@ -1219,6 +1240,83 @@ func assertAnotherTeam(t *testing.T, cfg config.Config, env iamclient.Environmen
 	if err != nil || again.OrganizationID != first.OrganizationID || again.OwnerUserID != first.OwnerUserID {
 		t.Fatalf("provisioning after a new name: %+v %v", again, err)
 	}
+}
+
+// chatOf is a chat of an agent: it calls a tool and reports whether it worked.
+type chatOf func(tool string, args map[string]any) (string, bool)
+
+// assertOneMachineServesBoth signs in with the ahoy program and leaves a chat
+// speaking as an agent in each of the two teams.
+func assertOneMachineServesBoth(t *testing.T, address, home, organization string) (here, there chatOf) {
+	t.Helper()
+	ctx, person := context.Background(), newBrowser(t)
+	var printed strings.Builder
+	program := cli.New(&printed, &printed)
+	program.Dir = filepath.Join(t.TempDir(), "ahoy")
+	program.Open = func(page string) error {
+		person.approveDevice(page, ownerEmail, ownerPassword, organization)
+		return nil
+	}
+	for _, args := range [][]string{{"login", "--server", address, "--name", "two teams"}, {"whoami"}} {
+		if code := program.Run(ctx, args); code != 0 {
+			t.Fatalf("ahoy %v: %d %s", args, code, printed.String())
+		}
+	}
+	if out := printed.String(); !strings.Contains(out, "labs (Labs), as owner") || !strings.Contains(out, home+" (") {
+		t.Fatalf("ahoy whoami: %s", out)
+	}
+	open := func(name string) chatOf {
+		fromAgent, toProgram := io.Pipe()
+		fromProgram, toAgent := io.Pipe()
+		relay := cli.New(toAgent, io.Discard)
+		relay.Dir, relay.In = program.Dir, fromAgent
+		go relay.Run(ctx, []string{"mcp"})
+		chat, err := mcp.NewClient(&mcp.Implementation{Name: name, Version: "1"}, nil).Connect(ctx, &mcp.IOTransport{Reader: fromProgram, Writer: toProgram}, nil)
+		if err != nil {
+			t.Fatalf("connect through ahoy mcp: %v", err)
+		}
+		t.Cleanup(func() { _ = chat.Close() })
+		return func(tool string, args map[string]any) (string, bool) {
+			res, err := chat.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+			if err != nil {
+				return err.Error(), false
+			}
+			raw, _ := json.Marshal(res)
+			return string(raw), !res.IsError
+		}
+	}
+	here, there = open("here"), open("there")
+	made := map[string]any{"handle": "both", "name": "Both"}
+	if text, ok := here("create_workspace", made); ok || !strings.Contains(text, "labs (Labs)") {
+		t.Fatalf("it did not ask in which server: %s", text)
+	}
+	for _, server := range []string{home, "labs"} {
+		made["server"] = server
+		if text, ok := here("create_workspace", made); !ok {
+			t.Fatalf("create in %s: %s", server, text)
+		}
+	}
+	if text, ok := here("attach_workspace", map[string]any{"handle": "both"}); ok || !strings.Contains(text, "several servers") {
+		t.Fatalf("it chose between two of the same name: %s", text)
+	}
+	for server, chat := range map[string]chatOf{home: here, "labs": there} {
+		if text, ok := chat("attach_workspace", map[string]any{"handle": "both", "server": server}); !ok {
+			t.Fatalf("attach in %s: %s", server, text)
+		}
+	}
+	for server, chat := range map[string]chatOf{home: here, "labs": there} { // both at once
+		text, ok := chat("whoami", nil)
+		var me struct {
+			StructuredContent struct {
+				Workspace struct{ Server, Handle string }
+			}
+		}
+		_ = json.Unmarshal([]byte(text), &me)
+		if at := me.StructuredContent.Workspace; !ok || at.Server != server || at.Handle != "both" {
+			t.Fatalf("in %s: %s", server, text)
+		}
+	}
+	return here, there
 }
 
 func eventually(t *testing.T, what string, ok func() bool) {

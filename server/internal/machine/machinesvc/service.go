@@ -19,14 +19,14 @@ const usedEvery = time.Minute
 
 // Deps are what the service needs.
 type Deps struct {
-	Repository machine.Repository
+	Repository machine.Store
 	Tx         txn.Runner
 	Events     event.Publisher
 }
 
 // Service orchestrates the use cases of machines.
 type Service struct {
-	repo   machine.Repository
+	repo   machine.Store
 	tx     txn.Runner
 	events event.Publisher
 	now    func() time.Time
@@ -74,11 +74,14 @@ func (s *Service) SignIn(ctx context.Context, tenant identity.TenantID, user ide
 }
 
 // Revoke signs the person out of one of their machines.
-func (s *Service) Revoke(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.MachineID) (machine.Machine, error) {
-	var m machine.Machine
-	err := s.tx.Do(ctx, func(ctx context.Context) error {
+func (s *Service) Revoke(ctx context.Context, user identity.UserID, id identity.MachineID) (machine.Machine, error) {
+	m, err := s.repo.FindByUser(ctx, user, id)
+	if err != nil {
+		return machine.Machine{}, err
+	}
+	err = s.tx.Do(ctx, func(ctx context.Context) error {
 		var err error
-		if m, err = s.repo.Lock(ctx, tenant, user, id); err != nil {
+		if m, err = s.repo.Lock(ctx, m.Tenant, user, id); err != nil {
 			return err
 		}
 		if m.Revoked() {
@@ -119,10 +122,10 @@ func (s *Service) Authenticate(ctx context.Context, secret string) (machine.Acce
 			return machine.Access{}, err
 		}
 	}
-	return machine.Access{Machine: m.ID, Name: m.Name, Tenant: m.Tenant, User: m.User}, nil
+	return machine.Access{Machine: m.ID, Name: m.Name, User: m.User}, nil
 }
 
 // List returns the person's machines.
-func (s *Service) List(ctx context.Context, tenant identity.TenantID, user identity.UserID, page query.Pagination) (query.Paginated[machine.Machine], error) {
-	return s.repo.List(ctx, tenant, user, page)
+func (s *Service) List(ctx context.Context, user identity.UserID, page query.Pagination) (query.Paginated[machine.Machine], error) {
+	return s.repo.ListByUser(ctx, user, page)
 }

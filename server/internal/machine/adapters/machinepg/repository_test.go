@@ -11,5 +11,5 @@ import (
 
 func TestPostgresRepositoryContract(t *testing.T) {
 	dbtest.URL(t) // skip cleanly when AHOY_TEST_DATABASE_URL is unset
-	machinetest.RunRepositoryContract(t, func(t *testing.T) machine.Repository { return machinepg.New(dbtest.Pool(t)) })
+	machinetest.RunRepositoryContract(t, func(t *testing.T) machine.Store { return machinepg.New(dbtest.Pool(t)) })
 }

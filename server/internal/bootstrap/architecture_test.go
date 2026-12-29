@@ -389,7 +389,9 @@ var tenantlessRepositories = map[string]string{
 // tenantlessFinders may declare a Finder: queries that find a tenant, apart
 // from the Repository, whose methods still receive it.
 var tenantlessFinders = map[string]string{
-	"team": "a team is looked up by its address, its organization or its people, before the tenant is known",
+	"team":         "a team is looked up by its address, its organization or its people, before the tenant is known",
+	"machine":      "a machine is of a person, in every team of theirs",
+	"agentsession": "the credential of a machine serves every team of its owner, and the session says in which it is",
 }
 
 // tenantViolations: after ctx, every Repository method takes the TenantID, or

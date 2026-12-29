@@ -9,5 +9,5 @@ import (
 )
 
 func TestMemoryRepositoryContract(t *testing.T) {
-	machinetest.RunRepositoryContract(t, func(*testing.T) machine.Repository { return machinemem.New() })
+	machinetest.RunRepositoryContract(t, func(*testing.T) machine.Store { return machinemem.New() })
 }

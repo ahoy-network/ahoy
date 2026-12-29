@@ -30,6 +30,7 @@ import (
 // Deps are the ports of the other domains the gateway speaks through.
 type Deps struct {
 	Team          team.Queries
+	Places        team.Places
 	Sessions      agentsession.Commands
 	Presence      agentsession.Queries
 	Workspaces    workspace.Queries
@@ -55,6 +56,7 @@ type Deps struct {
 // Service orchestrates what an agent does.
 type Service struct {
 	team          team.Queries
+	places        team.Places
 	sessions      agentsession.Commands
 	presence      agentsession.Queries
 	workspaces    workspace.Queries
@@ -86,10 +88,20 @@ var (
 // New builds the service.
 func New(d Deps) *Service {
 	return &Service{
-		team: d.Team, sessions: d.Sessions, presence: d.Presence, workspaces: d.Workspaces, creating: d.Creating, people: d.People, rooms: d.Rooms, dms: d.DMs, messages: d.Messages,
+		team: d.Team, places: d.Places, sessions: d.Sessions, presence: d.Presence, workspaces: d.Workspaces, creating: d.Creating, people: d.People, rooms: d.Rooms, dms: d.DMs, messages: d.Messages,
 		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, drafts: d.Drafts, drafting: d.Drafting, uploading: d.Uploading, contexts: d.Contexts, writing: d.Writing, live: d.Live, notices: d.Notices, watching: d.Watching, showing: d.Showing,
 		downloads: downloads{until: map[download]time.Time{}},
 	}
+}
+
+func errNotAllowed() error {
+	return errx.Forbidden("the owner of this agent is not allowed to do this now")
+}
+
+func errUnknown(cause error) error {
+	refused := errx.External("the permissions of this agent's owner cannot be checked right now; try again later")
+	refused.Err = cause
+	return refused
 }
 
 // standing returns the owner's place in the team now, or refuses the call
@@ -98,12 +110,10 @@ func New(d Deps) *Service {
 func (s *Service) standing(ctx context.Context, tenant identity.TenantID, owner identity.UserID, p permission.Permission) (team.Standing, error) {
 	st, err := s.team.Standing(ctx, tenant, owner)
 	if err != nil {
-		refused := errx.External("the permissions of this agent's owner cannot be checked right now; try again later")
-		refused.Err = err
-		return team.Standing{}, refused
+		return team.Standing{}, errUnknown(err)
 	}
 	if !st.Has(p) {
-		return team.Standing{}, errx.Forbidden("the owner of this agent is not allowed to do this now")
+		return team.Standing{}, errNotAllowed()
 	}
 	return st, nil
 }
@@ -114,33 +124,95 @@ func (s *Service) require(ctx context.Context, a gateway.Agent, p permission.Per
 	return err
 }
 
-// Account returns the person behind a session and the workspaces it may take.
-func (s *Service) Account(ctx context.Context, c gateway.Connection, page query.Pagination) (gateway.AccountIdentity, error) {
-	st, err := s.standing(ctx, c.Tenant, c.Owner, permission.WorkspaceRead)
+// Account returns the servers a session may work in, and in each the person
+// behind it and the workspaces it may take.
+func (s *Service) Account(ctx context.Context, c gateway.Connection, page query.Pagination) ([]gateway.Server, error) {
+	teams, err := s.teams(ctx, c)
 	if err != nil {
-		return gateway.AccountIdentity{}, err
+		return nil, err
 	}
-	who, err := s.people.Get(ctx, c.Tenant, c.Owner)
-	if c.IsApp() && isNotFound(err) { // they accepted an invitation and came straight here
-		err = errx.Business("your owner has not opened Ahoy yet: ask them to sign in to its web once, and try again")
+	out, unseen := []gateway.Server{}, false
+	var unknown error
+	known := 0
+	for _, t := range teams {
+		st, err := s.seat(ctx, c, t)
+		if err != nil { // one that does not answer hides none of the others
+			unknown = err
+			out = append(out, gateway.Server{Team: t, Unknown: true})
+			continue
+		}
+		if !st.Has(permission.WorkspaceRead) {
+			continue
+		}
+		who, err := s.people.Get(ctx, t.Tenant, c.Owner)
+		if isNotFound(err) { // they accepted an invitation and came straight here
+			unseen = true
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		workspaces, err := s.reachable(ctx, c, t.Tenant, page)
+		if err != nil {
+			return nil, err
+		}
+		known++
+		out = append(out, gateway.Server{Team: t, Person: who, Workspaces: workspaces, Permissions: st.Permissions})
 	}
-	if err != nil {
-		return gateway.AccountIdentity{}, err
+	switch {
+	case known > 0:
+		return out, nil
+	case unknown != nil:
+		return nil, unknown
+	case unseen:
+		return nil, errx.Business("your owner has not opened Ahoy yet: ask them to sign in to its web once, and try again")
+	default:
+		return nil, errNotAllowed()
 	}
-	workspaces, err := s.reachable(ctx, c, page)
-	if err != nil {
-		return gateway.AccountIdentity{}, err
-	}
-	return gateway.AccountIdentity{Person: who, Workspaces: workspaces, Permissions: st.Permissions}, nil
 }
 
-// reachable returns the owner's workspaces the session may take: with a key,
-// the key's and no other.
-func (s *Service) reachable(ctx context.Context, c gateway.Connection, page query.Pagination) (query.Paginated[workspace.Workspace], error) {
-	if c.IsAccount() {
-		return s.workspaces.List(ctx, c.Tenant, c.Owner, page)
+// teams returns the ones the credential serves and its owner has not left.
+func (s *Service) teams(ctx context.Context, c gateway.Connection) ([]team.Team, error) {
+	if c.Tenant.IsZero() {
+		return s.places.Mine(ctx, c.Owner)
 	}
-	w, err := s.workspaces.Get(ctx, c.Tenant, c.Owner, c.Only)
+	got, err := s.places.Admit(ctx, c.Tenant, c.Owner)
+	if isNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return []team.Team{got.Team}, nil
+}
+
+// seat returns what the owner may do in a team, to tell it and not to decide.
+// With a machine it may be a minute old, because it is asked for every team.
+func (s *Service) seat(ctx context.Context, c gateway.Connection, t team.Team) (team.Standing, error) {
+	if !c.Tenant.IsZero() {
+		st, err := s.team.Standing(ctx, t.Tenant, c.Owner)
+		if err != nil {
+			return team.Standing{}, errUnknown(err)
+		}
+		return st, nil
+	}
+	place, err := s.places.Enter(ctx, team.Visitor{User: c.Owner}, t.Slug)
+	if isNotFound(err) {
+		return team.Standing{}, nil
+	}
+	if err != nil {
+		return team.Standing{}, errUnknown(err)
+	}
+	return place.Standing, nil
+}
+
+// reachable returns the owner's workspaces the session may take in a team: with
+// a key, the key's and no other.
+func (s *Service) reachable(ctx context.Context, c gateway.Connection, tenant identity.TenantID, page query.Pagination) (query.Paginated[workspace.Workspace], error) {
+	if c.IsAccount() {
+		return s.workspaces.List(ctx, tenant, c.Owner, page)
+	}
+	w, err := s.workspaces.Get(ctx, tenant, c.Owner, c.Only)
 	if err != nil {
 		return query.Paginated[workspace.Workspace]{}, err
 	}

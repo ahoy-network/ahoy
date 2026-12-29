@@ -21,7 +21,7 @@ type Repository struct {
 	rows []machine.Machine
 }
 
-var _ machine.Repository = (*Repository)(nil)
+var _ machine.Store = (*Repository)(nil)
 
 // New returns an empty repository.
 func New() *Repository { return &Repository{} }
@@ -96,14 +96,26 @@ func (r *Repository) MarkUsed(_ context.Context, tenant identity.TenantID, id id
 	return nil
 }
 
-// List implements machine.Repository.
-func (r *Repository) List(_ context.Context, tenant identity.TenantID, user identity.UserID, page query.Pagination) (query.Paginated[machine.Machine], error) {
+// FindByUser implements machine.Finder.
+func (r *Repository) FindByUser(_ context.Context, user identity.UserID, id identity.MachineID) (machine.Machine, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, x := range r.rows {
+		if x.User == user && x.ID == id {
+			return x, nil
+		}
+	}
+	return machine.Machine{}, notFound()
+}
+
+// ListByUser implements machine.Finder.
+func (r *Repository) ListByUser(_ context.Context, user identity.UserID, page query.Pagination) (query.Paginated[machine.Machine], error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	page = page.Normalize()
 	var match []machine.Machine
 	for _, x := range r.rows {
-		if x.Tenant == tenant && x.User == user {
+		if x.User == user {
 			match = append(match, x)
 		}
 	}

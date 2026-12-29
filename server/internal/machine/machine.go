@@ -1,6 +1,6 @@
 // Package machine is the computers a person signed in from with the ahoy
-// program. The credential of a machine says who the person is and nothing
-// about what they may do, which is asked again on every use.
+// program. The credential of a machine says who the person is, in every team of
+// theirs, and nothing about what they may do, which is asked again on every use.
 package machine
 
 import (
@@ -26,7 +26,7 @@ const secretBytes = 32
 // stored, only its hash.
 type Machine struct {
 	ID         identity.MachineID
-	Tenant     identity.TenantID
+	Tenant     identity.TenantID // the team they signed in to; it limits nothing
 	User       identity.UserID
 	Name       string
 	Hint       string // the last characters of the secret, to recognise it
@@ -57,11 +57,11 @@ type Issued struct {
 	Secret  string
 }
 
-// Access is who a valid secret speaks for.
+// Access is who a valid secret speaks for. It names no team: the person may be
+// in several, or no longer in the one they signed in to.
 type Access struct {
 	Machine identity.MachineID
 	Name    string
-	Tenant  identity.TenantID
 	User    identity.UserID
 }
 

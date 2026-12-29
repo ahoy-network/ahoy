@@ -383,7 +383,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries, Workspaces: wsMod.Queries,
 	})
 	keyMod := workspacekeymodule.New(workspacekeymodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries})
-	machineMod := machinemodule.New(machinemodule.Deps{Pool: pool, Tx: tx, Events: events, SignIns: authMod.Commands, People: personMod.Queries})
+	machineMod := machinemodule.New(machinemodule.Deps{Pool: pool, Tx: tx, Events: events, SignIns: authMod.Commands, People: personMod.Queries, Places: teamMod.Places})
 	appDeps := connectedappmodule.Deps{Pool: pool, Tx: tx, Events: events, Tenants: teamMod.Tenants, Members: teamMod.Places, Enrollment: directory}
 	var signIn gatewaymcp.SignIn
 	var appSignIn fiber.Handler
@@ -401,7 +401,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	liveMod := livemodule.New(livemodule.Deps{Pool: pool, Rooms: roomMod.Queries, Log: log})
 	viewMod := sessionviewmodule.New(sessionviewmodule.Deps{Workspaces: wsMod.Queries})
 	gatewayMod := gatewaymodule.New(gatewaymodule.Deps{
-		Team: teamMod.Queries, Sessions: sessionMod.Commands, Presence: sessionMod.Queries, Keys: keyMod.Commands, Machines: machineMod.Commands, Apps: appMod.Commands, SignIn: signIn, Workspaces: wsMod.Queries, Creating: wsMod.Commands, People: personMod.Queries, Rooms: roomMod.Queries,
+		Team: teamMod.Queries, Places: teamMod.Places, Sessions: sessionMod.Commands, Presence: sessionMod.Queries, Keys: keyMod.Commands, Machines: machineMod.Commands, Apps: appMod.Commands, SignIn: signIn, Workspaces: wsMod.Queries, Creating: wsMod.Commands, People: personMod.Queries, Rooms: roomMod.Queries,
 		DMs: roomMod.Agents, Messages: messageMod.Queries, Posting: messageMod.Commands, Inbox: inboxMod.Agent.Queries, InboxCommands: inboxMod.Agent.Commands,
 		Drafts: draftMod.Agent.Queries, Drafting: draftMod.Agent.Commands, Uploading: fileMod.Commands,
 		Contexts: contextMod.Queries, Writing: contextMod.Commands, Live: liveMod.Queries, Notices: liveMod.Commands, Watching: viewMod.Queries, Showing: viewMod.Commands, Log: log,

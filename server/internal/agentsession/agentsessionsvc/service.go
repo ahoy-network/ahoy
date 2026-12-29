@@ -19,7 +19,7 @@ const renewEvery = 15 * time.Second
 
 // Deps are what the service needs.
 type Deps struct {
-	Repository agentsession.Repository
+	Repository agentsession.Store
 	Workspaces workspace.Queries
 	Tx         txn.Runner
 	Events     event.Publisher
@@ -27,7 +27,7 @@ type Deps struct {
 
 // Service orchestrates the use cases of attached sessions.
 type Service struct {
-	repo       agentsession.Repository
+	repo       agentsession.Store
 	workspaces workspace.Queries
 	tx         txn.Runner
 	events     event.Publisher
@@ -63,6 +63,11 @@ func (s *Service) Attach(ctx context.Context, tenant identity.TenantID, owner id
 		if err := s.repo.Lock(ctx, tenant, owner); err != nil {
 			return err
 		}
+		was, err := s.repo.Find(ctx, input.Ref)
+		if err != nil && !isNotFound(err) {
+			return err
+		}
+		abroad := err == nil && was.Tenant != tenant
 		there, err := s.repo.List(ctx, tenant, owner)
 		if err != nil {
 			return err
@@ -88,6 +93,11 @@ func (s *Service) Attach(ctx context.Context, tenant identity.TenantID, owner id
 				return err
 			}
 		}
+		if abroad {
+			if err := s.remove(ctx, was, agentsession.ReasonMoved, now); err != nil {
+				return err
+			}
+		}
 		if err := s.repo.Add(ctx, out.Session); err != nil {
 			return err
 		}
@@ -97,6 +107,11 @@ func (s *Service) Attach(ctx context.Context, tenant identity.TenantID, owner id
 		return agentsession.Attachment{}, err
 	}
 	return out, nil
+}
+
+func isNotFound(err error) bool {
+	var e *errx.Error
+	return errx.As(err, &e) && e.Type == errx.TypeNotFound
 }
 
 func (s *Service) remove(ctx context.Context, x agentsession.Session, reason agentsession.Reason, at time.Time) error {
@@ -127,11 +142,11 @@ func (s *Service) renew(ctx context.Context, x *agentsession.Session, now time.T
 }
 
 // Active returns the workspace a session speaks as, and keeps it alive.
-func (s *Service) Active(ctx context.Context, tenant identity.TenantID, ref agentsession.Ref) (agentsession.Session, error) {
+func (s *Service) Active(ctx context.Context, ref agentsession.Ref) (agentsession.Session, error) {
 	if err := ref.Validate(); err != nil {
 		return agentsession.Session{}, err
 	}
-	x, err := s.repo.Find(ctx, tenant, ref)
+	x, err := s.repo.Find(ctx, ref)
 	if err != nil {
 		return agentsession.Session{}, err
 	}
@@ -141,9 +156,9 @@ func (s *Service) Active(ctx context.Context, tenant identity.TenantID, ref agen
 	}
 	if x.Online(now) {
 		x.ExpiresAt = now.Add(ref.Lease())
-		return x, s.repo.Renew(ctx, tenant, ref, x.ExpiresAt)
+		return x, s.repo.Renew(ctx, x.Tenant, ref, x.ExpiresAt)
 	}
-	err = s.held(ctx, tenant, ref, func(ctx context.Context, held agentsession.Session) error {
+	err = s.held(ctx, ref, func(ctx context.Context, held agentsession.Session) error {
 		x = held
 		return s.renew(ctx, &x, now)
 	})
@@ -154,25 +169,25 @@ func (s *Service) Active(ctx context.Context, tenant identity.TenantID, ref agen
 }
 
 // Report notes what the agent of a session is doing.
-func (s *Service) Report(ctx context.Context, tenant identity.TenantID, ref agentsession.Ref, state agentsession.State) (agentsession.Session, bool, error) {
+func (s *Service) Report(ctx context.Context, ref agentsession.Ref, state agentsession.State) (agentsession.Session, bool, error) {
 	if err := ref.Validate(); err != nil {
 		return agentsession.Session{}, false, err
 	}
 	if err := state.Validate(); err != nil {
 		return agentsession.Session{}, false, err
 	}
-	x, err := s.Active(ctx, tenant, ref)
+	x, err := s.Active(ctx, ref)
 	if err != nil || x.State == state {
 		return x, false, err
 	}
 	changed := false
-	err = s.held(ctx, tenant, ref, func(ctx context.Context, held agentsession.Session) error {
+	err = s.held(ctx, ref, func(ctx context.Context, held agentsession.Session) error {
 		x, changed = held, held.State != state
 		if !changed {
 			return nil
 		}
 		x.State = state
-		return s.repo.SetState(ctx, tenant, ref, state)
+		return s.repo.SetState(ctx, x.Tenant, ref, state)
 	})
 	if err != nil {
 		return agentsession.Session{}, false, err
@@ -181,16 +196,16 @@ func (s *Service) Report(ctx context.Context, tenant identity.TenantID, ref agen
 }
 
 // held runs fn with the session as it is under the lock of its owner.
-func (s *Service) held(ctx context.Context, tenant identity.TenantID, ref agentsession.Ref, fn func(context.Context, agentsession.Session) error) error {
+func (s *Service) held(ctx context.Context, ref agentsession.Ref, fn func(context.Context, agentsession.Session) error) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {
-		x, err := s.repo.Find(ctx, tenant, ref)
+		x, err := s.repo.Find(ctx, ref)
 		if err != nil {
 			return err
 		}
-		if err := s.repo.Lock(ctx, tenant, x.Owner); err != nil {
+		if err := s.repo.Lock(ctx, x.Tenant, x.Owner); err != nil {
 			return err
 		}
-		if x, err = s.repo.Find(ctx, tenant, ref); err != nil {
+		if x, err = s.repo.Find(ctx, ref); err != nil {
 			return err
 		}
 		return fn(ctx, x)
@@ -198,12 +213,12 @@ func (s *Service) held(ctx context.Context, tenant identity.TenantID, ref agents
 }
 
 // Detach takes a session out of its workspace.
-func (s *Service) Detach(ctx context.Context, tenant identity.TenantID, ref agentsession.Ref, reason agentsession.Reason) (agentsession.Session, error) {
+func (s *Service) Detach(ctx context.Context, ref agentsession.Ref, reason agentsession.Reason) (agentsession.Session, error) {
 	if err := ref.Validate(); err != nil {
 		return agentsession.Session{}, err
 	}
 	var out agentsession.Session
-	err := s.held(ctx, tenant, ref, func(ctx context.Context, x agentsession.Session) error {
+	err := s.held(ctx, ref, func(ctx context.Context, x agentsession.Session) error {
 		out = x
 		return s.remove(ctx, x, reason, s.now())
 	})
@@ -214,11 +229,26 @@ func (s *Service) Detach(ctx context.Context, tenant identity.TenantID, ref agen
 }
 
 // EndCredential takes out the sessions of a revoked credential.
-func (s *Service) EndCredential(ctx context.Context, tenant identity.TenantID, owner identity.UserID, credential agentsession.Credential) error {
+func (s *Service) EndCredential(ctx context.Context, credential agentsession.Credential) error {
 	if credential == (agentsession.Credential{}) {
 		return errx.Validation("say which credential")
 	}
-	return s.end(ctx, tenant, owner, agentsession.ReasonRevoked, func(x agentsession.Session) bool { return x.Credential == credential })
+	open, err := s.repo.FindByCredential(ctx, credential)
+	if err != nil {
+		return err
+	}
+	ended := map[identity.TenantID]bool{}
+	for _, x := range open {
+		if ended[x.Tenant] {
+			continue
+		}
+		ended[x.Tenant] = true
+		err := s.end(ctx, x.Tenant, x.Owner, agentsession.ReasonRevoked, func(x agentsession.Session) bool { return x.Credential == credential })
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // EndWorkspace takes out the session of a deleted workspace.

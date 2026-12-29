@@ -27,9 +27,9 @@ func code(err error) errx.Type {
 	return ""
 }
 
-// RunRepositoryContract exercises an agentsession.Repository. newRepo must
+// RunRepositoryContract exercises an agentsession.Store. newRepo must
 // return an empty repository each call.
-func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces []Workspace) agentsession.Repository) {
+func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces []Workspace) agentsession.Store) {
 	ctx := context.Background()
 	tenantA, tenantB := identity.NewTenantID(), identity.NewTenantID()
 	ann, bob := identity.NewUserID(), identity.NewUserID()
@@ -39,7 +39,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 	abroad := Workspace{Tenant: tenantB, Owner: ann, ID: identity.NewWorkspaceID()}
 	t0 := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 
-	setup := func(t *testing.T) agentsession.Repository {
+	setup := func(t *testing.T) agentsession.Store {
 		return newRepo(t, []Workspace{backend, laptop, server, abroad})
 	}
 	onMachine := func() agentsession.Ref {
@@ -56,7 +56,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 			Ref: ref, Tenant: w.Tenant, Workspace: w.ID, Owner: w.Owner, Tool: "claude-code", AttachedAt: at, ExpiresAt: at.Add(time.Minute),
 		}
 	}
-	add := func(t *testing.T, r agentsession.Repository, s agentsession.Session) agentsession.Session {
+	add := func(t *testing.T, r agentsession.Store, s agentsession.Session) agentsession.Session {
 		t.Helper()
 		if err := r.Add(ctx, s); err != nil {
 			t.Fatal(err)
@@ -77,7 +77,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 	t.Run("finds what was added, by machine, by key and by app", func(t *testing.T) {
 		r := setup(t)
 		for _, want := range []agentsession.Session{add(t, r, in(backend, onMachine(), t0)), add(t, r, in(laptop, onKey(), t0)), add(t, r, in(server, onApp(), t0))} {
-			got, err := r.Find(ctx, tenantA, want.Ref)
+			got, err := r.Find(ctx, want.Ref)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -95,7 +95,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 		app := onApp()
 		app.ID = s.ID
 		for name, ref := range map[string]agentsession.Ref{"another machine": other, "a key": key, "an app": app} {
-			if _, err := r.Find(ctx, tenantA, ref); code(err) != errx.TypeNotFound {
+			if _, err := r.Find(ctx, ref); code(err) != errx.TypeNotFound {
 				t.Fatalf("%s found it: %v", name, err)
 			}
 			if err := r.Renew(ctx, tenantA, ref, t0.Add(time.Hour)); err != nil {
@@ -107,10 +107,10 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 				t.Fatal(err)
 			}
 		}
-		if _, err := r.Find(ctx, tenantB, s.Ref); code(err) != errx.TypeNotFound {
-			t.Fatalf("another tenant found it: %v", err)
+		if err := r.Renew(ctx, tenantB, s.Ref, t0.Add(time.Hour)); err != nil {
+			t.Fatal(err)
 		}
-		got, err := r.Find(ctx, tenantA, s.Ref)
+		got, err := r.Find(ctx, s.Ref)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -123,9 +123,14 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 		if err := r.Add(ctx, in(backend, onMachine(), t0)); code(err) != errx.TypeConflict {
 			t.Fatalf("two sessions in a workspace: %v", err)
 		}
-		if err := r.Add(ctx, in(laptop, s.Ref, t0)); code(err) != errx.TypeConflict {
-			t.Fatalf("a session in two workspaces: %v", err)
+		for name, other := range map[string]Workspace{"two workspaces": laptop, "two tenants": abroad} {
+			if err := r.Add(ctx, in(other, s.Ref, t0)); code(err) != errx.TypeConflict {
+				t.Fatalf("a session in %s: %v", name, err)
+			}
 		}
+		namesake := onMachine()
+		namesake.ID = s.ID
+		add(t, r, in(server, namesake, t0)) // somebody else may name theirs the same
 		if err := r.Remove(ctx, s); err != nil {
 			t.Fatal(err)
 		}
@@ -174,6 +179,24 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 		}
 	})
 
+	t.Run("finds the sessions of a credential in every tenant", func(t *testing.T) {
+		r := setup(t)
+		one, two := onMachine(), onMachine()
+		two.Credential = one.Credential
+		want := map[identity.TenantID]agentsession.Session{tenantA: add(t, r, in(backend, one, t0)), tenantB: add(t, r, in(abroad, two, t0))}
+		add(t, r, in(laptop, onMachine(), t0))
+		got, err := r.FindByCredential(ctx, one.Credential)
+		if err != nil || len(got) != 2 {
+			t.Fatalf("found %+v %v", got, err)
+		}
+		for _, x := range got {
+			same(t, x, want[x.Tenant])
+		}
+		if got, err := r.FindByCredential(ctx, agentsession.Credential{Machine: identity.NewMachineID()}); err != nil || len(got) != 0 {
+			t.Fatalf("an unknown credential: %+v %v", got, err)
+		}
+	})
+
 	t.Run("keeps the state of one session", func(t *testing.T) {
 		r := setup(t)
 		told := in(backend, onMachine(), t0)
@@ -190,7 +213,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 				t.Fatal(err)
 			}
 		}
-		got, err := r.Find(ctx, tenantA, told.Ref)
+		got, err := r.Find(ctx, told.Ref)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -200,7 +223,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 		}
 		told.State = agentsession.StateWorking
 		for _, want := range []agentsession.Session{told, other} {
-			got, err := r.Find(ctx, tenantA, want.Ref)
+			got, err := r.Find(ctx, want.Ref)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -217,7 +240,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 				t.Fatal(err)
 			}
 		}
-		got, err := r.Find(ctx, tenantA, s.Ref)
+		got, err := r.Find(ctx, s.Ref)
 		if err != nil || !got.ExpiresAt.Equal(later) {
 			t.Fatalf("expiry: %+v %v", got, err)
 		}

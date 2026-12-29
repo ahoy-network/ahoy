@@ -50,9 +50,9 @@ type reactors struct {
 }
 
 // kept are the tables where a deleted team still has rows: its address, the
-// events on their way, the record of what was done, and the sessions of people
-// who are in other teams.
-var kept = []string{"teams", "outbox", "outbox_deliveries", "audit_events", "auth_sessions"}
+// events on their way, the record of what was done, and where people who are in
+// other teams are signed in.
+var kept = []string{"teams", "outbox", "outbox_deliveries", "audit_events", "auth_sessions", "machines"}
 
 // subscribe is the only place where one domain reacts to another: it turns
 // the emitter's event into a command of the consumer.
@@ -250,7 +250,7 @@ func subscribe(bus *event.Bus, r reactors) {
 	})
 
 	event.Subscribe(bus, machine.EventRevoked, 1, "agentsession.machine_revoked", func(ctx context.Context, e event.Event, p machine.Revoked) error {
-		return sessions.EndCredential(ctx, e.Tenant, p.User, agentsession.Credential{Machine: p.Machine})
+		return sessions.EndCredential(ctx, agentsession.Credential{Machine: p.Machine})
 	})
 	event.Subscribe(bus, connectedapp.EventDisconnected, 1, "agentsession.app_disconnected", func(ctx context.Context, e event.Event, p connectedapp.Disconnected) error {
 		// They may have signed in again from the app by now.
@@ -258,10 +258,10 @@ func subscribe(bus *event.Bus, r reactors) {
 		if err != nil || slices.ContainsFunc(there, func(a connectedapp.App) bool { return a.ID == p.App }) {
 			return err
 		}
-		return sessions.EndCredential(ctx, e.Tenant, p.User, agentsession.Credential{App: p.App})
+		return sessions.EndCredential(ctx, agentsession.Credential{App: p.App})
 	})
 	event.Subscribe(bus, workspacekey.EventRevoked, 1, "agentsession.key_revoked", func(ctx context.Context, e event.Event, p workspacekey.Revoked) error {
-		return sessions.EndCredential(ctx, e.Tenant, p.Owner, agentsession.Credential{Key: p.Key})
+		return sessions.EndCredential(ctx, agentsession.Credential{Key: p.Key})
 	})
 
 	// A deleted workspace keeps its row, so that what its agent said keeps a

@@ -18,7 +18,7 @@ var owners = map[string]string{"ann": "laptop", "bob": "server"}
 
 // account opens a chat with the account of a person.
 func (w *world) account(who string) gateway.Connection {
-	c := gateway.WithAccount(machine.Access{Machine: identity.NewMachineID(), Name: "desk", Tenant: w.tenant, User: w.agents[owners[who]].Owner})
+	c := gateway.WithAccount(machine.Access{Machine: identity.NewMachineID(), Name: "desk", User: w.agents[owners[who]].Owner})
 	c.Session, c.Tool = identity.NewAgentSessionID(), "test-client"
 	return c
 }
@@ -49,12 +49,12 @@ func TestAnAccountSpeaksAsTheWorkspaceItAttachesTo(t *testing.T) {
 	if a := w.speaks(chat); !a.Workspace.IsZero() {
 		t.Fatalf("it speaks as %+v without being told", a)
 	}
-	got, err := w.svc.Attach(ctx, chat, " Laptop ")
+	got, err := w.svc.Attach(ctx, chat, gateway.Pick{Handle: " Laptop "})
 	w.ok(err)
 	if got.Workspace.Handle != "laptop" || got.Replaced || w.speaks(chat) != w.agents["laptop"] {
 		t.Fatalf("attached to %+v, speaks as %+v", got, w.speaks(chat))
 	}
-	_, err = w.svc.Attach(ctx, chat, "spare")
+	_, err = w.svc.Attach(ctx, chat, gateway.Pick{Handle: "spare"})
 	w.ok(err)
 	if w.speaks(chat) != w.agents["spare"] {
 		t.Fatalf("after moving it speaks as %+v", w.speaks(chat))
@@ -74,7 +74,7 @@ func TestAWorkspaceOfSomeoneElseIsLikeOneThatDoesNotExist(t *testing.T) {
 	w := newWorld(t)
 	chat := w.account("ann")
 	for _, handle := range []string{"server", "nope"} {
-		if _, err := w.svc.Attach(ctx, chat, handle); code(err) != "VALIDATION" {
+		if _, err := w.svc.Attach(ctx, chat, gateway.Pick{Handle: handle}); code(err) != "VALIDATION" {
 			t.Fatalf("%s: %v", handle, err)
 		}
 	}
@@ -87,22 +87,22 @@ func TestAKeyTakesItsWorkspaceAndNoOther(t *testing.T) {
 	if w.speaks(first) != w.agents["laptop"] {
 		t.Fatalf("it speaks as %+v", w.speaks(first))
 	}
-	if _, err := w.svc.Attach(ctx, first, "spare"); code(err) != "FORBIDDEN" {
+	if _, err := w.svc.Attach(ctx, first, gateway.Pick{Handle: "spare"}); code(err) != "FORBIDDEN" {
 		t.Fatalf("another workspace of the same owner: %v", err)
 	}
 	w.ok(w.svc.Open(ctx, second))
 	if !w.speaks(first).Workspace.IsZero() || w.speaks(second) != w.agents["laptop"] {
 		t.Fatal("the new session did not take the place of the first")
 	}
-	got, err := w.svc.Attach(ctx, first, "laptop")
+	got, err := w.svc.Attach(ctx, first, gateway.Pick{Handle: "laptop"})
 	w.ok(err)
 	if !got.Replaced || !w.speaks(second).Workspace.IsZero() {
 		t.Fatal("the first could not come back when asked")
 	}
 	who, err := w.svc.Account(ctx, first, query.Pagination{})
 	w.ok(err)
-	if len(who.Workspaces.Items) != 1 || who.Workspaces.Items[0].Handle != "laptop" {
-		t.Fatalf("a key lists %+v", who.Workspaces.Items)
+	if len(who) != 1 || len(who[0].Workspaces.Items) != 1 || who[0].Workspaces.Items[0].Handle != "laptop" {
+		t.Fatalf("a key lists %+v", who)
 	}
 }
 
@@ -110,7 +110,7 @@ func TestWhoLeftTheTeamAttachesNothing(t *testing.T) {
 	w := newWorld(t)
 	chat, key := w.account("ann"), w.key("laptop")
 	w.team.set(chat.Owner, team.Standing{Permissions: all})
-	if _, err := w.svc.Attach(ctx, chat, "laptop"); code(err) != "FORBIDDEN" {
+	if _, err := w.svc.Attach(ctx, chat, gateway.Pick{Handle: "laptop"}); code(err) != "FORBIDDEN" {
 		t.Fatalf("attach: %v", err)
 	}
 	if err := w.svc.Open(ctx, key); code(err) != "FORBIDDEN" {
@@ -121,20 +121,21 @@ func TestWhoLeftTheTeamAttachesNothing(t *testing.T) {
 func TestAnAccountCreatesAWorkspaceAndTakesItWhenAsked(t *testing.T) {
 	w := newWorld(t)
 	chat := w.account("ann")
-	made, err := w.svc.CreateWorkspace(ctx, chat, workspace.Create{Handle: " Backend ", Name: "Backend"})
+	created, err := w.svc.CreateWorkspace(ctx, chat, "", workspace.Create{Handle: " Backend ", Name: "Backend"})
 	w.ok(err)
-	if made.Handle != "backend" || made.Owner != chat.Owner || made.Tenant != w.tenant || !w.speaks(chat).Workspace.IsZero() {
+	made := created.Workspace
+	if created.Server.Slug != "acme" || made.Handle != "backend" || made.Owner != chat.Owner || made.Tenant != w.tenant || !w.speaks(chat).Workspace.IsZero() {
 		t.Fatalf("created %+v, speaks as %+v", made, w.speaks(chat))
 	}
-	_, err = w.svc.Attach(ctx, chat, "backend")
+	_, err = w.svc.Attach(ctx, chat, gateway.Pick{Handle: "backend"})
 	w.ok(err)
 	if w.speaks(chat).Workspace != made.ID {
 		t.Fatalf("it speaks as %+v", w.speaks(chat))
 	}
-	if _, err := w.svc.CreateWorkspace(ctx, chat, workspace.Create{Handle: "backend", Name: "Again"}); code(err) != "CONFLICT" {
+	if _, err := w.svc.CreateWorkspace(ctx, chat, "", workspace.Create{Handle: "backend", Name: "Again"}); code(err) != "CONFLICT" {
 		t.Fatalf("the same handle: %v", err)
 	}
-	if _, err := w.svc.CreateWorkspace(ctx, chat, workspace.Create{Handle: "no spaces", Name: "X"}); code(err) != "VALIDATION" {
+	if _, err := w.svc.CreateWorkspace(ctx, chat, "", workspace.Create{Handle: "no spaces", Name: "X"}); code(err) != "VALIDATION" {
 		t.Fatalf("a bad handle: %v", err)
 	}
 }
@@ -142,16 +143,16 @@ func TestAnAccountCreatesAWorkspaceAndTakesItWhenAsked(t *testing.T) {
 func TestWhoMayNotCreateAWorkspace(t *testing.T) {
 	w := newWorld(t)
 	input := workspace.Create{Handle: "backend", Name: "Backend"}
-	if _, err := w.svc.CreateWorkspace(ctx, w.key("laptop"), input); code(err) != "FORBIDDEN" {
+	if _, err := w.svc.CreateWorkspace(ctx, w.key("laptop"), "", input); code(err) != "FORBIDDEN" {
 		t.Fatalf("a key: %v", err)
 	}
 	chat := w.account("ann")
 	w.team.set(chat.Owner, member(permission.WorkspaceRead))
-	if _, err := w.svc.CreateWorkspace(ctx, chat, input); code(err) != "FORBIDDEN" {
+	if _, err := w.svc.CreateWorkspace(ctx, chat, "", input); code(err) != "FORBIDDEN" {
 		t.Fatalf("an observer: %v", err)
 	}
 	w.team.set(chat.Owner, team.Standing{Permissions: all})
-	if _, err := w.svc.CreateWorkspace(ctx, chat, input); code(err) != "FORBIDDEN" {
+	if _, err := w.svc.CreateWorkspace(ctx, chat, "", input); code(err) != "FORBIDDEN" {
 		t.Fatalf("someone who left: %v", err)
 	}
 }

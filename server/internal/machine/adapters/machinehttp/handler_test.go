@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/person/personsvc"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
 	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
+	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/gofiber/fiber/v3"
 )
@@ -34,6 +36,18 @@ var (
 	ann    = identity.NewUserID()
 	bob    = identity.NewUserID()
 )
+
+var abroad = identity.NewTenantID()
+
+// places says ann is in two servers. In the second she has no profile yet.
+type places struct{ team.Places }
+
+func (places) Mine(_ context.Context, user identity.UserID) ([]team.Team, error) {
+	if user != ann {
+		return nil, nil
+	}
+	return []team.Team{{Tenant: tenant.ID, Slug: "acme", Name: "Acme"}, {Tenant: abroad, Slug: "labs", Name: "Labs"}}, nil
+}
 
 type rig struct {
 	t   *testing.T
@@ -52,7 +66,7 @@ func newRig(t *testing.T) *rig {
 	signIns := authsvc.New(r.idp, authfake.Verifier{P: r.idp}, authfake.NewRepository(), platformoss.SingleTenant{Tenant: tenant}, txn.Inline{}, quiet,
 		authsvc.Options{SessionTTL: time.Hour}, log)
 	svc := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
-	h := machinehttp.New(machinehttp.Deps{Commands: svc, Queries: svc, SignIns: signIns, People: personsvc.New(people, txn.Inline{}, quiet)})
+	h := machinehttp.New(machinehttp.Deps{Commands: svc, Queries: svc, SignIns: signIns, People: personsvc.New(people, txn.Inline{}, quiet), Places: places{}})
 	r.app = fiber.New(fiber.Config{ErrorHandler: httpx.ErrorHandler(log)})
 	h.RegisterPublic(r.app.Group("/auth"))
 	h.Register(r.app.Group("/api/v1", func(c fiber.Ctx) error {
@@ -128,6 +142,10 @@ func TestSignInFromAProgram(t *testing.T) {
 	r.do(200, "GET", "/auth/device", got.Secret, "", &me)
 	if me.Machine != "desk" || me.User.Handle != "ann" {
 		t.Fatalf("whoami: %+v", me)
+	}
+	want := []machinehttp.Server{{Slug: "acme", Name: "Acme", Handle: "ann"}, {Slug: "labs", Name: "Labs"}}
+	if !slices.Equal(me.Servers, want) {
+		t.Fatalf("servers: %+v", me.Servers)
 	}
 }
 

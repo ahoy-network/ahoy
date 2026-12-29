@@ -19,7 +19,7 @@ import (
 // Repository stores machines in the machines table.
 type Repository struct{ pool *pgxpool.Pool }
 
-var _ machine.Repository = (*Repository)(nil)
+var _ machine.Store = (*Repository)(nil)
 
 // New returns a Repository over pool.
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
@@ -84,16 +84,24 @@ func (r *Repository) MarkUsed(ctx context.Context, tenant identity.TenantID, id 
 	return errx.Wrap(err, "mark machine used", errx.TypeInternal)
 }
 
-// List implements machine.Repository.
-func (r *Repository) List(ctx context.Context, tenant identity.TenantID, user identity.UserID, page query.Pagination) (query.Paginated[machine.Machine], error) {
+// FindByUser implements machine.Finder.
+func (r *Repository) FindByUser(ctx context.Context, user identity.UserID, id identity.MachineID) (machine.Machine, error) {
+	m, err := scan(database.Q(ctx, r.pool).QueryRow(ctx, `SELECT `+columns+` FROM machines WHERE user_id = $1 AND id = $2`, user, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return machine.Machine{}, notFound()
+	}
+	return m, errx.Wrap(err, "find machine", errx.TypeInternal)
+}
+
+// ListByUser implements machine.Finder.
+func (r *Repository) ListByUser(ctx context.Context, user identity.UserID, page query.Pagination) (query.Paginated[machine.Machine], error) {
 	page = page.Normalize()
 	out := query.Paginated[machine.Machine]{Items: []machine.Machine{}}
-	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*) FROM machines WHERE tenant_id = $1 AND user_id = $2`,
-		tenant, user).Scan(&out.Page.Total); err != nil {
+	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*) FROM machines WHERE user_id = $1`, user).Scan(&out.Page.Total); err != nil {
 		return out, errx.Wrap(err, "count machines", errx.TypeInternal)
 	}
-	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM machines WHERE tenant_id = $1 AND user_id = $2
-		ORDER BY created_at DESC, id LIMIT $3 OFFSET $4`, tenant, user, page.Limit, page.Offset)
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM machines WHERE user_id = $1
+		ORDER BY created_at DESC, id LIMIT $2 OFFSET $3`, user, page.Limit, page.Offset)
 	if err != nil {
 		return out, errx.Wrap(err, "list machines", errx.TypeInternal)
 	}

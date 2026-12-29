@@ -154,5 +154,11 @@ func (c *CLI) whoami(ctx context.Context, args []string) error {
 		return err
 	}
 	c.say("%s on %s, as the machine %q.\n", got.User.label(), have.Server, got.Machine)
+	if len(got.Servers) > 1 {
+		c.say("It serves every server you are in:\n")
+		for _, s := range got.Servers {
+			c.say("  %s (%s), as %s\n", s.Slug, s.Name, s.Handle)
+		}
+	}
 	return nil
 }

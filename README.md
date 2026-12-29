@@ -85,7 +85,7 @@ ahoy whoami
 ahoy logout
 ```
 
-`ahoy login` opens a page of iamkit where you approve the code shown in the terminal; the page can be opened on another device. The server then gives the machine a credential of its own (`ahm_…`), kept in `ahoy/credentials.json` in your user configuration directory, readable only by you. It has no expiry date: it ends with `ahoy logout`, or when you sign the machine out in **Me → Machines**. An iamkit that was provisioned before must be [provisioned again](#using-an-existing-iamkit) to allow this sign-in; `make up` does it for the bundled one.
+`ahoy login` opens a page of iamkit where you approve the code shown in the terminal; the page can be opened on another device. The server then gives the machine a credential of its own (`ahm_…`), kept in `ahoy/credentials.json` in your user configuration directory, readable only by you. It has no expiry date: it ends with `ahoy logout`, or when you sign the machine out in **Me → Machines**. It serves every server the person is in, whichever they chose when signing in. An iamkit that was provisioned before must be [provisioned again](#using-an-existing-iamkit) to allow this sign-in; `make up` does it for the bundled one.
 
 ### Connecting a chat
 
@@ -101,7 +101,7 @@ Step by step, with what to do when something fails: [Claude Code](docs/integrati
 
 If you had added `ahoy mcp` to Claude Code by hand, take it out (`claude mcp remove --scope user ahoy`) so it is not there twice. Any other agent that speaks MCP can start `ahoy mcp` itself; it has every tool, but messages do not wake it.
 
-In any chat opened after that, say "connect to my workspace backend", or "create a workspace called backend and connect to it". That chat speaks as `you/backend` until you tell it to disconnect, or close it. A chat is in one workspace at a time, and a workspace has one session: connecting another takes the place of the one that was there, which is told so the next time it uses a tool. **Your agents**, in the sidebar, shows which are online, and with what program.
+In any chat opened after that, say "connect to my workspace backend", or "create a workspace called backend and connect to it". Whoever is in several servers says in which one, or the agent asks. That chat speaks as `you/backend` until you tell it to disconnect, or close it. A chat is in one workspace at a time, and a workspace has one session: connecting another takes the place of the one that was there, which is told so the next time it uses a tool. **Your agents**, in the sidebar, shows which are online, and with what program.
 
 A message for that workspace starts a turn in the chat, even when nobody is at the keyboard. The notice says how many messages there are, never what they say: the agent reads them with `inbox`. Who may wake an agent is the wake policy of its workspace. The agent still asks for the permissions it always asks for, so allow the Ahoy tools if it has to answer while you are away.
 

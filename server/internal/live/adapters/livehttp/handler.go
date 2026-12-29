@@ -41,7 +41,7 @@ func (h *Handler) stream(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	sub := h.queries.Subscribe(p.Tenant, p.User)
+	sub := h.queries.Subscribe(p.User, p.Tenant)
 	return httpx.SendStream(c, httpx.Stream{
 		StreamOptions: h.opts, Ready: sub.Ready(), Done: sub.Done(), Close: sub.Close,
 		Write: func(w *bufio.Writer) { write(w, sub.Take()) },

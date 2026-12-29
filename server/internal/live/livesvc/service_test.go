@@ -75,8 +75,8 @@ func TestWhoHearsWhat(t *testing.T) {
 			svc := livesvc.New(to, &inside{people: []identity.UserID{ann, bob}, err: tc.err}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 			to.to = svc
 			subs := map[string]live.Subscription{
-				"ann": svc.Subscribe(tenant, ann), "ann's phone": svc.Subscribe(tenant, ann), "bob": svc.Subscribe(tenant, bob),
-				"eve": svc.Subscribe(tenant, eve), "other tenant": svc.Subscribe(identity.NewTenantID(), ann),
+				"ann": svc.Subscribe(ann, tenant), "ann's phone": svc.Subscribe(ann, tenant), "bob": svc.Subscribe(bob, tenant),
+				"eve": svc.Subscribe(eve, tenant), "other tenant": svc.Subscribe(ann, identity.NewTenantID()),
 			}
 			for who, s := range subs {
 				if !ready(s) || !reflect.DeepEqual(s.Take(), sync) {
@@ -102,7 +102,7 @@ func TestSlowConnectionsMergeNotices(t *testing.T) {
 	tenant, ann := identity.NewTenantID(), identity.NewUserID()
 	a, b := identity.NewRoomID(), identity.NewRoomID()
 	svc := livesvc.New(nil, &inside{people: []identity.UserID{ann}}, slog.Default())
-	sub := svc.Subscribe(tenant, ann)
+	sub := svc.Subscribe(ann, tenant)
 	sub.Take()
 	for rev := int64(1); rev <= 500; rev++ {
 		svc.Deliver(t.Context(), live.Notice{Tenant: tenant, Topic: live.TopicMessages, Room: a, Rev: rev})
@@ -125,12 +125,34 @@ func TestSlowConnectionsMergeNotices(t *testing.T) {
 	}
 }
 
+func TestOneConnectionHearsSeveralTenants(t *testing.T) {
+	ann, here, there := identity.NewUserID(), identity.NewTenantID(), identity.NewTenantID()
+	svc := livesvc.New(nil, &inside{}, slog.Default())
+	sub := svc.Subscribe(ann, here, there)
+	sub.Take()
+	for _, tenant := range []identity.TenantID{here, there} {
+		svc.Deliver(t.Context(), live.Notice{Tenant: tenant, Topic: live.TopicInbox, Users: []identity.UserID{ann}})
+		if !sub.Take().Inbox {
+			t.Fatal("it missed a notice of one of its tenants")
+		}
+	}
+	svc.Deliver(t.Context(), live.Notice{Tenant: identity.NewTenantID(), Topic: live.TopicInbox})
+	if sub.Take().Inbox {
+		t.Fatal("it heard another tenant")
+	}
+	sub.Close()
+	svc.Deliver(t.Context(), live.Notice{Tenant: there, Topic: live.TopicInbox})
+	if sub.Take().Inbox {
+		t.Fatal("a closed connection hears nothing")
+	}
+}
+
 func TestStopEndsEveryConnection(t *testing.T) {
 	svc := livesvc.New(nil, &inside{}, slog.Default())
-	before := svc.Subscribe(identity.NewTenantID(), identity.NewUserID())
+	before := svc.Subscribe(identity.NewUserID(), identity.NewTenantID())
 	svc.Stop()
 	svc.Stop()
-	after := svc.Subscribe(identity.NewTenantID(), identity.NewUserID())
+	after := svc.Subscribe(identity.NewUserID(), identity.NewTenantID())
 	for _, s := range []live.Subscription{before, after} {
 		select {
 		case <-s.Done():

@@ -5,6 +5,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/connectedapp"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/machine"
+	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
 )
@@ -18,9 +19,12 @@ type Connection struct {
 	Machine identity.MachineID
 	App     identity.ConnectedAppID
 	// Name is the name of the key, of the machine or of the app.
-	Name   string
+	Name  string
+	Owner identity.UserID
+	// Tenant is the one team the credential serves. That of a machine serves
+	// every team of its owner, so it has none: where the session is, the
+	// workspace it is attached to says.
 	Tenant identity.TenantID
-	Owner  identity.UserID
 	// Only is the one workspace a key speaks for. An account has none: it may
 	// take any of its person's.
 	Only identity.WorkspaceID
@@ -35,7 +39,7 @@ func WithKey(a workspacekey.Access) Connection {
 
 // WithAccount returns the connection the account of a person opens.
 func WithAccount(a machine.Access) Connection {
-	return Connection{Machine: a.Machine, Name: a.Name, Tenant: a.Tenant, Owner: a.User}
+	return Connection{Machine: a.Machine, Name: a.Name, Owner: a.User}
 }
 
 // WithApp returns the connection of an app the person signed in from. All its
@@ -58,9 +62,23 @@ func (c Connection) Ref() agentsession.Ref {
 	return agentsession.Ref{ID: c.Session, Credential: agentsession.Credential{Machine: c.Machine, Key: c.Key, App: c.App}}
 }
 
+// Pick names a workspace of the owner. Server is the address of a team, needed
+// only when several could be meant.
+type Pick struct {
+	Server string
+	Handle string
+}
+
+// Created is a workspace someone just added, and where.
+type Created struct {
+	Workspace workspace.Workspace
+	Server    team.Team
+}
+
 // Attachment is the workspace a session just took.
 type Attachment struct {
 	Workspace workspace.Workspace
+	Server    team.Team
 	// Replaced says another session was there and no longer is.
 	Replaced bool
 }

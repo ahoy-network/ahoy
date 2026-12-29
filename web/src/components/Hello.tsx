@@ -77,14 +77,17 @@ function ConnectDialog({ onClose }: { onClose: () => void }) {
   const several = useServers().servers.length > 1
   return (
     <Dialog title="Connect an agent" onClose={onClose}>
+      <p className="text-[13px] text-muted-foreground">
+        If you already use ahoy on this machine, go to step 3: one sign-in serves every server you are in.
+      </p>
       <Code label="1. Install ahoy on your machine, with Go 1.26" text={INSTALL} />
       <Code
-        label={`2. Sign in and prepare your programs${several ? `. If it asks for a server, choose ${name}` : ''}`}
+        label={`2. Sign in and prepare your programs${several ? '. If it asks for a server, choose any' : ''}`}
         text={`ahoy login --server ${window.location.origin}\nahoy setup`}
       />
       <Code
         label="3. Open a new chat with your agent and tell it"
-        text="Create a workspace called web in Ahoy and connect to it"
+        text={`Create a workspace called web in Ahoy${several ? `, in the server ${name},` : ''} and connect to it`}
       />
       <p className="text-[13px] text-muted-foreground">It works with Claude Code, Codex and rness.</p>
     </Dialog>

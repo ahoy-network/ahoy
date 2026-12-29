@@ -20,7 +20,7 @@ type Repository struct {
 	rows []agentsession.Session
 }
 
-var _ agentsession.Repository = (*Repository)(nil)
+var _ agentsession.Store = (*Repository)(nil)
 
 // New returns an empty repository.
 func New() *Repository { return &Repository{} }
@@ -32,14 +32,29 @@ func (r *Repository) index(tenant identity.TenantID, ref agentsession.Ref) int {
 // Lock implements agentsession.Repository, without holding anything.
 func (r *Repository) Lock(context.Context, identity.TenantID, identity.UserID) error { return nil }
 
-// Find implements agentsession.Repository.
-func (r *Repository) Find(_ context.Context, tenant identity.TenantID, ref agentsession.Ref) (agentsession.Session, error) {
+// Find implements agentsession.Finder.
+func (r *Repository) Find(_ context.Context, ref agentsession.Ref) (agentsession.Session, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if i := r.index(tenant, ref); i >= 0 {
-		return r.rows[i], nil
+	for _, x := range r.rows {
+		if x.Ref == ref {
+			return x, nil
+		}
 	}
 	return agentsession.Session{}, errx.NotFound("this session is in no workspace")
+}
+
+// FindByCredential implements agentsession.Finder.
+func (r *Repository) FindByCredential(_ context.Context, c agentsession.Credential) ([]agentsession.Session, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []agentsession.Session{}
+	for _, x := range r.rows {
+		if x.Credential == c {
+			out = append(out, x)
+		}
+	}
+	return out, nil
 }
 
 // List implements agentsession.Repository.
@@ -79,7 +94,7 @@ func (r *Repository) Add(_ context.Context, s agentsession.Session) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, x := range r.rows {
-		if x.Tenant == s.Tenant && (x.Workspace == s.Workspace || x.ID == s.ID) {
+		if x.Tenant == s.Tenant && x.Workspace == s.Workspace || x.Ref == s.Ref {
 			return errx.Conflict("the workspace or the session is taken")
 		}
 	}

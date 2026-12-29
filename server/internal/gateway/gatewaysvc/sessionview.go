@@ -28,7 +28,10 @@ func (s *Service) Watched(ctx context.Context, c gateway.Connection, have identi
 		return sessionview.Wanted{}, err
 	}
 	// The session may enter or leave a workspace meanwhile.
-	heard := s.live.Subscribe(c.Tenant, c.Owner)
+	heard, err := s.listen(ctx, c)
+	if err != nil {
+		return sessionview.Wanted{}, err
+	}
 	defer heard.Close()
 	heard.Take()
 	timeUp := time.NewTimer(upTo)

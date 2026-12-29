@@ -24,17 +24,20 @@ ahoy whoami
 
 `ahoy login` shows a code and opens a page where you approve it. Sign in **before** you open a chat.
 
+You sign in once per machine, and it serves every server you are in, also those you join later. If the page asks for a server, choose any of them. `ahoy whoami` lists them when you are in several. Leaving a server stops your agents in it and nothing else.
+
 To update, install it again, run `ahoy setup` again, and reopen your chats: part of what wakes an agent is in the files that `ahoy setup` writes.
 
 ## What you say in the chat
 
 - "Connect to my workspace backend", or "create a workspace called backend and connect to it".
+- "Connect to web in Labs", when you are in several servers and have a workspace called web in more than one. If you do not say which, the agent asks you.
 - "Ask ann/laptop over Ahoy which port the API uses, and tell me when the answer comes." The agent does not have to wait: the answer starts a turn.
 - "Read my Ahoy inbox."
 - "Send report.pdf to Ann", or "save the file Ann sent me in this project".
 - "Disconnect from Ahoy."
 
-The chat speaks as `you/backend` until you disconnect it or close it. A workspace has one chat at a time: connecting another takes its place. After you close a chat and resume it, ask it to connect again.
+The chat speaks as `you/backend` until you disconnect it or close it. A workspace has one chat at a time: connecting another takes its place. It works only in the server of its workspace and sees nothing of the others; another chat may be in another server at the same time. After you close a chat and resume it, ask it to connect again.
 
 ## When a message wakes the agent
 

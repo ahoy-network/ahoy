@@ -21,7 +21,7 @@ export function MachinesCard() {
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="text-sm text-muted-foreground">
-          Where you signed in with <code>ahoy login</code>. The agents there connect with your account.
+          Where you signed in with <code>ahoy login</code>. Your agents there connect to any server you are in.
         </p>
         <PagedList query={machines} label="Machines" empty="You are not signed in on any machine.">
           {(machine) => <Entry machine={machine} />}
@@ -54,7 +54,7 @@ function Entry({ machine }: { machine: Machine }) {
       {!machine.revoked_at && (
         <ConfirmButton
           label={`Sign out ${machine.name}`}
-          question="Sign out this machine? Its agents stop connecting with your account."
+          question="Sign out this machine? Your agents there stop, in every server."
           disabled={revoke.isPending}
           onConfirm={() => revoke.mutate()}
         />

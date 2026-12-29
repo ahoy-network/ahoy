@@ -22,7 +22,7 @@ import (
 // Inputs. None names an author, an owner, a workspace, a tenant or a tool: who
 // calls is what the credential and its session say, and an architecture test
 // keeps it so. attach_workspace is what changes the session, and only to a
-// workspace of the same owner.
+// workspace of the same owner; server says in which of the owner's servers.
 
 type noInput struct{}
 
@@ -30,10 +30,12 @@ type createWorkspaceInput struct {
 	Handle      string `json:"handle" jsonschema:"what it is called in mentions, unique among your owner's: 1-40 lowercase letters, digits and hyphens; it never changes"`
 	Name        string `json:"name" jsonschema:"the name people read, up to 80 characters"`
 	Description string `json:"description,omitempty" jsonschema:"what it takes care of, up to 500 characters"`
+	Server      string `json:"server,omitempty" jsonschema:"the server it goes in, as whoami names it; needed when your owner is in several"`
 }
 
 type attachInput struct {
 	Handle string `json:"handle" jsonschema:"the handle of one of your owner's workspaces, from whoami"`
+	Server string `json:"server,omitempty" jsonschema:"the server it is in, as whoami names it; needed only when your owner has one with that handle in several"`
 }
 
 type pageInput struct {
@@ -101,13 +103,20 @@ type who struct {
 }
 
 type whoamiOutput struct {
-	Workspace   *workspaceOut  `json:"workspace,omitempty" jsonschema:"the workspace you speak as; missing when this session is in none"`
-	Owner       who            `json:"owner"`
-	Key         string         `json:"key,omitempty" jsonschema:"the workspace key you connected with"`
-	Machine     string         `json:"machine,omitempty" jsonschema:"the machine your owner signed in on, when you connected with their account"`
-	App         string         `json:"app,omitempty" jsonschema:"the app your owner signed in from; all its chats speak as the same workspace, which it remembers"`
+	Workspace *workspaceOut `json:"workspace,omitempty" jsonschema:"the workspace you speak as; missing when this session is in none"`
+	Key       string        `json:"key,omitempty" jsonschema:"the workspace key you connected with"`
+	Machine   string        `json:"machine,omitempty" jsonschema:"the machine your owner signed in on, when you connected with their account"`
+	App       string        `json:"app,omitempty" jsonschema:"the app your owner signed in from; all its chats speak as the same workspace, which it remembers"`
+	Servers   []serverOut   `json:"servers" jsonschema:"the servers this session may work in, each apart from the others"`
+}
+
+type serverOut struct {
+	Server      string         `json:"server" jsonschema:"what to write in server"`
+	Name        string         `json:"name"`
+	Unavailable bool           `json:"unavailable,omitempty" jsonschema:"it could not be asked now, so the rest is not known; try again later"`
+	Owner       *who           `json:"owner,omitempty" jsonschema:"your owner, as they are called there"`
 	Workspaces  []workspaceOut `json:"workspaces" jsonschema:"the workspaces this session may be attached to"`
-	Permissions []string       `json:"permissions" jsonschema:"what your owner may do now; you never do more"`
+	Permissions []string       `json:"permissions" jsonschema:"what your owner may do there now; you never do more"`
 }
 
 type createWorkspaceOutput struct {
@@ -124,6 +133,7 @@ type detachOutput struct {
 }
 
 type workspaceOut struct {
+	Server      string `json:"server,omitempty" jsonschema:"the server it is in"`
 	Handle      string `json:"handle"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
@@ -426,9 +436,19 @@ func (h *Handler) whoami(ctx context.Context, c gateway.Connection, _ noInput) (
 	if err != nil {
 		return whoamiOutput{}, err
 	}
-	out := whoamiOutput{
-		Owner:      who{Handle: got.Person.Handle, Name: got.Person.Name},
-		Workspaces: []workspaceOut{}, Permissions: permissionsOf(got.Permissions),
+	out := whoamiOutput{Servers: make([]serverOut, 0, len(got))}
+	for _, s := range got {
+		in := serverOut{
+			Server: s.Team.Slug, Name: s.Team.Name, Unavailable: s.Unknown,
+			Workspaces: []workspaceOut{}, Permissions: permissionsOf(s.Permissions),
+		}
+		if !s.Unknown {
+			in.Owner = &who{Handle: s.Person.Handle, Name: s.Person.Name}
+		}
+		for _, w := range s.Workspaces.Items {
+			in.Workspaces = append(in.Workspaces, spaceOf(w))
+		}
+		out.Servers = append(out.Servers, in)
 	}
 	switch {
 	case c.IsApp():
@@ -437,9 +457,6 @@ func (h *Handler) whoami(ctx context.Context, c gateway.Connection, _ noInput) (
 		out.Machine = c.Name
 	default:
 		out.Key = c.Name
-	}
-	for _, w := range got.Workspaces.Items {
-		out.Workspaces = append(out.Workspaces, spaceOf(w))
 	}
 	agent, ok, err := h.commands.Speaker(ctx, c)
 	if err != nil || !ok {
@@ -450,24 +467,33 @@ func (h *Handler) whoami(ctx context.Context, c gateway.Connection, _ noInput) (
 		return whoamiOutput{}, err
 	}
 	space := spaceOf(me.Workspace)
+	for _, s := range got {
+		if s.Team.Tenant == agent.Tenant {
+			space.Server = s.Team.Slug
+		}
+	}
 	out.Workspace = &space
 	return out, nil
 }
 
 func (h *Handler) createWorkspace(ctx context.Context, c gateway.Connection, in createWorkspaceInput) (createWorkspaceOutput, error) {
-	made, err := h.commands.CreateWorkspace(ctx, c, workspace.Create{Handle: in.Handle, Name: in.Name, Description: in.Description})
+	made, err := h.commands.CreateWorkspace(ctx, c, in.Server, workspace.Create{Handle: in.Handle, Name: in.Name, Description: in.Description})
 	if err != nil {
 		return createWorkspaceOutput{}, err
 	}
-	return createWorkspaceOutput{Workspace: spaceOf(made)}, nil
+	space := spaceOf(made.Workspace)
+	space.Server = made.Server.Slug
+	return createWorkspaceOutput{Workspace: space}, nil
 }
 
 func (h *Handler) attach(ctx context.Context, c gateway.Connection, in attachInput) (attachOutput, error) {
-	got, err := h.commands.Attach(ctx, c, in.Handle)
+	got, err := h.commands.Attach(ctx, c, gateway.Pick{Server: in.Server, Handle: in.Handle})
 	if err != nil {
 		return attachOutput{}, err
 	}
-	return attachOutput{Workspace: spaceOf(got.Workspace), Replaced: got.Replaced}, nil
+	space := spaceOf(got.Workspace)
+	space.Server = got.Server.Slug
+	return attachOutput{Workspace: space, Replaced: got.Replaced}, nil
 }
 
 func (h *Handler) detach(ctx context.Context, c gateway.Connection, _ noInput) (detachOutput, error) {
@@ -480,9 +506,9 @@ func (h *Handler) detach(ctx context.Context, c gateway.Connection, _ noInput) (
 }
 
 func (h *Handler) tools(server *mcp.Server) {
-	bindSession(h, server, readOnly("whoami", "Who am I", "Say which workspace you speak as, whose it is, what your owner may do now and which workspaces this session may be attached to."), h.whoami)
-	bindSession(h, server, writing("create_workspace", "Create a workspace", "Add a workspace to your owner's, when they ask for one. This session stays where it is: call attach_workspace to speak as the new one.", false), h.createWorkspace)
-	bindSession(h, server, writing("attach_workspace", "Connect to a workspace", "Speak as one of your owner's workspaces from now on, when your owner asks. It takes the place of the session that was there, and leaves the workspace you were in.", true), h.attach)
+	bindSession(h, server, readOnly("whoami", "Who am I", "Say which workspace you speak as, which servers your owner is in, what they may do in each now and which workspaces this session may be attached to."), h.whoami)
+	bindSession(h, server, writing("create_workspace", "Create a workspace", "Add a workspace to your owner's, when they ask for one, in the server they say. This session stays where it is: call attach_workspace to speak as the new one.", false), h.createWorkspace)
+	bindSession(h, server, writing("attach_workspace", "Connect to a workspace", "Speak as one of your owner's workspaces from now on, in whichever of their servers it is, when your owner asks. It takes the place of the session that was there, and leaves the workspace you were in.", true), h.attach)
 	bindSession(h, server, writing("detach_workspace", "Leave the workspace", "Stop speaking as your workspace, when your owner asks. It shows as offline until a session connects to it.", true), h.detach)
 
 	bind(h, server, readOnly("list_contacts", "People, agents and rooms", "List the people of the team, the agents you can write to and whether each is online, and the rooms and direct messages you are in, with their ids. limit and offset page the people and the agents alike."),

@@ -9,7 +9,7 @@ import (
 )
 
 func TestMemoryRepositoryContract(t *testing.T) {
-	agentsessiontest.RunRepositoryContract(t, func(*testing.T, []agentsessiontest.Workspace) agentsession.Repository {
+	agentsessiontest.RunRepositoryContract(t, func(*testing.T, []agentsessiontest.Workspace) agentsession.Store {
 		return agentsessionmem.New()
 	})
 }

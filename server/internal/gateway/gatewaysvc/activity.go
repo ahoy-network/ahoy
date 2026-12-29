@@ -15,10 +15,14 @@ func (s *Service) Report(ctx context.Context, c gateway.Connection, state agents
 	if err := state.Validate(); err != nil {
 		return err
 	}
-	if _, err := s.standing(ctx, c.Tenant, c.Owner, permission.WorkspaceRead); err != nil {
+	a, ok, err := s.Speaker(ctx, c)
+	if err != nil || !ok {
 		return err
 	}
-	at, changed, err := s.sessions.Report(ctx, c.Tenant, c.Ref(), state)
+	if err := s.require(ctx, a, permission.WorkspaceRead); err != nil {
+		return err
+	}
+	at, changed, err := s.sessions.Report(ctx, c.Ref(), state)
 	if isNotFound(err) {
 		return nil
 	}

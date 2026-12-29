@@ -16,6 +16,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 )
 
@@ -35,8 +36,13 @@ func (a Agent) Participant() room.Participant {
 	return room.Participant{User: a.Owner, Workspace: a.Workspace}
 }
 
-// AccountIdentity answers whose session it is and which workspaces it may take.
-type AccountIdentity struct {
+// Server is a team the credential of a session serves: who its owner is there,
+// and which workspaces the session may take.
+type Server struct {
+	Team team.Team
+	// Unknown says that who its owner is there could not be asked; the rest is
+	// empty.
+	Unknown     bool
 	Person      person.Person
 	Workspaces  query.Paginated[workspace.Workspace]
 	Permissions []permission.Permission

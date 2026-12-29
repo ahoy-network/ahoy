@@ -14,7 +14,10 @@ import (
 // something, or nothing once the time is up.
 func (s *Service) Wait(ctx context.Context, c gateway.Connection, upTo time.Duration) (gateway.Waking, error) {
 	// Listening starts before looking, so nothing falls between the two.
-	heard := s.live.Subscribe(c.Tenant, c.Owner)
+	heard, err := s.listen(ctx, c)
+	if err != nil {
+		return gateway.Waking{}, err
+	}
 	defer heard.Close()
 	timeUp := time.NewTimer(upTo)
 	defer timeUp.Stop()
@@ -37,6 +40,24 @@ func (s *Service) Wait(ctx context.Context, c gateway.Connection, upTo time.Dura
 			}
 		}
 	}
+}
+
+// listen hears what happens to the owner in every team the credential serves:
+// the session may go from one to another meanwhile. One the owner joins while it
+// listens is heard the next time.
+func (s *Service) listen(ctx context.Context, c gateway.Connection) (live.Subscription, error) {
+	if !c.Tenant.IsZero() {
+		return s.live.Subscribe(c.Owner, c.Tenant), nil
+	}
+	teams, err := s.places.Mine(ctx, c.Owner)
+	if err != nil {
+		return nil, err
+	}
+	tenants := make([]identity.TenantID, len(teams))
+	for i, t := range teams {
+		tenants[i] = t.Tenant
+	}
+	return s.live.Subscribe(c.Owner, tenants...), nil
 }
 
 // mayWake tells what can change the answer from what cannot: a message that is

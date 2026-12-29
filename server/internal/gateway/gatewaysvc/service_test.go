@@ -48,32 +48,88 @@ import (
 
 var ctx = context.Background()
 
-// directory is a team whose members can be changed, or made unreachable.
+// seat is someone in a team.
+type seat struct {
+	tenant identity.TenantID
+	user   identity.UserID
+}
+
+// directory is some teams whose members can be changed, or made unreachable.
 type directory struct {
+	team.Places
 	mu    sync.Mutex
-	held  map[identity.UserID]team.Standing
+	teams []team.Team
+	held  map[seat]team.Standing
 	down  bool
+	mute  identity.TenantID // does not answer
 	calls int
 }
 
-func (d *directory) Standing(_ context.Context, _ identity.TenantID, user identity.UserID) (team.Standing, error) {
+func (d *directory) Mine(_ context.Context, user identity.UserID) ([]team.Team, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []team.Team
+	for _, t := range d.teams {
+		if _, in := d.held[seat{t.Tenant, user}]; in {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
+func (d *directory) Admit(_ context.Context, tenant identity.TenantID, user identity.UserID) (team.Admission, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, t := range d.teams {
+		if _, in := d.held[seat{tenant, user}]; in && t.Tenant == tenant {
+			return team.Admission{Team: t}, nil
+		}
+	}
+	return team.Admission{}, team.ErrNoTeam()
+}
+
+func (d *directory) Enter(ctx context.Context, visitor team.Visitor, slug string) (team.Place, error) {
+	for _, t := range d.teams {
+		if t.Slug != slug {
+			continue
+		}
+		st, err := d.Standing(ctx, t.Tenant, visitor.User)
+		if err == nil && !st.Active {
+			err = team.ErrNoTeam()
+		}
+		return team.Place{Team: t, Standing: st}, err
+	}
+	return team.Place{}, team.ErrNoTeam()
+}
+
+func (d *directory) Standing(_ context.Context, tenant identity.TenantID, user identity.UserID) (team.Standing, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.calls++
-	if d.down {
+	if d.down || tenant == d.mute {
 		return team.Standing{}, errors.New("iamkit is down")
 	}
-	return d.held[user], nil
+	return d.held[seat{tenant, user}], nil
 }
 
 func (d *directory) Active(context.Context, identity.TenantID) ([]identity.UserID, error) {
 	return nil, errors.New("not used")
 }
 
-func (d *directory) set(user identity.UserID, s team.Standing) {
+// set changes someone in the first team.
+func (d *directory) set(user identity.UserID, s team.Standing) { d.setIn(d.teams[0].Tenant, user, s) }
+
+func (d *directory) setIn(tenant identity.TenantID, user identity.UserID, s team.Standing) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.held[user] = s
+	d.held[seat{tenant, user}] = s
+}
+
+// leave takes someone out of a team as Ahoy writes it, at once.
+func (d *directory) leave(tenant identity.TenantID, user identity.UserID) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.held, seat{tenant, user})
 }
 
 func member(ps ...permission.Permission) team.Standing {
@@ -103,11 +159,13 @@ type world struct {
 	room       identity.RoomID
 	secret     identity.RoomID // private, ann and bob only
 	agents     map[string]gateway.Agent
+	people     person.Repository
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{t: t, team: &directory{held: map[identity.UserID]team.Standing{}}, tenant: identity.NewTenantID(), agents: map[string]gateway.Agent{}}
+	w := &world{t: t, team: &directory{held: map[seat]team.Standing{}}, tenant: identity.NewTenantID(), agents: map[string]gateway.Agent{}}
+	w.team.teams = []team.Team{{Tenant: w.tenant, Slug: "acme", Name: "Acme"}}
 	people, users := personmem.New(), map[string]identity.UserID{}
 	for _, h := range []string{"ann", "bob", "eve"} {
 		users[h] = identity.NewUserID()
@@ -152,7 +210,7 @@ func newWorld(t *testing.T) *world {
 	w.drafts = draftsvc.New(draftsvc.Deps{
 		Repository: draftmem.New(), Messages: w.messages, Posting: w.messages, Rooms: w.rooms, Workspaces: workspaces, Files: w.files, Sending: w.files, Tx: txn.Inline{}, Events: quiet,
 	})
-	w.workspaces = workspaces
+	w.workspaces, w.people = workspaces, people
 	docs := contextdocsvc.New(contextdocsvc.Deps{
 		Repository: contextdocmem.New(), Rooms: w.rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet,
 	})
@@ -160,7 +218,7 @@ func newWorld(t *testing.T) *world {
 	sessions := agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	views := sessionviewsvc.New(workspaces)
 	w.svc = gatewaysvc.New(gatewaysvc.Deps{
-		Team: w.team, Sessions: sessions, Presence: sessions,
+		Team: w.team, Places: w.team, Sessions: sessions, Presence: sessions,
 		Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: w.rooms, DMs: w.rooms, Messages: w.messages, Posting: w.messages,
 		Inbox: w.inbox, InboxCommands: w.inbox, Drafts: w.drafts, Drafting: w.drafts, Uploading: w.files, Contexts: docs, Writing: docs, Live: w.live, Notices: w.told, Watching: views, Showing: views,
 	})
@@ -204,8 +262,12 @@ func TestWhoamiAnswersWhoTheAgentIs(t *testing.T) {
 func TestAccountAnswersWhoAndTheirWorkspaces(t *testing.T) {
 	w := newWorld(t)
 	ann := w.account("ann")
-	got, err := w.svc.Account(ctx, ann, query.Pagination{})
+	servers, err := w.svc.Account(ctx, ann, query.Pagination{})
 	w.ok(err)
+	if len(servers) != 1 || servers[0].Team.Slug != "acme" {
+		t.Fatalf("servers: %+v", servers)
+	}
+	got := servers[0]
 	if got.Person.Handle != "ann" || len(got.Workspaces.Items) != 2 || len(got.Permissions) != len(all) {
 		t.Fatalf("account: %+v", got)
 	}
@@ -222,7 +284,7 @@ func TestAccountAnswersWhoAndTheirWorkspaces(t *testing.T) {
 
 func TestContactsShowTheAgentsTheTeamMaySee(t *testing.T) {
 	w := newWorld(t)
-	_, err := w.svc.Attach(ctx, w.account("ann"), "laptop")
+	_, err := w.svc.Attach(ctx, w.account("ann"), gateway.Pick{Handle: "laptop"})
 	w.ok(err)
 	// spare is private: only ann's agents know of it.
 	for asking, want := range map[string]map[string]bool{
