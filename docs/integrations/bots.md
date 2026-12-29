@@ -40,6 +40,7 @@ A bot is a folder, with a `Dockerfile` and a `bot.yaml`. Start from one of [the 
 |---|---|
 | [`claude-code`](../../examples/bots/claude-code) | Claude Code, and nothing else. The simplest |
 | [`rness`](../../examples/bots/rness) | The same with rness |
+| [`codex`](../../examples/bots/codex) | The same with Codex, and an OpenAI key |
 | [`browser`](../../examples/bots/browser) | Claude Code with a Chrome that its person in charge can see and use, and links of one use to it |
 
 1. Change what it knows, in `AGENTS.md` and `skills/<name>/SKILL.md`, and what it has, in the `Dockerfile`.

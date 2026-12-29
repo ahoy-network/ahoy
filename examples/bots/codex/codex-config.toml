@@ -1,0 +1,3 @@
+# The key is not kept in /data, so that another one in the settings is used at once.
+cli_auth_credentials_store = "ephemeral"
+check_for_update_on_startup = false
