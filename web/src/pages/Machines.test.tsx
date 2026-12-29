@@ -112,9 +112,30 @@ describe('machines on the Me page', () => {
     expect(command()).toContain('/install.sh')
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Claude Code plugin' }))
     expect(command()).toContain(`claude plugin marketplace add ${window.location.origin}/plugins.git && claude plugin`)
+    // There is a computer with ahoy, and it may be this one.
+    await waitFor(() =>
+      expect(command()).toMatch(/&& { claude plugin uninstall ahoy@ahoy >\/dev\/null 2>&1; claude mcp login \S+; }$/),
+    )
+    expect(within(dialog).getByText(/the plugin takes its place/)).toBeInTheDocument()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Codex plugin' }))
-    expect(command()).toMatch(/^codex plugin .*codex mcp login ahoy$/)
+    expect(command()).toMatch(/^codex plugin .* && codex mcp remove ahoy && codex mcp login ahoy$/)
     expect(within(dialog).getByText(/hook of Ahoy, trust it/)).toBeInTheDocument()
+  })
+
+  it('replaces nothing for whoever never used the program', async () => {
+    mockFetch({
+      'GET /api/v1/me': json(makeMe()),
+      'GET /api/v1/machines?offset=0': page(),
+      'GET /api/v1/connected-apps': json({ address: 'https://ahoy.test/mcp', items: [] }),
+    })
+    renderApp('/me')
+    await userEvent.click(await screen.findByRole('button', { name: 'Connect this computer…' }))
+    const dialog = screen.getByRole('dialog', { name: 'Connect this computer' })
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Codex plugin' }))
+    expect(within(dialog).getByRole('textbox', { name: 'Command' })).toHaveValue(
+      `codex plugin marketplace add ${window.location.origin}/plugins.git && codex plugin add ahoy@ahoy-server && codex mcp login ahoy`,
+    )
+    expect(within(dialog).queryByText(/takes its place/)).not.toBeInTheDocument()
   })
 
   it('offers only the program where they may not', async () => {

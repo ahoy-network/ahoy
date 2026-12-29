@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -27,6 +28,7 @@ func newDesk(t *testing.T, installed ...string) (*machine, *[]string) {
 		}
 		return "", errors.New("not installed")
 	}
+	m.Ask = func(context.Context, string, ...string) ([]byte, error) { return nil, errors.New("too old") }
 	m.Exec = func(_ context.Context, program string, args ...string) error {
 		*ran = append(*ran, program+" "+strings.Join(args, " "))
 		return nil
@@ -179,5 +181,82 @@ func TestSetupAsksToShowSessions(t *testing.T) {
 	m.run(t, 1, "setup")
 	if _, err := os.Stat(filepath.Join(m.Dir, "settings.json")); err == nil {
 		t.Error("it kept a choice nobody made")
+	}
+}
+
+// plug makes Claude Code and Codex have the plugin of a server.
+func plug(m *machine, enabled bool) {
+	m.Ask = func(_ context.Context, program string, args ...string) ([]byte, error) {
+		if !slices.Equal(args, []string{"plugin", "list", "--json"}) {
+			return nil, errors.New("unexpected")
+		}
+		on := strconv.FormatBool(enabled)
+		if program == "/bin/claude" {
+			return []byte(`[{"id":"ahoy@ahoy","enabled":true},{"id":"ahoy@ahoy-server","enabled":` + on + `}]`), nil
+		}
+		return []byte(`{"installed":[{"pluginId":"ahoy@ahoy-server","enabled":` + on + `}],"available":[]}`), nil
+	}
+}
+
+func TestSetupReplacesThePluginOnlyWhenThePersonSaysSo(t *testing.T) {
+	const claude, codex = "/bin/claude plugin uninstall ahoy@ahoy-server", "/bin/codex plugin remove ahoy@ahoy-server"
+	for _, x := range []struct {
+		name, reply   string
+		args          []string
+		claude, codex bool // connected with the program, without the plugin
+	}{
+		{"nobody is asked", "", []string{"--yes"}, false, false},
+		{"neither", "n\nn\n", nil, false, false},
+		{"one of them", "y\nn\ny\n", nil, true, false},
+		{"both", "y\ny\ny\n", nil, true, true},
+	} {
+		m, ran := newDesk(t, "claude", "codex")
+		plug(m, true)
+		m.In = strings.NewReader(x.reply)
+		said := m.run(t, 0, append([]string{"setup"}, x.args...)...)
+		for _, p := range []struct {
+			name, unplug, add string
+			want              bool
+		}{
+			{"Claude Code", claude, "/bin/claude plugin install ahoy@ahoy", x.claude},
+			{"Codex", codex, "/bin/codex mcp add ahoy -- " + exePath + " mcp --wake-codex /bin/codex", x.codex},
+		} {
+			added, unplugged := slices.Index(*ran, p.add), slices.Index(*ran, p.unplug)
+			if (added >= 0) != p.want || (unplugged >= 0) != p.want || added > unplugged {
+				t.Errorf("%s: %s: ran %q", x.name, p.name, *ran)
+			}
+			if strings.Contains(said, p.name+": stays with the plugin") == p.want {
+				t.Errorf("%s: %s: said %s", x.name, p.name, said)
+			}
+		}
+	}
+
+	m, ran := newDesk(t, "claude", "codex")
+	plug(m, true)
+	m.In = strings.NewReader("y\ny\nn\n")
+	if m.run(t, 1, "setup"); len(*ran) != 0 {
+		t.Errorf("without agreeing it ran %q", *ran)
+	}
+	m, ran = newDesk(t, "claude", "codex")
+	plug(m, false)
+	if said := m.run(t, 0, "setup", "--yes"); strings.Contains(said, "stays") || slices.Contains(*ran, claude) || slices.Contains(*ran, codex) {
+		t.Errorf("a plugin that is turned off counts: %q %s", *ran, said)
+	}
+}
+
+func TestThePluginStaysWhenTheProgramCannotTakeItsPlace(t *testing.T) {
+	m, _ := newDesk(t, "claude")
+	plug(m, true)
+	m.In = strings.NewReader("y\ny\n")
+	var ran []string
+	m.Exec = func(_ context.Context, _ string, args ...string) error {
+		ran = append(ran, strings.Join(args, " "))
+		if args[1] == "install" {
+			return errors.New("no space left")
+		}
+		return nil
+	}
+	if m.run(t, 1, "setup"); slices.Contains(ran, "plugin uninstall ahoy@ahoy-server") {
+		t.Fatalf("it is left with nothing: %q", ran)
 	}
 }

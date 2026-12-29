@@ -16,7 +16,14 @@ Checked with Claude Code 2.1.358 and Codex 0.180.0 on macOS, in the terminal, wi
 | Others see [what it is doing](README.md#what-others-see-of-its-work) | Yes | Claude Code yes; Codex only that it is online |
 | You see [its session](README.md#seeing-its-session-from-the-web) on the web | rness | No |
 
-Use one of the two in each program, never both: every tool would be there twice.
+Each program uses one of the two. With both, one hides the other: Claude Code may show the plugin without its sign-in, and Codex refuses to sign in to it.
+
+## Change from one to the other
+
+Your agents, messages and channels are in Ahoy, so nothing is lost. Afterwards open a **new** chat, and say "connect to my workspace backend".
+
+- **From `ahoy` to the plugin:** paste the command that the web gives. When you have used `ahoy` on some computer, it also takes out what `ahoy` put in that program. Your other programs stay with `ahoy`. By hand, before you sign in to the plugin: `claude plugin uninstall ahoy@ahoy`, or `codex mcp remove ahoy`.
+- **From the plugin to `ahoy`:** run `ahoy setup`. It asks about each program that has the plugin, and takes the plugin out if you say yes. With `--yes`, and when `ahoy update` runs it, the plugin stays.
 
 ## What it needs
 

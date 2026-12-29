@@ -61,11 +61,12 @@ type CLI struct {
 	Exe      func() (string, error)
 	Look     func(command string) (string, error) // where a program is installed
 	Exec     func(ctx context.Context, program string, args ...string) error
+	Ask      func(ctx context.Context, program string, args ...string) ([]byte, error) // runs it and returns what it prints
 }
 
 // New returns the program for this machine.
 func New(out, err io.Writer) *CLI {
-	c := &CLI{In: os.Stdin, Out: out, Err: err, HTTP: &http.Client{Timeout: 30 * time.Second}, Releases: releases, Open: openBrowser, Wait: sleep, Hostname: os.Hostname, Parent: os.Getppid, Exe: os.Executable, Look: exec.LookPath, Exec: execute}
+	c := &CLI{In: os.Stdin, Out: out, Err: err, HTTP: &http.Client{Timeout: 30 * time.Second}, Releases: releases, Open: openBrowser, Wait: sleep, Hostname: os.Hostname, Parent: os.Getppid, Exe: os.Executable, Look: exec.LookPath, Exec: execute, Ask: ask}
 	if dir, e := os.UserConfigDir(); e == nil {
 		c.Dir = filepath.Join(dir, "ahoy")
 	}
@@ -197,6 +198,10 @@ func execute(ctx context.Context, program string, args ...string) error {
 		return fmt.Errorf("%s: %w: %s", filepath.Base(program), err, strings.Join(strings.Fields(string(said)), " "))
 	}
 	return nil
+}
+
+func ask(ctx context.Context, program string, args ...string) ([]byte, error) {
+	return exec.CommandContext(ctx, program, args...).Output()
 }
 
 func openBrowser(url string) error {

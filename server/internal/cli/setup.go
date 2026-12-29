@@ -28,25 +28,32 @@ run or return. Only you can see it, and the server does not keep it.
 Use --no-sessions to leave this out.
 `
 
+// serverPlugin is the plugin that an Ahoy server gives, which connects a program
+// without this one. With both, one hides the other.
+const serverPlugin = "ahoy@ahoy-server"
+
 // harness is a program people talk to their agent in.
 type harness struct {
 	name    string
 	command string
 	does    string // what setting it up changes, for the person to accept
 	setUp   func(ctx context.Context, program, exe string) (after string, err error)
+	plugged func(ctx context.Context, program string) bool // whether it uses serverPlugin; nil when there is none for it
+	unplug  []string                                       // takes that plugin out
 }
 
 func (c *CLI) harnesses() []harness {
 	return []harness{
-		{"Claude Code", "claude", "install the plugin \"ahoy\", kept in " + c.claudeDir(), c.setUpClaude},
-		{"rness", "rness", "write " + c.rnessPath(), c.setUpRness},
-		{"Codex", "codex", "add the MCP server \"ahoy\"", c.setUpCodex},
+		{"Claude Code", "claude", "install the plugin \"ahoy\", kept in " + c.claudeDir(), c.setUpClaude, c.claudePlugged, []string{"plugin", "uninstall", serverPlugin}},
+		{"rness", "rness", "write " + c.rnessPath(), c.setUpRness, nil, nil},
+		{"Codex", "codex", "add the MCP server \"ahoy\"", c.setUpCodex, c.codexPlugged, []string{"plugin", "remove", serverPlugin}},
 	}
 }
 
 // setup connects the agents installed on this machine, after signing in to
 // server when it is given and it is not signed in there. Doing it again leaves
-// everything as doing it once.
+// everything as doing it once. A program that uses the plugin of a server keeps
+// it, unless the person says otherwise.
 func (c *CLI) setup(ctx context.Context, args []string) error {
 	var yes, show, private bool
 	var server string
@@ -81,15 +88,34 @@ func (c *CLI) setup(ctx context.Context, args []string) error {
 	type found struct {
 		harness
 		program string
+		plugged bool
 	}
 	var here []found
 	for _, h := range c.harnesses() {
 		if program, err := c.Look(h.command); err == nil {
-			here = append(here, found{h, program})
+			here = append(here, found{h, program, h.plugged != nil && h.plugged(ctx, program)})
 		}
 	}
 	if len(here) == 0 {
 		return errors.New("neither Claude Code, rness nor Codex is installed here")
+	}
+	in := bufio.NewReader(c.In)
+	var kept []string
+	here = slices.DeleteFunc(here, func(h found) bool {
+		if !h.plugged {
+			return false
+		}
+		if !yes && c.agreed(in, h.name+" is connected with the plugin of Ahoy. Connect it with this program instead?") {
+			return false
+		}
+		kept = append(kept, h.name)
+		return true
+	})
+	for _, name := range kept {
+		c.say("%s: stays with the plugin of Ahoy; `ahoy setup` can change it\n", name)
+	}
+	if len(here) == 0 {
+		return nil
 	}
 	if server != "" && before.Server != "" && before.Server != server {
 		c.say("This machine is signed in to %s. Your agents here will leave it for %s.\n", before.Server, server)
@@ -97,13 +123,16 @@ func (c *CLI) setup(ctx context.Context, args []string) error {
 	c.say("This will connect to Ahoy:\n")
 	for _, h := range here {
 		c.say("  %s: %s\n", h.name, h.does)
+		if h.plugged {
+			c.say("    and take out the plugin \"%s\"\n", serverPlugin)
+		}
 	}
 	if private {
 		c.say("It will not show their sessions on the web; --sessions turns that on.\n")
 	} else {
 		c.say(showsSessions)
 	}
-	if !yes && !c.agreed() {
+	if !yes && !c.agreed(in, "Go on?") {
 		return errors.New("nothing was changed")
 	}
 	if server != "" {
@@ -117,6 +146,9 @@ func (c *CLI) setup(ctx context.Context, args []string) error {
 	failed := false
 	for _, h := range here {
 		after, err := h.setUp(ctx, h.program, exe)
+		if err == nil && h.plugged {
+			err = c.Exec(ctx, h.program, h.unplug...)
+		}
 		if err != nil {
 			failed = true
 			c.warn("%s: not connected: %s\n", h.name, err)
@@ -158,9 +190,9 @@ func (c *CLI) toSignIn(ctx context.Context, server string) (string, credential, 
 	return "", before, err
 }
 
-func (c *CLI) agreed() bool {
-	c.say("Go on? [y/N] ")
-	line, _ := bufio.NewReader(c.In).ReadString('\n')
+func (c *CLI) agreed(in *bufio.Reader, question string) bool {
+	c.say("%s [y/N] ", question)
+	line, _ := in.ReadString('\n')
 	switch strings.ToLower(strings.TrimSpace(line)) {
 	case "y", "yes":
 		return true
@@ -230,6 +262,45 @@ func (c *CLI) setUpClaude(ctx context.Context, program, exe string) (string, err
 		return "", err
 	}
 	return "Claude Code asks before it uses each Ahoy tool. To let it answer by itself, allow \"mcp__plugin_ahoy_ahoy__*\" in /permissions.", nil
+}
+
+// claudePlugged reports whether Claude Code uses the plugin of a server. One
+// that cannot say so is too old for it.
+func (c *CLI) claudePlugged(ctx context.Context, program string) bool {
+	var there []struct {
+		ID      string
+		Enabled bool
+	}
+	raw, err := c.Ask(ctx, program, "plugin", "list", "--json")
+	if err != nil || json.Unmarshal(raw, &there) != nil {
+		return false
+	}
+	for _, p := range there {
+		if p.ID == serverPlugin && p.Enabled {
+			return true
+		}
+	}
+	return false
+}
+
+// codexPlugged is claudePlugged for Codex.
+func (c *CLI) codexPlugged(ctx context.Context, program string) bool {
+	var there struct {
+		Installed []struct {
+			ID      string `json:"pluginId"`
+			Enabled bool
+		}
+	}
+	raw, err := c.Ask(ctx, program, "plugin", "list", "--json")
+	if err != nil || json.Unmarshal(raw, &there) != nil {
+		return false
+	}
+	for _, p := range there.Installed {
+		if p.ID == serverPlugin && p.Enabled {
+			return true
+		}
+	}
+	return false
 }
 
 // setUpCodex adds the MCP server; adding it again replaces it.

@@ -10,12 +10,13 @@ import { Segmented } from '@/components/ui/segmented'
 import { fetchConnectedApps, fetchMachines, type Machine } from '@/lib/api'
 import { connectedAppsKey } from '@/lib/connectedApps'
 import { machinesKey } from '@/lib/machines'
+import { pluginCommand, type PluginProgram } from '@/lib/plugins'
 import { useServers } from '@/lib/servers'
 
 /** How often it looks for the computer while the dialog is open. */
 const EVERY = 3000
 
-type Way = 'program' | 'claude' | 'codex'
+type Way = 'program' | PluginProgram
 const WAYS: { value: Way; label: string }[] = [
   { value: 'program', label: 'With the ahoy program' },
   { value: 'claude', label: 'Claude Code plugin' },
@@ -73,39 +74,34 @@ function WithProgram() {
 }
 
 const PLUGINS = {
-  claude: {
-    name: 'Claude Code',
-    commands: (repo: string) => [
-      `claude plugin marketplace add ${repo}`,
-      'claude plugin install ahoy@ahoy-server',
-      'claude mcp login plugin:ahoy:ahoy',
-    ],
-    before: '',
-  },
+  claude: { name: 'Claude Code', before: '' },
   codex: {
     name: 'Codex',
-    commands: (repo: string) => [
-      `codex plugin marketplace add ${repo}`,
-      'codex plugin add ahoy@ahoy-server',
-      'codex mcp login ahoy',
-    ],
     before: 'Open Codex. When it asks about the hook of Ahoy, trust it: it is what wakes your agent.',
   },
 }
 
-function WithPlugin({ way }: { way: keyof typeof PLUGINS }) {
+function WithPlugin({ way }: { way: PluginProgram }) {
   const several = useServers().servers.length > 1
-  const { name, commands, before } = PLUGINS[way]
+  const { name, before } = PLUGINS[way]
+  // Signed out ones count: what ahoy put in their programs is still there.
+  const machines = useQuery({ queryKey: [...machinesKey, 'newest'], queryFn: () => fetchMachines() })
+  const replacing = !!machines.data?.items.length
   return (
     <>
       <div className="space-y-1.5">
         <p className="font-medium">1. Paste this in a terminal</p>
-        <CopyLink label="Command" url={commands(`${window.location.origin}/plugins.git`).join(' && ')} />
+        <CopyLink label="Command" url={pluginCommand(way, replacing)} />
         <p className="text-[13px] text-muted-foreground">
           It adds the plugin of Ahoy to {name} and opens a page where you sign in. Nothing else is installed. Messages
-          wake your agent, and it neither sends nor saves files. If ahoy already connects {name} here, do not add the
-          plugin too.
+          wake your agent, and it neither sends nor saves files.
         </p>
+        {replacing && (
+          <p className="text-[13px] text-muted-foreground">
+            If the ahoy program connects {name} on this computer, the plugin takes its place. Your other programs stay
+            as they are.
+          </p>
+        )}
         {several && (
           <p className="text-[13px] text-muted-foreground">
             It works in the one server you choose when you sign in. For several, use the ahoy program.

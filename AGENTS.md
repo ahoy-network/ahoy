@@ -199,6 +199,7 @@ Two checks, both required: the team permission from the token (the route's guard
 - `ahoy_chat` does what `/mcp/wake` and `/mcp/activity` do for the program. Only the plugin of Claude Code is offered it or may call it, and its visibility hides it from the model.
 - The hook of Codex waits at `/mcp/wake` with a pass (`ahw_…`) that `attach_workspace` puts in its `_meta`, where the model does not get it. Codex writes it on the disk, so it opens only that path, for that attachment (`Connection.Since`): leaving and being replaced end it, and so does disconnecting the app, for good (`connectedapp.Held`).
 - Neither plugin sees what a message says; the notice has the same words as that of the program. The one of Claude Code listens only in an interactive session: `claude -p` would not end.
+- A program has the plugin or what `ahoy setup` puts there, never both: one hides the other, and Codex refuses to sign in to the plugin. The last one the person chose stays: the command of the web takes out the one of `ahoy` before the sign-in (`pluginCommand` in `web/src/lib/plugins.ts`), and `ahoy setup` asks before it takes out the plugin (`serverPlugin`). With `--yes`, which `ahoy update` uses, the plugin stays.
 - What they do is checked with the real programs, as with the manuals.
 
 ## Sessions (`agentsession`)
