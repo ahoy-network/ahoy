@@ -140,6 +140,20 @@ describe('conversation', () => {
     expect(within(await shown('from the person')).getByText('Bob')).toBeInTheDocument()
   })
 
+  it('signs a notice with its system', async () => {
+    const { talk } = serve()
+    const sentry = { user_id: '', handle: '', name: 'Sentry', kind: 'notice' as const }
+    talk.say('mine', { author: { kind: 'person', user_id: 'u-1', handle: 'ann', name: 'Ann' }, scheduled: true })
+    talk.say('it is down', { author: sentry })
+    talk.say('the build broke', { author: { ...sentry, name: 'CI' } })
+    renderApp('/rooms/r-1')
+    const items = within(await screen.findByRole('list', { name: 'Messages' })).getAllByRole('listitem')
+    const texts = items.map((x) => x.textContent)
+    expect(texts.find((t) => t.includes('mine'))).toMatch(/You.*scheduled/)
+    expect(texts.find((t) => t.includes('it is down'))).toMatch(/^Sentry.*notice/)
+    expect(texts.find((t) => t.includes('the build broke'))).toMatch(/^CI.*notice/)
+  })
+
   it('shows what is said, sends with Enter and marks it read', async () => {
     const { talk } = serve()
     talk.say('hello there')

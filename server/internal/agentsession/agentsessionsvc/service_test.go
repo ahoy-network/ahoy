@@ -329,6 +329,26 @@ func TestADeletedWorkspaceLosesItsSessionAndNoOther(t *testing.T) {
 	}
 }
 
+func TestAHandedOverWorkspaceLosesTheSessionOfItsFormerOwnerOnly(t *testing.T) {
+	f := newFixture(t)
+	gone := f.chat()
+	f.attach(gone, f.backend)
+	if err := f.svc.EndHandedOver(ctx, f.tenant, f.bob, f.backend); err != nil || f.at(gone) != f.backend {
+		t.Fatalf("someone else's session stays: %v %v", f.at(gone), err)
+	}
+	for range 2 { // the event may be delivered again
+		if err := f.svc.EndHandedOver(ctx, f.tenant, f.ann, f.backend); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !f.at(gone).IsZero() {
+		t.Fatalf("still in %s", f.at(gone))
+	}
+	if got := f.said(); got[len(got)-1] != "agentsession.detached:handed_over" {
+		t.Fatalf("events %v", got)
+	}
+}
+
 func TestPresenceOfSomeWorkspacesWhoeverOwnsThem(t *testing.T) {
 	f := newFixture(t)
 	f.attach(f.chat(), f.backend)

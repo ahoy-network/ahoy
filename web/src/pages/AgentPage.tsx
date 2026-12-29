@@ -10,6 +10,7 @@ import { OwnAgentHeader } from '@/components/conversation/Header'
 import { ConversationView } from '@/components/conversation/ConversationView'
 import { Dialog } from '@/components/Dialog'
 import { FormError } from '@/components/Field'
+import { HandOverBot } from '@/components/HandOverBot'
 import { InboxList } from '@/components/InboxList'
 import { Page } from '@/components/Page'
 import { PictureField } from '@/components/PictureField'
@@ -20,7 +21,7 @@ import { Button } from '@/components/ui/button'
 import type { Option } from '@/components/ui/select'
 import { WorkspaceForm } from '@/components/WorkspaceForm'
 import { WorkspaceKeys } from '@/components/WorkspaceKeys'
-import { ApiError, fetchRoom, fetchWorkspace, openDM, updateWorkspace, type AgentFiles, type Room, type WakePolicy, type Workspace } from '@/lib/api'
+import { ApiError, fetchRoom, fetchWorkspace, openDM, transferBot, updateWorkspace, type AgentFiles, type Room, type WakePolicy, type Workspace } from '@/lib/api'
 import { useDeleteAgent, useTeamAgents } from '@/lib/agents'
 import { AGENT_FILES, stricter, useFilePolicy } from '@/lib/files'
 import { Permission } from '@/lib/permissions'
@@ -202,6 +203,13 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
   })
   const name = w.name || w.handle
   const row = { readOnly: !canWrite, disabled: change.isPending }
+  // It is no longer yours: nothing of it is left to show.
+  const left = async () => {
+    await navigate('/team')
+    client.removeQueries({ queryKey: workspaceKey(w.id) })
+    void client.invalidateQueries({ queryKey: ['workspaces'] })
+    void client.invalidateQueries({ queryKey: ['rooms'] })
+  }
 
   return (
     <div className="space-y-10">
@@ -284,6 +292,15 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
           </div>
         )}
       />
+      {canWrite && w.bot && (
+        <Section title="Person in charge">
+          <Rows label="Person in charge">
+            <Row title="Give it to someone else" hint="They look after it from then on, and you cannot change it any more. It leaves the channels they are not in.">
+              <HandOverBot bot={w} hand={(user) => transferBot(w.id, user)} onDone={left} />
+            </Row>
+          </Rows>
+        </Section>
+      )}
       {canWrite && (
         <Section title="Delete">
           <Rows label="Delete">

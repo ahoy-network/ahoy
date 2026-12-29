@@ -26,10 +26,12 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/notice"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/picture"
 	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/schedule"
 	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
@@ -102,6 +104,14 @@ func eventSamples() []event.Event {
 		Tenant: tenant, Owner: user, Workspace: ws, Room: launch.ID, Message: said.ID,
 		Reason: inbox.ReasonMention, State: inbox.StatePending, Hold: inbox.HoldRoomPaused, CreatedAt: at, UpdatedAt: at,
 	}
+	sentry := notice.Source{
+		ID:     must(identity.ParseNoticeSourceID("56565656-5656-4656-8656-565656565656")),
+		Tenant: tenant, Room: launch.ID, Name: "Sentry", CreatedBy: user, CreatedAt: at,
+	}
+	standup := schedule.Schedule{
+		ID:     must(identity.ParseScheduleID("78787878-7878-4878-8878-787878787878")),
+		Tenant: tenant, Room: launch.ID, User: user, Body: "Daily?", NextAt: at, CreatedAt: at,
+	}
 	invitation := room.Invitation{
 		ID:     must(identity.ParseInvitationID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")),
 		Tenant: tenant, Room: launch.ID, Kind: room.InvitationEmail, Role: room.RoleMember, Email: "bob@acme.test",
@@ -152,6 +162,7 @@ func eventSamples() []event.Event {
 		workspace.NewCreated(laptop),
 		workspace.NewUpdated(laptop, []string{"name"}),
 		workspace.NewDeleted(laptop),
+		workspace.NewHandedOver(laptop, bob, user, at),
 		workspacekey.NewCreated(laptopKey),
 		workspacekey.NewRevoked(laptopKey, at),
 		machine.NewSignedIn(macbook),
@@ -172,6 +183,12 @@ func eventSamples() []event.Event {
 		room.NewMemberAdded(launch, agent),
 		room.NewMemberRemoved(launch, agent, bob, at),
 		room.NewMemberRoleChanged(launch, agent, room.RoleObserver, bob, at),
+		notice.NewSourceCreated(sentry),
+		notice.NewSourceRemoved(sentry, bob, at),
+		schedule.NewCreated(standup),
+		schedule.NewDeleted(standup, at),
+		schedule.NewStopped(standup, at),
+		room.NewAgentHearsChanged(launch, agent, room.HearsNotices, at),
 	}
 }
 

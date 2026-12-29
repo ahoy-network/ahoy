@@ -27,6 +27,10 @@ function follows(m: Message, previous?: Message): boolean {
     !!previous &&
     previous.author.user_id === m.author.user_id &&
     previous.author.workspace_id === m.author.workspace_id &&
+    previous.author.kind === m.author.kind &&
+    // Several systems may have been set up by the same person.
+    (m.author.kind !== 'notice' || previous.author.name === m.author.name) &&
+    !previous.scheduled === !m.scheduled &&
     previous.prepared_with?.workspace_id === m.prepared_with?.workspace_id &&
     Date.parse(m.created_at) - Date.parse(previous.created_at) < PAUSE
   )

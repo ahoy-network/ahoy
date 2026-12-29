@@ -4,6 +4,7 @@ package workspacepg
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/database"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
@@ -23,18 +24,18 @@ var _ workspace.Repository = (*Repository)(nil)
 // New returns a Repository over pool.
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
-const columns = `id, tenant_id, owner_id, handle, name, description, visibility, wake_policy, paused, show_session, created_at, updated_at, deleted_at, review_answers, files, owner_away`
+const columns = `id, tenant_id, owner_id, handle, name, description, visibility, wake_policy, paused, show_session, created_at, updated_at, deleted_at, review_answers, files, owner_away, bot`
 
 func scan(row pgx.Row) (workspace.Workspace, error) {
 	var w workspace.Workspace
-	err := row.Scan(&w.ID, &w.Tenant, &w.Owner, &w.Handle, &w.Name, &w.Description, &w.Visibility, &w.WakePolicy, &w.Paused, &w.ShowSession, &w.CreatedAt, &w.UpdatedAt, &w.DeletedAt, &w.ReviewAnswers, &w.Files, &w.OwnerAway)
+	err := row.Scan(&w.ID, &w.Tenant, &w.Owner, &w.Handle, &w.Name, &w.Description, &w.Visibility, &w.WakePolicy, &w.Paused, &w.ShowSession, &w.CreatedAt, &w.UpdatedAt, &w.DeletedAt, &w.ReviewAnswers, &w.Files, &w.OwnerAway, &w.Bot)
 	return w, err
 }
 
 // Create inserts a workspace; a duplicate handle for the owner is a Conflict.
 func (r *Repository) Create(ctx context.Context, w workspace.Workspace) error {
-	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO workspaces (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
-		w.ID, w.Tenant, w.Owner, w.Handle, w.Name, w.Description, string(w.Visibility), string(w.WakePolicy), w.Paused, w.ShowSession, w.CreatedAt, w.UpdatedAt, w.DeletedAt, w.ReviewAnswers, string(w.Files), w.OwnerAway)
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO workspaces (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+		w.ID, w.Tenant, w.Owner, w.Handle, w.Name, w.Description, string(w.Visibility), string(w.WakePolicy), w.Paused, w.ShowSession, w.CreatedAt, w.UpdatedAt, w.DeletedAt, w.ReviewAnswers, string(w.Files), w.OwnerAway, w.Bot)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return errx.Conflict("you already have a workspace with handle "+w.Handle).WithDetail("field", "handle")
@@ -204,4 +205,33 @@ func (r *Repository) FindVisible(ctx context.Context, tenant identity.TenantID, 
 func (r *Repository) SetOwnerAway(ctx context.Context, tenant identity.TenantID, owner identity.UserID, away bool) error {
 	_, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE workspaces SET owner_away = $3 WHERE tenant_id = $1 AND owner_id = $2`, tenant, owner, away)
 	return errx.Wrap(err, "mark the workspaces of someone", errx.TypeInternal)
+}
+
+// SetOwner implements workspace.Repository.
+func (r *Repository) SetOwner(ctx context.Context, w workspace.Workspace, to identity.UserID, at time.Time) error {
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE workspaces SET owner_id = $4, owner_away = false, updated_at = $5
+		WHERE tenant_id = $1 AND owner_id = $2 AND id = $3 AND deleted_at IS NULL`, w.Tenant, w.Owner, w.ID, to, at)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return errx.Conflict("that person already has a workspace with handle "+w.Handle).WithDetail("field", "user_id")
+	}
+	if err != nil {
+		return errx.Wrap(err, "hand over workspace", errx.TypeInternal)
+	}
+	if tag.RowsAffected() == 0 {
+		return errx.NotFound("workspace not found")
+	}
+	return nil
+}
+
+// ListBotsExcept implements workspace.Repository.
+func (r *Repository) ListBotsExcept(ctx context.Context, tenant identity.TenantID, users []identity.UserID) ([]workspace.Workspace, error) {
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM workspaces
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND bot AND NOT owner_id = ANY($2::uuid[]) ORDER BY handle COLLATE "C", id`,
+		tenant, identity.Strings(users))
+	if err != nil {
+		return nil, errx.Wrap(err, "list bots", errx.TypeInternal)
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (workspace.Workspace, error) { return scan(row) })
+	return out, errx.Wrap(err, "list bots", errx.TypeInternal)
 }

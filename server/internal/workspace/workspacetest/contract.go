@@ -40,6 +40,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) workspace.Re
 	t.Run("create then find", func(t *testing.T) {
 		r := newRepo(t)
 		w := sample(tenantA, alice, "main", t0)
+		w.Bot = true
 		if err := r.Create(ctx, w); err != nil {
 			t.Fatal(err)
 		}
@@ -47,7 +48,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) workspace.Re
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.ID != w.ID || got.Handle != "main" || got.Visibility != workspace.VisibilityPrivate ||
+		if got.ID != w.ID || !got.Bot || got.Handle != "main" || got.Visibility != workspace.VisibilityPrivate ||
 			got.WakePolicy != workspace.WakePeople || got.Paused || got.ShowSession || !got.CreatedAt.Equal(t0) {
 			t.Fatalf("round trip mismatch: %+v", got)
 		}
@@ -316,6 +317,100 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) workspace.Re
 		}
 		if got, err := r.FindByHandle(ctx, tenantA, alice, "main"); err != nil || got.ID != again.ID {
 			t.Fatalf("the new one has the handle: %+v %v", got, err)
+		}
+	})
+
+	t.Run("a bot changes hands and is shown again", func(t *testing.T) {
+		r := newRepo(t)
+		w := sample(tenantA, alice, "bot", t0)
+		w.Bot = true
+		if err := r.Create(ctx, w); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.SetOwnerAway(ctx, tenantA, alice, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Create(ctx, sample(tenantB, bob, "bot", t0)); err != nil { // another team's
+			t.Fatal(err)
+		}
+		at := t0.Add(time.Hour)
+		for name, wrong := range map[string]workspace.Workspace{
+			"another owner": {ID: w.ID, Tenant: tenantA, Owner: bob, Handle: "bot"},
+			"another team":  {ID: w.ID, Tenant: tenantB, Owner: alice, Handle: "bot"},
+		} {
+			if err := r.SetOwner(ctx, wrong, bob, at); code(err) != errx.TypeNotFound {
+				t.Fatalf("%s: want NotFound, got %v", name, err)
+			}
+		}
+		if err := r.SetOwner(ctx, w, bob, at); err != nil {
+			t.Fatal(err)
+		}
+		got, err := r.Find(ctx, tenantA, bob, w.ID)
+		if err != nil || got.Owner != bob || got.OwnerAway || !got.Bot || !got.UpdatedAt.Equal(at) {
+			t.Fatalf("handed over: %+v %v", got, err)
+		}
+		if _, err := r.Find(ctx, tenantA, alice, w.ID); code(err) != errx.TypeNotFound {
+			t.Fatalf("the previous owner no longer finds it: %v", err)
+		}
+		if _, err := r.FindByHandle(ctx, tenantA, bob, "bot"); err != nil {
+			t.Fatalf("the new owner has its handle: %v", err)
+		}
+	})
+
+	t.Run("a handle the new owner has is a conflict", func(t *testing.T) {
+		r := newRepo(t)
+		w := sample(tenantA, alice, "bot", t0)
+		gone := sample(tenantA, bob, "bot", t0)
+		for _, x := range []workspace.Workspace{w, gone} {
+			if err := r.Create(ctx, x); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := r.SetOwner(ctx, w, bob, t0); code(err) != errx.TypeConflict {
+			t.Fatalf("want Conflict, got %v", err)
+		}
+		gone.DeletedAt, gone.UpdatedAt = &t0, t0
+		if err := r.Delete(ctx, gone); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.SetOwner(ctx, w, bob, t0); err != nil {
+			t.Fatalf("a deleted one frees its handle: %v", err)
+		}
+	})
+
+	t.Run("bots whose owner is not among those given", func(t *testing.T) {
+		r := newRepo(t)
+		carol := identity.NewUserID()
+		for _, x := range []struct {
+			tenant identity.TenantID
+			owner  identity.UserID
+			handle string
+			bot    bool
+		}{
+			{tenantA, alice, "zed", true}, {tenantA, alice, "abe", true}, {tenantA, alice, "plain", false},
+			{tenantA, bob, "kept", true}, {tenantA, carol, "deleted", true}, {tenantB, alice, "other", true},
+		} {
+			w := sample(x.tenant, x.owner, x.handle, t0)
+			w.Bot = x.bot
+			if err := r.Create(ctx, w); err != nil {
+				t.Fatal(err)
+			}
+			if x.handle == "deleted" {
+				w.DeletedAt = &t0
+				if err := r.Delete(ctx, w); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		got, err := r.ListBotsExcept(ctx, tenantA, []identity.UserID{bob})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 2 || got[0].Handle != "abe" || got[1].Handle != "zed" {
+			t.Fatalf("by handle, only bots, not bob's, not deleted, not another team's: %+v", got)
+		}
+		if got, err := r.ListBotsExcept(ctx, tenantA, nil); err != nil || len(got) != 3 {
+			t.Fatalf("with nobody in: %+v %v", got, err)
 		}
 	})
 

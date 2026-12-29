@@ -38,7 +38,13 @@ type seat struct {
 
 type remembered struct {
 	standing team.Standing
-	until    time.Time
+	asked    time.Time
+}
+
+// serves reports whether the answer is still good for m. One from around a
+// change of their role may be older than the change, here or in another replica.
+func (r remembered) serves(m team.Member, now time.Time) bool {
+	return now.Before(r.asked.Add(standingFor)) && (m.RoleChangedAt == nil || r.asked.After(m.RoleChangedAt.Add(standingFor)))
 }
 
 // creator is whether someone may create teams.
@@ -220,14 +226,30 @@ func (s *Service) Resolve(ctx context.Context, organization identity.Organizatio
 // that whoever left is out, and so is whoever has not arrived while the
 // invitations are paused.
 func (s *Service) Standing(ctx context.Context, tenant identity.TenantID, user identity.UserID) (team.Standing, error) {
-	m, err := s.member(ctx, tenant, user)
-	if err != nil || m.Out() {
-		return team.Standing{}, err
-	}
-	if shut, err := s.shut(ctx, m, tenant); err != nil || shut {
+	if _, in, err := s.inside(ctx, tenant, user); err != nil || !in {
 		return team.Standing{}, err
 	}
 	return s.directory.Standing(ctx, tenant, user)
+}
+
+// Recent implements team.Places.
+func (s *Service) Recent(ctx context.Context, tenant identity.TenantID, user identity.UserID) (team.Standing, error) {
+	m, in, err := s.inside(ctx, tenant, user)
+	if err != nil || !in {
+		return team.Standing{}, err
+	}
+	return s.standing(ctx, tenant, user, m)
+}
+
+// inside reports whether Ahoy lets the person be in the team, whatever the
+// identity provider says.
+func (s *Service) inside(ctx context.Context, tenant identity.TenantID, user identity.UserID) (team.Member, bool, error) {
+	m, err := s.member(ctx, tenant, user)
+	if err != nil || m.Out() {
+		return m, false, err
+	}
+	shut, err := s.shut(ctx, m, tenant)
+	return m, err == nil && !shut, err
 }
 
 // Active implements team.Queries.
@@ -251,7 +273,7 @@ func (s *Service) Enter(ctx context.Context, visitor team.Visitor, slug string) 
 	if m.Out() {
 		return team.Place{}, team.ErrNoTeam()
 	}
-	standing, err := s.standing(ctx, t.Tenant, visitor.User)
+	standing, err := s.standing(ctx, t.Tenant, visitor.User, m)
 	if err != nil {
 		return team.Place{}, err
 	}
@@ -333,12 +355,13 @@ func (s *Service) member(ctx context.Context, tenant identity.TenantID, user ide
 	return m, err
 }
 
-func (s *Service) standing(ctx context.Context, tenant identity.TenantID, user identity.UserID) (team.Standing, error) {
+func (s *Service) standing(ctx context.Context, tenant identity.TenantID, user identity.UserID, m team.Member) (team.Standing, error) {
 	key := seat{tenant, user}
 	s.mu.Lock()
 	known, ok := s.standings[key]
 	s.mu.Unlock()
-	if ok && s.now().Before(known.until) {
+	asked := s.now()
+	if ok && known.serves(m, asked) {
 		return known.standing, nil
 	}
 	standing, err := s.directory.Standing(ctx, tenant, user)
@@ -350,7 +373,7 @@ func (s *Service) standing(ctx context.Context, tenant identity.TenantID, user i
 	if len(s.standings) >= maxStandings {
 		clear(s.standings)
 	}
-	s.standings[key] = remembered{standing: standing, until: s.now().Add(standingFor)}
+	s.standings[key] = remembered{standing: standing, asked: asked}
 	return standing, nil
 }
 

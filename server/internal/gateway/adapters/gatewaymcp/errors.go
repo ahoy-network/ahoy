@@ -11,13 +11,20 @@ import (
 const (
 	notFoundText    = "not found, or you cannot see it"
 	unavailableText = "not available right now; try again later"
+	// retryMark tells a program that the same call may work later.
+	retryMark       = "ahoy/retry"
 	noWorkspaceText = "this session is in no workspace; call attach_workspace with the handle of the one your owner wants. If it was in one, it was taken out or another session took its place: go back only if your owner asks"
 )
 
 // failure turns an error into the answer of a tool: a text the agent can act
 // on. What is internal or external is never described.
 func (h *Handler) failure(tool string, err error) *mcp.CallToolResult {
-	return toolError(h.describe(tool, err))
+	text := h.describe(tool, err)
+	res := toolError(text)
+	if text == unavailableText {
+		res.Meta = mcp.Meta{retryMark: true}
+	}
+	return res
 }
 
 func toolError(text string) *mcp.CallToolResult {

@@ -5,6 +5,7 @@ package workspacemodule
 import (
 	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
+	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacehttp"
@@ -20,6 +21,7 @@ type Deps struct {
 	Tx         txn.Runner
 	Events     event.Publisher
 	Plans      platform.Plans
+	Team       team.Queries
 	Repository workspace.Repository
 }
 
@@ -36,6 +38,6 @@ func New(deps Deps) Module {
 	if repo == nil {
 		repo = workspacepg.New(deps.Pool)
 	}
-	svc := workspacesvc.New(repo, deps.Plans, deps.Tx, deps.Events)
+	svc := workspacesvc.New(repo, deps.Plans, deps.Tx, deps.Events).WithTeam(deps.Team)
 	return Module{Commands: svc, Queries: svc, HTTP: workspacehttp.New(svc, svc)}
 }

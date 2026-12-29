@@ -243,7 +243,7 @@ function AgentDetails({ subject }: { subject: Extract<Subject, { kind: 'agent' }
           />
         }
         title={nameOf(member)}
-        badge={<AgentBadge owner={owner} mine={mine} />}
+        badge={<AgentBadge owner={owner} mine={mine} bot={agent?.bot} />}
         status={agent ? agentStatus(agent, owner) : { text: `@${member.handle}` }}
       >
         {mine && (

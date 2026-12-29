@@ -66,6 +66,7 @@ type slowTeam struct {
 	in    team.Team
 	delay time.Duration
 	left  atomic.Bool
+	down  atomic.Bool // iamkit does not answer
 }
 
 func (t *slowTeam) Standing(ctx context.Context, _ identity.TenantID, _ identity.UserID) (team.Standing, error) {
@@ -74,10 +75,17 @@ func (t *slowTeam) Standing(ctx context.Context, _ identity.TenantID, _ identity
 	case <-ctx.Done():
 		return team.Standing{}, ctx.Err()
 	}
+	if t.down.Load() {
+		return team.Standing{}, errors.New("iamkit does not answer")
+	}
 	if t.left.Load() {
 		return team.Standing{}, nil
 	}
 	return team.Standing{Active: true, Permissions: permission.All()}, nil
+}
+
+func (t *slowTeam) Recent(ctx context.Context, tenant identity.TenantID, user identity.UserID) (team.Standing, error) {
+	return t.Standing(ctx, tenant, user)
 }
 
 func (t *slowTeam) Mine(context.Context, identity.UserID) ([]team.Team, error) {
@@ -173,7 +181,7 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	r.workspaces, r.views = workspaces, sessionviewsvc.New(workspaces)
 	machines := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
 	svc := gatewaysvc.New(gatewaysvc.Deps{
-		Team: r.team, Places: r.team, Machines: machines, Sessions: r.sessions, Presence: r.sessions, Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
+		Places: r.team, Machines: machines, Sessions: r.sessions, Presence: r.sessions, Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
 		Inbox: items, InboxCommands: items, Drafts: r.drafts, Drafting: r.drafts, Uploading: r.files, Contexts: docs, Writing: docs, Live: r.live, Notices: silent{}, Watching: r.views, Showing: r.views,
 	})
 	r.machines = machines
@@ -631,5 +639,26 @@ func TestTheToolIsTheClientsNameWithoutControlCharacters(t *testing.T) {
 	tool := sent["tool"].(string)
 	if strings.ContainsRune(tool, 0x1b) || len([]rune(tool)) != 40 {
 		t.Fatalf("tool %q", tool)
+	}
+}
+
+// A program tries again only what may work later.
+func TestAFailureSaysWhetherToTryAgain(t *testing.T) {
+	r := newRig(t, time.Minute, 0)
+	s := r.session("bot")
+	retry := func(room string) any {
+		t.Helper()
+		res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: "send_message", Arguments: map[string]any{"room_id": room, "body": "hi"}})
+		if err != nil || !res.IsError {
+			t.Fatalf("got %+v, %v; want a failure", res, err)
+		}
+		return res.Meta["ahoy/retry"]
+	}
+	if got := retry(identity.NewRoomID().String()); got != nil {
+		t.Errorf("a room that is not there: retry = %v", got)
+	}
+	r.team.down.Store(true)
+	if got := retry(r.room.ID.String()); got != true {
+		t.Errorf("permissions that cannot be checked: retry = %v", got)
 	}
 }

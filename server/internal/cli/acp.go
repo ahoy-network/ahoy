@@ -1,0 +1,281 @@
+package cli
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"sync"
+	"time"
+)
+
+const (
+	acpVersion = 1
+	// acpStart is how long a program may take to answer anything but a prompt.
+	acpStart = 2 * time.Minute
+	// codeAuthRequired is what a program that is not signed in answers.
+	codeAuthRequired = -32000
+	// lastWords is how long a program may take to end once it is told to.
+	lastWords = 3 * time.Second
+)
+
+var errEnded = errors.New("the program of the bot ended")
+
+// acpError is a refusal of the program.
+type acpError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *acpError) Error() string { return e.Message }
+
+// acpAbilities is what a program says it can do, as far as a bot needs it.
+type acpAbilities struct {
+	LoadSession bool `json:"loadSession"`
+	MCP         struct {
+		HTTP bool `json:"http"`
+	} `json:"mcpCapabilities"`
+	Session struct {
+		Resume json.RawMessage `json:"resume"`
+		Close  json.RawMessage `json:"close"`
+	} `json:"sessionCapabilities"`
+}
+
+func offered(ability json.RawMessage) bool { return len(ability) > 0 && string(ability) != "null" }
+
+// acp is a running program that speaks the Agent Client Protocol over its
+// standard input and output.
+type acp struct {
+	can  acpAbilities
+	name string // what it calls itself
+	// refused hears of each permission it asked for: a bot has nobody to ask.
+	refused func(what string)
+
+	in  io.WriteCloser
+	end func()
+
+	out  sync.Mutex // one message at a time
+	mu   sync.Mutex
+	last int
+	wait map[int]chan acpAnswer
+	done chan struct{}
+}
+
+type acpAnswer struct {
+	Result json.RawMessage `json:"result"`
+	Error  *acpError       `json:"error"`
+}
+
+// startACP starts the program and agrees on the protocol with it.
+func startACP(ctx context.Context, command []string, dir string, env []string, say func(line string), refused func(string)) (*acp, error) {
+	cmd := exec.Command(command[0], command[1:]...)
+	cmd.Dir, cmd.Env = dir, env
+	apart(cmd)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	diagnostics, err := cmd.StderrPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("the program of the bot does not start: %w", err)
+	}
+	a := &acp{refused: refused, in: in, wait: map[int]chan acpAnswer{}, done: make(chan struct{})}
+	a.end = func() {
+		_ = in.Close()
+		select {
+		case <-a.done:
+		case <-time.After(lastWords):
+		}
+		endAll(cmd)
+		<-a.done
+	}
+	var reading sync.WaitGroup
+	reading.Go(func() { eachLine(out, a.hear) })
+	reading.Go(func() { eachLine(diagnostics, func(line []byte) { say(string(line)) }) })
+	go func() {
+		reading.Wait()
+		_ = cmd.Wait()
+		close(a.done)
+	}()
+
+	var hello struct {
+		Version int          `json:"protocolVersion"`
+		Can     acpAbilities `json:"agentCapabilities"`
+		Info    struct {
+			Name    string `json:"name"`
+			Version string `json:"version"`
+		} `json:"agentInfo"`
+	}
+	err = a.call(ctx, "initialize", map[string]any{
+		"protocolVersion":    acpVersion,
+		"clientInfo":         map[string]any{"name": "ahoy", "version": Version},
+		"clientCapabilities": map[string]any{"fs": map[string]any{"readTextFile": false, "writeTextFile": false}, "terminal": false},
+	}, &hello)
+	if err == nil && hello.Version != acpVersion {
+		err = fmt.Errorf("it speaks version %d of ACP, and ahoy version %d", hello.Version, acpVersion)
+	}
+	if err != nil {
+		a.end()
+		return nil, fmt.Errorf("the program of the bot does not start: %w", err)
+	}
+	a.can, a.name = hello.Can, hello.Info.Name+" "+hello.Info.Version
+	return a, nil
+}
+
+func eachLine(from io.Reader, then func([]byte)) {
+	in := bufio.NewReader(from)
+	for {
+		line, err := in.ReadBytes('\n')
+		if len(line) > 1 {
+			then(line)
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func (a *acp) running() bool {
+	select {
+	case <-a.done:
+		return false
+	default:
+		return true
+	}
+}
+
+// hear handles one message of the program.
+func (a *acp) hear(line []byte) {
+	var m struct {
+		ID     json.RawMessage `json:"id"`
+		Method string          `json:"method"`
+		Params json.RawMessage `json:"params"`
+		acpAnswer
+	}
+	if json.Unmarshal(line, &m) != nil {
+		return // programs print other things too
+	}
+	if m.Method == "" {
+		var id int
+		if json.Unmarshal(m.ID, &id) != nil {
+			return
+		}
+		a.mu.Lock()
+		waiting := a.wait[id]
+		delete(a.wait, id)
+		a.mu.Unlock()
+		if waiting != nil {
+			waiting <- m.acpAnswer
+		}
+		return
+	}
+	if len(m.ID) == 0 {
+		return
+	}
+	answer := map[string]any{"jsonrpc": "2.0", "id": m.ID}
+	if m.Method == "session/request_permission" {
+		answer["result"] = map[string]any{"outcome": a.refuse(m.Params)}
+	} else {
+		answer["error"] = acpError{Code: codeMethodNotFound, Message: "ahoy does not offer " + m.Method}
+	}
+	_ = a.write(answer)
+}
+
+// refuse says no to a permission the program asks for. What a bot may do is
+// decided by its container and by Ahoy, so the program should not ask.
+func (a *acp) refuse(params json.RawMessage) map[string]any {
+	var in struct {
+		Tool struct {
+			Title string `json:"title"`
+		} `json:"toolCall"`
+		Options []struct {
+			ID   string `json:"optionId"`
+			Kind string `json:"kind"`
+		} `json:"options"`
+	}
+	_ = json.Unmarshal(params, &in)
+	a.refused(in.Tool.Title)
+	for _, o := range in.Options {
+		if o.Kind == "reject_once" {
+			return map[string]any{"outcome": "selected", "optionId": o.ID}
+		}
+	}
+	return map[string]any{"outcome": "cancelled"}
+}
+
+func (a *acp) write(message any) error {
+	raw, err := json.Marshal(message)
+	if err != nil {
+		return err
+	}
+	a.out.Lock()
+	defer a.out.Unlock()
+	if _, err := a.in.Write(append(raw, '\n')); err != nil {
+		return errEnded
+	}
+	return nil
+}
+
+// call asks the program something and waits for as long as ctx lets it.
+func (a *acp) call(ctx context.Context, method string, params, out any) error {
+	if method != "session/prompt" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, acpStart)
+		defer cancel()
+	}
+	answered := make(chan acpAnswer, 1)
+	a.mu.Lock()
+	a.last++
+	id := a.last
+	a.wait[id] = answered
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		delete(a.wait, id)
+		a.mu.Unlock()
+	}()
+	if err := a.write(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}); err != nil {
+		return err
+	}
+	select {
+	case got := <-answered:
+		if got.Error != nil {
+			return got.Error
+		}
+		if out == nil {
+			return nil
+		}
+		return json.Unmarshal(got.Result, out)
+	case <-a.done:
+		return errEnded
+	case <-ctx.Done():
+		return fmt.Errorf("%s: %w", method, ctx.Err())
+	}
+}
+
+// prompt runs a turn. One that takes longer than ctx lets it is cancelled.
+func (a *acp) prompt(ctx context.Context, session, text string) error {
+	var turn struct {
+		StopReason string `json:"stopReason"`
+	}
+	err := a.call(ctx, "session/prompt", map[string]any{
+		"sessionId": session, "prompt": []any{map[string]any{"type": "text", "text": text}},
+	}, &turn)
+	if ctx.Err() != nil {
+		_ = a.write(map[string]any{"jsonrpc": "2.0", "method": "session/cancel", "params": map[string]any{"sessionId": session}})
+	}
+	if err == nil && turn.StopReason != "end_turn" {
+		return fmt.Errorf("the turn ended early: %s", turn.StopReason)
+	}
+	return err
+}

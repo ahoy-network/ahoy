@@ -381,6 +381,45 @@ func (s *Service) ChangeRole(ctx context.Context, tenant identity.TenantID, user
 	return s.profile(ctx, tenant, m)
 }
 
+// ChangeHears changes what reaches one of user's own agents.
+func (s *Service) ChangeHears(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, member identity.MemberID, input room.ChangeHears) (room.Profile, error) {
+	if err := input.Validate(); err != nil {
+		return room.Profile{}, err
+	}
+	var m room.Member
+	err := s.tx.Do(ctx, func(ctx context.Context) error {
+		r, _, err := s.enter(ctx, tenant, user, id)
+		if err != nil {
+			return err
+		}
+		if m, err = s.repo.FindMember(ctx, tenant, id, member); err != nil {
+			return err
+		}
+		switch {
+		case m.Kind != room.KindAgent:
+			return errx.Validation("only an agent has a rule about what reaches it")
+		case m.User != user:
+			return errx.Forbidden("only the owner of an agent decides what reaches it")
+		case r.Kind == room.KindDM:
+			return errx.Conflict("everything in a direct message reaches its agents")
+		case m.Hears == input.Hears:
+			return nil
+		}
+		if err := s.repo.UpdateHears(ctx, tenant, m.ID, input.Hears); err != nil {
+			return err
+		}
+		if err := s.events.Publish(ctx, room.NewAgentHearsChanged(r, m, input.Hears, s.now())); err != nil {
+			return err
+		}
+		m.Hears = input.Hears
+		return nil
+	})
+	if err != nil {
+		return room.Profile{}, err
+	}
+	return s.profile(ctx, tenant, m)
+}
+
 // RemoveMember removes a person with their agents, or one agent.
 func (s *Service) RemoveMember(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, member identity.MemberID) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {
@@ -607,7 +646,7 @@ func (s *Service) Names(ctx context.Context, tenant identity.TenantID, who []roo
 		out[w] = room.Named{Handle: p.Handle, Name: p.Name}
 		if !w.Workspace.IsZero() {
 			agent := agentOf[w.Workspace]
-			out[w] = room.Named{Handle: p.Handle + "/" + agent.Handle, Name: agent.Name, Deleted: agent.Deleted()}
+			out[w] = room.Named{Handle: p.Handle + "/" + agent.Handle, Name: agent.Name, Deleted: agent.Deleted(), Bot: agent.Bot}
 		}
 	}
 	return out, nil

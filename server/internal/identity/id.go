@@ -123,6 +123,8 @@ type (
 	contextProposalTag struct{}
 	draftTag           struct{}
 	fileTag            struct{}
+	noticeSourceTag    struct{}
+	scheduleTag        struct{}
 )
 
 func tagName[T any]() string {
@@ -164,6 +166,10 @@ func tagName[T any]() string {
 		return "context_proposal_id"
 	case fileTag:
 		return "file_id"
+	case noticeSourceTag:
+		return "notice_source_id"
+	case scheduleTag:
+		return "schedule_id"
 	case draftTag:
 		return "draft_id"
 	default:
@@ -222,6 +228,12 @@ type DraftID = ID[draftTag]
 // FileID identifies a file someone sends.
 type FileID = ID[fileTag]
 
+// NoticeSourceID identifies a system that sends notices to a room.
+type NoticeSourceID = ID[noticeSourceTag]
+
+// ScheduleID identifies a message left written for later.
+type ScheduleID = ID[scheduleTag]
+
 // InvitationID identifies an invitation to a room.
 type InvitationID = ID[invitationTag]
 
@@ -273,5 +285,9 @@ func NewFileID() FileID                                      { return NewID[file
 func ParseFileID(raw string) (FileID, error)                 { return ParseID[fileTag](raw) }
 func NewDraftID() DraftID                                    { return NewID[draftTag]() }
 func ParseDraftID(raw string) (DraftID, error)               { return ParseID[draftTag](raw) }
+func NewNoticeSourceID() NoticeSourceID                      { return NewID[noticeSourceTag]() }
+func ParseNoticeSourceID(raw string) (NoticeSourceID, error) { return ParseID[noticeSourceTag](raw) }
+func NewScheduleID() ScheduleID                              { return NewID[scheduleTag]() }
+func ParseScheduleID(raw string) (ScheduleID, error)         { return ParseID[scheduleTag](raw) }
 func NewInvitationID() InvitationID                          { return NewID[invitationTag]() }
 func ParseInvitationID(raw string) (InvitationID, error)     { return ParseID[invitationTag](raw) }

@@ -47,6 +47,9 @@ type Deps struct {
 	// Agents serves /mcp and what is under it. It checks its own credentials, so it sits outside
 	// the session and token the API asks for. Nil serves none.
 	Agents fiber.Handler
+	// Hooks takes what other systems send to httpx.Hooks + :secret, which is
+	// their credential. Nil takes nothing.
+	Hooks fiber.Handler
 	// AppSignIn serves the document that tells an app where to sign in to use
 	// /mcp. Nil says that none may.
 	AppSignIn fiber.Handler
@@ -105,6 +108,10 @@ func New(d Deps) *fiber.App {
 	}
 	app.Get("/connect.md", connect(d.PublicURL))
 
+	if d.Hooks != nil {
+		app.Post(httpx.Hooks+":secret", d.Hooks)
+	}
+
 	d.Auth.RegisterAuth(app)
 	public := app.Group("/auth")
 	for _, dom := range d.Public {
@@ -151,7 +158,7 @@ func accessLog(log *slog.Logger) fiber.Handler {
 		if status >= 500 {
 			level = slog.LevelError
 		}
-		log.Log(c.Context(), level, "request", "method", c.Method(), "path", c.Path(), "status", status,
+		log.Log(c.Context(), level, "request", "method", c.Method(), "path", httpx.LogPath(c), "status", status,
 			"duration_ms", time.Since(start).Milliseconds(), "request_id", requestid.FromContext(c))
 		return err
 	}

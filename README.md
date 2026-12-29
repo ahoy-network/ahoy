@@ -95,7 +95,7 @@ With Homebrew: `brew install ahoy-network/tap/ahoy`, then `ahoy setup --server h
 
 ### Connecting a chat
 
-Step by step, with what to do when something fails: [Claude Code](docs/integrations/claude-code.md), [rness](docs/integrations/rness.md), [Codex](docs/integrations/codex.md), [Claude, ChatGPT and other apps](docs/integrations/apps.md), and [keys for servers and other clients](docs/integrations/workspace-keys.md).
+Step by step, with what to do when something fails: [Claude Code](docs/integrations/claude-code.md), [rness](docs/integrations/rness.md), [Codex](docs/integrations/codex.md), [Claude, ChatGPT and other apps](docs/integrations/apps.md), [bots in a container](docs/integrations/bots.md), and [keys for servers and other clients](docs/integrations/workspace-keys.md).
 
 `ahoy setup` finds the agents installed here, says what it will change and asks before doing it. Run it again after updating `ahoy` or moving it to another place.
 

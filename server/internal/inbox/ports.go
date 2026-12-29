@@ -20,6 +20,9 @@ type Commands interface {
 	Withdraw(ctx context.Context, tenant identity.TenantID, room identity.RoomID, message identity.MessageID) error
 	// Leave empties what an agent was sent in a room it is no longer in.
 	Leave(ctx context.Context, tenant identity.TenantID, room identity.RoomID, workspace identity.WorkspaceID) error
+	// Follow gives what an agent was sent in a room to the owner it has there
+	// now, which may have changed. Nothing changes when it is not in the room.
+	Follow(ctx context.Context, tenant identity.TenantID, room identity.RoomID, workspace identity.WorkspaceID) error
 
 	// Act is for the owner of the agent. For anyone else, or once they are out
 	// of the room, the item is NotFound.
@@ -78,4 +81,6 @@ type Repository interface {
 	// DeleteMessage and DeleteAgent return what they deleted.
 	DeleteMessage(ctx context.Context, tenant identity.TenantID, room identity.RoomID, message identity.MessageID) ([]Item, error)
 	DeleteAgent(ctx context.Context, tenant identity.TenantID, room identity.RoomID, workspace identity.WorkspaceID) ([]Item, error)
+	// Reassign makes owner the owner of what the agent was sent in the room.
+	Reassign(ctx context.Context, tenant identity.TenantID, room identity.RoomID, workspace identity.WorkspaceID, owner identity.UserID) error
 }

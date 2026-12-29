@@ -27,6 +27,9 @@ type Commands interface {
 	Withdraw(ctx context.Context, tenant identity.TenantID, message identity.MessageID) error
 	// ForgetAgent drops the open drafts of a deleted agent.
 	ForgetAgent(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) error
+	// ForgetHandedOver drops the open drafts that from asked of an agent that
+	// went to someone else. Those of its new owner stay.
+	ForgetHandedOver(ctx context.Context, tenant identity.TenantID, from identity.UserID, workspace identity.WorkspaceID) error
 	// ForgetRoom drops the open drafts of a deleted room.
 	ForgetRoom(ctx context.Context, tenant identity.TenantID, room identity.RoomID) error
 }

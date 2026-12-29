@@ -63,6 +63,7 @@ type place struct {
 // what the tools of the server do, and adds the ones that reach files here.
 type relay struct {
 	cli  *CLI
+	from func() (credential, error)
 	chat string // names this chat to the server for as long as it is open
 
 	out sync.Mutex // one message at a time
@@ -92,7 +93,7 @@ func (c *CLI) mcp(ctx context.Context, args []string) error {
 	if file != "" && codex != "" {
 		return errUsage
 	}
-	r := &relay{cli: c, chat: uuid.NewString()}
+	r := &relay{cli: c, from: c.load, chat: uuid.NewString()}
 	calls, stop := context.WithCancel(ctx)
 	defer stop()
 	agent := c.Parent()
@@ -219,7 +220,7 @@ func (r *relay) started() bool {
 func (r *relay) start(ctx context.Context, m rpc, line []byte) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	have, err := r.cli.load()
+	have, err := r.from()
 	if err != nil {
 		r.refuse(m, err)
 		return
@@ -270,7 +271,7 @@ func (r *relay) connected(ctx context.Context, lost string) (place, error) {
 	if r.hello == nil {
 		return place{}, errNoStart
 	}
-	have, err := r.cli.load()
+	have, err := r.from()
 	if err != nil {
 		return place{}, err
 	}
@@ -392,6 +393,37 @@ func events(body io.Reader, then func([]byte)) error {
 			return err
 		}
 	}
+}
+
+// ask sends a request of this program and returns its result.
+func (r *relay) ask(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	id := uuid.NewString() // several may be asking at once
+	message, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+	if err != nil {
+		return nil, err
+	}
+	var said struct {
+		ID     any             `json:"id"`
+		Result json.RawMessage `json:"result"`
+		Error  *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	err = r.forward(ctx, message, func(answer []byte) {
+		one := said
+		if json.Unmarshal(answer, &one) == nil && one.ID == id {
+			said = one
+		}
+	})
+	switch {
+	case err != nil:
+		return nil, err
+	case said.Error != nil:
+		return nil, errors.New(said.Error.Message)
+	case len(said.Result) == 0:
+		return nil, errors.New("the server did not answer " + method)
+	}
+	return said.Result, nil
 }
 
 // beat tells the server that the chat is open. It says nothing when it fails:

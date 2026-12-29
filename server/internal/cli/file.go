@@ -78,27 +78,15 @@ func (r *relay) fileCall(ctx context.Context, m rpc, line []byte) bool {
 	}
 	var call struct {
 		Params struct {
-			Name      string `json:"name"`
-			Arguments struct {
-				Path   string `json:"path"`
-				FileID string `json:"file_id"`
-				Folder string `json:"folder"`
-			} `json:"arguments"`
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
 		} `json:"params"`
 	}
-	err := json.Unmarshal(line, &call)
-	in := call.Params.Arguments
-	var out map[string]any
-	switch call.Params.Name {
-	case uploadTool:
-		if err == nil {
-			out, err = r.upload(ctx, in.Path)
-		}
-	case downloadTool:
-		if err == nil {
-			out, err = r.download(ctx, in.FileID, in.Folder)
-		}
-	default:
+	if json.Unmarshal(line, &call) != nil {
+		return false
+	}
+	out, ours, err := r.moveFile(ctx, call.Params.Name, call.Params.Arguments)
+	if !ours {
 		return false
 	}
 	if err != nil {
@@ -108,6 +96,28 @@ func (r *relay) fileCall(ctx context.Context, m rpc, line []byte) bool {
 	text, _ := json.Marshal(out)
 	r.answer(m, "result", map[string]any{"content": []any{map[string]any{"type": "text", "text": string(text)}}, "structuredContent": out})
 	return true
+}
+
+// moveFile runs the tool of that name if it is one of this program, and reports
+// whether it is.
+func (r *relay) moveFile(ctx context.Context, tool string, arguments json.RawMessage) (out map[string]any, ours bool, err error) {
+	if tool != uploadTool && tool != downloadTool {
+		return nil, false, nil
+	}
+	var in struct {
+		Path   string `json:"path"`
+		FileID string `json:"file_id"`
+		Folder string `json:"folder"`
+	}
+	if err := json.Unmarshal(arguments, &in); err != nil {
+		return nil, true, err
+	}
+	if tool == uploadTool {
+		out, err = r.upload(ctx, in.Path)
+	} else {
+		out, err = r.download(ctx, in.FileID, in.Folder)
+	}
+	return out, true, err
 }
 
 // shareable opens a file of the person to upload it. The credential of this

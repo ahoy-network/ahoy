@@ -33,7 +33,7 @@ func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 // the same moment.
 const tenantMessages = `SELECT m.id, m.tenant_id, m.room_id, m.seq, m.rev, m.thread_root_id,
 	m.author_tenant_id, m.author_user_id, m.author_workspace_id, m.author_tool, m.body, coalesce(m.client_key, ''),
-	m.replies, m.last_reply_at, m.created_at, m.edited_at, m.deleted_at, m.prepared_with, m.reviewed,
+	m.replies, m.last_reply_at, m.created_at, m.edited_at, m.deleted_at, m.prepared_with, m.reviewed, m.source, m.scheduled,
 	(SELECT json_agg(json_build_object('user', x.user_id, 'workspace', coalesce(x.workspace_id::text, ''), 'handle', x.handle) ORDER BY x.position)
 		FROM message_mentions x WHERE x.message_id = m.id),
 	(SELECT json_agg(json_build_object('id', f.file_id, 'name', f.name, 'size', f.size, 'type', f.type, 'width', f.width, 'height', f.height) ORDER BY f.position)
@@ -47,7 +47,7 @@ func scanMessage(row pgx.CollectableRow) (message.Message, error) {
 	var mentions, files []byte
 	if err := row.Scan(&m.ID, &m.Tenant, &m.Room, &m.Seq, &m.Rev, &m.Thread,
 		&m.Author.Tenant, &m.Author.User, &m.Author.Workspace, &m.Author.Tool, &m.Body, &m.ClientKey,
-		&m.Replies, &m.LastReplyAt, &m.CreatedAt, &m.EditedAt, &m.DeletedAt, &m.PreparedWith, &m.Reviewed, &mentions, &files); err != nil {
+		&m.Replies, &m.LastReplyAt, &m.CreatedAt, &m.EditedAt, &m.DeletedAt, &m.PreparedWith, &m.Reviewed, &m.Source, &m.Scheduled, &mentions, &files); err != nil {
 		return m, err
 	}
 	if files != nil {
@@ -149,10 +149,10 @@ func (r *Repository) UpdateStream(ctx context.Context, s message.Stream) error {
 func (r *Repository) Add(ctx context.Context, m message.Message) error {
 	if err := r.exec(ctx, "insert message", `INSERT INTO messages
 		(id, tenant_id, room_id, seq, rev, thread_root_id, author_tenant_id, author_user_id, author_workspace_id, author_tool,
-		 body, client_key, replies, last_reply_at, created_at, edited_at, deleted_at, prepared_with, reviewed)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,nullif($12, ''),$13,$14,$15,$16,$17,$18,$19)`,
+		 body, client_key, replies, last_reply_at, created_at, edited_at, deleted_at, prepared_with, reviewed, source, scheduled)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,nullif($12, ''),$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
 		m.ID, m.Tenant, m.Room, m.Seq, m.Rev, m.Thread, m.Author.Tenant, m.Author.User, m.Author.Workspace, m.Author.Tool,
-		m.Body, m.ClientKey, m.Replies, m.LastReplyAt, m.CreatedAt, m.EditedAt, m.DeletedAt, m.PreparedWith, m.Reviewed); err != nil {
+		m.Body, m.ClientKey, m.Replies, m.LastReplyAt, m.CreatedAt, m.EditedAt, m.DeletedAt, m.PreparedWith, m.Reviewed, m.Source, m.Scheduled); err != nil {
 		return err
 	}
 	for i, f := range m.Files {
@@ -308,7 +308,7 @@ func (r *Repository) Unread(ctx context.Context, tenant identity.TenantID, user 
 		FROM unnest($3::uuid[], $4::timestamptz[], $5::boolean[]) AS joined(room_id, since, only_people)
 		LEFT JOIN message_reads r ON r.tenant_id = $1 AND r.room_id = joined.room_id AND r.user_id = $2
 		JOIN messages m ON m.room_id = joined.room_id AND m.seq > coalesce(r.seq, 0) AND m.created_at > joined.since
-		WHERE m.tenant_id = $1 AND m.deleted_at IS NULL AND NOT (m.author_user_id = $2 AND m.author_workspace_id IS NULL)
+		WHERE m.tenant_id = $1 AND m.deleted_at IS NULL AND NOT (m.author_user_id = $2 AND m.author_workspace_id IS NULL AND m.source = '')
 			AND NOT (joined.only_people AND m.author_workspace_id IS NOT NULL)
 		GROUP BY m.room_id ORDER BY m.room_id`, tenant, user, identity.Strings(ids), since, people)
 	if err != nil {

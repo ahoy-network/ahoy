@@ -16,6 +16,7 @@ const laptop: Workspace = {
   wake_policy: 'anyone',
   paused: false,
   show_session: true,
+  bot: false,
   review_answers: false,
   files: 'free',
   created_at: '2026-01-02T12:00:00Z',
@@ -66,7 +67,25 @@ describe('a new agent', () => {
     expect(screen.getByRole('textbox', { name: 'Handle' })).toHaveValue('laptop')
     await userEvent.click(screen.getByRole('button', { name: 'Create agent' }))
     expect(await screen.findByRole('heading', { name: 'Settings of Laptop' })).toBeInTheDocument()
-    expect(sent(fetch, 'POST')).toEqual([{ handle: 'laptop', name: 'Laptop', description: '', visibility: 'team' }])
+    expect(sent(fetch, 'POST')).toEqual([{ handle: 'laptop', name: 'Laptop', description: '', visibility: 'team', bot: false }])
+  })
+
+  it('may be a bot, which works by itself', async () => {
+    const { fetch } = mockFetch({
+      'GET /api/v1/me': json(writer),
+      'POST /api/v1/workspaces': json({ ...laptop, bot: true }, 201),
+      'GET /api/v1/workspaces/w-1': json({ ...laptop, bot: true }),
+      'GET /api/v1/workspaces/w-1/keys?offset=0': list(),
+      'GET /api/v1/workspaces/w-1/context': emptyContext,
+    })
+    renderApp('/agents/new')
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), 'Laptop')
+    await choose(screen.getByRole('combobox', { name: 'How it works' }), 'By itself: it is a bot')
+    await userEvent.click(screen.getByRole('button', { name: 'Create agent' }))
+    expect(await screen.findByRole('heading', { name: 'Settings of Laptop' })).toBeInTheDocument()
+    expect(sent(fetch, 'POST')).toEqual([
+      { handle: 'laptop', name: 'Laptop', description: '', visibility: 'team', bot: true },
+    ])
   })
 
   it('may be kept to its owner', async () => {
@@ -162,6 +181,62 @@ describe('the settings of an agent of mine', () => {
     await userEvent.click(within(asking).getByRole('button', { name: 'Delete agent' }))
     expect(await screen.findByRole('heading', { name: 'People' })).toBeInTheDocument()
     expect(calls).toContain('DELETE /api/v1/workspaces/w-1')
+  })
+
+  describe('the person in charge of a bot', () => {
+    const bot = { ...laptop, bot: true }
+    const people = list(
+      { id: 'u-1', handle: 'ann', name: 'Ann', last_seen_at: '2026-01-02T12:00:00Z' },
+      { id: 'u-2', handle: 'bob', name: 'Bob', last_seen_at: '2026-01-02T12:00:00Z' },
+    )
+    const everyone = { 'GET /api/v1/people?limit=200&offset=0': people }
+
+    it('is given to someone else after asking, and the page leaves for the team', async () => {
+      const { fetch, calls } = serve(writer, bot, {
+        ...everyone,
+        'POST /api/v1/workspaces/w-1/transfer': () => new Response(null, { status: 204 }),
+      })
+      renderApp('/agents/w-1/settings')
+      const heir = await screen.findByRole('combobox', { name: 'Person in charge of Laptop' })
+      await userEvent.click(heir)
+      await screen.findByRole('option', { name: 'Bob' })
+      expect(screen.queryByRole('option', { name: 'Ann' })).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('option', { name: 'Bob' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Hand over' }))
+      expect(calls).not.toContain('POST /api/v1/workspaces/w-1/transfer')
+      const asking = screen.getByRole('group', {
+        name: 'Hand Laptop over to Bob? Its keys stop working, and they must make new ones.',
+      })
+      await userEvent.click(within(asking).getByRole('button', { name: 'Hand over' }))
+      expect(await screen.findByRole('heading', { name: 'People' })).toBeInTheDocument()
+      expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+        { user_id: 'u-2' },
+      ])
+    })
+
+    it('says why it was refused', async () => {
+      serve(writer, bot, {
+        ...everyone,
+        'POST /api/v1/workspaces/w-1/transfer': json({ error: { code: 'CONFLICT', message: 'Bob already has @laptop' } }, 409),
+      })
+      renderApp('/agents/w-1/settings')
+      await choose(await screen.findByRole('combobox', { name: 'Person in charge of Laptop' }), 'Bob')
+      await userEvent.click(screen.getByRole('button', { name: 'Hand over' }))
+      await userEvent.click(within(screen.getByRole('group')).getByRole('button', { name: 'Hand over' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('Bob already has @laptop')
+    })
+
+    it('is not offered for an agent that is not a bot, nor without the write permission', async () => {
+      serve()
+      const first = renderApp('/agents/w-1/settings')
+      await screen.findByText('Who it answers')
+      expect(screen.queryByText('Person in charge')).not.toBeInTheDocument()
+      first.unmount()
+      serve(reader, bot, everyone)
+      renderApp('/agents/w-1/settings')
+      await screen.findByText('Who it answers')
+      expect(screen.queryByText('Person in charge')).not.toBeInTheDocument()
+    })
   })
 
   it('do not offer to delete it without the write permission', async () => {

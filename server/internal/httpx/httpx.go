@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"strconv"
+	"strings"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
@@ -44,7 +45,7 @@ func ErrorHandler(log *slog.Logger) fiber.ErrorHandler {
 		switch {
 		case errors.As(err, &ex):
 			if ex.HTTPStatus >= 500 {
-				log.Error("request failed", "request_id", rid, "path", c.Path(), "err", err)
+				log.Error("request failed", "request_id", rid, "path", LogPath(c), "err", err)
 			}
 		case errors.As(err, &fe):
 			t := errx.TypeValidation
@@ -60,7 +61,7 @@ func ErrorHandler(log *slog.Logger) fiber.ErrorHandler {
 				ex.Code = "METHOD_NOT_ALLOWED"
 			}
 		default:
-			log.Error("unhandled error", "request_id", rid, "path", c.Path(), "err", err)
+			log.Error("unhandled error", "request_id", rid, "path", LogPath(c), "err", err)
 			ex = errx.Internal("an unexpected error occurred")
 		}
 		if ex.HTTPStatus >= 500 && ex.Type == errx.TypeInternal {
@@ -70,6 +71,18 @@ func ErrorHandler(log *slog.Logger) fiber.ErrorHandler {
 			Code: ex.Code, Type: string(ex.Type), Message: ex.Message, Details: ex.Details, RequestID: rid,
 		}})
 	}
+}
+
+// Hooks is where other systems post. The rest of the path is a secret.
+const Hooks = "/hooks/"
+
+// LogPath is the path of a request without the secret it may have. The router
+// takes capitals too, and what it refuses is logged as well.
+func LogPath(c fiber.Ctx) string {
+	if strings.Contains(strings.ToLower(c.Path()), Hooks) {
+		return Hooks + "…"
+	}
+	return c.Path()
 }
 
 // SetPrincipal stores the authenticated caller on the request.

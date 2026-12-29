@@ -113,6 +113,9 @@ type api struct {
 	base   string
 	secret string
 	chat   string // the chat it speaks for, if any
+	// session is the one of the protocol. The server knows by it what connects
+	// with a workspace key, which names no chat.
+	session string
 }
 
 func (c *CLI) api(base, secret string) *api {
@@ -160,6 +163,9 @@ func (a *api) send(ctx context.Context, method, path, kind string, body io.Reade
 	}
 	if a.chat != "" {
 		req.Header.Set("Ahoy-Session", a.chat)
+	}
+	if a.session != "" {
+		req.Header.Set("Mcp-Session-Id", a.session)
 	}
 	res, err := a.http.Do(req)
 	if err != nil {

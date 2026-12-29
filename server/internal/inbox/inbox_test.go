@@ -50,7 +50,7 @@ func TestDecide(t *testing.T) {
 				who  room.Participant
 				want decision
 			}{{"owner", owner, tc.owner}, {"person", person, tc.person}, {"agent", agent, tc.agent}, {"another agent of the owner", sibling, tc.sibling_}} {
-				state, hold := inbox.Decide(w, r, by.who)
+				state, hold := inbox.Decide(w, r, message.Message{Author: message.Author{Participant: by.who}}, inbox.ReasonMention)
 				if got := (decision{state, hold}); got != by.want {
 					t.Errorf("%s: got %+v, want %+v", by.name, got, by.want)
 				}

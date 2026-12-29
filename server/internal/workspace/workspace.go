@@ -80,6 +80,9 @@ type Workspace struct {
 	Handle      string
 	Name        string
 	Description string
+	// Bot is that it works by itself, for whoever writes to it: its owner is
+	// the person in charge, not the one it speaks for. It never changes.
+	Bot         bool
 	Visibility  Visibility
 	WakePolicy  WakePolicy
 	Paused      bool // nothing wakes it
@@ -108,6 +111,7 @@ type Create struct {
 	Name        string
 	Description string
 	Visibility  Visibility // empty means team
+	Bot         bool
 }
 
 // Validate checks the input.

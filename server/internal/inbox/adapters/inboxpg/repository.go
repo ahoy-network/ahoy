@@ -113,6 +113,13 @@ func (r *Repository) DeleteMessage(ctx context.Context, tenant identity.TenantID
 		`DELETE FROM inbox_items WHERE tenant_id = $1 AND room_id = $2 AND message_id = $3 RETURNING `+columns, tenant, room, message)
 }
 
+// Reassign implements inbox.Repository.
+func (r *Repository) Reassign(ctx context.Context, tenant identity.TenantID, room identity.RoomID, workspace identity.WorkspaceID, owner identity.UserID) error {
+	_, err := database.Q(ctx, r.pool).Exec(ctx,
+		`UPDATE inbox_items SET owner_id = $4 WHERE tenant_id = $1 AND room_id = $2 AND workspace_id = $3 AND owner_id <> $4`, tenant, room, workspace, owner)
+	return errx.Wrap(err, "reassign inbox of agent", errx.TypeInternal)
+}
+
 // DeleteAgent implements inbox.Repository.
 func (r *Repository) DeleteAgent(ctx context.Context, tenant identity.TenantID, room identity.RoomID, workspace identity.WorkspaceID) ([]inbox.Item, error) {
 	return r.all(ctx, "delete inbox of agent",

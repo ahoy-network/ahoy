@@ -196,7 +196,7 @@ func (r *Repository) Unread(_ context.Context, tenant identity.TenantID, user id
 		read := r.reads[reader{x.Room, user}]
 		r.mu.Unlock()
 		found := r.filter(tenant, x.Room, func(m message.Message) bool {
-			return m.Seq > read && m.CreatedAt.After(x.Since) && m.DeletedAt == nil && m.Author.Participant != me &&
+			return m.Seq > read && m.CreatedAt.After(x.Since) && m.DeletedAt == nil && !m.By(me) &&
 				(!x.OnlyPeople || m.Author.Workspace.IsZero())
 		})
 		if len(found) == 0 {

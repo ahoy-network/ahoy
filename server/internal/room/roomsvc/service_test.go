@@ -313,6 +313,28 @@ func TestAgents(t *testing.T) {
 	w.ok(w.svc.RemoveMember(ctx, w.tenant, me, v.ID, a.ID)) // one's own, whatever the role
 }
 
+func TestOnlyItsOwnerDecidesWhatReachesAnAgent(t *testing.T) {
+	w := newWorld(t, platformoss.UnlimitedPlans{}, everyone...)
+	v := w.room(room.VisibilityTeam)
+	a, err := w.svc.AddAgent(ctx, w.tenant, w.users["member"], v.ID, room.AddAgent{Workspace: w.agent("member")})
+	w.ok(err)
+	change := func(who string, member identity.MemberID, hears room.Hears) (room.Profile, error) {
+		return w.svc.ChangeHears(ctx, w.tenant, w.users[who], v.ID, member, room.ChangeHears{Hears: hears})
+	}
+	if _, err := change("owner", a.ID, room.HearsAll); code(err) != "FORBIDDEN" {
+		t.Fatalf("who manages the channel: %v", err)
+	}
+	if _, err := change("member", w.member(v.ID, "member").ID, room.HearsAll); code(err) != "VALIDATION" {
+		t.Fatalf("a person: %v", err)
+	}
+	if _, err := change("member", a.ID, "loud"); code(err) != "VALIDATION" {
+		t.Fatalf("a rule that does not exist: %v", err)
+	}
+	if got, err := change("member", a.ID, room.HearsAll); err != nil || got.Hears != room.HearsAll || got.Name == "" {
+		t.Fatalf("its owner: %+v %v", got, err)
+	}
+}
+
 func TestJoinedAgentListsTheRoomsOfThatAgentForItsOwner(t *testing.T) {
 	w := newWorld(t, platformoss.UnlimitedPlans{}, everyone...)
 	v := w.room(room.VisibilityPrivate)

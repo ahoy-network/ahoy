@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import type { Paginated, Person, Room, RoomMember } from '@/lib/api'
+import type { NoticeSource, Paginated, Person, Room, RoomMember, Schedule } from '@/lib/api'
 import { choose, json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
 const READ = ['ahoy:workspace:read', 'ahoy:room:read']
@@ -58,6 +58,8 @@ const room = (me = writer, r: Room = launch, members = [ann, bob, bot]) => ({
   'GET /api/v1/rooms/r-1': json(r),
   'GET /api/v1/rooms/r-1/members?limit=200&offset=0': list(...members),
   'GET /api/v1/rooms/r-1/invitations?offset=0': list(),
+  'GET /api/v1/rooms/r-1/notices?offset=0': list(),
+  'GET /api/v1/rooms/r-1/schedules?offset=0': list(),
   'GET /api/v1/people?limit=200&offset=0': list(person('u-1', 'ann'), person('u-2', 'bob'), person('u-3', 'cat')),
   'GET /api/v1/workspaces?limit=200&offset=0': list(),
   'GET /api/v1/rooms?joined=true&offset=0': list(),
@@ -294,6 +296,65 @@ describe('room page', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: 'Remove from channel…' }))
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
     expect(calls).toContain('DELETE /api/v1/rooms/r-1/members/m-3')
+  })
+
+  it('each person decides when their own agent answers there', async () => {
+    const mine: RoomMember = { ...bot, id: 'm-4', user_id: 'u-1', handle: 'ann/mac', name: 'Mac' }
+    const { fetch } = mockFetch({ ...room(writer, launch, [ann, bob, bot, mine]), 'PUT /api/v1/rooms/r-1/members/m-4/hears': json({ ...mine, hears: 'notices' }) })
+    renderApp('/rooms/r-1/settings')
+    const agents = await screen.findByRole('list', { name: 'Your agents' })
+    expect(within(agents).getAllByRole('combobox')).toHaveLength(1)
+    await choose(within(agents).getByRole('combobox', { name: 'When Mac answers' }), 'Also to notices')
+    expect(sent(fetch, 'PUT')).toEqual({ hears: 'notices' })
+  })
+
+  it('lets another system in, and shows its address once', async () => {
+    const sentry: NoticeSource = { id: 'n-1', name: 'Sentry', hint: 'abcd', by: 'Bob', silent: true, created_at: '2026-01-02T12:00:00Z', last_used_at: null }
+    const { fetch, calls } = mockFetch({
+      ...room(),
+      'GET /api/v1/rooms/r-1/notices?offset=0': list(sentry),
+      'POST /api/v1/rooms/r-1/notices': json({ id: 'n-2', name: 'CI', url: 'https://ahoy.test/hooks/ahn_1' }, 201),
+      'DELETE /api/v1/rooms/r-1/notices/n-1': new Response(null, { status: 204 }),
+    })
+    renderApp('/rooms/r-1/settings')
+    expect(await screen.findByText(/Bob is no longer in this channel/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Add a system…' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'CI')
+    await userEvent.click(screen.getByRole('button', { name: 'Create address' }))
+    expect(await screen.findByRole('textbox', { name: 'Webhook address' })).toHaveValue('https://ahoy.test/hooks/ahn_1')
+    expect(sent(fetch, 'POST')).toEqual({ name: 'CI' })
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(screen.queryByRole('textbox', { name: 'Webhook address' })).not.toBeInTheDocument()
+
+    const systems = screen.getByRole('list', { name: 'Systems that send notices' })
+    await userEvent.click(within(systems).getByRole('button', { name: 'Remove' }))
+    await userEvent.click(within(systems).getAllByRole('button').at(0)!)
+    await waitFor(() => expect(calls).toContain('DELETE /api/v1/rooms/r-1/notices/n-1'))
+  })
+
+  it('leaves a message for some days of the week', async () => {
+    const { fetch } = mockFetch({
+      ...room(makeMe({ permissions: [...READ, 'ahoy:room:write', 'ahoy:message:send'] })),
+      'GET /api/v1/rooms/r-1/schedules?offset=0': list<Schedule>({
+        id: 's-1', body: 'Daily?', timezone: 'America/Lima', time: '09:30', weekdays: [1, 2, 3, 4, 5], next_at: '2026-01-02T14:30:00Z', stopped: false,
+      }),
+      'POST /api/v1/rooms/r-1/schedules': json({}, 201),
+    })
+    renderApp('/rooms/r-1/settings')
+    expect(await screen.findByText(/Monday to Friday at 09:30 \(America\/Lima\)/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Schedule a message…' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), '@bob/laptop report')
+    await userEvent.click(screen.getByRole('button', { name: 'Every week' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Monday' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Schedule' }))
+    await waitFor(() =>
+      expect(sent(fetch, 'POST')).toEqual({
+        body: '@bob/laptop report',
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        time: '09:00',
+        weekdays: [2, 3, 4, 5],
+      }),
+    )
   })
 
   it('joins an open room', async () => {

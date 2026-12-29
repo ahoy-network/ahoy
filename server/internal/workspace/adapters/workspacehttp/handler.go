@@ -32,6 +32,9 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Get("/workspaces/:id", guard(permission.WorkspaceRead), h.get)
 	r.Patch("/workspaces/:id", guard(permission.WorkspaceWrite), h.update)
 	r.Delete("/workspaces/:id", guard(permission.WorkspaceWrite), h.delete)
+	r.Post("/workspaces/:id/transfer", guard(permission.WorkspaceWrite), h.transfer)
+	r.Get("/admin/bots/ownerless", guard(permission.AdminAccess), h.ownerless)
+	r.Post("/admin/bots/:id/transfer", guard(permission.AdminAccess), h.transferOwnerless)
 }
 
 // Workspace is the wire representation.
@@ -41,6 +44,7 @@ type Workspace struct {
 	Handle        string    `json:"handle"`
 	Name          string    `json:"name"`
 	Description   string    `json:"description"`
+	Bot           bool      `json:"bot"` // works by itself; its owner is in charge of it
 	Visibility    string    `json:"visibility"`
 	WakePolicy    string    `json:"wake_policy"`
 	Paused        bool      `json:"paused"`
@@ -57,6 +61,7 @@ type CreateRequest struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Visibility  string `json:"visibility"`
+	Bot         bool   `json:"bot"`
 }
 
 // UpdateRequest is the body of PATCH /workspaces/:id. Absent fields do not
@@ -75,7 +80,7 @@ type UpdateRequest struct {
 func toWire(w workspace.Workspace) Workspace {
 	return Workspace{
 		ID: w.ID.String(), OwnerID: w.Owner.String(), Handle: w.Handle, Name: w.Name,
-		Description: w.Description, Visibility: string(w.Visibility), WakePolicy: string(w.WakePolicy), Paused: w.Paused, ShowSession: w.ShowSession, ReviewAnswers: w.ReviewAnswers, Files: string(w.Files),
+		Description: w.Description, Bot: w.Bot, Visibility: string(w.Visibility), WakePolicy: string(w.WakePolicy), Paused: w.Paused, ShowSession: w.ShowSession, ReviewAnswers: w.ReviewAnswers, Files: string(w.Files),
 		CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 	}
 }
@@ -90,7 +95,7 @@ func (h *Handler) create(c fiber.Ctx) error {
 		return errx.Validation("request body must be valid JSON")
 	}
 	w, err := h.commands.Create(c.Context(), p.Tenant, p.User, workspace.Create{
-		Handle: body.Handle, Name: body.Name, Description: body.Description, Visibility: workspace.Visibility(body.Visibility),
+		Handle: body.Handle, Name: body.Name, Description: body.Description, Visibility: workspace.Visibility(body.Visibility), Bot: body.Bot,
 	})
 	if err != nil {
 		return err
@@ -167,4 +172,65 @@ func (h *Handler) delete(c fiber.Ctx) error {
 		return err
 	}
 	return c.SendStatus(fiber.StatusNoContent)
+}
+
+// TransferRequest is the body of POST /workspaces/:id/transfer and of
+// POST /admin/bots/:id/transfer.
+type TransferRequest struct {
+	UserID identity.UserID `json:"user_id"`
+}
+
+func (h *Handler) transfer(c fiber.Ctx) error {
+	p, id, to, err := handOver(c)
+	if err != nil {
+		return err
+	}
+	if err := h.commands.HandOver(c.Context(), p.Tenant, p.User, id, to); err != nil {
+		return err
+	}
+	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func (h *Handler) transferOwnerless(c fiber.Ctx) error {
+	p, id, to, err := handOver(c)
+	if err != nil {
+		return err
+	}
+	if err := h.commands.HandOverOwnerless(c.Context(), p.Tenant, p.User, id, to); err != nil {
+		return err
+	}
+	return c.SendStatus(fiber.StatusNoContent)
+}
+
+// handOver reads who asks, the bot and who gets it.
+func handOver(c fiber.Ctx) (identity.Principal, identity.WorkspaceID, identity.UserID, error) {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return p, identity.WorkspaceID{}, identity.UserID{}, err
+	}
+	id, err := identity.ParseWorkspaceID(c.Params("id"))
+	if err != nil {
+		return p, id, identity.UserID{}, errx.NotFound("workspace not found")
+	}
+	var body TransferRequest
+	if err := c.Bind().JSON(&body); err != nil {
+		return p, id, body.UserID, errx.Validation("request body must be valid JSON")
+	}
+	return p, id, body.UserID, nil
+}
+
+func (h *Handler) ownerless(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	found, err := h.queries.Ownerless(c.Context(), p.Tenant, p.User)
+	if err != nil {
+		return err
+	}
+	out := make([]Workspace, len(found))
+	for i, w := range found {
+		out[i] = toWire(w)
+	}
+	return c.JSON(fiber.Map{"items": out})
 }

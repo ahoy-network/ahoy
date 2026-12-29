@@ -98,6 +98,7 @@ func toWire(v draft.View) Draft {
 	}
 	if !v.Said.ID.IsZero() {
 		out.Message = &Message{ID: v.Said.ID.String(), Body: v.Said.Body, Files: v.Said.Files, CreatedAt: v.Said.CreatedAt, Author: authorOf(v.Said.Author.Participant, v.By)}
+		out.Message.Author.Kind, out.Message.Author.UserID = v.Said.AuthorKind(), v.Said.Writer()
 	}
 	for _, p := range v.To {
 		out.To = append(out.To, authorOf(p.Participant(), p.Named))

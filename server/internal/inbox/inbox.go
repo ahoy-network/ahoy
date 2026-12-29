@@ -22,7 +22,8 @@ const (
 	ReasonMention Reason = "mention" // it mentions the agent
 	ReasonDM      Reason = "dm"      // it was said in a direct message with the agent
 	ReasonReply   Reason = "reply"   // it answers, in its thread, something the agent said in a room
-	ReasonAlways  Reason = "always"  // the room sends everything to its agents
+	ReasonAlways  Reason = "always"  // the room sends everything to its agents, or its owner wants it to hear everything
+	ReasonNotice  Reason = "notice"  // its owner wants it to hear the notices, and what is said about them
 )
 
 // State is where an item is.
@@ -81,15 +82,20 @@ func VersionOf(m message.Message) time.Time {
 	return m.CreatedAt
 }
 
-// Decide says what happens with something author wrote to w in r. Approval
-// comes first: a pause must not let through what the owner has not approved.
-func Decide(w workspace.Workspace, r room.Room, author room.Participant) (State, Hold) {
-	byOwner := author == room.Participant{User: w.Owner}
+// Decide says what happens with m, sent to w in r for a reason. Approval comes
+// first: a pause must not let through what the owner has not approved. The rest
+// of the policy is about who writes: a notice that the owner chose to hear
+// passes it.
+func Decide(w workspace.Workspace, r room.Room, m message.Message, why Reason) (State, Hold) {
+	author, byOwner := m.Author, m.By(room.Participant{User: w.Owner})
 	if w.WakePolicy == workspace.WakeApproval && !byOwner {
 		return StateAwaiting, HoldNone
 	}
 	if hold := Held(w, r); hold != HoldNone {
 		return StatePending, hold
+	}
+	if m.Notice() && why == ReasonNotice {
+		return StatePending, HoldNone
 	}
 	if (w.WakePolicy == workspace.WakePeople && !author.Workspace.IsZero()) || (w.WakePolicy == workspace.WakeOwner && !byOwner) {
 		return StatePending, HoldPolicy
@@ -231,7 +237,7 @@ func (i Item) Reopen(m message.Message, w workspace.Workspace, r room.Room, at t
 	if i.State != StatePending || i.Version.Equal(VersionOf(m)) {
 		return i, false
 	}
-	if state, _ := Decide(w, r, m.Author.Participant); state != StateAwaiting {
+	if state, _ := Decide(w, r, m, i.Reason); state != StateAwaiting {
 		return i, false
 	}
 	i.State, i.Hold, i.DecidedBy, i.UpdatedAt, i.DeliveredAt = StateAwaiting, HoldNone, identity.UserID{}, at, nil

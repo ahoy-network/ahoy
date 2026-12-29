@@ -17,6 +17,7 @@ const (
 	EventMemberAdded       = "room.member_added"
 	EventMemberRemoved     = "room.member_removed"
 	EventMemberRoleChanged = "room.member_role_changed"
+	EventAgentHearsChanged = "room.agent_hears_changed"
 	EventInvitationCreated = "room.invitation_created"
 	EventInvitationRevoked = "room.invitation_revoked"
 	EventInvitationUsed    = "room.invitation_used"
@@ -83,6 +84,16 @@ type MemberRoleChanged struct {
 	Workspace identity.WorkspaceID `json:"workspace"`
 	From      Role                 `json:"from"`
 	To        Role                 `json:"to"`
+}
+
+// AgentHearsChanged v1.
+type AgentHearsChanged struct {
+	Room      identity.RoomID      `json:"room"`
+	Member    identity.MemberID    `json:"member"`
+	User      identity.UserID      `json:"user"`
+	Workspace identity.WorkspaceID `json:"workspace"`
+	From      Hears                `json:"from"`
+	To        Hears                `json:"to"`
 }
 
 // InvitationCreated v1.
@@ -198,6 +209,13 @@ func NewMemberRoleChanged(r Room, m Member, to Role, by identity.UserID, at time
 	return newEvent(EventMemberRoleChanged, r, by,
 		"Changed the role of "+noun(m)+" in "+r.Label()+" from "+string(m.Role)+" to "+string(to), at,
 		MemberRoleChanged{Room: r.ID, Member: m.ID, Kind: m.Kind, User: m.User, Workspace: m.Workspace, From: m.Role, To: to})
+}
+
+// NewAgentHearsChanged is published when the owner of m, an agent still with
+// its old rule, changes what reaches it.
+func NewAgentHearsChanged(r Room, m Member, to Hears, at time.Time) event.Event {
+	return newEvent(EventAgentHearsChanged, r, m.User, "Changed what reaches an agent in "+r.Label(), at,
+		AgentHearsChanged{Room: r.ID, Member: m.ID, User: m.User, Workspace: m.Workspace, From: m.Hears, To: to})
 }
 
 func noun(m Member) string {

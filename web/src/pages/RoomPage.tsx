@@ -10,12 +10,15 @@ import { Dialog } from '@/components/Dialog'
 import { RoomHeader } from '@/components/conversation/Header'
 import { ConversationView } from '@/components/conversation/ConversationView'
 import { FormError } from '@/components/Field'
+import { Notices } from '@/components/Notices'
 import { RoomForm, type RoomNames } from '@/components/RoomForm'
 import { RoomInvitations } from '@/components/RoomInvitations'
 import { RoomMembers } from '@/components/RoomMembers'
 import { Row, Rows, SelectRow, SwitchRow } from '@/components/Rows'
+import { Schedules } from '@/components/Schedules'
 import { Section } from '@/components/Section'
 import { Tabs } from '@/components/Tabs'
+import { YourAgents } from '@/components/YourAgents'
 import { Button } from '@/components/ui/button'
 import type { Option } from '@/components/ui/select'
 import { ApiError, deleteRoom, fetchRoom, joinRoom, leaveRoom, updateRoom, type Room, type RoomSettings } from '@/lib/api'
@@ -276,8 +279,11 @@ function Settings({ room }: { room: Room }) {
           />
         </Rows>
         <FormError error={change.error} />
+        <YourAgents room={room} />
       </Section>
       <RoomMembers room={room} />
+      {canManage && <Notices room={room} />}
+      {can(Permission.MessageSend) && room.actions.includes('post') && <Schedules room={room} />}
       {canManage && <RoomInvitations room={room} />}
       {(room.role !== 'owner' || canDelete) && (
         <Section title={canDelete ? 'Delete' : 'Leave'}>

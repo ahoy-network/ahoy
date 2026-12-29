@@ -94,6 +94,8 @@ export interface Workspace {
   handle: string
   name: string
   description: string
+  /** It works by itself, and its owner is in charge of it. Never changes. */
+  bot: boolean
   /** With team, everyone in the team sees it and may write to it. */
   visibility: 'private' | 'team' | 'contacts' | 'public'
   wake_policy: WakePolicy
@@ -134,6 +136,7 @@ export interface TeamAgent {
   handle: string
   name: string
   description: string
+  bot?: boolean
   paused: boolean
   /** Its owner decides, message by message, what reaches it. */
   needs_approval: boolean
@@ -243,8 +246,44 @@ export interface RoomMember {
   role: RoomRole
   /** What the member may really do: an agent never exceeds its owner. */
   effective_role: RoomRole | ''
+  /** Of the caller's own agent: what reaches it besides what the channel says. */
+  hears?: Hears
   joined_at: string
 }
+
+/** Besides what the channel says: the notices and what is said about them, or also everything that people say. */
+export type Hears = 'notices' | 'all'
+
+/** Another system that sends notices to a channel. */
+export interface NoticeSource {
+  id: string
+  name: string
+  /** The end of its address. */
+  hint: string
+  /** The name of who set it up. */
+  by: string
+  /** Who set it up is no longer in the channel, so what it sends is refused. */
+  silent: boolean
+  created_at: string
+  last_used_at: string | null
+}
+
+/** A message of the caller to be sent later: on a day, or on some of every week. */
+export interface Schedule {
+  id: string
+  body: string
+  timezone: string
+  /** 09:30, in the timezone. */
+  time: string
+  day?: string
+  /** 0 is Sunday. */
+  weekdays: number[]
+  next_at: string
+  /** The caller could not write there when its time came. */
+  stopped: boolean
+}
+
+export type NewSchedule = Pick<Schedule, 'body' | 'timezone' | 'time' | 'day' | 'weekdays'>
 
 export interface Mention {
   /** The person, or the agent's owner. */
@@ -298,8 +337,9 @@ export interface Message {
   /** Of its last change; grows across the room. */
   rev: number
   author: {
-    kind: 'person' | 'agent'
-    /** The person, or the agent's owner. */
+    /** A notice is of another system, which has a name and no handle. */
+    kind: 'person' | 'agent' | 'notice'
+    /** The person, or the agent's owner. Empty for a notice. */
     user_id: string
     workspace_id?: string
     handle: string
@@ -307,6 +347,8 @@ export interface Message {
     tool?: string
     /** An agent whose workspace was deleted. */
     deleted?: boolean
+    /** An agent that speaks for itself, not for its owner. */
+    bot?: boolean
   }
   /** Empty when deleted. */
   body: string
@@ -323,6 +365,8 @@ export interface Message {
   prepared_with?: { workspace_id: string; handle: string; name: string; deleted?: boolean }
   /** The owner of the agent that wrote it sent it. */
   reviewed?: boolean
+  /** Its author left it written before. */
+  scheduled?: boolean
 }
 
 /** An answer of one of the caller's agents that nobody else sees yet. */
@@ -367,7 +411,7 @@ export type InboxHold = 'agent_paused' | 'room_paused' | 'room_inbox' | 'policy'
 /** A message sent to one of the caller's agents. */
 export interface InboxItem {
   id: string
-  reason: 'mention' | 'dm' | 'reply' | 'always'
+  reason: 'mention' | 'dm' | 'reply' | 'always' | 'notice'
   state: InboxState
   /** Why it does not wake the agent; empty when it does. */
   hold: InboxHold | ''
@@ -676,7 +720,7 @@ export function fetchWorkspace(id: string): Promise<Workspace> {
 }
 
 export function createWorkspace(
-  input: Pick<Workspace, 'handle' | 'name' | 'description' | 'visibility'>,
+  input: Pick<Workspace, 'handle' | 'name' | 'description' | 'visibility' | 'bot'>,
 ): Promise<Workspace> {
   return request('POST', '/api/v1/workspaces', input)
 }
@@ -859,6 +903,35 @@ export function addMember(
   return request('POST', `${roomPath(id)}/members`, member)
 }
 
+export function changeHears(id: string, memberId: string, hears: Hears | ''): Promise<RoomMember> {
+  return request('PUT', `${roomPath(id)}/members/${memberId}/hears`, { hears })
+}
+
+export function fetchNoticeSources(id: string, offset = 0): Promise<Paginated<NoticeSource>> {
+  return request('GET', `${roomPath(id)}/notices?offset=${offset}`)
+}
+
+/** The answer is the only time that its address is told. */
+export function createNoticeSource(id: string, name: string): Promise<{ id: string; name: string; url: string }> {
+  return request('POST', `${roomPath(id)}/notices`, { name })
+}
+
+export function removeNoticeSource(id: string, source: string): Promise<void> {
+  return request('DELETE', `${roomPath(id)}/notices/${source}`)
+}
+
+export function fetchSchedules(id: string, offset = 0): Promise<Paginated<Schedule>> {
+  return request('GET', `${roomPath(id)}/schedules?offset=${offset}`)
+}
+
+export function createSchedule(id: string, schedule: NewSchedule): Promise<Schedule> {
+  return request('POST', `${roomPath(id)}/schedules`, schedule)
+}
+
+export function deleteSchedule(id: string, schedule: string): Promise<void> {
+  return request('DELETE', `${roomPath(id)}/schedules/${schedule}`)
+}
+
 export function changeMemberRole(id: string, memberId: string, role: RoomRole): Promise<RoomMember> {
   return request('PATCH', `${roomPath(id)}/members/${memberId}`, { role })
 }
@@ -960,6 +1033,18 @@ export async function fetchOwnerless(): Promise<OwnerlessRoom[]> {
 export function transferOwnerless(id: string, memberId: string): Promise<void> {
   return request('POST', `/api/v1/admin/rooms/${encodeURIComponent(id)}/transfer`, { member_id: memberId })
 }
+
+/** The owner gives a bot to another person of the server. */
+export const transferBot = (id: string, user: string): Promise<void> =>
+  request('POST', `/api/v1/workspaces/${encodeURIComponent(id)}/transfer`, { user_id: user })
+
+/** The bots whose person in charge left the server. */
+export async function fetchOwnerlessBots(): Promise<Workspace[]> {
+  return (await request<{ items: Workspace[] }>('GET', '/api/v1/admin/bots/ownerless')).items
+}
+
+export const transferOwnerlessBot = (id: string, user: string): Promise<void> =>
+  request('POST', `/api/v1/admin/bots/${encodeURIComponent(id)}/transfer`, { user_id: user })
 
 export const deleteOwnerless = (id: string): Promise<void> =>
   request('DELETE', `/api/v1/admin/rooms/${encodeURIComponent(id)}`)

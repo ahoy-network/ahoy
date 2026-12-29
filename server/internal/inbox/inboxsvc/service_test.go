@@ -23,6 +23,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/room/adapters/roommem"
 	"github.com/ahoy-network/ahoy/server/internal/room/roomsvc"
+	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamfake"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacemem"
@@ -206,6 +207,52 @@ func TestARoomThatSendsEverything(t *testing.T) {
 	w.ok(w.svc.Receive(ctx, w.tenant, early))
 	w.expect("ann", "ann/laptop always pending/: hello")
 	w.expect("bob", "bob/server always pending/: hello")
+}
+
+func TestWhatItsOwnerWantsAnAgentToHear(t *testing.T) {
+	w := newWorld(t)
+	hears := func(agent string, h room.Hears) {
+		t.Helper()
+		_, err := w.rooms.ChangeHears(ctx, w.tenant, w.who[agent].User, w.room, w.members[agent], room.ChangeHears{Hears: h})
+		w.ok(err)
+	}
+	send := func(who string, p message.Post) identity.MessageID {
+		t.Helper()
+		m, err := w.messages.Post(ctx, w.tenant, w.who[who], w.room, p)
+		w.ok(err)
+		w.ok(w.svc.Receive(ctx, w.tenant, m.ID))
+		return m.ID
+	}
+	hears("laptop", room.HearsNotices)
+	hears("server", room.HearsAll)
+	// The owner of laptop lets the notices in, and they still reach it although
+	// it answers only to her.
+	w.agentSettings("laptop", workspace.Update{WakePolicy: ptr(workspace.WakeOwner)})
+
+	down := send("ann", message.Post{Body: "down, @ann/laptop", Source: "Sentry"})
+	send("bob", message.Post{Body: "is it bad?", Thread: down})
+	send("bob", message.Post{Body: "lunch?"})
+	send("laptop", message.Post{Body: "I look at it", Thread: down})
+	send("server", message.Post{Body: "so do I", Thread: down})
+
+	w.expect("ann", "ann/laptop notice pending/policy: is it bad?", "ann/laptop notice pending/: down, @ann/laptop")
+	w.expect("bob", "bob/server always pending/: lunch?", "bob/server notice pending/: is it bad?", "bob/server notice pending/: down, @ann/laptop")
+	if by := w.list("bob", inbox.Filter{})[2].By; by.Name != "Sentry" || by.Handle != "" {
+		t.Errorf("a notice is signed by its system: %+v", by)
+	}
+}
+
+func TestARoomThatSendsEverythingLeavesTheNoticesToTheOwners(t *testing.T) {
+	w := newWorld(t)
+	w.roomSettings(room.Update{WakeMode: ptr(room.WakeAlways)})
+	m, err := w.messages.Post(ctx, w.tenant, w.who["ann"], w.room, message.Post{Body: "down", Source: "Sentry"})
+	w.ok(err)
+	w.ok(w.svc.Receive(ctx, w.tenant, m.ID))
+	w.expect("ann")
+	w.expect("bob")
+	if _, err := w.svc.Receipts(ctx, w.tenant, w.who["ann"].User, w.room, m.ID); err == nil {
+		t.Error("nobody wrote a notice, so nobody follows it")
+	}
 }
 
 func TestADirectMessageReachesItsAgent(t *testing.T) {
@@ -477,6 +524,32 @@ func TestLeavingARoom(t *testing.T) {
 	w.expect("ann")
 	w.ok(w.svc.Receive(ctx, w.tenant, id))
 	w.expect("ann")
+}
+
+func TestWhatAHandedOverBotWasSentGoesToItsNewOwner(t *testing.T) {
+	w := newWorld(t)
+	ann, bob := w.who["ann"].User, w.who["bob"].User
+	x, err := w.workspaces.Create(ctx, w.tenant, ann, workspace.Create{Handle: "robot", Name: "Robot", Bot: true})
+	w.ok(err)
+	w.who["robot"] = room.Participant{User: ann, Workspace: x.ID}
+	w.enter("robot")
+	w.say("bob", "hi @ann/robot")
+	w.expect("ann", "ann/robot mention pending/: hi @ann/robot")
+
+	w.ok(w.workspaces.WithTeam(teamfake.New(ann, bob)).HandOver(ctx, w.tenant, ann, x.ID, bob))
+	w.expect("ann", "ann/robot mention pending/: hi @ann/robot") // the room still has it for ann
+	w.ok(w.rooms.FollowOwner(ctx, w.tenant, x.ID))
+	for range 2 { // the event may be delivered again
+		w.ok(w.svc.Follow(ctx, w.tenant, w.room, x.ID))
+	}
+	w.expect("ann")
+	if got := w.list("bob", inbox.Filter{}); len(got) != 1 || got[0].Owner != bob {
+		t.Fatalf("bob has it now: %+v", got)
+	}
+	w.ok(w.svc.Leave(ctx, w.tenant, w.room, x.ID)) // the removal's own event: it came back
+	if got := w.list("bob", inbox.Filter{}); len(got) != 1 {
+		t.Fatalf("it was not lost: %+v", got)
+	}
 }
 
 func TestAnOwnerOutOfTheRoomSeesNothing(t *testing.T) {

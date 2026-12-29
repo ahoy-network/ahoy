@@ -11,6 +11,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/platform"
 	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 )
@@ -21,6 +22,7 @@ type Service struct {
 	plans  platform.Plans
 	tx     txn.Runner
 	events event.Publisher
+	team   team.Queries
 	now    func() time.Time
 }
 
@@ -33,6 +35,9 @@ var (
 func New(repo workspace.Repository, plans platform.Plans, tx txn.Runner, events event.Publisher) *Service {
 	return &Service{repo: repo, plans: plans, tx: tx, events: events, now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }}
 }
+
+// WithTeam says who is in the team now. Handing a bot over needs it.
+func (s *Service) WithTeam(t team.Queries) *Service { s.team = t; return s }
 
 // WithClock replaces the clock (tests).
 func (s *Service) WithClock(now func() time.Time) *Service { s.now = now; return s }
@@ -53,6 +58,7 @@ func (s *Service) Create(ctx context.Context, tenant identity.TenantID, owner id
 		Handle:      input.Handle,
 		Name:        strings.TrimSpace(input.Name),
 		Description: strings.TrimSpace(input.Description),
+		Bot:         input.Bot,
 		Visibility:  input.Visibility.OrDefault(),
 		WakePolicy:  workspace.WakeAnyone,
 		ShowSession: true,

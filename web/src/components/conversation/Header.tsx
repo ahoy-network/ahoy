@@ -74,7 +74,7 @@ export function OwnAgentHeader({ workspace, agent, tabs }: { workspace: Workspac
     <Header
       lead={<Avatar user={workspace.owner_id} agent={workspace.id} name={name} kind="agent" size={24} presence={agent && presenceOf(agent)} />}
       title={name}
-      badge={<AgentBadge owner="you" mine />}
+      badge={<AgentBadge owner="you" mine bot={workspace.bot} />}
       status={agent && agentStatus(agent, 'you')}
       tabs={tabs}
     />

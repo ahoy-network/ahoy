@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
@@ -214,4 +215,43 @@ func (r *Repository) SetOwnerAway(_ context.Context, tenant identity.TenantID, o
 		}
 	}
 	return r.Err
+}
+
+// SetOwner implements workspace.Repository.
+func (r *Repository) SetOwner(_ context.Context, w workspace.Workspace, to identity.UserID, at time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Err != nil {
+		return r.Err
+	}
+	i := slices.IndexFunc(r.rows, func(x workspace.Workspace) bool {
+		return x.Tenant == w.Tenant && x.Owner == w.Owner && x.ID == w.ID && !x.Deleted()
+	})
+	if i < 0 {
+		return errx.NotFound("workspace not found")
+	}
+	if slices.ContainsFunc(r.rows, func(x workspace.Workspace) bool {
+		return x.Tenant == w.Tenant && x.Owner == to && x.Handle == w.Handle && !x.Deleted()
+	}) {
+		return errx.Conflict("that person already has a workspace with handle "+w.Handle).WithDetail("field", "user_id")
+	}
+	r.rows[i].Owner, r.rows[i].OwnerAway, r.rows[i].UpdatedAt = to, false, at
+	return nil
+}
+
+// ListBotsExcept implements workspace.Repository.
+func (r *Repository) ListBotsExcept(_ context.Context, tenant identity.TenantID, users []identity.UserID) ([]workspace.Workspace, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Err != nil {
+		return nil, r.Err
+	}
+	out := []workspace.Workspace{}
+	for _, x := range r.rows {
+		if x.Tenant == tenant && x.Bot && !x.Deleted() && !slices.Contains(users, x.Owner) {
+			out = append(out, x)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Handle < out[j].Handle })
+	return out, nil
 }

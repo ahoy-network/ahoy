@@ -23,11 +23,12 @@ export function WorkspaceForm({
   const [handle, setHandle] = useState<string>() // until written by hand, it follows the name
   const [description, setDescription] = useState(workspace?.description ?? '')
   const [visibility, setVisibility] = useState<Workspace['visibility']>('team')
+  const [how, setHow] = useState<'mine' | 'bot'>('mine')
   const save = useMutation({
     mutationFn: () =>
       workspace
         ? updateWorkspace(workspace.id, { name, description })
-        : createWorkspace({ handle: handle ?? slugify(name), name, description, visibility }),
+        : createWorkspace({ handle: handle ?? slugify(name), name, description, visibility, bot: how === 'bot' }),
     onSuccess: async (saved) => {
       await client.invalidateQueries({ queryKey: ['workspaces'] })
       onDone(saved)
@@ -82,6 +83,29 @@ export function WorkspaceForm({
                 { value: 'private', label: 'Only me' },
               ]}
               onChange={setVisibility}
+            />
+          )}
+        </Field>
+      )}
+      {!workspace && (
+        <Field
+          label="How it works"
+          hint={
+            how === 'bot'
+              ? 'It signs its own messages, and you are in charge of it. This cannot be changed later.'
+              : 'What it says in channels is signed by you, with its name. This cannot be changed later.'
+          }
+        >
+          {(p) => (
+            <Select<'mine' | 'bot'>
+              {...p}
+              className="w-full"
+              value={how}
+              options={[
+                { value: 'mine', label: 'With me: it is my agent' },
+                { value: 'bot', label: 'By itself: it is a bot' },
+              ]}
+              onChange={setHow}
             />
           )}
         </Field>

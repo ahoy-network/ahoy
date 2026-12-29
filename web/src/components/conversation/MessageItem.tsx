@@ -78,8 +78,9 @@ export const MessageItem = memo(function MessageItem({
   const { author, actions, replies } = message
   const at = new Date(message.created_at)
   const agent = author.kind === 'agent'
-  const asPerson = agent && !apart
+  const asPerson = agent && !apart && !author.bot
   const person = owner ?? author.handle.split('/')[0]
+  const notice = author.kind === 'notice'
   const mine = author.user_id === me
   const more: MenuItem[] = []
   if (!inThread && canPost) more.push({ label: 'Reply', onSelect: () => void navigate(`${place}?thread=${message.id}`) })
@@ -127,7 +128,7 @@ export const MessageItem = memo(function MessageItem({
                 with {nameOf(message.prepared_with)}
               </span>
             )}
-            {agent && apart && <AgentBadge owner={person ? firstName(person) : 'its owner'} mine={mine} />}{' '}
+            {agent && !asPerson && <AgentBadge owner={person ? firstName(person) : 'its owner'} mine={mine} bot={author.bot} />}{' '}
             <time
               dateTime={message.created_at}
               title={full.format(at)}
@@ -135,6 +136,16 @@ export const MessageItem = memo(function MessageItem({
             >
               {clock.format(at)}
             </time>
+            {notice && (
+              <span title="Another system sent it" className="shrink-0 text-xs text-faint">
+                notice
+              </span>
+            )}
+            {message.scheduled && (
+              <span title="Written before, to be sent at this time" className="shrink-0 text-xs text-faint">
+                scheduled
+              </span>
+            )}
             {viaAhoy && <span className="shrink-0 text-xs text-faint">via Ahoy</span>}
           </p>
         )}

@@ -152,7 +152,7 @@ function ConversationHeader({
     <Header
       lead={<Lead subject={subject} size={24} />}
       title={titleOf(room)}
-      badge={subject.kind === 'agent' && <AgentBadge owner={subject.owner} mine={subject.mine} />}
+      badge={subject.kind === 'agent' && <AgentBadge owner={subject.owner} mine={subject.mine} bot={subject.agent?.bot} />}
       status={statusOf(room, subject)}
       tabs={tabs}
     >
@@ -232,7 +232,7 @@ function Intro({ room, subject }: { room: Room; subject: Subject }) {
       <div className="min-w-0">
         <h2 className="flex flex-wrap items-baseline gap-x-2 text-base leading-[22px] font-semibold">
           {title}
-          {subject.kind === 'agent' && <AgentBadge owner={subject.owner} mine={subject.mine} />}
+          {subject.kind === 'agent' && <AgentBadge owner={subject.owner} mine={subject.mine} bot={subject.agent?.bot} />}
         </h2>
         <p className="max-w-[560px] text-[13px] text-muted-foreground">{about}</p>
         {readers.length > 0 && (

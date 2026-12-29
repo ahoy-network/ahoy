@@ -121,6 +121,18 @@ func (r *Repository) DeleteMessage(_ context.Context, tenant identity.TenantID, 
 	return r.remove(func(x inbox.Item) bool { return x.Tenant == tenant && x.Room == room && x.Message == message }), nil
 }
 
+// Reassign implements inbox.Repository.
+func (r *Repository) Reassign(_ context.Context, tenant identity.TenantID, room identity.RoomID, workspace identity.WorkspaceID, owner identity.UserID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i, x := range r.items {
+		if x.Tenant == tenant && x.Room == room && x.Workspace == workspace {
+			r.items[i].Owner = owner
+		}
+	}
+	return nil
+}
+
 // DeleteAgent implements inbox.Repository.
 func (r *Repository) DeleteAgent(_ context.Context, tenant identity.TenantID, room identity.RoomID, workspace identity.WorkspaceID) ([]inbox.Item, error) {
 	return r.remove(func(x inbox.Item) bool { return x.Tenant == tenant && x.Room == room && x.Workspace == workspace }), nil

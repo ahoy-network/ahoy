@@ -30,7 +30,6 @@ import (
 
 // Deps are the ports of the other domains the gateway speaks through.
 type Deps struct {
-	Team          team.Queries
 	Places        team.Places
 	Machines      machine.Queries
 	Sessions      agentsession.Commands
@@ -57,7 +56,6 @@ type Deps struct {
 
 // Service orchestrates what an agent does.
 type Service struct {
-	team          team.Queries
 	places        team.Places
 	machines      machine.Queries
 	sessions      agentsession.Commands
@@ -91,7 +89,7 @@ var (
 // New builds the service.
 func New(d Deps) *Service {
 	return &Service{
-		team: d.Team, places: d.Places, machines: d.Machines, sessions: d.Sessions, presence: d.Presence, workspaces: d.Workspaces, creating: d.Creating, people: d.People, rooms: d.Rooms, dms: d.DMs, messages: d.Messages,
+		places: d.Places, machines: d.Machines, sessions: d.Sessions, presence: d.Presence, workspaces: d.Workspaces, creating: d.Creating, people: d.People, rooms: d.Rooms, dms: d.DMs, messages: d.Messages,
 		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, drafts: d.Drafts, drafting: d.Drafting, uploading: d.Uploading, contexts: d.Contexts, writing: d.Writing, live: d.Live, notices: d.Notices, watching: d.Watching, showing: d.Showing,
 		downloads: downloads{until: map[download]time.Time{}},
 	}
@@ -115,11 +113,11 @@ func errUnknown(cause error) error {
 	return refused
 }
 
-// standing returns the owner's place in the team now, or refuses the call
+// standing returns the owner's place in the team, or refuses the call
 // unless they are in it and hold p. Not knowing is not the same as not being
 // in the team, and neither lets the agent through.
 func (s *Service) standing(ctx context.Context, tenant identity.TenantID, owner identity.UserID, p permission.Permission) (team.Standing, error) {
-	st, err := s.team.Standing(ctx, tenant, owner)
+	st, err := s.places.Recent(ctx, tenant, owner)
 	if err != nil {
 		return team.Standing{}, errUnknown(err)
 	}
@@ -198,10 +196,9 @@ func (s *Service) teams(ctx context.Context, c gateway.Connection) ([]team.Team,
 }
 
 // seat returns what the owner may do in a team, to tell it and not to decide.
-// When it is asked for every team it may be a minute old.
 func (s *Service) seat(ctx context.Context, c gateway.Connection, t team.Team) (team.Standing, error) {
 	if !c.Tenant.IsZero() {
-		st, err := s.team.Standing(ctx, t.Tenant, c.Owner)
+		st, err := s.places.Recent(ctx, t.Tenant, c.Owner)
 		if err != nil {
 			return team.Standing{}, errUnknown(err)
 		}

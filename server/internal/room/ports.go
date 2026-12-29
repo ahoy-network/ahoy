@@ -32,6 +32,9 @@ type Commands interface {
 	// AddAgent brings one of user's own agents.
 	AddAgent(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, input AddAgent) (Profile, error)
 	ChangeRole(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, member identity.MemberID, input ChangeRole) (Profile, error)
+	// ChangeHears changes what reaches one of user's own agents in a channel.
+	// Nobody else may, whatever their role.
+	ChangeHears(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, member identity.MemberID, input ChangeHears) (Profile, error)
 	// RemoveMember removes a person with their agents, or one agent. Anyone may
 	// remove their own agents.
 	RemoveMember(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, member identity.MemberID) error
@@ -57,6 +60,12 @@ type Commands interface {
 	// ForgetAgent takes a deleted agent of owner out of every room and direct
 	// message. A direct message with nobody but its owner goes with it.
 	ForgetAgent(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) error
+	// FollowOwner brings the rooms of an agent to the owner it has now, who may
+	// have changed. In a channel it stays, with that person as its owner and
+	// the same role, when they are in it, and leaves when they are not. It
+	// leaves every direct message as on ForgetAgent, and the ones that go on
+	// without it are free for a new conversation with the agent.
+	FollowOwner(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) error
 	// ForgetPerson takes someone who left the team out of every room, with their
 	// agents. Direct messages stay, and so does what they own: an administrator
 	// decides about it as ownerless.
@@ -136,6 +145,9 @@ type Repository interface {
 	// exists. Update does too for the slug.
 	Create(ctx context.Context, r Room) error
 	Update(ctx context.Context, r Room) error
+	// SetDMKey changes the key of a direct message. It is a Conflict when
+	// another one has it.
+	SetDMKey(ctx context.Context, tenant identity.TenantID, id identity.RoomID, key string) error
 	// Delete removes the room and its members.
 	Delete(ctx context.Context, tenant identity.TenantID, id identity.RoomID) error
 	// Lock returns the room and holds it until the transaction ends. Every
@@ -173,6 +185,7 @@ type Repository interface {
 	Members(ctx context.Context, tenant identity.TenantID, room identity.RoomID, page query.Pagination) (query.Paginated[Member], error)
 	// UpdateRole returns Conflict for a second owner.
 	UpdateRole(ctx context.Context, tenant identity.TenantID, id identity.MemberID, role Role) error
+	UpdateHears(ctx context.Context, tenant identity.TenantID, id identity.MemberID, hears Hears) error
 	RemoveMember(ctx context.Context, tenant identity.TenantID, id identity.MemberID) error
 	// OwnersExcept returns the owners who are not among users.
 	OwnersExcept(ctx context.Context, tenant identity.TenantID, users []identity.UserID) ([]Member, error)

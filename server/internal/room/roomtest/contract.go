@@ -235,6 +235,26 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) room.Reposit
 		}
 	})
 
+	t.Run("a direct message changes its key", func(t *testing.T) {
+		repo, _, _ := setup(t)
+		key := room.OpenDM{User: bob}.Key(room.Participant{User: ann})
+		dm, taken := room.NewDM(tenant, key, at), room.NewDM(tenant, "agent:other", at)
+		ok(t, repo.Create(ctx, dm))
+		ok(t, repo.Create(ctx, taken))
+		want(t, errx.TypeConflict, repo.SetDMKey(ctx, tenant, dm.ID, taken.DMKey))
+		want(t, errx.TypeNotFound, repo.SetDMKey(ctx, other, dm.ID, "agent:x"))
+		want(t, errx.TypeNotFound, repo.SetDMKey(ctx, tenant, identity.NewRoomID(), "agent:x"))
+		ok(t, repo.SetDMKey(ctx, tenant, dm.ID, dm.Released()))
+		got, err := repo.Find(ctx, tenant, dm.ID)
+		ok(t, err)
+		if got.DMKey != dm.Released() || got.Between() != dm.Between() {
+			t.Fatalf("released: %+v", got)
+		}
+		_, err = repo.FindDM(ctx, tenant, key)
+		want(t, errx.TypeNotFound, err)
+		ok(t, repo.Create(ctx, room.NewDM(tenant, key, at))) // the key is free again
+	})
+
 	t.Run("direct messages", func(t *testing.T) {
 		repo, _, _ := setup(t)
 		key := room.OpenDM{User: bob}.Key(room.Participant{User: ann})
@@ -354,6 +374,25 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) room.Reposit
 		if err != nil || m.Role != room.RoleOwner {
 			t.Fatalf("bob: %+v %v", m, err)
 		}
+	})
+
+	t.Run("what reaches an agent", func(t *testing.T) {
+		repo, r, _ := setup(t)
+		m := agent(r, ann, room.RoleMember)
+		m.Hears = room.HearsNotices
+		ok(t, repo.AddMember(ctx, m))
+		hears := func(want room.Hears) {
+			t.Helper()
+			got, err := repo.FindMember(ctx, tenant, r.ID, m.ID)
+			if err != nil || got.Hears != want {
+				t.Fatalf("got %+v %v, want %q", got, err, want)
+			}
+		}
+		hears(room.HearsNotices)
+		ok(t, repo.UpdateHears(ctx, tenant, m.ID, room.HearsAll))
+		hears(room.HearsAll)
+		want(t, errx.TypeNotFound, repo.UpdateHears(ctx, other, m.ID, room.HearsRoom))
+		hears(room.HearsAll)
 	})
 
 	t.Run("members are ordered and agents know their owner's role", func(t *testing.T) {

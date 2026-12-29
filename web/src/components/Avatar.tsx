@@ -1,3 +1,4 @@
+import { Bell } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 
 import type { Presence } from '@/lib/agents'
@@ -20,7 +21,7 @@ interface Props {
   name: string
   /** The agent's workspace, for its picture. */
   agent?: string
-  kind?: 'person' | 'agent' | 'room'
+  kind?: 'person' | 'agent' | 'room' | 'notice'
   size?: number
   presence?: Presence
   className?: string
@@ -40,7 +41,7 @@ export function Avatar({ user, name, agent, kind = 'person', size = 32, presence
       className={cn(
         'relative grid shrink-0 place-items-center leading-none font-semibold select-none',
         kind === 'person' ? 'who rounded-full' : 'rounded-[22%] text-muted-foreground',
-        kind === 'agent' && 'border bg-raised',
+        (kind === 'agent' || kind === 'notice') && 'border bg-raised',
         kind === 'room' && 'bg-hover font-medium',
         className,
       )}
@@ -52,7 +53,7 @@ export function Avatar({ user, name, agent, kind = 'person', size = 32, presence
       }}
     >
       <Picture src={picture} className={kind === 'person' ? 'rounded-full' : 'rounded-[22%]'}>
-        {kind === 'room' ? '#' : kind === 'agent' ? (initials(name)[0] ?? '?') : initials(name)}
+        {kind === 'notice' ? <Bell style={{ width: size * 0.5, height: size * 0.5 }} /> : kind === 'room' ? '#' : kind === 'agent' ? (initials(name)[0] ?? '?') : initials(name)}
       </Picture>
       {dot && (
         <i
@@ -99,11 +100,18 @@ export function ServerLogo({ id, name, src, size = 20 }: { id?: string; name: st
   )
 }
 
-/** "your agent" or "Ana's agent", next to its name. */
-export function AgentBadge({ owner, mine }: { owner: string; mine: boolean }) {
+/** "your agent" or "Ana's agent", next to its name. A bot speaks for itself. */
+export function AgentBadge({ owner, mine, bot }: { owner: string; mine: boolean; bot?: boolean }) {
+  if (bot) return <BotBadge />
   return (
     <span className="shrink-0 text-[13px] font-normal tracking-normal whitespace-nowrap text-muted-foreground">
       {mine ? 'your agent' : `${owner}’s agent`}
     </span>
+  )
+}
+
+function BotBadge() {
+  return (
+    <span className="shrink-0 rounded border px-1 text-[11px] leading-4 font-medium text-muted-foreground">Bot</span>
   )
 }

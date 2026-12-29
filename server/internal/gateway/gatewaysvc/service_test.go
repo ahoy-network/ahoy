@@ -113,6 +113,10 @@ func (d *directory) Standing(_ context.Context, tenant identity.TenantID, user i
 	return d.held[seat{tenant, user}], nil
 }
 
+func (d *directory) Recent(ctx context.Context, tenant identity.TenantID, user identity.UserID) (team.Standing, error) {
+	return d.Standing(ctx, tenant, user)
+}
+
 func (d *directory) Active(context.Context, identity.TenantID) ([]identity.UserID, error) {
 	return nil, errors.New("not used")
 }
@@ -231,7 +235,7 @@ func newWorld(t *testing.T) *world {
 	sessions := agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	views := sessionviewsvc.New(workspaces)
 	w.svc = gatewaysvc.New(gatewaysvc.Deps{
-		Team: w.team, Places: w.team, Machines: limits{w}, Sessions: sessions, Presence: sessions,
+		Places: w.team, Machines: limits{w}, Sessions: sessions, Presence: sessions,
 		Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: w.rooms, DMs: w.rooms, Messages: w.messages, Posting: w.messages,
 		Inbox: w.inbox, InboxCommands: w.inbox, Drafts: w.drafts, Drafting: w.drafts, Uploading: w.files, Contexts: docs, Writing: docs, Live: w.live, Notices: w.told, Watching: views, Showing: views,
 	})

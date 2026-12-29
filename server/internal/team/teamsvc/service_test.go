@@ -145,6 +145,50 @@ func TestTheProviderIsAskedOnceAMinute(t *testing.T) {
 	}
 }
 
+func TestAgentsAskTheProviderOnceAMinute(t *testing.T) {
+	ctx := context.Background()
+	s := staff(t)
+	may := func(who identity.UserID, p permission.Permission) bool {
+		t.Helper()
+		got, err := s.svc.Recent(ctx, s.team.Tenant, who)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Has(p)
+	}
+	if !may(s.member, permission.MessageSend) || may(s.member, permission.AdminAccess) {
+		t.Fatal("a member")
+	}
+	down := errx.External("down")
+	s.directory.Fail(down)
+	if !may(s.member, permission.MessageSend) {
+		t.Fatal("asked again within the minute")
+	}
+	if _, err := s.svc.Standing(ctx, s.team.Tenant, s.member); !errors.Is(err, down) {
+		t.Fatalf("Standing must ask each time: %v", err)
+	}
+	s.directory.Fail(nil)
+
+	if err := s.svc.ChangeRole(ctx, s.team.Tenant, s.owner, s.member, team.ChangeRole{Role: permission.RoleAdmin}); err != nil {
+		t.Fatal(err)
+	}
+	if !may(s.member, permission.AdminAccess) {
+		t.Fatal("a role changed in Ahoy counts at once")
+	}
+	s.directory.Fail(down)
+	if _, err := s.svc.Recent(ctx, s.team.Tenant, s.member); !errors.Is(err, down) {
+		t.Fatalf("an answer from around a change of role was kept: %v", err)
+	}
+	s.directory.Fail(nil)
+
+	if err := s.svc.Expel(ctx, s.team.Tenant, s.owner, s.member); err != nil {
+		t.Fatal(err)
+	}
+	if may(s.member, permission.MessageSend) {
+		t.Fatal("whoever was taken out is out at once")
+	}
+}
+
 func TestLeavingClosesTheDoorAtOnce(t *testing.T) {
 	ctx := context.Background()
 	e := setup(t)

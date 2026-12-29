@@ -294,6 +294,12 @@ func (s *Service) EndOwner(ctx context.Context, tenant identity.TenantID, owner 
 	return s.end(ctx, tenant, owner, agentsession.ReasonRevoked, func(agentsession.Session) bool { return true })
 }
 
+// EndHandedOver takes out the session of from in a workspace that went to
+// another person.
+func (s *Service) EndHandedOver(ctx context.Context, tenant identity.TenantID, from identity.UserID, workspace identity.WorkspaceID) error {
+	return s.end(ctx, tenant, from, agentsession.ReasonHandedOver, func(x agentsession.Session) bool { return x.Workspace == workspace })
+}
+
 func (s *Service) end(ctx context.Context, tenant identity.TenantID, owner identity.UserID, reason agentsession.Reason, which func(agentsession.Session) bool) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		if err := s.repo.Lock(ctx, tenant, owner); err != nil {

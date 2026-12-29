@@ -42,6 +42,7 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Get("/rooms/:id/members", guard(permission.RoomRead), h.members)
 	r.Post("/rooms/:id/members", guard(permission.RoomWrite), h.addMember)
 	r.Patch("/rooms/:id/members/:member", guard(permission.RoomWrite), h.changeRole)
+	r.Put("/rooms/:id/members/:member/hears", guard(permission.RoomWrite), h.changeHears)
 	r.Delete("/rooms/:id/members/:member", guard(permission.RoomWrite), h.removeMember)
 	h.registerInvitations(r, guard)
 }
@@ -81,7 +82,8 @@ type Member struct {
 	Handle        string    `json:"handle"`
 	Name          string    `json:"name"`
 	Role          string    `json:"role"`
-	EffectiveRole string    `json:"effective_role"` // an agent's is capped by its owner's
+	EffectiveRole string    `json:"effective_role"`  // an agent's is capped by its owner's
+	Hears         string    `json:"hears,omitempty"` // of an agent of the caller, besides the room's wake_mode: notices or all
 	JoinedAt      time.Time `json:"joined_at"`
 }
 
@@ -128,6 +130,11 @@ type ChangeRoleRequest struct {
 	Role room.Role `json:"role"`
 }
 
+// ChangeHearsRequest is the body of PUT /rooms/:id/members/:member/hears.
+type ChangeHearsRequest struct {
+	Hears room.Hears `json:"hears"`
+}
+
 // OpenDMRequest is the body of POST /dms: a person or an agent.
 type OpenDMRequest struct {
 	UserID      identity.UserID      `json:"user_id"`
@@ -156,6 +163,18 @@ func memberToWire(p room.Profile) Member {
 		m.WorkspaceID = p.Workspace.String()
 	}
 	return m
+}
+
+// memberFor is memberToWire for viewer: what reaches an agent is told only to
+// its owner.
+func memberFor(viewer identity.UserID) func(room.Profile) Member {
+	return func(p room.Profile) Member {
+		m := memberToWire(p)
+		if p.User == viewer {
+			m.Hears = string(p.Hears)
+		}
+		return m
+	}
 }
 
 func pageToWire[T, W any](res query.Paginated[T], convert func(T) W) query.Paginated[W] {
@@ -363,7 +382,7 @@ func (h *Handler) members(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(pageToWire(res, memberToWire))
+	return c.JSON(pageToWire(res, memberFor(p.User)))
 }
 
 func (h *Handler) addMember(c fiber.Ctx) error {
@@ -409,6 +428,26 @@ func (h *Handler) changeRole(c fiber.Ctx) error {
 		return err
 	}
 	return c.JSON(memberToWire(m))
+}
+
+func (h *Handler) changeHears(c fiber.Ctx) error {
+	p, id, err := target(c)
+	if err != nil {
+		return err
+	}
+	member, err := memberParam(c)
+	if err != nil {
+		return err
+	}
+	var body ChangeHearsRequest
+	if err := bind(c, &body); err != nil {
+		return err
+	}
+	m, err := h.commands.ChangeHears(c.Context(), p.Tenant, p.User, id, member, room.ChangeHears(body))
+	if err != nil {
+		return err
+	}
+	return c.JSON(memberFor(p.User)(m))
 }
 
 func (h *Handler) removeMember(c fiber.Ctx) error {

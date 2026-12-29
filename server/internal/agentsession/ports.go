@@ -33,6 +33,9 @@ type Commands interface {
 	// EndWorkspace takes out the session of a workspace that was deleted, if
 	// one is there.
 	EndWorkspace(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) error
+	// EndHandedOver takes out the session that from had in a workspace that
+	// went to someone else, if one is there.
+	EndHandedOver(ctx context.Context, tenant identity.TenantID, from identity.UserID, workspace identity.WorkspaceID) error
 }
 
 // Queries read which sessions are attached.

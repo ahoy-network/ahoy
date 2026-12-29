@@ -75,10 +75,13 @@ func (s *Service) Post(ctx context.Context, tenant identity.TenantID, who room.P
 	m := message.Message{
 		ID: identity.NewMessageID(), Tenant: tenant, Room: in, Thread: input.Thread, Body: message.Clean(input.Body), ClientKey: input.ClientKey,
 		Author:       message.Author{Tenant: access.Member.MemberTenant, Participant: who, Tool: input.Tool},
-		PreparedWith: input.PreparedWith, Reviewed: input.Reviewed,
+		PreparedWith: input.PreparedWith, Reviewed: input.Reviewed, Source: input.Source, Scheduled: input.Scheduled,
 	}
-	if m.Mentions, err = s.mentions(ctx, tenant, in, m.Body); err != nil {
-		return message.View{}, err
+	// A notice calls nobody: whoever writes its text is outside of the team.
+	if !m.Notice() {
+		if m.Mentions, err = s.mentions(ctx, tenant, in, m.Body); err != nil {
+			return message.View{}, err
+		}
 	}
 	if len(input.Files) > 0 {
 		// Files of a message already sent cannot be claimed again.
@@ -395,7 +398,7 @@ func (s *Service) views(ctx context.Context, access room.Access, found []message
 	}
 	out := make([]message.View, len(found))
 	for i, m := range found {
-		out[i] = message.View{Message: m, By: names[who[i]], Actions: m.Allowed(access)}
+		out[i] = message.View{Message: m, By: m.Signed(names[who[i]]), Actions: m.Allowed(access)}
 		if !m.PreparedWith.IsZero() {
 			out[i].With = names[helperOf(m)]
 		}

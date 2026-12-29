@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"strings"
+	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
@@ -9,9 +10,10 @@ import (
 
 // Event types.
 const (
-	EventCreated = "workspace.created"
-	EventUpdated = "workspace.updated"
-	EventDeleted = "workspace.deleted"
+	EventCreated    = "workspace.created"
+	EventUpdated    = "workspace.updated"
+	EventDeleted    = "workspace.deleted"
+	EventHandedOver = "workspace.handed_over"
 )
 
 // Created v1. Add fields freely; renaming or removing one means v2.
@@ -58,4 +60,20 @@ func NewDeleted(w Workspace) event.Event {
 	return event.New(EventDeleted, 1, w.Tenant, event.Actor{Tenant: w.Tenant, User: w.Owner},
 		event.Subject{Kind: "workspace", ID: w.ID.String()}, "Deleted workspace "+w.Handle, at,
 		Deleted{Workspace: w.ID, Owner: w.Owner, Handle: w.Handle})
+}
+
+// HandedOver v1.
+type HandedOver struct {
+	Workspace identity.WorkspaceID `json:"workspace"`
+	From      identity.UserID      `json:"from"`
+	To        identity.UserID      `json:"to"`
+	Handle    string               `json:"handle"`
+}
+
+// NewHandedOver builds the event for a bot that by gave from its owner to
+// another person. w is as it was before.
+func NewHandedOver(w Workspace, to, by identity.UserID, at time.Time) event.Event {
+	return event.New(EventHandedOver, 1, w.Tenant, event.Actor{Tenant: w.Tenant, User: by},
+		event.Subject{Kind: "workspace", ID: w.ID.String()}, "Handed over bot "+w.Handle, at,
+		HandedOver{Workspace: w.ID, From: w.Owner, To: to, Handle: w.Handle})
 }

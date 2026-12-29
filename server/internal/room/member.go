@@ -16,6 +16,17 @@ const (
 	KindAgent  MemberKind = "agent" // a workspace
 )
 
+// Hears is what reaches an agent in a channel besides what the channel's own
+// wake mode sends it. Its owner chooses it.
+type Hears string
+
+// What an agent may hear.
+const (
+	HearsRoom    Hears = ""        // nothing else
+	HearsNotices Hears = "notices" // what other systems send, and what people say about it in its thread
+	HearsAll     Hears = "all"     // that, and everything that people say
+)
+
 // Member is a person or an agent in a room. An agent is there only while its
 // owner is.
 type Member struct {
@@ -28,6 +39,7 @@ type Member struct {
 	Workspace    identity.WorkspaceID // zero for a person
 	Role         Role                 // as assigned; see EffectiveRole
 	OwnerRole    Role                 // of an agent's owner in the room; empty for a person. Read-only
+	Hears        Hears                // of an agent; empty for a person
 	AddedBy      identity.UserID
 	JoinedAt     time.Time
 }
@@ -47,6 +59,7 @@ type Named struct {
 	Handle  string // ann, or ann/laptop for an agent
 	Name    string
 	Deleted bool // an agent whose workspace was deleted
+	Bot     bool // an agent that speaks for itself, not for its owner
 }
 
 // Profile is a member with the names to show.
@@ -97,6 +110,18 @@ type ChangeRole struct{ Role Role }
 
 // Validate checks the input.
 func (c ChangeRole) Validate() error { return validateRole(c.Role) }
+
+// ChangeHears is the input to change what reaches an agent.
+type ChangeHears struct{ Hears Hears }
+
+// Validate checks the input.
+func (c ChangeHears) Validate() error {
+	switch c.Hears {
+	case HearsRoom, HearsNotices, HearsAll:
+		return nil
+	}
+	return errx.Validation("hears must be notices, all or empty").WithDetail("field", "hears")
+}
 
 func validateRole(r Role) error {
 	if r == RoleOwner {

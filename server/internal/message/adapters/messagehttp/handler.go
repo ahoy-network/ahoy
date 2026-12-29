@@ -44,13 +44,14 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 
 // Author is the wire representation of who wrote a message.
 type Author struct {
-	Kind        string `json:"kind"`    // person or agent
-	UserID      string `json:"user_id"` // the person, or the agent's owner
+	Kind        string `json:"kind"`    // person, agent or notice
+	UserID      string `json:"user_id"` // the person, or the agent's owner; empty for a notice
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	Handle      string `json:"handle"`
 	Name        string `json:"name"`
 	Tool        string `json:"tool,omitempty"`
 	Deleted     bool   `json:"deleted,omitempty"` // an agent whose workspace was deleted
+	Bot         bool   `json:"bot,omitempty"`     // an agent that speaks for itself, not for its owner
 }
 
 // Mention is the wire representation of someone called in a message.
@@ -80,7 +81,8 @@ type Message struct {
 	DeletedAt   *time.Time       `json:"deleted_at,omitempty"`
 	// PreparedWith is the author's agent that helped them write it.
 	PreparedWith *Helper `json:"prepared_with,omitempty"`
-	Reviewed     bool    `json:"reviewed,omitempty"` // the agent's owner sent it
+	Reviewed     bool    `json:"reviewed,omitempty"`  // the agent's owner sent it
+	Scheduled    bool    `json:"scheduled,omitempty"` // its author left it written before
 }
 
 // Helper is the wire representation of an agent that helped a person write.
@@ -132,9 +134,9 @@ type ReadRequest struct {
 func toWire(v message.View) Message {
 	out := Message{
 		ID: v.ID.String(), RoomID: v.Room.String(), Seq: v.Seq, Rev: v.Rev, Body: v.Body, Files: v.Files, Mentions: []Mention{}, ClientKey: v.ClientKey,
-		Author:  Author{Kind: string(room.KindPerson), UserID: v.Author.User.String(), Handle: v.By.Handle, Name: v.By.Name, Tool: v.Author.Tool, Deleted: v.By.Deleted},
+		Author:  Author{Kind: v.AuthorKind(), UserID: v.Writer(), Handle: v.By.Handle, Name: v.By.Name, Tool: v.Author.Tool, Deleted: v.By.Deleted, Bot: v.By.Bot},
 		Replies: v.Replies, LastReplyAt: v.LastReplyAt, Actions: v.Actions,
-		CreatedAt: v.CreatedAt, EditedAt: v.EditedAt, DeletedAt: v.DeletedAt, Reviewed: v.Reviewed,
+		CreatedAt: v.CreatedAt, EditedAt: v.EditedAt, DeletedAt: v.DeletedAt, Reviewed: v.Reviewed, Scheduled: v.Scheduled,
 	}
 	if !v.PreparedWith.IsZero() {
 		out.PreparedWith = &Helper{WorkspaceID: v.PreparedWith.String(), Handle: v.With.Handle, Name: v.With.Name, Deleted: v.With.Deleted}
@@ -143,7 +145,7 @@ func toWire(v message.View) Message {
 		out.ThreadID = v.Thread.String()
 	}
 	if !v.Author.Workspace.IsZero() {
-		out.Author.Kind, out.Author.WorkspaceID = string(room.KindAgent), v.Author.Workspace.String()
+		out.Author.WorkspaceID = v.Author.Workspace.String()
 	}
 	for _, m := range v.Mentions {
 		w := Mention{UserID: m.User.String(), Handle: m.Handle}

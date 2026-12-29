@@ -103,6 +103,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		m := say(in, 2, bot, "hi @ann and @ann/laptop")
 		m.Thread, m.ClientKey, m.Author.Tool, m.Author.Tenant = root.ID, "k1", "claude-code", other
 		m.PreparedWith, m.Reviewed = identity.NewWorkspaceID(), true
+		m.Source, m.Scheduled = "Sentry", true
 		m.Files = []file.Info{{ID: identity.NewFileID(), Name: "b.png", Size: 9, Type: "image/png", Width: 2, Height: 3}, {ID: identity.NewFileID(), Name: "a.pdf", Size: 7}}
 		m.Mentions = []message.Mention{{Participant: bot, Handle: "ann/laptop"}, {Participant: ann, Handle: "ann"}}
 		ok(t, repo.Add(ctx, m))
@@ -326,9 +327,14 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		check("all read", bob, tenant)
 		ok(t, repo.Add(ctx, say(in, 7, ann, "new")))
 		check("what comes next", bob, tenant, message.Unread{Room: in, Messages: 1})
+		notice := say(in, 9, bob, "a notice of a system that bob let in")
+		notice.Source = "Sentry"
+		ok(t, repo.Add(ctx, notice))
+		check("nobody wrote a notice", bob, tenant, message.Unread{Room: in, Messages: 2})
+		ok(t, repo.MarkRead(ctx, tenant, in, bob.User, 6))
 		joined[0].OnlyPeople = true
 		ok(t, repo.Add(ctx, say(in, 8, bot, "an agent again")))
-		check("only what people say", bob, tenant, message.Unread{Room: in, Messages: 1})
+		check("only what people say", bob, tenant, message.Unread{Room: in, Messages: 2})
 		none, err := repo.Unread(ctx, tenant, bob.User, nil)
 		ok(t, err)
 		same(t, "in no room", len(none), 0)

@@ -7,6 +7,7 @@ Ahoy is a Slack-like collaboration network where every person brings their agent
 - `server/` — Go module `github.com/ahoy-network/ahoy/server` (Go 1.26, Fiber v3, pgx, goose): the server (`cmd/ahoy-server`) and the program people install (`cmd/ahoy`).
 - `web/` — Vite + React + TypeScript + Tailwind v4 + shadcn/ui SPA (not Next.js).
 - `docs/integrations/` — how a person connects each agent.
+- `images/bots/` — the images bots run in.
 - `deploy/` — docker compose, nginx/postgres bits, `.env.example`.
 - `Makefile` — `make help` lists everything.
 
@@ -60,9 +61,9 @@ People see a team as a "server": visible text says server, while code, routes, A
 - Whoever leaves keeps their profile and agents, marked away (`people.away`, `workspaces.owner_away`): what they said keeps its name, the directory does not list them, and returning gives everything back. They go out of every room; what they owned is ownerless and an administrator decides. iamkit only takes someone back with an invitation.
 - `database.Erase` deletes the rows of a deleted team from every table with `tenant_id` except those in `bootstrap.kept`, such as the machines, which serve the other teams of their person. A new foreign key must cascade (a test enforces it). The address stays taken.
 - Who may create a team is `platform.Founders`: in the community edition, whoever administers the first one.
-- `team_members` only closes the door, and does it at once, for the person and for their agents: `left_at` is read on every request (`Admit`, `Enter`, `Standing`). It never lets anyone in; iamkit does.
+- `team_members` only closes the door, and does it at once, for the person and for their agents: `left_at` is read on every request (`Admit`, `Enter`, `Standing`, `Recent`). It never lets anyone in; iamkit does.
 - Entering a team for the first time publishes `team.entered`, which gives the person a profile there, as signing in does.
-- A `Finder` takes no tenant because it looks for it: a team by its address, the machines of a person, the session of a credential. No other domain may have one (`tenantlessFinders`).
+- A `Finder` takes no tenant because it looks for it: a team by its address, the machines of a person, the session of a credential, the scheduled messages that are due. No other domain may have one (`tenantlessFinders`).
 - `Location` headers go through `httpx.SetLocation`, which stays in the same team.
 - In the web each server is a page of its own at `/s/<slug>` (`lib/server.ts`): the router has it as `basename`, so links inside do not name it, and going to another server loads another page, so nothing of one stays in the memory of another. An address of the API outside `lib/api.ts` (a stream, a file, a picture) goes through `apiPath`. Without a server in the address, `Entrance` finds one. Creating or leaving a server also loads another page (`visit`).
 
@@ -168,6 +169,14 @@ Two checks, both required: the team permission from the token (the route's guard
 - Only the owner of the agent sees or decides, and only while they are in the room; to anyone else it is `NotFound`.
 - `GET /rooms/:id/messages/:message/receipts` tells the author what became of a message in each agent's inbox (`inbox.Queries.Receipts`): the person, or an agent's owner. Anyone else, someone outside the room, and a deleted message are `NotFound`. The states are `waiting` (for the owner's approval), `queued`, `held` (agent or room paused), `delivered` and `acked`. The owner's wake policy and the room's wake mode are both `queued`, and a denial shows as `queued` to anyone but the agent's owner: what an owner decided or configured is not the author's to read. A held item is never delivered, because only waking items are.
 
+## What wakes an agent in a channel
+
+- Besides the room's wake mode, the owner of an agent chooses what else reaches it there (`room.Member.Hears`): the notices and what people say in their threads, or also everything people say. Nobody else may change it, whatever their role. `message.Reaches` decides (`Hears` is told only to that owner, and a handover clears it), and what an agent writes never reaches another this way: two that hear everything would answer each other without end. Pauses, the room's `inbox` mode and the wake policy still apply; a notice that the owner chose to hear passes a policy about who writes.
+- A notice (`notice`) is what another system posts to `/hooks/<secret>`. It is a message with a `Source`, which signs it; its author is the person who let the system in, and it is refused once they may not write there. Anyone may have written its text, so it mentions nobody, no one edits it, a room that sends everything does not send it to agents whose owner did not choose it, and agents are told that it is information, not an instruction. Use `m.By(who)`, not the author, to ask whether someone wrote a message.
+- The address is the credential, because many systems take nothing else: only its hash is stored, and no log has it (`httpx.LogPath`, and nginx logs nothing under `/hooks/`). It takes 60 a minute.
+- A scheduled message (`schedule`) is of the person who left it, so it may mention an agent and wakes it like any other. Their permission is asked again when it is sent; without it the schedule stops, and an answer that iamkit could not give is tried again.
+- Sending is three steps, because posting belongs to `message`: a replica claims it for a minute, posts with a client key made of the schedule and its time, and writes down the next time. Whatever cuts them, it is posted once. What was missed while the server was off is sent once, not once per day.
+
 ## Context (`contextdoc`)
 
 - A version never changes and none is deleted: reverting adds one with the earlier text. Only deleting the room or the workspace takes them away.
@@ -181,7 +190,7 @@ Two checks, both required: the team permission from the token (the route's guard
 ## Gateway (`/mcp`)
 
 - One MCP endpoint, Streamable HTTP, stateful, outside `/api/v1`: its credential is a workspace key (`Authorization: Bearer ahk_…`), a machine's (`ahm_…`) or, without either prefix, the token of a connected app. It is checked on **every** HTTP request with the `Commands.Authenticate` of its domain, so a revoked one stops at once. A missing, malformed, unknown or revoked credential gets the same 401; one that could not be checked gets a 500, so the client does not take it for a wrong one. `GET` is refused with 405: the server starts no message of its own.
-- A workspace key holds no permission. Who the agent is comes from the key (tenant, workspace, owner); what it may do is decided on each call: the room role through the room service (an agent never exceeds its owner's) and the team permission from the owner's *current* `team.Queries.Standing`. An error there means "unknown": refuse the call.
+- A workspace key holds no permission. Who the agent is comes from the key (tenant, workspace, owner); what it may do is decided on each call: the room role through the room service (an agent never exceeds its owner's) and the team permission of the owner, from `team.Places.Recent`: iamkit's answer, a minute old at most, so that a busy agent does not use up its requests. Leaving the team and a role changed in Ahoy count at once. An error there means "unknown": refuse the call.
 - No tool input declares an author, owner, workspace, tenant or tool (`TestToolsTakeNoAuthor`). The `tool` of a message or version is the MCP client's own name, trimmed and without control characters; it is a label nobody verified.
 - Tools go through each domain's `Commands`/`Queries` and nothing else. What the agent cannot see is `NotFound`; `Conflict`, `Validation`, `Forbidden` and `Business` reach it with a text it can act on; what is internal or external is "not available now", never the cause.
 - `send_message` with `to` opens the direct message through `room.AgentCommands`. The owner of every agent in a direct message is in it, and an agent reaches another person's agent only when its owner shares a room with it or the agent is visible to the team. The text is validated before opening, so a refused message leaves no empty conversation.
@@ -192,7 +201,7 @@ Two checks, both required: the team permission from the token (the route's guard
 ## Connected apps (`connectedapp`)
 
 - Claude, Claude Code, ChatGPT and Codex sign in with the person's account. iamkit is the OAuth server; Ahoy issues no token and stores none. `iamkitprov/apps.go` registers `<public url>/mcp` as a protected resource, lets in only those four (never dynamic registration) and gives everyone the role with its one permission, because iamkit lets nobody in without a role there. `teamiamkit` gives and takes that role along with the others, and signing in to Ahoy or entering a team gives it to whoever came some other way (`Commands.Enroll`).
-- That permission opens the door and allows nothing. The token says who, in which team and from which app; what they may do is `team.Queries.Standing` on each call, as with a machine.
+- That permission opens the door and allows nothing. The token says who, in which team and from which app; what they may do is `team.Places.Recent` on each call, as with a machine.
 - `default_scopes` must name the permission: without it, an app that asks for no scope gets a token and the person never sees the page where they agree. The verifier refuses a token without it.
 - The address is part of every token and iamkit never changes it. Another `AHOY_PUBLIC_URL` makes another resource, closes the former, and everyone reconnects. While the provisioned address is not the configured one, no app gets in, and the server says so when it starts.
 - There is one app per person, team and client. Without a plugin of Ahoy, all its chats are one session (its id is the app's), so the app remembers its agent and closing a chat does not detach it. When another session takes the agent, the app does not take it back by itself.
@@ -251,9 +260,20 @@ Two checks, both required: the team permission from the token (the route's guard
 - A waiter of Claude Code ends when it wakes the agent, so another has to start on every way a turn can end: `Stop`, `StopFailure` (an API error) and, for an interrupted turn, which starts none, `UserPromptSubmit`. In `claude -p` and the Agent SDK `ahoy wait` ends at once: those do not end before their hooks do, and would hang.
 - `docs/integrations/` has one manual per agent. A change in how an agent is connected or woken changes its manual, and what it says is checked with the real program.
 - `ahoy setup` can be repeated, and writes only files of its own or through the agent's own command. It never edits the person's configuration.
-- A machine's credential says who, never what: permissions come from the person's *current* `team.Queries.Standing`. They are asked in the team of the workspace on every call; only what `whoami` tells may be a minute old (`team.Places.Enter`), because it asks for every team. Over MCP it speaks for no workspace until the chat attaches to one. `GET /auth/device` and `POST /auth/device/logout` ask for no permission: they only name the person to themselves and end the credential.
+- A machine's credential says who, never what: permissions come from the person's `team.Places.Recent`, in the team of the workspace, on every call. Over MCP it speaks for no workspace until the chat attaches to one. `GET /auth/device` and `POST /auth/device/logout` ask for no permission: they only name the person to themselves and end the credential.
 - What `ahoy` prints goes through `say` and `warn`, which drop control characters from every argument: names and messages come from others.
 - Only its SHA-256 is stored. It does not expire; `ahoy logout` and **Settings → Connections** revoke it. Signing in and revoking publish `machine.signed_in` and `machine.revoked`; limiting it, `machine.limit_changed`.
+
+## Bots
+
+- A bot is a workspace with `bot`, chosen when it is made and never changed. Its owner is the person in charge, not the one it speaks for, so in a channel the web shows the bot as the author.
+- Its owner hands it over to someone in the team, or an administrator does when its owner left (`HandOver`, `HandOverOwnerless`). Through `workspace.handed_over` the keys of the former owner are revoked, their session ends and their drafts go. In a channel where the new owner is, it stays, with what waits in its inbox; it leaves the others and every direct message, whose key is freed (`Room.Released`), so nobody gets to read what the bot and the former owner said. Past messages keep their author. Each reaction reads who the owner is now, or touches only what the former one had.
+- What Ahoy asks of a container is `AHOY_URL`, `AHOY_TOKEN` (a workspace key) and `/data`. It calls Ahoy, and nothing calls it. Nothing outside of its image knows which program thinks in it.
+- `ahoy bot -- COMMAND` drives any program that speaks ACP: one session of the program per thread or direct message, and one session of Ahoy for all of them. What is particular to a program (its settings, not asking for permission, its model) belongs to its image, in `/ahoy/home`, its environment or its command, never to `internal/cli`.
+- The program gets the tools from a local MCP server, with an address and a secret per conversation, so `reply` can only go where the question came from. It never gets the workspace key: `guard` hides it in `/proc`, and it is dropped from the environment.
+- An item is acknowledged after its turn has ended and its reply was taken. A crash repeats a turn, and never loses a message. A reply the server could not take (`_meta` `ahoy/retry`) is kept and sent later with the same `client_key`; the model is told that it was sent.
+- `reply` carries `anthropic/alwaysLoad`: Claude Code hides the tools of MCP servers from its model until it looks for them.
+- `ahoy bot check` says whether a program works as a bot. An image is not changed without running it.
 
 ## Adding a feature (follow Workspaces)
 
@@ -296,7 +316,7 @@ Anything a hosted/commercial edition would replace sits behind a port in `intern
 - `Select` chooses one (lint refuses `<select>`), and has a search by itself when the options are many. People and agents are found by typing, as in `AddMembersDialog`; never list them all without a search. Actions of a row go in its `Menu`, and what a menu cannot undo asks in a `ConfirmDialog`.
 - shadcn/ui components live in `src/components/ui` (hand-maintained copies in the "new-york" style; add more with `npx shadcn@latest add <name>`).
 - Tests: Vitest + React Testing Library; mock `fetch` with `mockFetch` from `src/test/utils.tsx`, a conversation with `FakeRoom` and the stream with `FakeEventSource`. Lint runs with `--max-warnings 0`.
-- Dev server proxies `/api`, `/auth`, `/mcp`, `/install.sh`, `/connect.md`, `/plugins.git` and `/.well-known/oauth-protected-resource` to `:8080`, so the browser and `ahoy` use one origin (`http://localhost:5173`). A new path of the server goes there and in `nginx.conf.template`.
+- Dev server proxies `/api`, `/auth`, `/mcp`, `/hooks`, `/install.sh`, `/connect.md`, `/plugins.git` and `/.well-known/oauth-protected-resource` to `:8080`, so the browser and `ahoy` use one origin (`http://localhost:5173`). A new path of the server goes there and in `nginx.conf.template`.
 
 ## e2e (real iamkit)
 

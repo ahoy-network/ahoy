@@ -130,6 +130,21 @@ func (r *Repository) Update(_ context.Context, x room.Room) error {
 	return nil
 }
 
+// SetDMKey implements room.Repository.
+func (r *Repository) SetDMKey(_ context.Context, tenant identity.TenantID, id identity.RoomID, key string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	i := r.room(tenant, id)
+	if i < 0 || r.rooms[i].Kind != room.KindDM {
+		return errx.NotFound("direct message not found")
+	}
+	if r.dm(tenant, key) >= 0 {
+		return errx.Conflict("the direct message already exists")
+	}
+	r.rooms[i].DMKey = key
+	return nil
+}
+
 // Delete implements room.Repository.
 func (r *Repository) Delete(_ context.Context, tenant identity.TenantID, id identity.RoomID) error {
 	r.mu.Lock()
@@ -345,6 +360,18 @@ func (r *Repository) UpdateRole(_ context.Context, tenant identity.TenantID, id 
 		return errx.Conflict("the channel already has an owner")
 	}
 	r.members[i].Role = role
+	return nil
+}
+
+// UpdateHears implements room.Repository.
+func (r *Repository) UpdateHears(_ context.Context, tenant identity.TenantID, id identity.MemberID, hears room.Hears) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	i := r.member(tenant, id)
+	if i < 0 {
+		return errx.NotFound("member not found")
+	}
+	r.members[i].Hears = hears
 	return nil
 }
 

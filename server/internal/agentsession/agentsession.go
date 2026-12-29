@@ -155,10 +155,11 @@ type Reason string
 
 // Reasons.
 const (
-	ReasonAsked    Reason = "asked"    // it was told to leave
-	ReasonClosed   Reason = "closed"   // it ended
-	ReasonReplaced Reason = "replaced" // another one took the workspace
-	ReasonMoved    Reason = "moved"    // it went to another workspace
-	ReasonRevoked  Reason = "revoked"  // its credential no longer works
-	ReasonDeleted  Reason = "deleted"  // its workspace was deleted
+	ReasonAsked      Reason = "asked"       // it was told to leave
+	ReasonClosed     Reason = "closed"      // it ended
+	ReasonReplaced   Reason = "replaced"    // another one took the workspace
+	ReasonMoved      Reason = "moved"       // it went to another workspace
+	ReasonRevoked    Reason = "revoked"     // its credential no longer works
+	ReasonDeleted    Reason = "deleted"     // its workspace was deleted
+	ReasonHandedOver Reason = "handed_over" // its workspace went to another person
 )

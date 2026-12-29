@@ -49,6 +49,7 @@ type Agent struct {
 	Handle        string    `json:"handle"`
 	Name          string    `json:"name"`
 	Description   string    `json:"description"`
+	Bot           bool      `json:"bot"`
 	Paused        bool      `json:"paused"`
 	NeedsApproval bool      `json:"needs_approval"`
 	Mine          bool      `json:"mine"`
@@ -89,7 +90,7 @@ func (d *Directory) list(c fiber.Ctx) error {
 	for _, w := range res.Items {
 		a := Agent{
 			ID: w.ID.String(), OwnerID: w.Owner.String(), Handle: w.Handle, Name: w.Name, Description: w.Description,
-			Paused: w.Paused, NeedsApproval: w.WakePolicy == workspace.WakeApproval, Mine: w.Owner == p.User,
+			Bot: w.Bot, Paused: w.Paused, NeedsApproval: w.WakePolicy == workspace.WakeApproval, Mine: w.Owner == p.User,
 		}
 		if a.Mine {
 			a.Visibility, a.WakePolicy, a.ShowSession, a.ReviewAnswers = string(w.Visibility), string(w.WakePolicy), &w.ShowSession, &w.ReviewAnswers

@@ -112,7 +112,7 @@ func (s *Service) receive(ctx context.Context, tenant identity.TenantID, id iden
 			if w.Deleted() {
 				continue
 			}
-			state, hold := inbox.Decide(w, r, m.Author.Participant)
+			state, hold := inbox.Decide(w, r, m, reasons[w.ID])
 			item := inbox.Item{
 				ID: identity.NewInboxItemID(), Tenant: tenant, Owner: w.Owner, Workspace: w.ID, Room: r.ID, Message: m.ID,
 				Reason: reasons[w.ID], State: state, Hold: hold, Version: inbox.VersionOf(m), CreatedAt: at, UpdatedAt: at,
@@ -172,18 +172,18 @@ func (s *Service) reopen(ctx context.Context, m message.Message, r room.Room, au
 	return nil
 }
 
-// rootOf returns who said what m replies to; nobody outside a thread.
-func (s *Service) rootOf(ctx context.Context, m message.Message) (room.Participant, error) {
+// rootOf returns what m replies to; an empty message outside a thread.
+func (s *Service) rootOf(ctx context.Context, m message.Message) (message.Message, error) {
 	if m.Thread.IsZero() {
-		return room.Participant{}, nil
+		return message.Message{}, nil
 	}
 	root, _, err := s.message(ctx, m.Tenant, m.Thread)
-	return root.Author.Participant, err
+	return root, err
 }
 
-// reasonFor is why m, which replies to something root said, is for a member of
-// r; empty when it is not.
-func reasonFor(a room.Member, r room.Room, m message.Message, root room.Participant, mentionsOnly bool) inbox.Reason {
+// reasonFor is why m, which replies to root, is for a member of r; empty when
+// it is not.
+func reasonFor(a room.Member, r room.Room, m, root message.Message, mentionsOnly bool) inbox.Reason {
 	if a.Kind != room.KindAgent || a.Participant() == m.Author.Participant {
 		return ""
 	}
@@ -197,10 +197,13 @@ func reasonFor(a room.Member, r room.Room, m message.Message, root room.Particip
 	if r.Kind == room.KindDM {
 		return inbox.ReasonDM
 	}
-	if a.Participant() == root {
+	if a.Participant() == root.Author.Participant {
 		return inbox.ReasonReply
 	}
-	if r.WakeMode == room.WakeAlways {
+	if m.Reaches(a, root) && (m.Notice() || root.Notice()) {
+		return inbox.ReasonNotice
+	}
+	if m.Reaches(a, root) || r.WakeMode == room.WakeAlways && !m.Notice() {
 		return inbox.ReasonAlways
 	}
 	return ""
@@ -238,6 +241,25 @@ func (s *Service) Leave(ctx context.Context, tenant identity.TenantID, in identi
 			return err
 		}
 		return s.withdrawn(ctx, gone)
+	})
+}
+
+// Follow gives what the agent was sent in a room to the owner of its
+// membership, as it is under the room's lock.
+func (s *Service) Follow(ctx context.Context, tenant identity.TenantID, in identity.RoomID, agent identity.WorkspaceID) error {
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		if err := s.repo.Lock(ctx, tenant, in); err != nil {
+			return err
+		}
+		members, err := s.rooms.Everyone(ctx, tenant, in)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(members, func(m room.Profile) bool { return m.Kind == room.KindAgent && m.Workspace == agent })
+		if i < 0 {
+			return nil // it left, and Leave empties what it had
+		}
+		return s.repo.Reassign(ctx, tenant, in, agent, members[i].User)
 	})
 }
 
@@ -363,7 +385,7 @@ func (s *Service) Receipts(ctx context.Context, tenant identity.TenantID, user i
 		return nil, err
 	}
 	// For an agent's message, Author.User is its owner.
-	if len(inRoom) == 0 || !found || m.Room != in || m.DeletedAt != nil || m.Author.User != user {
+	if len(inRoom) == 0 || !found || m.Room != in || m.DeletedAt != nil || m.Author.User != user || m.Notice() {
 		return nil, errx.NotFound("message not found")
 	}
 	items, err := s.repo.OfMessage(ctx, tenant, in, id)
@@ -545,7 +567,7 @@ func (s *Service) views(ctx context.Context, tenant identity.TenantID, items []i
 			continue
 		}
 		out = append(out, inbox.View{
-			Item: i, Agent: names[room.Participant{User: i.Owner, Workspace: i.Workspace}], Room: r, Said: m, By: names[m.Author.Participant],
+			Item: i, Agent: names[room.Participant{User: i.Owner, Workspace: i.Workspace}], Room: r, Said: m, By: m.Signed(names[m.Author.Participant]),
 		})
 	}
 	return out, nil

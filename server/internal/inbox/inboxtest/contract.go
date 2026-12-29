@@ -239,6 +239,25 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo inbox.
 		}
 	})
 
+	t.Run("reassign", func(t *testing.T) {
+		repo := open(t)
+		a := repo.put(laptop, first, repo.message(tenant, first), inbox.StatePending)
+		b := repo.put(server, first, repo.message(tenant, first), inbox.StatePending)
+		c := repo.put(laptop, second, repo.message(tenant, second), inbox.StatePending)
+		bob := identity.NewUserID()
+		for range 2 { // safe to repeat
+			ok(t, repo.Reassign(ctx, tenant, first, laptop, bob))
+		}
+		ok(t, repo.Reassign(ctx, other, second, laptop, bob)) // another team's: nothing
+		got := func(user identity.UserID, in ...identity.RoomID) []identity.InboxItemID {
+			page, err := repo.List(ctx, tenant, user, in, inbox.Filter{}, query.Pagination{})
+			ok(t, err)
+			return ids(page.Items)
+		}
+		same(t, "bob has it", got(bob, first, second), ids([]inbox.Item{a}))
+		same(t, "ann keeps the others", got(ann, first, second), ids([]inbox.Item{c, b}))
+	})
+
 	t.Run("delete", func(t *testing.T) {
 		repo := open(t)
 		m := repo.message(tenant, first)

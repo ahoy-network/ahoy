@@ -58,6 +58,9 @@ func NewPosted(m Message, label string, rev int64) event.Event {
 	if !m.Thread.IsZero() {
 		summary = "Replied in a thread of " + label
 	}
+	if m.Notice() {
+		summary = "Let a notice into " + label
+	}
 	return newEvent(EventPosted, m, actor(m), summary, m.CreatedAt, Posted{
 		Room: m.Room, Message: m.ID, Thread: m.Thread, Seq: m.Seq, Rev: rev,
 		User: m.Author.User, Workspace: m.Author.Workspace, Mentions: targets(m), Files: m.FileIDs(),

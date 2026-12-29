@@ -293,6 +293,30 @@ func subscribe(bus *event.Bus, r reactors) {
 	event.Subscribe(bus, workspace.EventDeleted, 1, "picture.workspace_deleted", func(ctx context.Context, e event.Event, p workspace.Deleted) error {
 		return pictures.ForgetAgent(ctx, e.Tenant, p.Workspace)
 	})
+	// A bot that went to someone else stops serving the person who had it. What
+	// the new owner did meanwhile is theirs, so each command only touches what
+	// `from` had, or reads who owns the bot now.
+	event.Subscribe(bus, workspace.EventHandedOver, 1, "workspacekey.workspace_handed_over", func(ctx context.Context, e event.Event, p workspace.HandedOver) error {
+		return keys.RevokeWorkspace(ctx, e.Tenant, p.From, p.Workspace)
+	})
+	event.Subscribe(bus, workspace.EventHandedOver, 1, "agentsession.workspace_handed_over", func(ctx context.Context, e event.Event, p workspace.HandedOver) error {
+		return sessions.EndHandedOver(ctx, e.Tenant, p.From, p.Workspace)
+	})
+	event.Subscribe(bus, workspace.EventHandedOver, 1, "draft.workspace_handed_over", func(ctx context.Context, e event.Event, p workspace.HandedOver) error {
+		return drafts.ForgetHandedOver(ctx, e.Tenant, p.From, p.Workspace)
+	})
+	event.Subscribe(bus, workspace.EventHandedOver, 1, "room.workspace_handed_over", func(ctx context.Context, e event.Event, p workspace.HandedOver) error {
+		return rooms.FollowOwner(ctx, e.Tenant, p.Workspace)
+	})
+	// An agent that stays in a channel for its new owner is removed and added
+	// again, so Leave finds it back and keeps what it was sent: Follow gives
+	// that to the new owner.
+	event.Subscribe(bus, room.EventMemberRemoved, 1, "inbox.room_agent_moved", func(ctx context.Context, e event.Event, p room.MemberRemoved) error {
+		if p.Workspace.IsZero() {
+			return nil
+		}
+		return inboxes.Follow(ctx, e.Tenant, p.Room, p.Workspace)
+	})
 	// What was made for the workspace while it was being deleted is undone as
 	// soon as it is told.
 	gone := func(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID) (bool, error) {
@@ -359,6 +383,10 @@ func subscribe(bus *event.Bus, r reactors) {
 	})
 	event.Subscribe(bus, workspace.EventDeleted, 1, "live.workspace_deleted", func(ctx context.Context, e event.Event, p workspace.Deleted) error {
 		return moved(ctx, e, p.Owner)
+	})
+
+	event.Subscribe(bus, workspace.EventHandedOver, 1, "live.workspace_handed_over", func(ctx context.Context, e event.Event, p workspace.HandedOver) error {
+		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicAgents, Users: []identity.UserID{p.From, p.To}})
 	})
 
 	arrived := func(ctx context.Context, e event.Event, owner identity.UserID) error {
@@ -436,6 +464,9 @@ func subscribe(bus *event.Bus, r reactors) {
 		return changed(ctx, e, p.Room, p.User)
 	})
 	event.Subscribe(bus, room.EventMemberRoleChanged, 1, "live.room_member_role_changed", func(ctx context.Context, e event.Event, p room.MemberRoleChanged) error {
+		return changed(ctx, e, p.Room, p.User)
+	})
+	event.Subscribe(bus, room.EventAgentHearsChanged, 1, "live.room_agent_hears_changed", func(ctx context.Context, e event.Event, p room.AgentHearsChanged) error {
 		return changed(ctx, e, p.Room, p.User)
 	})
 	// Its members are gone with it, so the whole team hears that some room

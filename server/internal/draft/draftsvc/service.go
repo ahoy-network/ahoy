@@ -88,7 +88,7 @@ func (s *Service) Ask(ctx context.Context, tenant identity.TenantID, user identi
 	switch {
 	case m.DeletedAt != nil:
 		return draft.View{}, errx.Conflict("the message was deleted")
-	case m.Author.User == user:
+	case m.Author.User == user && !m.Notice():
 		return draft.View{}, errx.Validation("an agent prepares the answer to what someone else wrote")
 	}
 	at := s.now()
@@ -268,6 +268,12 @@ func (s *Service) Withdraw(ctx context.Context, tenant identity.TenantID, id ide
 // ForgetAgent drops the open drafts of a deleted agent.
 func (s *Service) ForgetAgent(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID) error {
 	return s.dropAll(ctx, tenant, draft.Filter{Workspace: id})
+}
+
+// ForgetHandedOver drops the open drafts of from in an agent that went to
+// someone else.
+func (s *Service) ForgetHandedOver(ctx context.Context, tenant identity.TenantID, from identity.UserID, id identity.WorkspaceID) error {
+	return s.dropAll(ctx, tenant, draft.Filter{Owner: from, Workspace: id})
 }
 
 // ForgetRoom drops the open drafts of a deleted room.
@@ -593,7 +599,7 @@ func (s *Service) views(ctx context.Context, tenant identity.TenantID, found []d
 		if !open || !d.Message.IsZero() && (!known || m.DeletedAt != nil) {
 			continue
 		}
-		v := draft.View{Draft: d, Agent: names[d.Agent()], Room: r, Said: m, By: names[m.Author.Participant]}
+		v := draft.View{Draft: d, Agent: names[d.Agent()], Room: r, Said: m, By: m.Signed(names[m.Author.Participant])}
 		if len(d.Files) > 0 && r.Kind == room.KindDM {
 			if v.To, err = s.rooms.Everyone(ctx, tenant, d.Room); err != nil {
 				return nil, err

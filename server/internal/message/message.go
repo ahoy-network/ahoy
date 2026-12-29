@@ -52,6 +52,61 @@ type Message struct {
 	PreparedWith identity.WorkspaceID
 	// Reviewed says that the owner of the agent that wrote it sent it.
 	Reviewed bool
+	// Source is the system a notice comes from; empty for what someone wrote.
+	// The author of a notice is the person who let that system in.
+	Source string
+	// Scheduled says that the author left it written to be sent at some time.
+	Scheduled bool
+}
+
+// Notice reports whether another system sent it, not its author.
+func (m Message) Notice() bool { return m.Source != "" }
+
+// KindNotice is the kind of author of a notice, next to those of a member.
+const KindNotice = "notice"
+
+// AuthorKind says what wrote it: a person, an agent or another system.
+func (m Message) AuthorKind() string {
+	switch {
+	case m.Notice():
+		return KindNotice
+	case m.Author.Workspace.IsZero():
+		return string(room.KindPerson)
+	}
+	return string(room.KindAgent)
+}
+
+// Writer is the id of the person who wrote it, or of the owner of the agent
+// that did; empty for a notice, which nobody here wrote.
+func (m Message) Writer() string {
+	if m.Notice() {
+		return ""
+	}
+	return m.Author.User.String()
+}
+
+// Signed is how to show its author, whose name is n.
+func (m Message) Signed(n room.Named) room.Named {
+	if m.Notice() {
+		return room.Named{Name: m.Source}
+	}
+	return n
+}
+
+// By reports whether who wrote it.
+func (m Message) By(who room.Participant) bool { return m.Author.Participant == who && !m.Notice() }
+
+// Reaches reports whether the rule that the owner of a gave it in the channel
+// brings it m, which replies to root. What an agent writes never does: two
+// agents that hear everything would answer each other without end.
+func (m Message) Reaches(a room.Member, root Message) bool {
+	switch {
+	case !m.Author.Workspace.IsZero():
+		return false
+	case a.Hears == room.HearsAll:
+		return true
+	}
+	return a.Hears == room.HearsNotices && (m.Notice() || root.Notice())
 }
 
 // Stream holds the counters of a room's conversation. Seq is the position of
@@ -85,7 +140,7 @@ func (m Message) Allowed(a room.Access) []Action {
 		return out
 	}
 	me := a.Member.Participant()
-	wrote := m.Author.Participant == me
+	wrote := m.By(me)
 	if wrote && a.Can(room.ActionPost) {
 		out = append(out, ActionEdit)
 	}
@@ -134,6 +189,9 @@ type Post struct {
 	PreparedWith identity.WorkspaceID
 	Reviewed     bool
 	Draft        identity.DraftID
+	// Source and Scheduled are the ones of the message. No request sets them.
+	Source    string
+	Scheduled bool
 }
 
 // Answer is what a message of an agent answers.

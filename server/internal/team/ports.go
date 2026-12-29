@@ -65,6 +65,9 @@ type Places interface {
 	// Admit is Enter for a team whose permissions the caller already knows: it
 	// only checks that the person has not left.
 	Admit(ctx context.Context, tenant identity.TenantID, user identity.UserID) (Admission, error)
+	// Recent is Queries.Standing as it was a minute ago at most. Leaving the
+	// team and a role changed in Ahoy count at once.
+	Recent(ctx context.Context, tenant identity.TenantID, user identity.UserID) (Standing, error)
 	// Mine returns the teams of someone, oldest membership first.
 	Mine(ctx context.Context, user identity.UserID) ([]Team, error)
 	// HasLeft reports whether someone who was in the team is not any more.

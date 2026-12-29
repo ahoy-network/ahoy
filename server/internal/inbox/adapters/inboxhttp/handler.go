@@ -11,7 +11,6 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/query"
-	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/gofiber/fiber/v3"
 )
 
@@ -98,7 +97,7 @@ func toWire(v inbox.View) Item {
 		Room:  Room{ID: v.Room.ID.String(), Kind: string(v.Room.Kind), Slug: v.Room.Slug, Name: v.Room.Name},
 		Message: Message{
 			ID: v.Said.ID.String(), Body: v.Said.Body, Files: v.Said.Files, Version: inbox.VersionOf(v.Said), CreatedAt: v.Said.CreatedAt,
-			Author: Author{Kind: string(room.KindPerson), UserID: v.Said.Author.User.String(), Handle: v.By.Handle, Name: v.By.Name, Deleted: v.By.Deleted},
+			Author: Author{Kind: v.Said.AuthorKind(), UserID: v.Said.Writer(), Handle: v.By.Handle, Name: v.By.Name, Deleted: v.By.Deleted},
 		},
 		Actions: v.Allowed(), CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
 	}
@@ -106,7 +105,7 @@ func toWire(v inbox.View) Item {
 		out.Message.ThreadID = v.Said.Thread.String()
 	}
 	if !v.Said.Author.Workspace.IsZero() {
-		out.Message.Author.Kind, out.Message.Author.WorkspaceID = string(room.KindAgent), v.Said.Author.Workspace.String()
+		out.Message.Author.WorkspaceID = v.Said.Author.Workspace.String()
 	}
 	return out
 }

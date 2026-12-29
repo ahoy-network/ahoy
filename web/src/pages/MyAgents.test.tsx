@@ -14,7 +14,7 @@ describe('agents in Settings', () => {
     visibility: 'team',
     wake_policy: 'anyone',
     paused: false,
-    show_session: true,
+    show_session: true, bot: false,
     review_answers: false,
     files: 'free',
     created_at: '2026-01-02T12:00:00Z',

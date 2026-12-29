@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -164,6 +165,24 @@ func TestTheGuideOfAnAgentNamesThisServer(t *testing.T) {
 	if strings.Contains(string(guide), "@SERVER@") || !strings.Contains(string(guide), "curl -fsSL https://ahoy.test/install.sh | sh -s -- --yes\n") ||
 		!strings.Contains(string(guide), "`https://ahoy.test/mcp`") {
 		t.Fatalf("the guide does not name this server: %s", guide)
+	}
+}
+
+// The address where another system posts is its credential.
+func TestTheSecretOfAHookIsNotLogged(t *testing.T) {
+	var log bytes.Buffer
+	taken := ""
+	app := server.New(server.Deps{
+		Log: slog.New(slog.NewTextHandler(&log, nil)), Auth: authOf(t), DB: pinger{}, AllowedOrigins: []string{"http://localhost:5173"},
+		Hooks: func(c fiber.Ctx) error { taken = c.Params("secret"); return errors.New("broken") },
+	})
+	for _, path := range []string{"/HOOKS/ahn_secret", "//hooks/ahn_secret", "/hooks/ahn_secret/more"} {
+		if _, err := app.Test(httptest.NewRequest(http.MethodPost, path, strings.NewReader("hi"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if taken != "ahn_secret" || log.Len() == 0 || strings.Contains(log.String(), "ahn_secret") {
+		t.Fatalf("taken %q, logged %s", taken, log.String())
 	}
 }
 

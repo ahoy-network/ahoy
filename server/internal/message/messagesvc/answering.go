@@ -44,7 +44,7 @@ func (s *Service) Answering(ctx context.Context, tenant identity.TenantID, agent
 	case !thread.IsZero():
 		said, err = s.threadOf(ctx, tenant, in, thread)
 	case access.Room.Kind == room.KindRoom:
-		said, err = s.toAgent(ctx, stream, access.Room, agent)
+		said, err = s.toAgent(ctx, stream, access)
 	case between && input.ToSomeone:
 		return none, false, nil // it starts a question
 	default:
@@ -57,7 +57,7 @@ func (s *Service) Answering(ctx context.Context, tenant identity.TenantID, agent
 		return none, false, err
 	}
 	for _, m := range slices.Backward(said) {
-		if m.DeletedAt == nil && m.Author.User != agent.User {
+		if m.DeletedAt == nil && (m.Author.User != agent.User || m.Notice()) {
 			return message.Answer{To: m, Thread: thread}, true, nil
 		}
 	}
@@ -77,20 +77,21 @@ func (s *Service) threadOf(ctx context.Context, tenant identity.TenantID, in ide
 	return append([]message.Message{root}, replies...), err
 }
 
-// toAgent returns what was lately said to agent in a room, in a thread or not,
-// that it has not answered.
-func (s *Service) toAgent(ctx context.Context, stream message.Stream, r room.Room, agent room.Participant) ([]message.Message, error) {
+// toAgent returns what was lately said to an agent in a room, in a thread or
+// not, that it has not answered.
+func (s *Service) toAgent(ctx context.Context, stream message.Stream, access room.Access) ([]message.Message, error) {
 	lately, _, err := s.repo.Changes(ctx, stream.Tenant, stream.Room, max(0, stream.Rev-query.MaxLimit), query.MaxLimit)
 	if err != nil {
 		return nil, err
 	}
 	slices.SortFunc(lately, func(a, b message.Message) int { return int(a.Seq - b.Seq) })
-	mine := map[identity.MessageID]bool{}
+	agent, mine, byID := access.Member.Participant(), map[identity.MessageID]bool{}, map[identity.MessageID]message.Message{}
 	for _, m := range lately {
+		byID[m.ID] = m
 		mine[m.ID] = m.Author.Participant == agent
 	}
 	return slices.DeleteFunc(slices.Clone(lately), func(m message.Message) bool {
-		if r.WakeMode != room.WakeAlways && !mine[m.Thread] &&
+		if (access.Room.WakeMode != room.WakeAlways || m.Notice()) && !mine[m.Thread] && !m.Reaches(access.Member, byID[m.Thread]) &&
 			!slices.ContainsFunc(m.Mentions, func(x message.Mention) bool { return x.Participant == agent }) {
 			return true
 		}

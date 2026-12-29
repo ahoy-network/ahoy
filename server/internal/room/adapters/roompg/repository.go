@@ -35,7 +35,7 @@ const (
 		(SELECT count(*) FROM room_members m WHERE m.room_id = r.id AND m.kind = 'agent')` + viewFrom
 
 	memberSelect = `SELECT m.id, m.tenant_id, m.room_id, m.kind, m.member_tenant_id, m.user_id, m.workspace_id, m.role,
-		coalesce(o.role, ''), m.added_by, m.joined_at
+		coalesce(o.role, ''), m.hears, m.added_by, m.joined_at
 		FROM room_members m
 		LEFT JOIN room_members o ON m.kind = 'agent' AND o.room_id = m.room_id AND o.kind = 'person' AND o.user_id = m.user_id
 		WHERE m.tenant_id = $1`
@@ -63,7 +63,7 @@ func scanView(row pgx.CollectableRow) (room.View, error) {
 func scanMember(row pgx.CollectableRow) (room.Member, error) {
 	var m room.Member
 	err := row.Scan(&m.ID, &m.Tenant, &m.Room, &m.Kind, &m.MemberTenant, &m.User, &m.Workspace, &m.Role,
-		&m.OwnerRole, &m.AddedBy, &m.JoinedAt)
+		&m.OwnerRole, &m.Hears, &m.AddedBy, &m.JoinedAt)
 	return m, err
 }
 
@@ -130,6 +130,18 @@ func (r *Repository) Update(ctx context.Context, x room.Room) error {
 	return found(tag, "room")
 }
 
+// SetDMKey implements room.Repository.
+func (r *Repository) SetDMKey(ctx context.Context, tenant identity.TenantID, id identity.RoomID, key string) error {
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE rooms SET dm_key = $3 WHERE tenant_id = $1 AND id = $2 AND kind = 'dm'`, tenant, id, key)
+	if violates(err, "rooms_dm_key") {
+		return errx.Conflict("the direct message already exists")
+	}
+	if err != nil {
+		return errx.Wrap(err, "change key of direct message", errx.TypeInternal)
+	}
+	return found(tag, "direct message")
+}
+
 // Delete implements room.Repository.
 func (r *Repository) Delete(ctx context.Context, tenant identity.TenantID, id identity.RoomID) error {
 	tag, err := database.Q(ctx, r.pool).Exec(ctx, `DELETE FROM rooms WHERE tenant_id = $1 AND id = $2`, tenant, id)
@@ -192,9 +204,9 @@ func (r *Repository) List(ctx context.Context, tenant identity.TenantID, viewer 
 // AddMember implements room.Repository.
 func (r *Repository) AddMember(ctx context.Context, m room.Member) error {
 	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO room_members
-		(id, tenant_id, room_id, kind, member_tenant_id, user_id, workspace_id, role, added_by, joined_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-		m.ID, m.Tenant, m.Room, string(m.Kind), m.MemberTenant, m.User, m.Workspace, string(m.Role), m.AddedBy, m.JoinedAt)
+		(id, tenant_id, room_id, kind, member_tenant_id, user_id, workspace_id, role, added_by, joined_at, hears)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+		m.ID, m.Tenant, m.Room, string(m.Kind), m.MemberTenant, m.User, m.Workspace, string(m.Role), m.AddedBy, m.JoinedAt, string(m.Hears))
 	if violates(err, "room_members_person_key") || violates(err, "room_members_agent_key") {
 		return errx.Conflict("already in the conversation")
 	}
@@ -278,6 +290,15 @@ func (r *Repository) UpdateRole(ctx context.Context, tenant identity.TenantID, i
 	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE room_members SET role = $3 WHERE tenant_id = $1 AND id = $2`, tenant, id, string(role))
 	if err != nil {
 		return ownerError(err, "update role")
+	}
+	return found(tag, "member")
+}
+
+// UpdateHears implements room.Repository.
+func (r *Repository) UpdateHears(ctx context.Context, tenant identity.TenantID, id identity.MemberID, hears room.Hears) error {
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE room_members SET hears = $3 WHERE tenant_id = $1 AND id = $2`, tenant, id, string(hears))
+	if err != nil {
+		return errx.Wrap(err, "update what reaches a member", errx.TypeInternal)
 	}
 	return found(tag, "member")
 }

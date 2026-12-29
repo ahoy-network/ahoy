@@ -117,12 +117,15 @@ func (r *relay) keepShowing(ctx context.Context, path string) {
 }
 
 func (r *relay) server() (*api, error) {
-	have, err := r.cli.load()
+	have, err := r.from()
 	if err != nil {
 		return nil, err
 	}
 	server := r.cli.api(have.Server, have.Secret)
 	server.chat = r.chat
+	r.mu.Lock()
+	server.session = r.at.session
+	r.mu.Unlock()
 	return server, nil
 }
 

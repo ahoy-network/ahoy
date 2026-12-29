@@ -66,6 +66,14 @@ func (r Room) Between() Between {
 	return map[string]Between{"people": BetweenPeople, "agent": BetweenMixed, "agents": BetweenAgents}[kind]
 }
 
+// Released is the key of a direct message whose agent left, so that writing to
+// the agent starts another one. It says who it was between, as DMKey does, and
+// no other key looks like it.
+func (r Room) Released() string {
+	kind, _, _ := strings.Cut(r.DMKey, ":")
+	return kind + ":released:" + r.ID.String()
+}
+
 // OtherOwner is the person who reads a direct message between agents besides
 // the viewer; zero when both agents are the viewer's.
 func (v View) OtherOwner() identity.UserID {
