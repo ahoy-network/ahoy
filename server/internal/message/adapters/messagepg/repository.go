@@ -310,6 +310,14 @@ func (r *Repository) MarkRead(ctx context.Context, tenant identity.TenantID, in 
 		ON CONFLICT (room_id, user_id) DO UPDATE SET seq = greatest(message_reads.seq, excluded.seq)`, tenant, in, user, seq)
 }
 
+// ReadUpTo implements message.Repository.
+func (r *Repository) ReadUpTo(ctx context.Context, tenant identity.TenantID, in identity.RoomID, user identity.UserID) (int64, error) {
+	var seq int64
+	err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT coalesce(max(seq), 0) FROM message_reads WHERE tenant_id = $1 AND room_id = $2 AND user_id = $3`,
+		tenant, in, user).Scan(&seq)
+	return seq, errx.Wrap(err, "find what was read", errx.TypeInternal)
+}
+
 // Unread implements message.Repository.
 func (r *Repository) Unread(ctx context.Context, tenant identity.TenantID, user identity.UserID, rooms []message.Membership) ([]message.Unread, error) {
 	ids, since, people := make([]identity.RoomID, len(rooms)), make([]time.Time, len(rooms)), make([]bool, len(rooms))

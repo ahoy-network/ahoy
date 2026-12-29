@@ -125,6 +125,8 @@ type (
 	fileTag            struct{}
 	noticeSourceTag    struct{}
 	scheduleTag        struct{}
+	pushDeviceTag      struct{}
+	pushNoticeTag      struct{}
 )
 
 func tagName[T any]() string {
@@ -168,6 +170,10 @@ func tagName[T any]() string {
 		return "file_id"
 	case noticeSourceTag:
 		return "notice_source_id"
+	case pushDeviceTag:
+		return "push_device_id"
+	case pushNoticeTag:
+		return "push_notice_id"
 	case scheduleTag:
 		return "schedule_id"
 	case draftTag:
@@ -234,6 +240,12 @@ type NoticeSourceID = ID[noticeSourceTag]
 // ScheduleID identifies a message left written for later.
 type ScheduleID = ID[scheduleTag]
 
+// PushDeviceID identifies a browser where a person gets notices.
+type PushDeviceID = ID[pushDeviceTag]
+
+// PushNoticeID identifies a notice on its way to a device.
+type PushNoticeID = ID[pushNoticeTag]
+
 // InvitationID identifies an invitation to a room.
 type InvitationID = ID[invitationTag]
 
@@ -287,6 +299,9 @@ func NewDraftID() DraftID                                    { return NewID[draf
 func ParseDraftID(raw string) (DraftID, error)               { return ParseID[draftTag](raw) }
 func NewNoticeSourceID() NoticeSourceID                      { return NewID[noticeSourceTag]() }
 func ParseNoticeSourceID(raw string) (NoticeSourceID, error) { return ParseID[noticeSourceTag](raw) }
+func NewPushDeviceID() PushDeviceID                          { return NewID[pushDeviceTag]() }
+func ParsePushDeviceID(raw string) (PushDeviceID, error)     { return ParseID[pushDeviceTag](raw) }
+func NewPushNoticeID() PushNoticeID                          { return NewID[pushNoticeTag]() }
 func NewScheduleID() ScheduleID                              { return NewID[scheduleTag]() }
 func ParseScheduleID(raw string) (ScheduleID, error)         { return ParseID[scheduleTag](raw) }
 func NewInvitationID() InvitationID                          { return NewID[invitationTag]() }

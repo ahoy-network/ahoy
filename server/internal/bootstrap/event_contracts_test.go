@@ -30,6 +30,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/picture"
+	"github.com/ahoy-network/ahoy/server/internal/push"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/schedule"
 	"github.com/ahoy-network/ahoy/server/internal/team"
@@ -74,6 +75,7 @@ func eventSamples() []event.Event {
 		ID:     must(identity.ParseMachineID("dddddddd-dddd-4ddd-8ddd-dddddddddddd")),
 		Tenant: tenant, User: user, Name: "macbook", CreatedAt: at,
 	}
+	phone := push.Device{ID: must(identity.ParsePushDeviceID("eeeeeeee-dddd-4ddd-8ddd-dddddddddddd")), Tenant: tenant, User: user, Name: "iPhone", CreatedAt: at}
 	claude := connectedapp.App{
 		ID:     must(identity.ParseConnectedAppID("cccccccc-dddd-4ccc-8ccc-cccccccccccc")),
 		Tenant: tenant, User: user, Client: "https://claude.ai/oauth/mcp-oauth-client-metadata", Name: "Claude", ConnectedAt: at,
@@ -165,6 +167,8 @@ func eventSamples() []event.Event {
 		workspace.NewHandedOver(laptop, bob, user, at),
 		workspacekey.NewCreated(laptopKey),
 		workspacekey.NewRevoked(laptopKey, at),
+		push.NewDeviceAdded(phone),
+		push.NewDeviceRemoved(phone, at),
 		machine.NewSignedIn(macbook),
 		machine.NewRevoked(macbook, at),
 		machine.NewLimitChanged(macbook, at),

@@ -24,7 +24,8 @@ type SignedIn struct {
 
 // SignedOut v1.
 type SignedOut struct {
-	User identity.UserID `json:"user"`
+	User    identity.UserID    `json:"user"`
+	Session identity.SessionID `json:"session"`
 }
 
 // NewSignedIn is published when a person signs in, from a browser or a program.
@@ -35,7 +36,7 @@ func NewSignedIn(s Session) event.Event {
 
 // NewSignedOut is published when a person ends their session.
 func NewSignedOut(s Session, at time.Time) event.Event {
-	return event.New(EventSignedOut, 1, s.Tenant, actor(s), subject(s), "Signed out", at, SignedOut{User: s.User})
+	return event.New(EventSignedOut, 1, s.Tenant, actor(s), subject(s), "Signed out", at, SignedOut{User: s.User, Session: s.ID})
 }
 
 func actor(s Session) event.Actor     { return event.Actor{Tenant: s.Tenant, User: s.User} }

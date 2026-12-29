@@ -41,6 +41,10 @@ export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
+/** The answer to GET /push of someone who has no notices anywhere. */
+export const noPush = () =>
+  json({ public_key: 'AQID', preferences: { direct: true, mentions: true, waiting: true }, devices: [] })
+
 export const unauthorized = () => json({ error: { code: 'AUTHORIZATION', message: 'authentication required' } }, 401)
 
 export function renderApp(path = '/') {

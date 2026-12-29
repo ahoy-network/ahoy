@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 
 import type { ContextDocument, ContextProposal, ContextSection, ContextVersion, Room } from '@/lib/api'
 import { FakeEventSource } from '@/test/eventSource'
-import { choose, json, makeMe, renderApp, writeIn, writtenIn } from '@/test/utils'
+import { choose, json, makeMe, renderApp, writeIn, writtenIn, noPush } from '@/test/utils'
 
 const READ = ['ahoy:workspace:read', 'ahoy:room:read', 'ahoy:team:read']
 const AT = '2026-01-02T12:00:00Z'
@@ -118,6 +118,7 @@ function serve({ room = launch, permissions = [...READ, 'ahoy:context:write'], r
         return json({ items, page: { total: items.length, limit: 50, offset: 0 } })
       }
       if (path === '/api/v1/me') return json(makeMe({ permissions }))
+      if (path === '/api/v1/push') return noPush()
       if (path === '/api/v1/rooms/r-1') return json(room)
       if (url.startsWith('/api/v1/rooms?joined=true')) {
         return json({ items: [room], page: { total: 1, limit: 200, offset: 0 } })

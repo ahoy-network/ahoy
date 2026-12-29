@@ -9,6 +9,7 @@ import { ServerRail } from '@/components/ServerRail'
 import { Sidebar } from '@/components/Sidebar'
 import { useNarrow } from '@/lib/media'
 import { isPaletteKey, PaletteContext } from '@/lib/palette'
+import { usePushHere } from '@/lib/push'
 import { cn } from '@/lib/utils'
 import { useLive } from '@/live/context'
 
@@ -22,6 +23,7 @@ export function AppShell() {
   const { lost } = useLive()
   const narrow = useNarrow()
   const { pathname } = useLocation()
+  usePushHere()
   const bar = narrow && TOP.includes(pathname)
   const [searching, setSearching] = useState(false)
   const search = useCallback(() => setSearching(true), [])

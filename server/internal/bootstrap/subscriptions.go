@@ -19,6 +19,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/picture"
+	"github.com/ahoy-network/ahoy/server/internal/push"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
@@ -47,6 +48,7 @@ type reactors struct {
 	teams      team.Commands
 	places     team.Places
 	joining    team.Joining
+	pushes     push.Commands
 	// erase deletes what the tables have of a deleted team.
 	erase func(ctx context.Context, tenant identity.TenantID) error
 }
@@ -54,7 +56,7 @@ type reactors struct {
 // kept are the tables where a deleted team still has rows: its address, the
 // events on their way, the record of what was done, and where people who are in
 // other teams are signed in.
-var kept = []string{"teams", "outbox", "outbox_deliveries", "audit_events", "auth_sessions", "machines"}
+var kept = []string{"teams", "outbox", "outbox_deliveries", "audit_events", "auth_sessions", "machines", "push_devices"}
 
 // subscribe is the only place where one domain reacts to another: it turns
 // the emitter's event into a command of the consumer.
@@ -79,6 +81,24 @@ func subscribe(bus *event.Bus, r reactors) {
 		})
 	})
 
+	event.Subscribe(bus, auth.EventSignedOut, 1, "push.signed_out", func(ctx context.Context, _ event.Event, p auth.SignedOut) error {
+		return r.pushes.EndSession(ctx, p.User, p.Session)
+	})
+	event.Subscribe(bus, message.EventPosted, 1, "push.message_posted", func(ctx context.Context, e event.Event, p message.Posted) error {
+		return r.pushes.Said(ctx, e.Tenant, p.Message)
+	})
+	event.Subscribe(bus, draft.EventReady, 1, "push.draft_ready", func(ctx context.Context, e event.Event, p draft.Moved) error {
+		return r.pushes.Left(ctx, e.Tenant, push.Waits{Kind: push.KindDraft, User: p.Owner, Room: p.Room, Subject: p.Draft.String(), At: e.OccurredAt})
+	})
+	event.Subscribe(bus, inbox.EventReceived, 1, "push.inbox_received", func(ctx context.Context, e event.Event, p inbox.Received) error {
+		if p.State != inbox.StateAwaiting {
+			return nil
+		}
+		return r.pushes.Left(ctx, e.Tenant, push.Waits{Kind: push.KindApproval, User: p.Owner, Room: p.Room, Subject: p.Item.String(), At: e.OccurredAt})
+	})
+	event.Subscribe(bus, contextdoc.EventProposed, 1, "push.context_proposed", func(ctx context.Context, e event.Event, p contextdoc.Proposed) error {
+		return r.pushes.Proposed(ctx, e.Tenant, p.Room, p.Proposal, e.OccurredAt)
+	})
 	event.Subscribe(bus, auth.EventSignedIn, 1, "team.join", func(ctx context.Context, e event.Event, p auth.SignedIn) error {
 		return teams.Join(ctx, e.Tenant, p.User, e.OccurredAt)
 	})

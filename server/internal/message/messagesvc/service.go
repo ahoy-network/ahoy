@@ -362,6 +362,11 @@ func (s *Service) Unread(ctx context.Context, tenant identity.TenantID, user ide
 	return s.repo.Unread(ctx, tenant, user, in)
 }
 
+// ReadUpTo returns how far user has read.
+func (s *Service) ReadUpTo(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID) (int64, error) {
+	return s.repo.ReadUpTo(ctx, tenant, in, user)
+}
+
 // GetMany returns messages for another domain, whoever may read them.
 func (s *Service) GetMany(ctx context.Context, tenant identity.TenantID, ids []identity.MessageID) ([]message.Message, error) {
 	return s.repo.FindMany(ctx, tenant, ids)

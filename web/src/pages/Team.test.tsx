@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import type { Person, TeamAgent } from '@/lib/api'
-import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
+import { json, makeMe, mockFetch, renderApp, noPush } from '@/test/utils'
 
 const NOW = Date.parse('2026-01-02T12:00:00Z')
 const reader = makeMe({ permissions: ['ahoy:room:read', 'ahoy:team:read', 'ahoy:message:send'] })
@@ -180,6 +180,7 @@ describe('own handle', () => {
       'GET /api/v1/people/me': json(ann),
       'GET /api/v1/machines?offset=0': page([]),
       'GET /api/v1/connected-apps': json({ address: '', items: [] }),
+      'GET /api/v1/push': noPush(),
       'PATCH /api/v1/people/me': json({ error: { code: 'CONFLICT', message: 'handle bob is taken' } }, 409),
     })
     renderApp('/me')

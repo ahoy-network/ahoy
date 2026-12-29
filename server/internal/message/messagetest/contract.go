@@ -359,6 +359,14 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		ok(t, repo.MarkRead(ctx, tenant, in, bob.User, 4))
 		ok(t, repo.MarkRead(ctx, tenant, in, bob.User, 2)) // never goes back
 		check("after reading", bob, tenant, message.Unread{Room: in, Messages: 1})
+		for who, want := range map[identity.TenantID]int64{tenant: 4, identity.NewTenantID(): 0} {
+			seq, err := repo.ReadUpTo(ctx, who, in, bob.User)
+			ok(t, err)
+			same(t, "read up to", seq, want)
+		}
+		seq, err := repo.ReadUpTo(ctx, tenant, in, identity.NewUserID())
+		ok(t, err)
+		same(t, "read by someone who never did", seq, int64(0))
 		ok(t, repo.MarkRead(ctx, tenant, in, bob.User, 999)) // never past the end
 		check("all read", bob, tenant)
 		ok(t, repo.Add(ctx, say(in, 7, ann, "new")))

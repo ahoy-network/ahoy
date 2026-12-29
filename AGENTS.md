@@ -63,7 +63,7 @@ People see a team as a "server": visible text says server, while code, routes, A
 - Who may create a team is `platform.Founders`: in the community edition, whoever administers the first one.
 - `team_members` only closes the door, and does it at once, for the person and for their agents: `left_at` is read on every request (`Admit`, `Enter`, `Standing`, `Recent`). It never lets anyone in; iamkit does.
 - Entering a team for the first time publishes `team.entered`, which gives the person a profile there, as signing in does.
-- A `Finder` takes no tenant because it looks for it: a team by its address, the machines of a person, the session of a credential, the scheduled messages that are due. No other domain may have one (`tenantlessFinders`).
+- A `Finder` takes no tenant because it looks for it: a team by its address, the machines of a person, the session of a credential, the scheduled messages that are due, the devices of a person. No other domain may have one (`tenantlessFinders`).
 - `Location` headers go through `httpx.SetLocation`, which stays in the same team.
 - In the web each server is a page of its own at `/s/<slug>` (`lib/server.ts`): the router has it as `basename`, so links inside do not name it, and going to another server loads another page, so nothing of one stays in the memory of another. An address of the API outside `lib/api.ts` (a stream, a file, a picture) goes through `apiPath`. Without a server in the address, `Entrance` finds one. Creating or leaving a server also loads another page (`visit`).
 
@@ -332,9 +332,20 @@ Anything a hosted/commercial edition would replace sits behind a port in `intern
 - Tests: Vitest + React Testing Library; mock `fetch` with `mockFetch` from `src/test/utils.tsx`, a conversation with `FakeRoom` and the stream with `FakeEventSource`. Lint runs with `--max-warnings 0`.
 - Dev server proxies `/api`, `/auth`, `/mcp`, `/hooks`, `/install.sh`, `/connect.md`, `/plugins.git` and `/.well-known/oauth-protected-resource` to `:8080`, so the browser and `ahoy` use one origin (`http://localhost:5173`). A new path of the server goes there and in `nginx.conf.template`.
 
+## Notifications (`push`)
+
+- A notification says who and where, never what a message says: it is seen on a locked screen and goes through Google, Apple, Mozilla or Microsoft. The same goes for its events and logs, which do not have the address of a browser either: whoever has it can write there, so it is stored sealed.
+- A device is a browser, and belongs to the session that turned it on: signing out removes it. A session that ends by itself does not, or every change of permissions would turn them off without a word. It gets the notifications of every server of its person; what they are told of (`Preferences`) is chosen in each. One where Ahoy was not opened for 30 days gets nothing, and after 90 it is deleted.
+- `Said` decides whom a message is for: a direct message, a mention or an answer in the thread of what a person wrote. Someone's own agent speaks for them, so they are not told what it says; a bot speaks for itself. `Left` and `Proposed` are for what waits for a person to decide.
+- A notice waits 10 seconds and is decided again when it is sent (`write`): whoever read it, left the room or the team, or decided it meanwhile gets none. It is tried for an hour. A cut may repeat one, and its tag replaces the one on the screen.
+- `Address.Validate` takes only the services of the browsers: the server calls an address that a person gives. A new service goes there.
+- The key that signs comes from `AHOY_SESSION_SECRET`. With another secret the addresses cannot be read: a device has none, and gets nothing, until Ahoy is opened in it and it subscribes again (`subscribe` in `lib/push.ts`).
+- The message has the shape of a declarative one (`web_push: 8030`): Safari shows it without running `sw.js`, and the other browsers through it. A change is tried with real browsers; a new profile of Chrome takes about a minute to subscribe.
+- An iPhone only has them in Ahoy installed, and asks for permission only from a tap.
+
 ## On a phone
 
-- The web installs as an app (`public/manifest.webmanifest`), with no service worker. `InstallCard` says how, by what the browser can do (`lib/install.ts`), and shows nothing where it is installed or cannot be. The app has its own cookies: one signs in again there.
+- The web installs as an app (`public/manifest.webmanifest`). Its service worker (`public/sw.js`) only shows notifications and keeps nothing of the web. `InstallCard` says how, by what the browser can do (`lib/install.ts`), and shows nothing where it is installed or cannot be. The app has its own cookies: one signs in again there.
 - iamkit is another site, so an iPhone opens the sign-in over the app and comes back by itself. Its cookie needs https: a local stack over http says that the sign-in expired.
 - What touches an edge leaves room for the clock and the corners with `env(safe-area-inset-*)`, and at the bottom with `--below`, which is nothing while the keyboard is open.
 - The keyboard of an iPhone covers the page instead of making it smaller. `lib/keyboard.ts` gives the app the height that is left (`--seen`), so the header and the last messages stay in sight; a dialog goes at the top of it. What is `fixed` and has a field takes `--seen` and `--seen-from` by itself, as `CommandPalette` does.

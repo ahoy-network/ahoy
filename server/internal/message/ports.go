@@ -34,6 +34,9 @@ type Queries interface {
 	// Unread returns the rooms where user has something to read. What was said
 	// before they joined, or by themselves, does not count.
 	Unread(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]Unread, error)
+	// ReadUpTo returns the position up to which user has read a room; zero when
+	// they never did.
+	ReadUpTo(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID) (int64, error)
 	// Exchanges returns what agents said to each other in user's conversations,
 	// from the newest.
 	Exchanges(ctx context.Context, tenant identity.TenantID, user identity.UserID, with ExchangesWith, page query.Pagination) (Exchanges, error)
@@ -91,6 +94,8 @@ type Repository interface {
 
 	// MarkRead keeps the furthest position, never past the last message.
 	MarkRead(ctx context.Context, tenant identity.TenantID, in identity.RoomID, user identity.UserID, seq int64) error
+	// ReadUpTo is zero for someone who never read the room.
+	ReadUpTo(ctx context.Context, tenant identity.TenantID, in identity.RoomID, user identity.UserID) (int64, error)
 	// Unread skips the rooms with nothing to read.
 	Unread(ctx context.Context, tenant identity.TenantID, user identity.UserID, rooms []Membership) ([]Unread, error)
 }

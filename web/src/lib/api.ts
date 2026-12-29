@@ -190,6 +190,36 @@ export interface Machine {
   server?: string
 }
 
+/** A browser, or Ahoy installed from one, where the person gets notices from every server of theirs. */
+export interface PushDevice {
+  id: string
+  name: string
+  created_at: string
+  /** When Ahoy was last opened there. */
+  seen_at: string
+}
+
+/** What the person is told of in this server. */
+export interface PushPreferences {
+  direct: boolean
+  mentions: boolean
+  waiting: boolean
+}
+
+export interface Push {
+  /** What a browser needs to take notices from this server. */
+  public_key: string
+  preferences: PushPreferences
+  devices: PushDevice[]
+}
+
+export interface PushRegistration {
+  name: string
+  endpoint: string
+  p256dh: string
+  auth: string
+}
+
 /** An app of others, such as Claude, where the person signed in with their account. */
 export interface ConnectedApp {
   id: string
@@ -777,6 +807,31 @@ export function limitMachine(machine: string, server: string): Promise<Machine> 
 
 export function revokeMachine(machine: string): Promise<Machine> {
   return request('DELETE', `/api/v1/machines/${machine}`)
+}
+
+export function fetchPush(): Promise<Push> {
+  return request('GET', '/api/v1/push')
+}
+
+export function setPushPreferences(preferences: PushPreferences): Promise<void> {
+  return request('PUT', '/api/v1/push/preferences', preferences)
+}
+
+export function addPushDevice(input: PushRegistration): Promise<PushDevice> {
+  return request('POST', '/api/v1/push/devices', input)
+}
+
+/** Says that Ahoy was opened on a device. It is a 404 for one that was removed. */
+export function renewPushDevice(id: string, input: PushRegistration): Promise<PushDevice> {
+  return request('PUT', `/api/v1/push/devices/${id}`, input)
+}
+
+export function removePushDevice(id: string): Promise<void> {
+  return request('DELETE', `/api/v1/push/devices/${id}`)
+}
+
+export function testPushDevice(id: string): Promise<void> {
+  return request('POST', `/api/v1/push/devices/${id}/test`)
 }
 
 /** The apps connected to the caller's account, and the address to connect one with; empty when this server lets none in. */

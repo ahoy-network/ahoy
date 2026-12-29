@@ -199,6 +199,16 @@ func (r *Repository) MarkRead(_ context.Context, tenant identity.TenantID, in id
 	return nil
 }
 
+// ReadUpTo implements message.Repository.
+func (r *Repository) ReadUpTo(_ context.Context, tenant identity.TenantID, in identity.RoomID, user identity.UserID) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if s, ok := r.streams[in]; !ok || s.Tenant != tenant {
+		return 0, nil
+	}
+	return r.reads[reader{in, user}], nil
+}
+
 // Unread implements message.Repository.
 func (r *Repository) Unread(_ context.Context, tenant identity.TenantID, user identity.UserID, rooms []message.Membership) ([]message.Unread, error) {
 	me := room.Participant{User: user}
