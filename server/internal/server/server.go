@@ -103,6 +103,7 @@ func New(d Deps) *fiber.App {
 		app.Get("/plugins.git/info/refs", adaptor.HTTPHandler(d.Plugins))
 		app.Post("/plugins.git/git-upload-pack", adaptor.HTTPHandler(d.Plugins))
 	}
+	app.Get("/connect.md", connect(d.PublicURL))
 
 	d.Auth.RegisterAuth(app)
 	public := app.Group("/auth")

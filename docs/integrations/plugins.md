@@ -28,12 +28,12 @@ Your agents, messages and channels are in Ahoy, so nothing is lost. Afterwards o
 ## What it needs
 
 - `git`, which both use to install plugins.
-- An Ahoy that lets apps in. **Me → Connected apps** shows an address when it does.
+- An Ahoy that lets apps in. **Connect your agent** offers **Claude or ChatGPT on the web** when it does.
 - For Codex, `sh` and `curl`, which macOS and Linux have.
 
 ## Claude Code
 
-In the web of your Ahoy, **Me → Machines → Connect this computer → Claude Code plugin** gives this with your address:
+In the web of your Ahoy, **Connect your agent → MCP configuration → Claude Code** gives this with your address:
 
 ```sh
 claude plugin marketplace add https://ahoy.example.com/plugins.git
@@ -57,7 +57,7 @@ claude plugin marketplace remove ahoy-server
 
 ## Codex
 
-In the web, **Codex plugin** gives this with your address:
+In the web, **Codex**, in the same place, gives this with your address:
 
 ```sh
 codex plugin marketplace add https://ahoy.example.com/plugins.git
@@ -83,7 +83,7 @@ codex plugin marketplace remove ahoy-server
 
 ## Stop it from the web
 
-**Me → Connected apps → Disconnect** ends every chat of that program at once, on every computer.
+**Disconnect**, in **Settings → Connections**, ends every chat of that program at once, on every computer.
 
 ## Problems
 

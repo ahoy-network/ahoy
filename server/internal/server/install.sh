@@ -1,6 +1,7 @@
 #!/bin/sh
 # Installs the ahoy program for this user, signs in and connects the agents of
 # this computer. It needs no administrator and changes no shell configuration.
+# Its options are those of `ahoy setup`: `… | sh -s -- --yes` asks nothing.
 #
 #   AHOY_INSTALL_DIR   where to put it (~/.local/bin)
 #   AHOY_RELEASES      where to download it from
@@ -60,12 +61,17 @@ main() {
 	echo
 
 	# The script comes through the standard input, so questions go to the terminal.
-	if ! (: </dev/tty) 2>/dev/null; then
+	# With --yes there are none, and an agent, which has no terminal, can run it.
+	answers=/dev/tty
+	for option in "$@"; do
+		case $option in --yes | -yes) answers=/dev/null ;; esac
+	done
+	if ! (: <"$answers") 2>/dev/null; then
 		echo "To sign in and connect your agents, run:"
 		echo "  $ahoy setup --server $server"
 		return
 	fi
-	if ! "$dir/ahoy" setup --server "$server" </dev/tty; then
+	if ! "$dir/ahoy" setup --server "$server" "$@" <"$answers"; then
 		echo
 		echo "ahoy is installed. To go on later, run:"
 		echo "  $ahoy setup --server $server"
@@ -96,4 +102,4 @@ checksum() {
 	fi
 }
 
-main
+main "$@"

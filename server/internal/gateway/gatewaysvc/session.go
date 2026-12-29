@@ -55,7 +55,7 @@ func (s *Service) among(ctx context.Context, c gateway.Connection, server string
 		}
 	}
 	if c.Limited() {
-		return nil, errx.Forbidden(fmt.Sprintf("your owner limited this machine to the server %s, and only they change it, in the web, under Me → Machines", addresses(teams)))
+		return nil, errx.Forbidden(fmt.Sprintf("your owner limited this machine to the server %s, and only they change it, in the web, under Settings → Connections", addresses(teams)))
 	}
 	if !c.Tenant.IsZero() {
 		return nil, errx.Forbidden(fmt.Sprintf("this session was opened for the server %q, and only for that one", teams[0].Slug))

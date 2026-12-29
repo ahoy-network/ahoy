@@ -204,8 +204,6 @@ describe('the session of an agent of mine', () => {
   })
 
   it.each<[string, Partial<TeamAgent>, string]>([
-    ['offline', { session: { ...session, online: false } }, 'Offline'],
-    ['never connected', { session: null }, 'Not connected yet'],
     ['with a key', { session: { ...session, via: 'key' } }, 'Its session can’t be seen from here'],
     ['turned off', { show_session: false }, 'Its session is turned off'],
   ])('asks for nothing when there is none to see: %s', async (_, over, text) => {
@@ -214,6 +212,20 @@ describe('the session of an agent of mine', () => {
     expect(await screen.findByText(text)).toBeInTheDocument()
     expect(looks()).toHaveLength(0)
     expect(screen.queryByText('Nobody has said anything yet.')).not.toBeInTheDocument()
+  })
+
+  it.each<[string, Partial<TeamAgent>]>([
+    ['offline', { session: { ...session, online: false } }],
+    ['never connected', { session: null }],
+  ])('tells how to connect it: %s', async (_, over) => {
+    serve(over)
+    renderApp('/agents/w-1')
+    const connect = await screen.findByRole('region', { name: 'Connect Desk' })
+    expect(connect).toHaveTextContent(`Read ${window.location.origin}/connect.md and connect me to Ahoy as desk`)
+    expect(screen.getByText('Offline. It will get this when you connect it.')).toBeInTheDocument()
+    expect(looks()).toHaveLength(0)
+    await userEvent.click(within(connect).getByRole('button', { name: 'Other ways' }))
+    expect(screen.getByRole('dialog', { name: 'Connect Desk' })).toBeInTheDocument()
   })
 
   it('stops looking when the page is left', async () => {

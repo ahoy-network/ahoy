@@ -41,7 +41,7 @@ func (c *CLI) update(ctx context.Context, args []string) error {
 		return err
 	}
 	if Version == "dev" {
-		return errors.New("this ahoy was built from its source, so it is not updated; to use the published one, run the command that Ahoy shows in Me, Machines, Connect this computer")
+		return errors.New("this ahoy was built from its source, so it is not updated; to use the published one, run the command that Ahoy shows when you connect an agent")
 	}
 	exe, homebrew, err := c.self()
 	if err != nil {

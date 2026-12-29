@@ -22,6 +22,7 @@ export default defineConfig({
       '/mcp': { target: backend, changeOrigin: false },
       '/install.sh': { target: backend, changeOrigin: false },
       '/plugins.git': { target: backend, changeOrigin: false },
+      '/connect.md': { target: backend, changeOrigin: false },
       '/.well-known/oauth-protected-resource': { target: backend, changeOrigin: false },
     },
   },

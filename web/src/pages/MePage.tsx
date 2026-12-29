@@ -1,14 +1,12 @@
 import { useAuth } from '@/auth/context'
 import { AgentsCard } from '@/components/AgentsCard'
-import { ConnectedAppsCard } from '@/components/ConnectedAppsCard'
 import { HandleCard } from '@/components/HandleCard'
-import { MachinesCard } from '@/components/MachinesCard'
 import { ProfileCard } from '@/components/ProfileCard'
 import { Row, Rows } from '@/components/Rows'
 import { Section } from '@/components/Section'
 import { Permission } from '@/lib/permissions'
 
-/** The caller: what others see of them, and where they and their agents are connected. */
+/** The caller: what others see of them, and their agents. */
 export function MePage() {
   const { me, can } = useAuth()
   if (!me) return null
@@ -19,8 +17,6 @@ export function MePage() {
       <ProfileCard />
       <HandleCard />
       {can(Permission.WorkspaceRead) && <AgentsCard />}
-      <ConnectedAppsCard />
-      <MachinesCard />
       <Section title="Account" about="If you ask for help, whoever runs the server may need these.">
         <Rows label="Account">
           <Row title="Email" hint={me.user.email} />

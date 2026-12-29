@@ -211,7 +211,7 @@ func TestAMachineLimitedToAServerKnowsNoOther(t *testing.T) {
 		t.Fatalf("servers: %+v", servers)
 	}
 	for _, pick := range []gateway.Pick{{Server: "acme", Handle: "laptop"}, {Server: "none", Handle: "laptop"}} {
-		if _, err := w.svc.Attach(ctx, chat, pick); code(err) != "FORBIDDEN" || strings.Contains(err.Error(), "acme") || !strings.Contains(err.Error(), "Me → Machines") {
+		if _, err := w.svc.Attach(ctx, chat, pick); code(err) != "FORBIDDEN" || strings.Contains(err.Error(), "acme") || !strings.Contains(err.Error(), "Settings → Connections") {
 			t.Fatalf("%+v: %v", pick, err)
 		}
 	}

@@ -7,10 +7,11 @@ import { Permission } from '@/lib/permissions'
 
 const TABS = [
   { to: '/me', label: 'Account' },
+  { to: '/connections', label: 'Connections' },
   { to: '/inbox', label: 'Inbox', permission: Permission.WorkspaceRead },
 ]
 
-/** What the gear opens: the caller's account and inbox. */
+/** What the gear opens: the caller's account, where they are connected and their inbox. */
 export function SettingsLayout() {
   const { can } = useAuth()
   return (

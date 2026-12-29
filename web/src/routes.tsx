@@ -13,6 +13,7 @@ import { LiveProvider } from '@/live/LiveProvider'
 import { AdminPage } from '@/pages/AdminPage'
 import { AgentContextPage } from '@/pages/AgentContextPage'
 import { AgentInboxPage, AgentPage, AgentSettingsPage, NewAgentPage } from '@/pages/AgentPage'
+import { ConnectionsPage } from '@/pages/ConnectionsPage'
 import { InboxPage } from '@/pages/InboxPage'
 import { InvitePage } from '@/pages/InvitePage'
 import { LoginPage } from '@/pages/LoginPage'
@@ -74,6 +75,7 @@ export function AppRoutes() {
           <Route index element={<Home />} />
           <Route element={<SettingsLayout />}>
             <Route path="me" element={<MePage />} />
+            <Route path="connections" element={<ConnectionsPage />} />
             <Route element={<RequirePermission permission={Permission.WorkspaceRead} />}>
               <Route path="inbox" element={<InboxPage />} />
             </Route>

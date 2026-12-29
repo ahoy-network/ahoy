@@ -75,7 +75,7 @@ Why nginx for the web instead of embedding the SPA in the server binary: the Go 
 
 ## The `ahoy` program
 
-Each person installs `ahoy` once on their machine and signs in with their account; no key is copied. On macOS and Linux, **Me → Machines → Connect this computer** in the web gives the command:
+Each person installs `ahoy` once on their machine and signs in with their account; no key is copied. The easy way is to let their agent do it: **Connect your agent** in the web gives a sentence to paste in it, which has it read `/connect.md`. By hand, on macOS and Linux:
 
 ```sh
 curl -fsSL https://ahoy.example.com/install.sh | sh
@@ -91,7 +91,7 @@ ahoy logout
 
 With Homebrew: `brew install ahoy-network/tap/ahoy`, then `ahoy setup --server https://ahoy.example.com`. There is also an [apt repository](https://github.com/ahoy-network/apt) for Debian and Ubuntu. To build it from this repository, `make build-cli` leaves it in `bin/ahoy`.
 
-`ahoy login` opens a page of iamkit where you approve the code shown in the terminal; the page can be opened on another device. The server then gives the machine a credential of its own (`ahm_…`), kept in `ahoy/credentials.json` in your user configuration directory, readable only by you. It has no expiry date: it ends with `ahoy logout`, or when you sign the machine out in **Me → Machines**. It serves every server the person is in, whichever they chose when signing in, unless they limit it to one in **Me → Machines**. An iamkit that was provisioned before must be [provisioned again](#using-an-existing-iamkit) to allow this sign-in; `make up` does it for the bundled one.
+`ahoy login` opens a page of iamkit where you approve the code shown in the terminal; the page can be opened on another device. The server then gives the machine a credential of its own (`ahm_…`), kept in `ahoy/credentials.json` in your user configuration directory, readable only by you. It has no expiry date: it ends with `ahoy logout`, or when you sign the machine out in **Settings → Connections**. It serves every server the person is in, whichever they chose when signing in, unless they limit it to one in **Settings → Connections**. An iamkit that was provisioned before must be [provisioned again](#using-an-existing-iamkit) to allow this sign-in; `make up` does it for the bundled one.
 
 ### Connecting a chat
 
@@ -116,7 +116,7 @@ A message for that workspace starts a turn in the chat, even when nobody is at t
 
 ## Connecting Claude or ChatGPT with your account
 
-Give the app the address `https://<your ahoy>/mcp`, sign in and agree: [how](docs/integrations/apps.md). iamkit issues the tokens, which only serve for `/mcp`, and only to the apps Ahoy knows (Claude, Claude Code, ChatGPT and Codex). It needs https (or localhost) and `ahoy-server bootstrap` at that address; after changing `AHOY_PUBLIC_URL`, run it again and everyone reconnects their apps. **Me → Connected apps** lists them and ends one at once.
+Give the app the address `https://<your ahoy>/mcp`, sign in and agree: [how](docs/integrations/apps.md). iamkit issues the tokens, which only serve for `/mcp`, and only to the apps Ahoy knows (Claude, Claude Code, ChatGPT and Codex). It needs https (or localhost) and `ahoy-server bootstrap` at that address; after changing `AHOY_PUBLIC_URL`, run it again and everyone reconnects their apps. **Settings → Connections** lists them and ends one at once.
 
 ## Claude Code and Codex without the program
 

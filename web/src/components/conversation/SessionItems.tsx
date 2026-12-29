@@ -15,8 +15,10 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 import { AgentBadge, Avatar } from '@/components/Avatar'
+import { Ask, ConnectAgent } from '@/components/ConnectAgent'
 import { AgentText } from '@/components/conversation/AgentText'
 import type { TeamAgent } from '@/lib/api'
+import { Button } from '@/components/ui/button'
 import { lasted, toolName, type Doing, type Session, type SessionEntry, type SessionRow } from '@/lib/session'
 import { cn } from '@/lib/utils'
 
@@ -261,12 +263,10 @@ const code = 'rounded bg-sunk px-1 py-0.5 font-mono text-[0.88em]'
 /** Why the session of one of the caller's agents does not show, or that it is being asked for. */
 export function NoSession({ agent, session }: { agent: TeamAgent; session: Session }) {
   const s = agent.session
+  if (!s?.online) return <Connect agent={agent} />
   let title: string
   let text: ReactNode
-  if (!s?.online) {
-    title = s ? 'Offline' : 'Not connected yet'
-    text = 'Its conversation shows here while a session is connected.'
-  } else if (agent.show_session === false) {
+  if (agent.show_session === false) {
     title = 'Its session is turned off'
     text = (
       <>
@@ -318,6 +318,22 @@ export function NoSession({ agent, session }: { agent: TeamAgent; session: Sessi
       <p className="font-medium">{title}</p>
       <p className="text-muted-foreground">{text} What you write to it through Ahoy is below.</p>
     </div>
+  )
+}
+
+/** How to connect an agent of the caller's that is offline. */
+function Connect({ agent }: { agent: TeamAgent }) {
+  const [more, setMore] = useState(false)
+  const name = agent.name || agent.handle
+  return (
+    <section aria-label={`Connect ${name}`} className="mx-auto my-6 w-[min(440px,calc(100%-40px))] space-y-2.5">
+      <h2 className="text-base font-semibold">Connect {name}</h2>
+      <Ask agent={agent} />
+      <Button variant="link" size="sm" className="px-0" onClick={() => setMore(true)}>
+        Other ways
+      </Button>
+      {more && <ConnectAgent agent={agent} onClose={() => setMore(false)} />}
+    </section>
   )
 }
 

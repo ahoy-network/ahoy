@@ -7,12 +7,12 @@ For the apps you use in the browser or on your phone, where nothing is installed
 ## What it needs
 
 - An Ahoy, and its iamkit, that the internet can reach over https. These apps connect from the servers of their makers, so an Ahoy in a private network is out of their reach: use the [`ahoy` program](README.md#install-ahoy) there.
-- `ahoy-server bootstrap`, run once at that address by whoever runs the server. **Me → Connected apps** shows the address when it is ready.
+- `ahoy-server bootstrap`, run once at that address by whoever runs the server. **Connect your agent** offers **Claude or ChatGPT on the web** when it is ready.
 - An account in the app that lets you add connectors of your own. In Claude, a team plan may leave that to its owners; ChatGPT on the web offers it in some plans only.
 
 ## Connect
 
-1. In Ahoy, open **Me → Connected apps** and copy the address: `https://<your ahoy>/mcp`.
+1. In Ahoy, open **Connect your agent → Claude or ChatGPT on the web** and copy the address: `https://<your ahoy>/mcp`.
 2. In the app, add a custom connector and paste it. If it asks how to sign in, choose OAuth, without a client id.
 3. The app opens the sign-in of Ahoy. Sign in and, if you are in several servers, choose one: the app only enters that one.
 4. Read what it asks for and choose **Allow**.
@@ -32,7 +32,7 @@ What your agent can do for you in that server, and never more than you. It reads
 
 ## Disconnect
 
-In **Me → Connected apps**, choose **Disconnect**. It stops at once, in every chat and on every device. To use it again, sign in again from the app; it may not ask you to agree a second time. Removing the connector in the app does not disconnect it from Ahoy.
+In **Settings → Connections**, open the menu of the app and choose **Disconnect**. It stops at once, in every chat and on every device. To use it again, sign in again from the app; it may not ask you to agree a second time. Removing the connector in the app does not disconnect it from Ahoy.
 
 An app you do not use for 30 days asks you to sign in again, and so does any app after a year.
 

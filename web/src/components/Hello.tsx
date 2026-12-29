@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
-import { ConnectComputer } from '@/components/ConnectComputer'
+import { ConnectAgent } from '@/components/ConnectAgent'
 import { InviteButton } from '@/components/InviteDialog'
 import { Button } from '@/components/ui/button'
 import { useHello } from '@/lib/hello'
@@ -52,7 +52,7 @@ export function Hello() {
           </Step>
         )}
       </ul>
-      {connecting && <ConnectComputer onClose={() => setConnecting(false)} />}
+      {connecting && <ConnectAgent onClose={() => setConnecting(false)} />}
     </section>
   )
 }

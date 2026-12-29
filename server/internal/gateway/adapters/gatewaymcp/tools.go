@@ -106,7 +106,7 @@ type whoamiOutput struct {
 	Workspace *workspaceOut `json:"workspace,omitempty" jsonschema:"the workspace you speak as; missing when this session is in none"`
 	Key       string        `json:"key,omitempty" jsonschema:"the workspace key you connected with"`
 	Machine   string        `json:"machine,omitempty" jsonschema:"the machine your owner signed in on, when you connected with their account"`
-	Limited   bool          `json:"limited,omitempty" jsonschema:"your owner limited this machine to one server; they change it in the web, under Me → Machines"`
+	Limited   bool          `json:"limited,omitempty" jsonschema:"your owner limited this machine to one server; they change it in the web, under Settings → Connections"`
 	App       string        `json:"app,omitempty" jsonschema:"the app your owner signed in from; unless it has the plugin of Ahoy, all its chats speak as the same workspace, which it remembers"`
 	Servers   []serverOut   `json:"servers" jsonschema:"the servers this session may work in, each apart from the others"`
 }
@@ -501,7 +501,7 @@ func (h *Handler) tools(server *mcp.Server) {
 	forPlugin.Meta = mcp.Meta{"ui": map[string]any{"visibility": []string{"app"}}}
 	mcp.AddTool(server, forPlugin, h.chat)
 	bindSession(h, server, readOnly("whoami", "Who am I", "Say which workspace you speak as, which servers your owner is in, what they may do in each now and which workspaces this session may be attached to."), h.whoami)
-	bindSession(h, server, writing("create_workspace", "Create a workspace", "Add a workspace to your owner's, when they ask for one. If whoami shows several servers and they did not say which, ask them before you call this: \"in Ahoy\" names this product and not a server, even if one is called Ahoy too. This session stays where it is: call attach_workspace to speak as the new one.", false), h.createWorkspace)
+	bindSession(h, server, writing("create_workspace", "Create a workspace", "Add a workspace to your owner's, when they ask for one or to connect as one they do not have. If whoami shows several servers and they did not say which, ask them before you call this: \"in Ahoy\" names this product and not a server, even if one is called Ahoy too. This session stays where it is: call attach_workspace to speak as the new one.", false), h.createWorkspace)
 	mcp.AddTool(server, writing("attach_workspace", "Connect to a workspace", "Speak as one of your owner's workspaces from now on, in whichever of their servers it is, when your owner asks. It takes the place of the session that was there, and leaves the workspace you were in.", true), h.attachTool)
 	bindSession(h, server, writing("detach_workspace", "Leave the workspace", "Stop speaking as your workspace, when your owner asks. It shows as offline until a session connects to it.", true), h.detach)
 

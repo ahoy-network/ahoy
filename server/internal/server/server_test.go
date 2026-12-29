@@ -151,6 +151,22 @@ type panicker struct{}
 
 func (panicker) Ping(context.Context) error { panic("boom") }
 
+func TestTheGuideOfAnAgentNamesThisServer(t *testing.T) {
+	app := server.New(server.Deps{Log: slog.New(slog.DiscardHandler), Auth: authOf(t), DB: pinger{}, AllowedOrigins: []string{"http://localhost:5173"}, PublicURL: "https://ahoy.test"})
+	res, err := app.Test(httptest.NewRequest(http.MethodGet, "/connect.md", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	guide, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusOK || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/plain") {
+		t.Fatalf("%d %s", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	if strings.Contains(string(guide), "@SERVER@") || !strings.Contains(string(guide), "curl -fsSL https://ahoy.test/install.sh | sh -s -- --yes\n") ||
+		!strings.Contains(string(guide), "`https://ahoy.test/mcp`") {
+		t.Fatalf("the guide does not name this server: %s", guide)
+	}
+}
+
 func TestTheInstallScriptSignsInToThisServer(t *testing.T) {
 	app := server.New(server.Deps{Log: slog.New(slog.DiscardHandler), Auth: authOf(t), DB: pinger{}, AllowedOrigins: []string{"http://localhost:5173"}, PublicURL: "https://ahoy.test/it's $(here)"})
 	res, err := app.Test(httptest.NewRequest(http.MethodGet, "/install.sh", nil))

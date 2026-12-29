@@ -145,7 +145,7 @@ export function hintFor(agent: TeamAgent, owner: string, now = Date.now()): Hint
     return {
       tone: 'faint',
       text: agent.mine
-        ? `Offline. Tell your agent “connect to ${agent.handle}” and it will get what you write.`
+        ? 'Offline. It will get this when you connect it.'
         : `Offline. It will get this when ${owner} connects it.`,
     }
   }

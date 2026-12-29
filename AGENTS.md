@@ -227,6 +227,7 @@ Two checks, both required: the team permission from the token (the route's guard
 
 - `ahoy` (`server/cmd/ahoy`, `internal/cli`) runs on a person's machine and knows the server only by its HTTP API: it imports nothing else under `internal/`, and nothing there imports it (a test enforces it).
 - A tag `vX.Y.Z` publishes it (`.goreleaser.yaml`, `release.yml`). `/install.sh`, which the server serves with its own address, and `ahoy update` download it by the names of those files, which never change. Both check it against `checksums.txt` and replace the program in one step, because an open chat may be running it. `ahoy update` only goes forward, leaves alone a program built from source, and runs the `setup` of the new version where there was one.
+- `/connect.md` is what an agent reads to connect itself, when its owner pastes the sentence of the web (`server/connect.md`, `ConnectAgent.tsx`). It says what it will do before doing it, asks for no password or key, and runs `install.sh` with `--yes`, because an agent has no terminal. A change in it is tried with the real programs: they decide by themselves whether to follow it.
 - The release also writes the formula of `ahoy-network/homebrew-tap` (`.github/homebrew-formula.sh`); never edit it there. Homebrew deletes the folder of the version before, so the agents keep its `opt` link (`CLI.self`), and `ahoy update` leaves that program to `brew upgrade`.
 - It also adds its `.deb` files to `ahoy-network/apt`, which GitHub Pages serves, and signs the indexes (`.github/apt-repository.sh`). Computers trust that one signing key: with another, everyone has to add the repository again. `ahoy update` leaves a program in `/usr/bin` to the package manager.
 - `ahoy login` is the device flow, run by the server: the program never sees an iamkit token. When the person approves, Ahoy verifies the token, takes the person and tenant from it, issues a `machine` credential and revokes the iamkit tokens. The input is validated before the code is asked about, because a code is good once.
@@ -244,7 +245,7 @@ Two checks, both required: the team permission from the token (the route's guard
 - `ahoy setup` can be repeated, and writes only files of its own or through the agent's own command. It never edits the person's configuration.
 - A machine's credential says who, never what: permissions come from the person's *current* `team.Queries.Standing`. They are asked in the team of the workspace on every call; only what `whoami` tells may be a minute old (`team.Places.Enter`), because it asks for every team. Over MCP it speaks for no workspace until the chat attaches to one. `GET /auth/device` and `POST /auth/device/logout` ask for no permission: they only name the person to themselves and end the credential.
 - What `ahoy` prints goes through `say` and `warn`, which drop control characters from every argument: names and messages come from others.
-- Only its SHA-256 is stored. It does not expire; `ahoy logout` and the Me page revoke it. Signing in and revoking publish `machine.signed_in` and `machine.revoked`; limiting it, `machine.limit_changed`.
+- Only its SHA-256 is stored. It does not expire; `ahoy logout` and **Settings → Connections** revoke it. Signing in and revoking publish `machine.signed_in` and `machine.revoked`; limiting it, `machine.limit_changed`.
 
 ## Adding a feature (follow Workspaces)
 
@@ -287,7 +288,7 @@ Anything a hosted/commercial edition would replace sits behind a port in `intern
 - `Select` chooses one (lint refuses `<select>`), and has a search by itself when the options are many. People and agents are found by typing, as in `AddMembersDialog`; never list them all without a search. Actions of a row go in its `Menu`, and what a menu cannot undo asks in a `ConfirmDialog`.
 - shadcn/ui components live in `src/components/ui` (hand-maintained copies in the "new-york" style; add more with `npx shadcn@latest add <name>`).
 - Tests: Vitest + React Testing Library; mock `fetch` with `mockFetch` from `src/test/utils.tsx`, a conversation with `FakeRoom` and the stream with `FakeEventSource`. Lint runs with `--max-warnings 0`.
-- Dev server proxies `/api`, `/auth`, `/mcp`, `/install.sh`, `/plugins.git` and `/.well-known/oauth-protected-resource` to `:8080`, so the browser and `ahoy` use one origin (`http://localhost:5173`). A new path of the server goes there and in `nginx.conf.template`.
+- Dev server proxies `/api`, `/auth`, `/mcp`, `/install.sh`, `/connect.md`, `/plugins.git` and `/.well-known/oauth-protected-resource` to `:8080`, so the browser and `ahoy` use one origin (`http://localhost:5173`). A new path of the server goes there and in `nginx.conf.template`.
 
 ## e2e (real iamkit)
 

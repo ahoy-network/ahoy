@@ -104,7 +104,7 @@ func errNotAllowed() error {
 // errNowhere is for a credential that serves no team its owner is in.
 func errNowhere(c gateway.Connection) error {
 	if c.Limited() {
-		return errx.Forbidden("your owner limited this machine to a server where they cannot use it now; they change it in the web, under Me → Machines")
+		return errx.Forbidden("your owner limited this machine to a server where they cannot use it now; they change it in the web, under Settings → Connections")
 	}
 	return errNotAllowed()
 }

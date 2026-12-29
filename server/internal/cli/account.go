@@ -167,7 +167,7 @@ func (c *CLI) whoami(ctx context.Context, args []string) error {
 		if len(got.Servers) == 1 {
 			in = got.Servers[0].Name
 		}
-		c.say("You limited it to %s. To change it, open Me → Machines in the web.\n", in)
+		c.say("You limited it to %s. To change it, open Settings → Connections in the web.\n", in)
 	}
 	if len(got.Servers) > 1 {
 		c.say("It serves every server you are in:\n")

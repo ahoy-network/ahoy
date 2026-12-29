@@ -365,9 +365,7 @@ describe('the first page of a server', () => {
     expect(hello).toHaveTextContent('You are in Acme')
     expect(within(hello).getByRole('link', { name: 'Edit…' })).toHaveAttribute('href', '/me')
     await userEvent.click(within(hello).getByRole('button', { name: 'Connect…' }))
-    expect(
-      within(screen.getByRole('dialog', { name: 'Connect this computer' })).getByRole('textbox', { name: 'Command' }),
-    ).toHaveValue(`curl -fsSL ${window.location.origin}/install.sh | sh`)
+    expect(screen.getByRole('dialog', { name: 'Connect your agent' })).toHaveTextContent('/connect.md and connect me to Ahoy')
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
     await userEvent.click(within(hello).getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('region', { name: 'Welcome' })).not.toBeInTheDocument()

@@ -5,6 +5,7 @@ import { Link, NavLink } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
+import { ConnectAgent } from '@/components/ConnectAgent'
 import { ServerMenu } from '@/components/ServerMenu'
 import { fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type RoomMember, type Unread } from '@/lib/api'
 import { firstName, presenceOf, useTeamAgents, type Presence } from '@/lib/agents'
@@ -63,6 +64,8 @@ export function Sidebar({ full = false }: { full?: boolean }) {
   const draftIn = (...rooms: (Room | undefined)[]) => rooms.some((r) => r && waits.has(r.id))
   const search = usePalette()
   const name = useMyName()
+  const [connecting, setConnecting] = useState(false)
+  const connect = can(Permission.WorkspaceWrite) ? () => setConnecting(true) : undefined
 
   return (
     <aside
@@ -133,7 +136,18 @@ export function Sidebar({ full = false }: { full?: boolean }) {
           </Section>
         )}
         {can(Permission.WorkspaceRead) && (
-          <Section title="Your agents" add={can(Permission.WorkspaceWrite) ? { to: '/agents/new', label: 'New agent' } : undefined}>
+          <Section
+            title="Your agents"
+            add={connect && mine.length > 0 ? { onClick: connect, label: 'Connect an agent' } : undefined}
+          >
+            {connect && agents.data && mine.length === 0 && (
+              <button type="button" className={row(false)} onClick={connect}>
+                <span className="grid w-[18px] shrink-0 place-items-center">
+                  <Plus className="size-3.5" aria-hidden />
+                </span>
+                Connect your agent
+              </button>
+            )}
             {mine.map((a) => (
               <Entry
                 key={a.id}
@@ -149,6 +163,7 @@ export function Sidebar({ full = false }: { full?: boolean }) {
           </Section>
         )}
       </nav>
+      {connecting && <ConnectAgent onClose={() => setConnecting(false)} />}
       <div className="-mx-2 flex items-center gap-1 border-t p-2">
         <Avatar user={user} name={name} size={24} className="ml-1.5" />
         <span className="ml-1 min-w-0 flex-1 truncate text-[13px] font-medium">{name}</span>
