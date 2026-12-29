@@ -28,6 +28,7 @@ type Machine struct {
 	ID         identity.MachineID
 	Tenant     identity.TenantID // the team they signed in to; it limits nothing
 	User       identity.UserID
+	Only       identity.TenantID // the one team it serves; zero for every team of the person
 	Name       string
 	Hint       string // the last characters of the secret, to recognise it
 	Hash       []byte
@@ -57,12 +58,14 @@ type Issued struct {
 	Secret  string
 }
 
-// Access is who a valid secret speaks for. It names no team: the person may be
-// in several, or no longer in the one they signed in to.
+// Access is who a valid secret speaks for. The person may be in several teams,
+// or no longer in the one they signed in to.
 type Access struct {
 	Machine identity.MachineID
 	Name    string
 	User    identity.UserID
+	// Only is the one team the person limited the machine to, if they did.
+	Only identity.TenantID
 }
 
 // NewSecret returns a secret for the tenant: ahm_<tenant>_<random>. The tenant

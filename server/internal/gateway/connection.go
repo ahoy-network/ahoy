@@ -21,9 +21,9 @@ type Connection struct {
 	// Name is the name of the key, of the machine or of the app.
 	Name  string
 	Owner identity.UserID
-	// Tenant is the one team the credential serves. That of a machine serves
-	// every team of its owner, so it has none: where the session is, the
-	// workspace it is attached to says.
+	// Tenant is the one team the credential serves. A machine serves every team
+	// of its owner unless they limited it, so it may have none: where the session
+	// is, the workspace it is attached to says.
 	Tenant identity.TenantID
 	// Only is the one workspace a key speaks for. An account has none: it may
 	// take any of its person's.
@@ -39,7 +39,7 @@ func WithKey(a workspacekey.Access) Connection {
 
 // WithAccount returns the connection the account of a person opens.
 func WithAccount(a machine.Access) Connection {
-	return Connection{Machine: a.Machine, Name: a.Name, Owner: a.User}
+	return Connection{Machine: a.Machine, Name: a.Name, Owner: a.User, Tenant: a.Only}
 }
 
 // WithApp returns the connection of an app the person signed in from. All its
@@ -56,6 +56,9 @@ func (c Connection) IsApp() bool { return !c.App.IsZero() }
 // IsAccount reports whether it was opened with a person's account, on a machine
 // or in an app.
 func (c Connection) IsAccount() bool { return c.Key.IsZero() }
+
+// Limited reports whether the owner limited the machine to one team.
+func (c Connection) Limited() bool { return !c.Machine.IsZero() && !c.Tenant.IsZero() }
 
 // Ref names the session together with its credential.
 func (c Connection) Ref() agentsession.Ref {

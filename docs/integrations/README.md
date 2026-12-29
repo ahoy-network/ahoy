@@ -26,6 +26,8 @@ To put it somewhere else, set `AHOY_INSTALL_DIR`: `curl … | AHOY_INSTALL_DIR=~
 
 You sign in once per machine, and it serves every server you are in, also those you join later. If the page asks for a server, choose any of them. `ahoy whoami` lists them when you are in several. Leaving a server stops your agents in it and nothing else.
 
+To keep a machine in one server, for example the one of your work, choose it in **Me → Machines**, next to **Works in**. The choice appears when you are in more than one server. The agents of that machine then see no other server, and those that were in another stop at once. It is changed only in the web, so nobody can talk an agent into lifting it. Signing in again makes a new machine, without the limit.
+
 To update, run `ahoy update` and reopen your chats. If your `ahoy` does not know that command, run the installation command again.
 
 With [Homebrew](https://brew.sh), on macOS or Linux, this does the same:

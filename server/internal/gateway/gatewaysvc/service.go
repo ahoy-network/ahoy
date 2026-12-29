@@ -17,6 +17,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/live"
+	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/person"
@@ -31,6 +32,7 @@ import (
 type Deps struct {
 	Team          team.Queries
 	Places        team.Places
+	Machines      machine.Queries
 	Sessions      agentsession.Commands
 	Presence      agentsession.Queries
 	Workspaces    workspace.Queries
@@ -57,6 +59,7 @@ type Deps struct {
 type Service struct {
 	team          team.Queries
 	places        team.Places
+	machines      machine.Queries
 	sessions      agentsession.Commands
 	presence      agentsession.Queries
 	workspaces    workspace.Queries
@@ -88,7 +91,7 @@ var (
 // New builds the service.
 func New(d Deps) *Service {
 	return &Service{
-		team: d.Team, places: d.Places, sessions: d.Sessions, presence: d.Presence, workspaces: d.Workspaces, creating: d.Creating, people: d.People, rooms: d.Rooms, dms: d.DMs, messages: d.Messages,
+		team: d.Team, places: d.Places, machines: d.Machines, sessions: d.Sessions, presence: d.Presence, workspaces: d.Workspaces, creating: d.Creating, people: d.People, rooms: d.Rooms, dms: d.DMs, messages: d.Messages,
 		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, drafts: d.Drafts, drafting: d.Drafting, uploading: d.Uploading, contexts: d.Contexts, writing: d.Writing, live: d.Live, notices: d.Notices, watching: d.Watching, showing: d.Showing,
 		downloads: downloads{until: map[download]time.Time{}},
 	}
@@ -96,6 +99,14 @@ func New(d Deps) *Service {
 
 func errNotAllowed() error {
 	return errx.Forbidden("the owner of this agent is not allowed to do this now")
+}
+
+// errNowhere is for a credential that serves no team its owner is in.
+func errNowhere(c gateway.Connection) error {
+	if c.Limited() {
+		return errx.Forbidden("your owner limited this machine to a server where they cannot use it now; they change it in the web, under Me → Machines")
+	}
+	return errNotAllowed()
 }
 
 func errUnknown(cause error) error {
@@ -167,7 +178,7 @@ func (s *Service) Account(ctx context.Context, c gateway.Connection, page query.
 	case unseen:
 		return nil, errx.Business("your owner has not opened Ahoy yet: ask them to sign in to its web once, and try again")
 	default:
-		return nil, errNotAllowed()
+		return nil, errNowhere(c)
 	}
 }
 
@@ -187,7 +198,7 @@ func (s *Service) teams(ctx context.Context, c gateway.Connection) ([]team.Team,
 }
 
 // seat returns what the owner may do in a team, to tell it and not to decide.
-// With a machine it may be a minute old, because it is asked for every team.
+// When it is asked for every team it may be a minute old.
 func (s *Service) seat(ctx context.Context, c gateway.Connection, t team.Team) (team.Standing, error) {
 	if !c.Tenant.IsZero() {
 		st, err := s.team.Standing(ctx, t.Tenant, c.Owner)

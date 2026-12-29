@@ -230,6 +230,11 @@ func (s *Service) Detach(ctx context.Context, ref agentsession.Ref, reason agent
 
 // EndCredential takes out the sessions of a revoked credential.
 func (s *Service) EndCredential(ctx context.Context, credential agentsession.Credential) error {
+	return s.EndElsewhere(ctx, credential, identity.TenantID{})
+}
+
+// EndElsewhere takes out the sessions of a credential in every team but one.
+func (s *Service) EndElsewhere(ctx context.Context, credential agentsession.Credential, only identity.TenantID) error {
 	if credential == (agentsession.Credential{}) {
 		return errx.Validation("say which credential")
 	}
@@ -237,7 +242,7 @@ func (s *Service) EndCredential(ctx context.Context, credential agentsession.Cre
 	if err != nil {
 		return err
 	}
-	ended := map[identity.TenantID]bool{}
+	ended := map[identity.TenantID]bool{only: true}
 	for _, x := range open {
 		if ended[x.Tenant] {
 			continue

@@ -43,7 +43,7 @@ func (s *Service) among(ctx context.Context, c gateway.Connection, server string
 		return nil, err
 	}
 	if len(teams) == 0 {
-		return nil, errNotAllowed()
+		return nil, errNowhere(c)
 	}
 	server = strings.ToLower(strings.TrimSpace(server))
 	if server == "" {
@@ -53,6 +53,9 @@ func (s *Service) among(ctx context.Context, c gateway.Connection, server string
 		if t.Slug == server {
 			return []team.Team{t}, nil
 		}
+	}
+	if c.Limited() {
+		return nil, errx.Forbidden(fmt.Sprintf("your owner limited this machine to the server %s, and only they change it, in the web, under Me → Machines", addresses(teams)))
 	}
 	if !c.Tenant.IsZero() {
 		return nil, errx.Forbidden(fmt.Sprintf("this session was opened for the server %q, and only for that one", teams[0].Slug))
@@ -116,7 +119,7 @@ func (s *Service) Attach(ctx context.Context, c gateway.Connection, pick gateway
 		in, w = append(in, t), found
 	}
 	switch {
-	case len(in) == 0 && pick.Server != "":
+	case len(in) == 0 && (pick.Server != "" || c.Limited()):
 		return gateway.Attachment{}, errx.Validation(fmt.Sprintf("your owner has no workspace called %q in the server %s", handle, addresses(teams)))
 	case len(in) == 0:
 		return gateway.Attachment{}, errx.Validation(fmt.Sprintf("your owner has no workspace called %q", handle))
@@ -130,10 +133,33 @@ func (s *Service) Attach(ctx context.Context, c gateway.Connection, pick gateway
 	if err != nil {
 		return gateway.Attachment{}, err
 	}
+	if err := s.stillServes(ctx, c, w.Tenant); err != nil {
+		if _, left := s.sessions.Detach(ctx, c.Ref(), agentsession.ReasonAsked); left != nil && !isNotFound(left) {
+			return gateway.Attachment{}, left
+		}
+		return gateway.Attachment{}, err
+	}
 	return gateway.Attachment{Workspace: w, Server: in[0], Replaced: got.Replaced}, nil
 }
 
-// Detach takes the session out of its workspace.
+// stillServes refuses when the owner limited the machine to another team while
+// the session was being attached. A limit that comes later finds the session.
+func (s *Service) stillServes(ctx context.Context, c gateway.Connection, tenant identity.TenantID) error {
+	if c.Machine.IsZero() {
+		return nil
+	}
+	m, err := s.machines.Get(ctx, c.Owner, c.Machine)
+	if err != nil {
+		return err
+	}
+	if !m.Only.IsZero() && m.Only != tenant {
+		return errx.Forbidden("your owner has just limited this machine to another server")
+	}
+	return nil
+}
+
+// Detach takes the session out of its workspace. It does not name one in a team
+// that the credential no longer serves.
 func (s *Service) Detach(ctx context.Context, c gateway.Connection) (workspace.Workspace, bool, error) {
 	left, err := s.sessions.Detach(ctx, c.Ref(), agentsession.ReasonAsked)
 	if isNotFound(err) {
@@ -141,6 +167,9 @@ func (s *Service) Detach(ctx context.Context, c gateway.Connection) (workspace.W
 	}
 	if err != nil {
 		return workspace.Workspace{}, false, err
+	}
+	if !c.Tenant.IsZero() && left.Tenant != c.Tenant {
+		return workspace.Workspace{}, false, nil
 	}
 	w, err := s.workspaces.Get(ctx, left.Tenant, left.Owner, left.Workspace)
 	return w, err == nil, err
@@ -155,7 +184,9 @@ func (s *Service) Close(ctx context.Context, c gateway.Connection) error {
 	return err
 }
 
-// Speaker returns the agent the session speaks as now.
+// Speaker returns the agent the session speaks as now. One in a team its
+// credential no longer serves speaks as none. It is not taken out here: a long
+// request knows the limit there was when it began, which may be gone.
 func (s *Service) Speaker(ctx context.Context, c gateway.Connection) (gateway.Agent, bool, error) {
 	at, err := s.sessions.Active(ctx, c.Ref())
 	if isNotFound(err) {
@@ -163,6 +194,9 @@ func (s *Service) Speaker(ctx context.Context, c gateway.Connection) (gateway.Ag
 	}
 	if err != nil {
 		return gateway.Agent{}, false, err
+	}
+	if !c.Tenant.IsZero() && at.Tenant != c.Tenant {
+		return gateway.Agent{}, false, nil
 	}
 	return gateway.Agent{Tenant: at.Tenant, Workspace: at.Workspace, Owner: at.Owner, Tool: c.Tool}, true, nil
 }

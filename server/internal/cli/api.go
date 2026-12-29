@@ -46,6 +46,7 @@ type (
 		Machine string     `json:"machine"`
 		User    user       `json:"user"`
 		Servers []serverIn `json:"servers"`
+		Limited bool       `json:"limited"`
 	}
 	// serverIn is a server the person is in, and what they are called there.
 	serverIn struct {

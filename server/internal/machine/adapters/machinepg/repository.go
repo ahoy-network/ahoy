@@ -24,11 +24,11 @@ var _ machine.Store = (*Repository)(nil)
 // New returns a Repository over pool.
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
-const columns = `id, tenant_id, user_id, name, hint, secret_hash, created_at, last_used_at, revoked_at`
+const columns = `id, tenant_id, user_id, name, hint, secret_hash, created_at, last_used_at, revoked_at, only_tenant_id`
 
 func scan(row pgx.Row) (machine.Machine, error) {
 	var m machine.Machine
-	err := row.Scan(&m.ID, &m.Tenant, &m.User, &m.Name, &m.Hint, &m.Hash, &m.CreatedAt, &m.LastUsedAt, &m.RevokedAt)
+	err := row.Scan(&m.ID, &m.Tenant, &m.User, &m.Name, &m.Hint, &m.Hash, &m.CreatedAt, &m.LastUsedAt, &m.RevokedAt, &m.Only)
 	return m, err
 }
 
@@ -36,8 +36,8 @@ func notFound() error { return errx.NotFound("machine not found") }
 
 // Create implements machine.Repository.
 func (r *Repository) Create(ctx context.Context, m machine.Machine) error {
-	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO machines (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		m.ID, m.Tenant, m.User, m.Name, m.Hint, m.Hash, m.CreatedAt, m.LastUsedAt, m.RevokedAt)
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO machines (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		m.ID, m.Tenant, m.User, m.Name, m.Hint, m.Hash, m.CreatedAt, m.LastUsedAt, m.RevokedAt, m.Only)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return errx.Conflict("this secret already exists")
@@ -57,8 +57,8 @@ func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, user id
 
 // Update implements machine.Repository.
 func (r *Repository) Update(ctx context.Context, m machine.Machine) error {
-	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE machines SET revoked_at = $4 WHERE tenant_id = $1 AND user_id = $2 AND id = $3`,
-		m.Tenant, m.User, m.ID, m.RevokedAt)
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE machines SET revoked_at = $4, only_tenant_id = $5 WHERE tenant_id = $1 AND user_id = $2 AND id = $3`,
+		m.Tenant, m.User, m.ID, m.RevokedAt, m.Only)
 	if err != nil {
 		return errx.Wrap(err, "update machine", errx.TypeInternal)
 	}

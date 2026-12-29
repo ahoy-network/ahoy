@@ -157,7 +157,18 @@ func (c *CLI) whoami(ctx context.Context, args []string) error {
 		}
 		return err
 	}
-	c.say("%s on %s, as the machine %q.\n", got.User.label(), have.Server, got.Machine)
+	if who := got.User.label(); who != "" {
+		c.say("%s on %s, as the machine %q.\n", who, have.Server, got.Machine)
+	} else {
+		c.say("Signed in on %s, as the machine %q.\n", have.Server, got.Machine)
+	}
+	if got.Limited {
+		in := "a server you are not in"
+		if len(got.Servers) == 1 {
+			in = got.Servers[0].Name
+		}
+		c.say("You limited it to %s. To change it, open Me → Machines in the web.\n", in)
+	}
 	if len(got.Servers) > 1 {
 		c.say("It serves every server you are in:\n")
 		for _, s := range got.Servers {

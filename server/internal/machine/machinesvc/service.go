@@ -100,6 +100,35 @@ func (s *Service) Revoke(ctx context.Context, user identity.UserID, id identity.
 	return m, nil
 }
 
+// Limit makes one of the person's machines serve one team, or every one.
+func (s *Service) Limit(ctx context.Context, user identity.UserID, id identity.MachineID, only identity.TenantID) (machine.Machine, error) {
+	m, err := s.repo.FindByUser(ctx, user, id)
+	if err != nil {
+		return machine.Machine{}, err
+	}
+	err = s.tx.Do(ctx, func(ctx context.Context) error {
+		var err error
+		if m, err = s.repo.Lock(ctx, m.Tenant, user, id); err != nil {
+			return err
+		}
+		if m.Revoked() {
+			return errx.Conflict("this machine is signed out")
+		}
+		if m.Only == only {
+			return nil
+		}
+		m.Only = only
+		if err := s.repo.Update(ctx, m); err != nil {
+			return err
+		}
+		return s.events.Publish(ctx, machine.NewLimitChanged(m, s.now()))
+	})
+	if err != nil {
+		return machine.Machine{}, err
+	}
+	return m, nil
+}
+
 // Authenticate returns who a secret speaks for.
 func (s *Service) Authenticate(ctx context.Context, secret string) (machine.Access, error) {
 	tenant, hash, err := machine.ParseSecret(secret)
@@ -122,10 +151,15 @@ func (s *Service) Authenticate(ctx context.Context, secret string) (machine.Acce
 			return machine.Access{}, err
 		}
 	}
-	return machine.Access{Machine: m.ID, Name: m.Name, User: m.User}, nil
+	return machine.Access{Machine: m.ID, Name: m.Name, User: m.User, Only: m.Only}, nil
 }
 
 // List returns the person's machines.
 func (s *Service) List(ctx context.Context, user identity.UserID, page query.Pagination) (query.Paginated[machine.Machine], error) {
 	return s.repo.ListByUser(ctx, user, page)
+}
+
+// Get returns one of the person's machines.
+func (s *Service) Get(ctx context.Context, user identity.UserID, id identity.MachineID) (machine.Machine, error) {
+	return s.repo.FindByUser(ctx, user, id)
 }

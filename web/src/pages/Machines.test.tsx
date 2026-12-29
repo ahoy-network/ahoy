@@ -11,6 +11,7 @@ const desk: Machine = {
   created_at: '2026-01-02T12:00:00Z',
   last_used_at: null,
   revoked_at: null,
+  limited: false,
 }
 const page = (...items: Machine[]) => json({ items, page: { total: items.length, limit: 50, offset: 0 } })
 
@@ -57,6 +58,46 @@ describe('machines on the Me page', () => {
     expect(await within(screen.getByRole('list', { name: 'Machines' })).findByText('Laptop')).toBeInTheDocument()
   }, 10000)
 
+  it('limits one to a server, and lets it work in all again', async () => {
+    const tenant = makeMe().tenant
+    const teams = [tenant, { id: 't-2', slug: 'labs', name: 'Labs' }]
+    let stored: Machine = desk
+    const { fetch } = mockFetch({
+      'GET /api/v1/me': json(makeMe()),
+      'GET /api/v1/account': json({ user: makeMe().user, teams, may_create: false }),
+      'GET /api/v1/account/teams': json({ items: [] }),
+      'GET /api/v1/machines?offset=0': () => page(stored),
+      'PATCH /api/v1/machines/m-1': () => {
+        const { server } = sent().at(-1)!
+        stored = { ...desk, limited: server !== '', server: server || undefined }
+        return json(stored)
+      },
+    })
+    const sent = () =>
+      fetch.mock.calls
+        .filter(([, init]) => init?.method === 'PATCH')
+        .map(([, init]) => JSON.parse(init!.body as string) as { server: string })
+    renderApp('/me')
+    const where = await screen.findByRole('combobox', { name: 'Where Desk works' })
+    expect(where).toHaveDisplayValue('Every server')
+    await userEvent.selectOptions(where, 'Only Labs')
+    await waitFor(() => expect(where).toHaveDisplayValue('Only Labs'))
+    await waitFor(() => expect(where).toBeEnabled())
+    await userEvent.selectOptions(where, 'Every server')
+    await waitFor(() => expect(sent()).toEqual([{ server: 'labs' }, { server: '' }]))
+  })
+
+  it('shows a machine limited to a server the person left', async () => {
+    mockFetch({
+      'GET /api/v1/me': json(makeMe()),
+      'GET /api/v1/machines?offset=0': page({ ...desk, limited: true }),
+    })
+    renderApp('/me')
+    expect(await screen.findByRole('combobox', { name: 'Where Desk works' })).toHaveDisplayValue(
+      'A server you are not in',
+    )
+  })
+
   it('says when there is none', async () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()), 'GET /api/v1/machines?offset=0': page() })
     renderApp('/me')
@@ -76,7 +117,7 @@ describe('agents on the Me page', () => {
     paused: false,
     show_session: true,
     review_answers: false,
-  files: 'free',
+    files: 'free',
     created_at: '2026-01-02T12:00:00Z',
     updated_at: '2026-01-02T12:00:00Z',
   })

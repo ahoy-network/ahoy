@@ -179,6 +179,10 @@ export interface Machine {
   created_at: string
   last_used_at: string | null
   revoked_at: string | null
+  /** Whether it works in one server only. */
+  limited: boolean
+  /** The slug of that server, while the person is in it. */
+  server?: string
 }
 
 /** An app of others, such as Claude, where the person signed in with their account. */
@@ -710,6 +714,11 @@ export function revokeWorkspaceKey(workspace: string, key: string): Promise<Work
 
 export function fetchMachines(offset = 0): Promise<Paginated<Machine>> {
   return request('GET', `/api/v1/machines?offset=${offset}`)
+}
+
+/** Limits a machine to the server with that slug, or to none when it is empty. */
+export function limitMachine(machine: string, server: string): Promise<Machine> {
+  return request('PATCH', `/api/v1/machines/${machine}`, { server })
 }
 
 export function revokeMachine(machine: string): Promise<Machine> {

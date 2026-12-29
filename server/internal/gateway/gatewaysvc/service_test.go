@@ -26,6 +26,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/inbox/adapters/inboxmem"
 	"github.com/ahoy-network/ahoy/server/internal/inbox/inboxsvc"
 	"github.com/ahoy-network/ahoy/server/internal/live/livesvc"
+	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/message/adapters/messagemem"
 	"github.com/ahoy-network/ahoy/server/internal/message/messagesvc"
@@ -160,6 +161,18 @@ type world struct {
 	secret     identity.RoomID // private, ann and bob only
 	agents     map[string]gateway.Agent
 	people     person.Repository
+	limit      identity.TenantID // the one team every machine serves now
+}
+
+// limits answers for the machines, which need not be signed in here.
+type limits struct{ *world }
+
+func (l limits) Get(_ context.Context, user identity.UserID, id identity.MachineID) (machine.Machine, error) {
+	return machine.Machine{ID: id, User: user, Only: l.limit}, nil
+}
+
+func (l limits) List(context.Context, identity.UserID, query.Pagination) (query.Paginated[machine.Machine], error) {
+	return query.Paginated[machine.Machine]{}, nil
 }
 
 func newWorld(t *testing.T) *world {
@@ -218,7 +231,7 @@ func newWorld(t *testing.T) *world {
 	sessions := agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	views := sessionviewsvc.New(workspaces)
 	w.svc = gatewaysvc.New(gatewaysvc.Deps{
-		Team: w.team, Places: w.team, Sessions: sessions, Presence: sessions,
+		Team: w.team, Places: w.team, Machines: limits{w}, Sessions: sessions, Presence: sessions,
 		Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: w.rooms, DMs: w.rooms, Messages: w.messages, Posting: w.messages,
 		Inbox: w.inbox, InboxCommands: w.inbox, Drafts: w.drafts, Drafting: w.drafts, Uploading: w.files, Contexts: docs, Writing: docs, Live: w.live, Notices: w.told, Watching: views, Showing: views,
 	})

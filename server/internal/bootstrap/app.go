@@ -401,7 +401,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	liveMod := livemodule.New(livemodule.Deps{Pool: pool, Rooms: roomMod.Queries, Log: log})
 	viewMod := sessionviewmodule.New(sessionviewmodule.Deps{Workspaces: wsMod.Queries})
 	gatewayMod := gatewaymodule.New(gatewaymodule.Deps{
-		Team: teamMod.Queries, Places: teamMod.Places, Sessions: sessionMod.Commands, Presence: sessionMod.Queries, Keys: keyMod.Commands, Machines: machineMod.Commands, Apps: appMod.Commands, SignIn: signIn, Workspaces: wsMod.Queries, Creating: wsMod.Commands, People: personMod.Queries, Rooms: roomMod.Queries,
+		Team: teamMod.Queries, Places: teamMod.Places, Sessions: sessionMod.Commands, Presence: sessionMod.Queries, Keys: keyMod.Commands, Machines: machineMod.Commands, Limits: machineMod.Queries, Apps: appMod.Commands, SignIn: signIn, Workspaces: wsMod.Queries, Creating: wsMod.Commands, People: personMod.Queries, Rooms: roomMod.Queries,
 		DMs: roomMod.Agents, Messages: messageMod.Queries, Posting: messageMod.Commands, Inbox: inboxMod.Agent.Queries, InboxCommands: inboxMod.Agent.Commands,
 		Drafts: draftMod.Agent.Queries, Drafting: draftMod.Agent.Commands, Uploading: fileMod.Commands,
 		Contexts: contextMod.Queries, Writing: contextMod.Commands, Live: liveMod.Queries, Notices: liveMod.Commands, Watching: viewMod.Queries, Showing: viewMod.Commands, Log: log,
@@ -409,7 +409,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	auditMod := auditmodule.New(auditmodule.Deps{Pool: pool})
 	subscribe(bus, reactors{
 		people: personMod.Commands, trail: auditMod.Commands, rooms: roomMod.Commands, inboxes: inboxMod.Commands, sessions: sessionMod.Commands,
-		keys: keyMod.Commands, apps: appMod.Commands, connected: appMod.Queries, contexts: contextMod.Commands, notices: liveMod.Commands, workspaces: wsMod.Queries, agents: wsMod.Commands,
+		keys: keyMod.Commands, apps: appMod.Commands, connected: appMod.Queries, machines: machineMod.Queries, contexts: contextMod.Commands, notices: liveMod.Commands, workspaces: wsMod.Queries, agents: wsMod.Commands,
 		pictures: pictureMod.Commands, drafts: draftMod.Commands, files: fileMod.Commands, teams: teamMod.Commands, places: teamMod.Places, joining: teamMod.Joining,
 		erase: func(ctx context.Context, tenant identity.TenantID) error {
 			return database.Erase(ctx, pool, tenant, kept...)

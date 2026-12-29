@@ -106,6 +106,7 @@ type whoamiOutput struct {
 	Workspace *workspaceOut `json:"workspace,omitempty" jsonschema:"the workspace you speak as; missing when this session is in none"`
 	Key       string        `json:"key,omitempty" jsonschema:"the workspace key you connected with"`
 	Machine   string        `json:"machine,omitempty" jsonschema:"the machine your owner signed in on, when you connected with their account"`
+	Limited   bool          `json:"limited,omitempty" jsonschema:"your owner limited this machine to one server; they change it in the web, under Me → Machines"`
 	App       string        `json:"app,omitempty" jsonschema:"the app your owner signed in from; all its chats speak as the same workspace, which it remembers"`
 	Servers   []serverOut   `json:"servers" jsonschema:"the servers this session may work in, each apart from the others"`
 }
@@ -454,7 +455,7 @@ func (h *Handler) whoami(ctx context.Context, c gateway.Connection, _ noInput) (
 	case c.IsApp():
 		out.App = c.Name
 	case c.IsAccount():
-		out.Machine = c.Name
+		out.Machine, out.Limited = c.Name, c.Limited()
 	default:
 		out.Key = c.Name
 	}

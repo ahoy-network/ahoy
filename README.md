@@ -91,7 +91,7 @@ ahoy logout
 
 With Homebrew: `brew install ahoy-network/tap/ahoy`, then `ahoy setup --server https://ahoy.example.com`. To build it from this repository, `make build-cli` leaves it in `bin/ahoy`.
 
-`ahoy login` opens a page of iamkit where you approve the code shown in the terminal; the page can be opened on another device. The server then gives the machine a credential of its own (`ahm_…`), kept in `ahoy/credentials.json` in your user configuration directory, readable only by you. It has no expiry date: it ends with `ahoy logout`, or when you sign the machine out in **Me → Machines**. It serves every server the person is in, whichever they chose when signing in. An iamkit that was provisioned before must be [provisioned again](#using-an-existing-iamkit) to allow this sign-in; `make up` does it for the bundled one.
+`ahoy login` opens a page of iamkit where you approve the code shown in the terminal; the page can be opened on another device. The server then gives the machine a credential of its own (`ahm_…`), kept in `ahoy/credentials.json` in your user configuration directory, readable only by you. It has no expiry date: it ends with `ahoy logout`, or when you sign the machine out in **Me → Machines**. It serves every server the person is in, whichever they chose when signing in, unless they limit it to one in **Me → Machines**. An iamkit that was provisioned before must be [provisioned again](#using-an-existing-iamkit) to allow this sign-in; `make up` does it for the bundled one.
 
 ### Connecting a chat
 

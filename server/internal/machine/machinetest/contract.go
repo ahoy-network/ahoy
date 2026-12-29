@@ -58,7 +58,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) machine.Stor
 			t.Fatal(err)
 		}
 		if got.ID != m.ID || got.Tenant != tenantA || got.User != ann || got.Name != "laptop" || got.Hint != m.Hint ||
-			!bytes.Equal(got.Hash, m.Hash) || !got.CreatedAt.Equal(t0) || got.LastUsedAt != nil || got.Revoked() {
+			!bytes.Equal(got.Hash, m.Hash) || !got.CreatedAt.Equal(t0) || got.LastUsedAt != nil || got.Revoked() || !got.Only.IsZero() {
 			t.Fatalf("round trip mismatch: %+v", got)
 		}
 	})
@@ -95,6 +95,20 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) machine.Stor
 		}
 		if _, err := r.Lock(ctx, tenantB, ann, m.ID); code(err) != errx.TypeNotFound {
 			t.Fatalf("other tenant: want NotFound, got %v", err)
+		}
+	})
+
+	t.Run("update stores the limit, and takes it away", func(t *testing.T) {
+		r := newRepo(t)
+		m := stored(t, r)
+		for _, only := range []identity.TenantID{tenantB, {}} {
+			m.Only = only
+			if err := r.Update(ctx, m); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := r.FindByHash(ctx, tenantA, m.Hash); err != nil || got.Only != only {
+				t.Fatalf("limited to %v, want %v: %v", got.Only, only, err)
+			}
 		}
 	})
 

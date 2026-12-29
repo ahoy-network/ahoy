@@ -1108,6 +1108,34 @@ func assertAnotherTeam(t *testing.T, cfg config.Config, env iamclient.Environmen
 	// One sign-in of a machine, made for the first team, serves both.
 	here, there := assertOneMachineServesBoth(t, address, homeSlug, first.OrganizationID)
 
+	// Limited to the first team, the machine leaves the second at once.
+	var signedIn struct{ Items []struct{ ID, Name string } }
+	_ = json.NewDecoder(expect(200, "GET", "/api/v1/machines", "", session).Body).Decode(&signedIn)
+	if len(signedIn.Items) == 0 || signedIn.Items[0].Name != "two teams" {
+		t.Fatalf("machines: %+v", signedIn)
+	}
+	machine := "/api/v1/machines/" + signedIn.Items[0].ID
+	expect(200, "PATCH", machine, `{"server":"`+homeSlug+`"}`, session)
+	both := map[string]any{"handle": "both", "server": "labs"}
+	if text, ok := there("list_contacts", nil); ok {
+		t.Fatalf("a limited machine still reads elsewhere: %s", text)
+	}
+	if text, ok := there("attach_workspace", both); ok || !strings.Contains(text, "limited this machine") {
+		t.Fatalf("a limited machine went elsewhere: %s", text)
+	}
+	if text, ok := here("list_contacts", nil); !ok {
+		t.Fatalf("the limit stopped the agent where it may be: %s", text)
+	}
+	eventually(t, "the session elsewhere to end", func() bool {
+		var n int
+		err := pool.QueryRow(ctx, `SELECT count(*) FROM agent_sessions s JOIN teams t USING (tenant_id) WHERE t.slug = 'labs'`).Scan(&n)
+		return err == nil && n == 0
+	})
+	expect(200, "PATCH", machine, `{"server":""}`, session)
+	if text, ok := there("attach_workspace", both); !ok {
+		t.Fatalf("after lifting the limit: %s", text)
+	}
+
 	// Someone who is only in the new team, as a member and then as more.
 	const bobEmail = "bob@ahoy.test"
 	bob, err := env.CreateUser(ctx, iamclient.CreateUser{Email: bobEmail, Name: "Bob", Password: ownerPassword})

@@ -170,11 +170,11 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	r.messages, r.inbox, r.live, r.rooms = messages, items, livesvc.New(nil, rooms, log), rooms
 	r.workspaces, r.views = workspaces, sessionviewsvc.New(workspaces)
+	machines := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
 	svc := gatewaysvc.New(gatewaysvc.Deps{
-		Team: r.team, Places: r.team, Sessions: r.sessions, Presence: r.sessions, Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
+		Team: r.team, Places: r.team, Machines: machines, Sessions: r.sessions, Presence: r.sessions, Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
 		Inbox: items, InboxCommands: items, Drafts: r.drafts, Drafting: r.drafts, Uploading: r.files, Contexts: docs, Writing: docs, Live: r.live, Notices: silent{}, Watching: r.views, Showing: r.views,
 	})
-	machines := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
 	r.machines = machines
 	r.apps = &fakeApps{access: connectedapp.Access{App: identity.NewConnectedAppID(), Name: "Claude", Tenant: r.tenant, User: r.owner}}
 	mod := gatewaymcp.New(gatewaymcp.Deps{Keys: r.keys, Machines: machines, Apps: r.apps, SignIn: gatewaymcp.SignIn{Metadata: "https://ahoy.test/.well-known/oauth-protected-resource/mcp", Scope: "ahoy-mcp:connect"}, Commands: svc, Queries: svc, Log: log, WaitFor: 50 * time.Millisecond})

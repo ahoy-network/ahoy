@@ -429,3 +429,18 @@ func TestWhoeverLeavesLosesEverySession(t *testing.T) {
 		t.Fatalf("%s, %s, %v", f.at(one), f.at(other), f.said())
 	}
 }
+
+func TestALimitedCredentialStaysOnlyInItsTeam(t *testing.T) {
+	f := newFixture(t)
+	here, there := f.chat(), f.chat()
+	f.attach(here, f.backend)
+	f.attachAbroad(there)
+	for range 2 { // the event may be delivered again
+		if err := f.svc.EndElsewhere(ctx, f.desk, f.abroad); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !f.at(here).IsZero() || f.at(there) != f.travel {
+		t.Fatalf("in %s and %s", f.at(here), f.at(there))
+	}
+}

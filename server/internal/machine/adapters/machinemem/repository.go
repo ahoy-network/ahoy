@@ -68,7 +68,7 @@ func (r *Repository) Update(_ context.Context, m machine.Machine) error {
 	if i < 0 {
 		return notFound()
 	}
-	r.rows[i].RevokedAt = m.RevokedAt
+	r.rows[i].RevokedAt, r.rows[i].Only = m.RevokedAt, m.Only
 	return nil
 }
 

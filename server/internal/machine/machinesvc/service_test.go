@@ -161,3 +161,33 @@ func TestAMachineIsOfItsPersonInEveryTeam(t *testing.T) {
 		t.Fatalf("the other: %v", err)
 	}
 }
+
+func TestALimitedMachineSaysToWhichTeam(t *testing.T) {
+	f := newFixture(t)
+	issued, there := f.signIn(alice, "desk"), identity.NewTenantID()
+	limited := func(only identity.TenantID) {
+		t.Helper()
+		for range 2 { // the second time changes nothing
+			if _, err := f.svc.Limit(ctx, alice, issued.Machine.ID, only); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got, err := f.svc.Authenticate(ctx, issued.Secret); err != nil || got.Only != only {
+			t.Fatalf("access %+v %v, want only %v", got, err, only)
+		}
+	}
+	limited(there)
+	limited(identity.TenantID{})
+	if got := f.events.Types(); len(got) != 3 || got[1] != machine.EventLimitChanged || got[2] != machine.EventLimitChanged {
+		t.Fatalf("events %v", got)
+	}
+	if _, err := f.svc.Limit(ctx, bob, issued.Machine.ID, there); code(err) != errx.TypeNotFound {
+		t.Fatalf("by another person: %v", err)
+	}
+	if _, err := f.svc.Revoke(ctx, alice, issued.Machine.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Limit(ctx, alice, issued.Machine.ID, there); code(err) != errx.TypeConflict {
+		t.Fatalf("a revoked one: %v", err)
+	}
+}

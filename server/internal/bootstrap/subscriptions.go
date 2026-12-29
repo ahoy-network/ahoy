@@ -35,6 +35,7 @@ type reactors struct {
 	keys       workspacekey.Commands
 	apps       connectedapp.Commands
 	connected  connectedapp.Queries
+	machines   machine.Queries
 	contexts   contextdoc.Commands
 	notices    live.Commands
 	workspaces workspace.Queries
@@ -251,6 +252,14 @@ func subscribe(bus *event.Bus, r reactors) {
 
 	event.Subscribe(bus, machine.EventRevoked, 1, "agentsession.machine_revoked", func(ctx context.Context, e event.Event, p machine.Revoked) error {
 		return sessions.EndCredential(ctx, agentsession.Credential{Machine: p.Machine})
+	})
+	event.Subscribe(bus, machine.EventLimitChanged, 1, "agentsession.machine_limited", func(ctx context.Context, _ event.Event, p machine.LimitChanged) error {
+		// The limit may be another by now.
+		m, err := r.machines.Get(ctx, p.User, p.Machine)
+		if err != nil || m.Only.IsZero() {
+			return err
+		}
+		return sessions.EndElsewhere(ctx, agentsession.Credential{Machine: p.Machine}, m.Only)
 	})
 	event.Subscribe(bus, connectedapp.EventDisconnected, 1, "agentsession.app_disconnected", func(ctx context.Context, e event.Event, p connectedapp.Disconnected) error {
 		// They may have signed in again from the app by now.

@@ -53,6 +53,7 @@ func (h *Handler) RegisterPublic(r fiber.Router) {
 // own machines need no permission.
 func (h *Handler) Register(r fiber.Router, _ httpx.Guard) {
 	r.Get("/machines", h.list)
+	r.Patch("/machines/:id", h.limit)
 	r.Delete("/machines/:id", h.revoke)
 }
 
@@ -64,6 +65,14 @@ type Machine struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`
 	RevokedAt  *time.Time `json:"revoked_at"`
+	Limited    bool       `json:"limited"`          // to one server
+	Server     string     `json:"server,omitempty"` // its address; missing once the person is not in it
+}
+
+// Limit is the body of PATCH /machines/:id. Server is the address of the only
+// one the machine serves; empty for every server of the person.
+type Limit struct {
+	Server *string `json:"server"`
 }
 
 // Device is the answer to POST /auth/device, named as in RFC 8628.
@@ -96,12 +105,13 @@ type Issued struct {
 	Secret  string  `json:"secret"`
 }
 
-// Whoami is the answer to GET /auth/device. User is the profile in the first of
-// the servers, which are all the ones the person is in.
+// Whoami is the answer to GET /auth/device. User is the profile in the first
+// server of the person. Servers are the ones the machine serves.
 type Whoami struct {
 	Machine string   `json:"machine"`
 	User    User     `json:"user"`
 	Servers []Server `json:"servers"`
+	Limited bool     `json:"limited,omitempty"` // to one server
 }
 
 // Server is one the credential serves, and what the person is called there.
@@ -111,8 +121,16 @@ type Server struct {
 	Handle string `json:"handle,omitempty"`
 }
 
-func toWire(m machine.Machine) Machine {
+// toWire names the server of a limited machine from the ones its person is in.
+func toWire(m machine.Machine, mine []team.Team) Machine {
+	server := ""
+	for _, t := range mine {
+		if t.Tenant == m.Only {
+			server = t.Slug
+		}
+	}
 	return Machine{
+		Limited: !m.Only.IsZero(), Server: server,
 		ID: m.ID.String(), Name: m.Name, Hint: m.Hint,
 		CreatedAt: m.CreatedAt, LastUsedAt: m.LastUsedAt, RevokedAt: m.RevokedAt,
 	}
@@ -150,7 +168,7 @@ func (h *Handler) complete(c fiber.Ctx) error {
 	}
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	return c.Status(fiber.StatusCreated).JSON(Issued{
-		Machine: toWire(issued.Machine), User: User{Name: p.Name, Email: p.Email}, Secret: issued.Secret,
+		Machine: toWire(issued.Machine, nil), User: User{Name: p.Name, Email: p.Email}, Secret: issued.Secret,
 	})
 }
 
@@ -172,8 +190,11 @@ func (h *Handler) whoami(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	out := Whoami{Machine: a.Name, Servers: make([]Server, 0, len(teams))}
+	out := Whoami{Machine: a.Name, Limited: !a.Only.IsZero(), Servers: make([]Server, 0, len(teams))}
 	for _, t := range teams {
+		if !a.Only.IsZero() && a.Only != t.Tenant {
+			continue
+		}
 		p, err := h.people.Get(c.Context(), t.Tenant, a.User)
 		var e *errx.Error
 		if err != nil && (!errx.As(err, &e) || e.Type != errx.TypeNotFound) { // the profile may be on its way
@@ -211,11 +232,53 @@ func (h *Handler) list(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+	mine, err := h.places.Mine(c.Context(), p.User)
+	if err != nil {
+		return err
+	}
 	out := query.Paginated[Machine]{Items: make([]Machine, 0, len(res.Items)), Page: res.Page}
 	for _, m := range res.Items {
-		out.Items = append(out.Items, toWire(m))
+		out.Items = append(out.Items, toWire(m, mine))
 	}
 	return c.JSON(out)
+}
+
+// limit is for the web alone: a machine that could lift its own limit would have
+// none.
+func (h *Handler) limit(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	id, err := identity.ParseMachineID(c.Params("id"))
+	if err != nil {
+		return errx.NotFound("machine not found")
+	}
+	var body Limit
+	if err := c.Bind().JSON(&body); err != nil {
+		return errx.Validation("request body must be valid JSON")
+	}
+	if body.Server == nil {
+		return errx.Validation("server is required; empty means every server").WithDetail("field", "server")
+	}
+	mine, err := h.places.Mine(c.Context(), p.User)
+	if err != nil {
+		return err
+	}
+	var only identity.TenantID
+	for _, t := range mine {
+		if t.Slug == *body.Server {
+			only = t.Tenant
+		}
+	}
+	if *body.Server != "" && only.IsZero() {
+		return errx.Validation("you are in no server with that address").WithDetail("field", "server")
+	}
+	m, err := h.commands.Limit(c.Context(), p.User, id, only)
+	if err != nil {
+		return err
+	}
+	return c.JSON(toWire(m, mine))
 }
 
 func (h *Handler) revoke(c fiber.Ctx) error {
@@ -231,5 +294,9 @@ func (h *Handler) revoke(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(toWire(m))
+	mine, err := h.places.Mine(c.Context(), p.User)
+	if err != nil {
+		return err
+	}
+	return c.JSON(toWire(m, mine))
 }

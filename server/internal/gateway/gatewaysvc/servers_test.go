@@ -185,3 +185,65 @@ func TestAWaitingChatHearsTheServerItGoesTo(t *testing.T) {
 		t.Fatal("it did not hear where it went")
 	}
 }
+
+func TestAMachineLimitedToAServerKnowsNoOther(t *testing.T) {
+	w := newWorld(t)
+	labs := w.second("web", "laptop")
+	chat := w.account("ann")
+	_, err := w.svc.Attach(ctx, chat, gateway.Pick{Handle: "spare"})
+	w.ok(err)
+
+	chat.Tenant = labs.Tenant // as the next request comes
+	if a := w.speaks(chat); !a.Workspace.IsZero() {
+		t.Fatalf("it still speaks in the other server: %+v", a)
+	}
+	lifted := chat
+	lifted.Tenant = identity.TenantID{}
+	if a := w.speaks(lifted); a.Tenant != w.tenant {
+		t.Fatalf("a request older than the lifting took the session out: %+v", a)
+	}
+	if left, ok, err := w.svc.Detach(ctx, chat); err != nil || ok || left.Name != "" {
+		t.Fatalf("leaving names what it must not see: %+v %v", left, err)
+	}
+	servers, err := w.svc.Account(ctx, chat, query.Pagination{})
+	w.ok(err)
+	if len(servers) != 1 || servers[0].Team.Slug != "labs" {
+		t.Fatalf("servers: %+v", servers)
+	}
+	for _, pick := range []gateway.Pick{{Server: "acme", Handle: "laptop"}, {Server: "none", Handle: "laptop"}} {
+		if _, err := w.svc.Attach(ctx, chat, pick); code(err) != "FORBIDDEN" || strings.Contains(err.Error(), "acme") || !strings.Contains(err.Error(), "Me → Machines") {
+			t.Fatalf("%+v: %v", pick, err)
+		}
+	}
+	input := workspace.Create{Handle: "backend", Name: "Backend"}
+	if _, err := w.svc.CreateWorkspace(ctx, chat, "acme", input); code(err) != "FORBIDDEN" {
+		t.Fatalf("create in the other: %v", err)
+	}
+	made, err := w.svc.CreateWorkspace(ctx, chat, "", input) // there is nothing to ask
+	w.ok(err)
+	got, err := w.svc.Attach(ctx, chat, gateway.Pick{Handle: "laptop"})
+	w.ok(err)
+	if made.Server.Slug != "labs" || got.Server.Slug != "labs" || w.speaks(chat).Tenant != labs.Tenant {
+		t.Fatalf("created %+v, attached %+v", made, got)
+	}
+
+	w.team.leave(labs.Tenant, chat.Owner)
+	if _, err := w.svc.Attach(ctx, chat, gateway.Pick{Handle: "laptop"}); code(err) != "FORBIDDEN" || !strings.Contains(err.Error(), "limited") {
+		t.Fatalf("after leaving its only server: %v", err)
+	}
+}
+
+func TestALimitThatComesWhileAttachingHolds(t *testing.T) {
+	w := newWorld(t)
+	labs := w.second("web")
+	chat := w.account("ann")
+	w.limit = labs.Tenant // after the request was let in
+	if _, err := w.svc.Attach(ctx, chat, gateway.Pick{Handle: "spare"}); code(err) != "FORBIDDEN" {
+		t.Fatalf("attached elsewhere: %v", err)
+	}
+	if a := w.speaks(chat); !a.Workspace.IsZero() {
+		t.Fatalf("it stayed: %+v", a)
+	}
+	_, err := w.svc.Attach(ctx, chat, gateway.Pick{Handle: "web"})
+	w.ok(err)
+}

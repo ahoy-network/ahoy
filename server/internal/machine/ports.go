@@ -16,6 +16,10 @@ type Commands interface {
 	SignIn(ctx context.Context, tenant identity.TenantID, user identity.UserID, input SignIn) (Issued, error)
 	// Revoke signs the person out of the machine. Repeating it changes nothing.
 	Revoke(ctx context.Context, user identity.UserID, id identity.MachineID) (Machine, error)
+	// Limit makes the machine serve one team and no other, or every team of the
+	// person again when only is zero. The caller has checked that they are in it.
+	// Repeating it changes nothing; Conflict for a revoked machine.
+	Limit(ctx context.Context, user identity.UserID, id identity.MachineID, only identity.TenantID) (Machine, error)
 	// Authenticate returns who a secret speaks for. Unauthorized for one that is
 	// malformed, unknown or revoked, whichever it is.
 	Authenticate(ctx context.Context, secret string) (Access, error)
@@ -25,6 +29,7 @@ type Commands interface {
 type Queries interface {
 	// List returns the person's machines from the newest, revoked ones too.
 	List(ctx context.Context, user identity.UserID, page query.Pagination) (query.Paginated[Machine], error)
+	Get(ctx context.Context, user identity.UserID, id identity.MachineID) (Machine, error)
 }
 
 // Repository persists machines. Another tenant's are NotFound.
@@ -32,7 +37,7 @@ type Repository interface {
 	Create(ctx context.Context, machine Machine) error
 	// Lock returns the machine and holds it until the transaction ends.
 	Lock(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.MachineID) (Machine, error)
-	// Update stores the revocation.
+	// Update stores the revocation and the limit.
 	Update(ctx context.Context, machine Machine) error
 	// FindByHash returns NotFound for a hash nobody holds.
 	FindByHash(ctx context.Context, tenant identity.TenantID, hash []byte) (Machine, error)

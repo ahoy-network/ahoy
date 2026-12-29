@@ -182,3 +182,33 @@ func TestEachPersonManagesTheirOwnMachines(t *testing.T) {
 	}
 	r.do(401, "GET", "/auth/device", got.Secret, "", nil)
 }
+
+func TestThePersonLimitsAMachineToOneServer(t *testing.T) {
+	r := newRig(t)
+	got := r.signIn("desk")
+	path := "/api/v1/machines/" + got.Machine.ID
+	var m machinehttp.Machine
+	r.do(200, "PATCH", path, "ann", `{"server":"labs"}`, &m)
+	if !m.Limited || m.Server != "labs" {
+		t.Fatalf("limited: %+v", m)
+	}
+	var me machinehttp.Whoami
+	r.do(200, "GET", "/auth/device", got.Secret, "", &me)
+	if !me.Limited || len(me.Servers) != 1 || me.Servers[0].Slug != "labs" || me.User.Handle != "" {
+		t.Fatalf("whoami: %+v", me)
+	}
+	r.do(400, "PATCH", path, "ann", `{"server":"nope"}`, nil)
+	r.do(400, "PATCH", path, "ann", `{}`, nil) // it must not lift the limit
+	r.do(404, "PATCH", path, "bob", `{"server":""}`, nil)
+	r.do(405, "PATCH", "/auth/device", got.Secret, `{"server":""}`, nil) // the machine cannot lift it
+	var list struct{ Items []machinehttp.Machine }
+	r.do(200, "GET", "/api/v1/machines", "ann", "", &list)
+	if len(list.Items) != 1 || list.Items[0].Server != "labs" {
+		t.Fatalf("list: %+v", list)
+	}
+	m = machinehttp.Machine{}
+	r.do(200, "PATCH", path, "ann", `{"server":""}`, &m)
+	if m.Limited || m.Server != "" {
+		t.Fatalf("lifted: %+v", m)
+	}
+}

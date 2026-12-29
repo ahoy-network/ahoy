@@ -156,6 +156,7 @@ func eventSamples() []event.Event {
 		workspacekey.NewRevoked(laptopKey, at),
 		machine.NewSignedIn(macbook),
 		machine.NewRevoked(macbook, at),
+		machine.NewLimitChanged(macbook, at),
 		connectedapp.NewConnected(claude),
 		connectedapp.NewDisconnected(claude, at),
 		agentsession.NewAttached(chat),
