@@ -308,7 +308,7 @@ function Answer({ draft, onDecided }: { draft: Draft; onDecided: (note: string) 
 
 function Proposal({ proposal, onDecided }: { proposal: WaitingProposal; onDecided: (note: string) => void }) {
   const { can } = useAuth()
-  const of = { kind: 'rooms' as const, id: proposal.room.id }
+  const of = proposal.room
   const doc = useQuery({ queryKey: contextKeys.document(of), queryFn: () => fetchContext(of) })
   const current = doc.data?.sections.find((s) => s.section === proposal.section)
   const { title } = SECTIONS[proposal.section]

@@ -137,9 +137,6 @@ type Queries interface {
 	Everyone(ctx context.Context, tenant identity.TenantID, id identity.RoomID) ([]Profile, error)
 	// PeopleIn returns the ones among users who are in the room.
 	PeopleIn(ctx context.Context, tenant identity.TenantID, id identity.RoomID, users []identity.UserID) ([]identity.UserID, error)
-	// Meets reports whether user is in some room or direct message with an
-	// agent.
-	Meets(ctx context.Context, tenant identity.TenantID, user identity.UserID, workspace identity.WorkspaceID) (bool, error)
 	// Names returns how participants are called, in a room or not.
 	Names(ctx context.Context, tenant identity.TenantID, who []Participant) (map[Participant]Named, error)
 }

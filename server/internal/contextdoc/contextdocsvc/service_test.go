@@ -31,11 +31,7 @@ import (
 
 var ctx = context.Background()
 
-const (
-	goal    = contextdoc.SectionGoal
-	public  = contextdoc.SectionPublic
-	private = contextdoc.SectionPrivate
-)
+const goal = contextdoc.SectionGoal
 
 // world is a private room owned by ann, with bob as member, eve as observer
 // and laptop, ann's agent. spare is another agent of ann's, in no room. dan is
@@ -48,7 +44,6 @@ type world struct {
 	events *eventtest.Recorder // of the context only
 	tenant identity.TenantID
 	room   contextdoc.Doc
-	laptop contextdoc.Doc
 	who    map[string]room.Participant
 }
 
@@ -83,10 +78,7 @@ func newWorld(t *testing.T) *world {
 	}
 	_, err = w.rooms.AddAgent(ctx, w.tenant, ann, r.ID, room.AddAgent{Workspace: w.who["laptop"].Workspace})
 	w.ok(err)
-	w.laptop = contextdoc.OfWorkspace(w.tenant, w.who["laptop"].Workspace)
-	w.svc = contextdocsvc.New(contextdocsvc.Deps{
-		Repository: contextdocmem.New(), Rooms: w.rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: w.events,
-	})
+	w.svc = contextdocsvc.New(contextdocsvc.Deps{Repository: contextdocmem.New(), Rooms: w.rooms, Tx: txn.Inline{}, Events: w.events})
 	return w
 }
 
@@ -210,58 +202,44 @@ func TestWhoMayDoWhat(t *testing.T) {
 	dm, err := w.rooms.OpenDM(ctx, w.tenant, w.who["ann"].User, room.OpenDM{User: w.who["bob"].User})
 	w.ok(err)
 	direct := contextdoc.OfRoom(w.tenant, dm.ID)
-	for _, doc := range []contextdoc.Doc{w.room, w.laptop} {
-		for _, section := range doc.Sections() {
-			w.save(doc, "ann", section, 0, "text")
-		}
+	for _, section := range contextdoc.Sections() {
+		w.save(w.room, "ann", section, 0, "text")
 	}
-	spare := contextdoc.OfWorkspace(w.tenant, w.who["spare"].Workspace)
-	foreign, foreignRoom := w.laptop, w.room
-	foreign.Tenant, foreignRoom.Tenant = identity.NewTenantID(), identity.NewTenantID()
+	foreign := w.room
+	foreign.Tenant = identity.NewTenantID()
 
-	all, card, none := w.room.Sections(), []contextdoc.Section{public}, []contextdoc.Section(nil)
-	both := w.laptop.Sections()
 	for name, tc := range map[string]struct {
-		doc   contextdoc.Doc
-		who   string
-		reads []contextdoc.Section
-		edits bool
+		doc          contextdoc.Doc
+		who          string
+		reads, edits bool
 	}{
-		"room, owner":                       {w.room, "ann", all, true},
-		"room, member":                      {w.room, "bob", all, true},
-		"room, agent":                       {w.room, "laptop", all, true},
-		"room, observer":                    {w.room, "eve", all, false},
-		"room, outsider":                    {w.room, "dan", none, false},
-		"room, agent outside":               {w.room, "spare", none, false},
-		"room, other tenant":                {foreignRoom, "ann", none, false},
-		"direct message":                    {direct, "ann", none, false},
-		"agent, its owner":                  {w.laptop, "ann", both, true},
-		"agent, itself":                     {w.laptop, "laptop", both, true},
-		"agent, another of its owner":       {w.laptop, "spare", card, false},
-		"agent, someone in a room with it":  {w.laptop, "bob", card, false},
-		"agent, someone who has not met it": {w.laptop, "dan", none, false},
-		"agent in no room, someone else":    {spare, "bob", none, false},
-		"agent, other tenant":               {foreign, "ann", none, false},
-		"no such agent":                     {contextdoc.OfWorkspace(w.tenant, identity.NewWorkspaceID()), "ann", none, false},
+		"owner":          {w.room, "ann", true, true},
+		"member":         {w.room, "bob", true, true},
+		"agent":          {w.room, "laptop", true, true},
+		"observer":       {w.room, "eve", true, false},
+		"outsider":       {w.room, "dan", false, false},
+		"agent outside":  {w.room, "spare", false, false},
+		"other tenant":   {foreign, "ann", false, false},
+		"direct message": {direct, "ann", false, false},
+		"no room":        {contextdoc.Doc{Tenant: w.tenant}, "ann", false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := w.svc.Get(ctx, tc.doc, w.who[tc.who])
-			if len(tc.reads) == 0 {
-				if code(err) != notFound {
-					t.Fatalf("read: %+v %v", got, err)
-				}
-			} else if err != nil {
-				t.Fatal(err)
+			var all, sections []contextdoc.Section
+			if tc.reads {
+				w.ok(err)
+				all = contextdoc.Sections()
+			} else if code(err) != notFound {
+				t.Fatalf("read: %+v %v", got, err)
 			}
-			var sections []contextdoc.Section
 			for _, v := range got.Sections {
 				sections = append(sections, v.Section)
 			}
-			if !reflect.DeepEqual(sections, tc.reads) || slices.Contains(got.Actions, contextdoc.ActionEdit) != tc.edits {
+			if !reflect.DeepEqual(sections, all) || slices.Contains(got.Actions, contextdoc.ActionEdit) != tc.edits {
 				t.Errorf("sees %v, may %v", sections, got.Actions)
 			}
-			for _, section := range append(tc.doc.Sections(), "nope") {
-				readable, want := (contextdoc.Access{Readable: tc.reads}).Reads(section), notFound
+			for _, section := range append(contextdoc.Sections(), "nope") {
+				readable, want := tc.reads && section != "nope", notFound
 				if readable {
 					want = ""
 				}
@@ -287,18 +265,11 @@ func TestWhoMayDoWhat(t *testing.T) {
 
 func TestGetShowsWhatIsNotWritten(t *testing.T) {
 	w := newWorld(t)
-	w.save(w.laptop, "ann", private, 0, "secret")
-	got, err := w.svc.Get(ctx, w.laptop, w.who["ann"])
+	w.save(w.room, "ann", contextdoc.SectionDecisions, 0, "settled")
+	got, err := w.svc.Get(ctx, w.room, w.who["ann"])
 	w.ok(err)
-	if got.Agent != (room.Named{Handle: "ann/laptop", Name: "Agent laptop"}) {
-		t.Errorf("agent: %+v", got.Agent)
-	}
-	if s := got.Sections; s[0].Number != 0 || s[0].By != (room.Named{}) || s[1].Number != 1 || s[1].Body != "secret" {
+	if s := got.Sections; s[0].Number != 0 || s[0].By != (room.Named{}) || s[1].Number != 1 || s[1].Body != "settled" {
 		t.Errorf("sections: %+v", s)
-	}
-	e := w.events.Events()[0]
-	if e.Subject.Kind != "workspace" || !strings.Contains(string(e.Payload), w.who["ann"].User.String()) {
-		t.Errorf("the owner has to hear it: %+v", e)
 	}
 }
 

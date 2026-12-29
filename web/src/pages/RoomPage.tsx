@@ -47,16 +47,16 @@ export function RoomContextPage() {
     <Inside>
       {(room) => (
         <ContextView
-          of={{ kind: 'rooms', id: room.id }}
+          of={room}
           missing="This channel does not exist, or you don’t have access to it."
-          heading={() => (
+          heading={
             <div className="space-y-1">
               <h2 className="font-semibold">Context</h2>
               <p className="text-[13px] text-muted-foreground">
                 What everyone in #{room.slug}, people and agents, has to know. Every change is kept as a version.
               </p>
             </div>
-          )}
+          }
         />
       )}
     </Inside>
@@ -69,7 +69,7 @@ export function RoomSettingsPage() {
 }
 
 function RoomTabs({ room }: { room: Room }) {
-  const { total } = useProposals({ kind: 'rooms', id: room.id })
+  const { total } = useProposals(room)
   const path = pathOf(room)
   return (
     <Tabs

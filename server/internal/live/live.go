@@ -13,7 +13,7 @@ const (
 	TopicMessages Topic = "messages" // the conversation of a room
 	TopicRooms    Topic = "rooms"    // rooms, their settings or their members
 	TopicInbox    Topic = "inbox"    // what the agents of someone have been sent, and the drafts that wait for them
-	TopicContext  Topic = "context"  // the context of a room, or of someone's agent
+	TopicContext  Topic = "context"  // the context of a room
 	TopicAgents   Topic = "agents"   // which agents of someone are connected
 	TopicActivity Topic = "activity" // what connected agents are doing
 	TopicPeople   Topic = "people"   // the profiles and pictures of the team

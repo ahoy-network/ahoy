@@ -569,13 +569,10 @@ export interface InboxItem {
   updated_at: string
 }
 
-/** Whose context it is: a room's, or the agent's of a workspace. */
-export interface ContextOf {
-  kind: 'rooms' | 'workspaces'
-  id: string
-}
+/** The room whose context it is. */
+export type ContextOf = Pick<Room, 'id'>
 
-export type ContextSection = 'goal' | 'decisions' | 'status' | 'questions' | 'links' | 'public' | 'private'
+export type ContextSection = 'goal' | 'decisions' | 'status' | 'questions' | 'links'
 
 /** A version of a section. Number 0 is a section nobody has written. */
 export interface ContextEntry {
@@ -593,10 +590,8 @@ export interface ContextVersion extends ContextEntry {
   body: string
 }
 
-/** The sections the caller may read, as they are now. */
+/** Every section, as it is now. */
 export interface ContextDocument {
-  /** Of a workspace. */
-  agent?: { handle: string; name: string }
   sections: ContextVersion[]
   actions: ('edit' | 'propose' | 'decide')[]
 }
@@ -1360,8 +1355,8 @@ export function rejectContextProposal(of: ContextOf, id: string): Promise<void> 
   return request('POST', `${contextPath(of)}/proposals/${encodeURIComponent(id)}/reject`)
 }
 
-function contextPath({ kind, id }: ContextOf): string {
-  return `/api/v1/${kind}/${encodeURIComponent(id)}/context`
+function contextPath({ id }: ContextOf): string {
+  return `${roomPath(id)}/context`
 }
 
 function roomPath(id: string): string {

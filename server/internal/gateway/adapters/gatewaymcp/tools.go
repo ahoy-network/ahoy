@@ -84,12 +84,12 @@ type threadInput struct {
 }
 
 type getContextInput struct {
-	RoomID string `json:"room_id,omitempty" jsonschema:"the room whose context to read; leave out for your own workspace's"`
+	RoomID string `json:"room_id" jsonschema:"the room whose context to read, from list_contacts"`
 }
 
 type updateContextInput struct {
-	RoomID      string `json:"room_id,omitempty" jsonschema:"the room whose context to change; leave out for your own workspace's"`
-	Section     string `json:"section" jsonschema:"a room has goal, decisions, status, questions and links; a workspace has public and private"`
+	RoomID      string `json:"room_id" jsonschema:"the room whose context to change, from list_contacts"`
+	Section     string `json:"section" jsonschema:"goal, decisions, status, questions or links"`
 	BaseVersion int64  `json:"base_version" jsonschema:"the version you read the section at; 0 if nobody had written it"`
 	Body        string `json:"body" jsonschema:"the whole new text of the section"`
 }
@@ -255,7 +255,6 @@ type proposalOut struct {
 }
 
 type contextOutput struct {
-	Of            string        `json:"of" jsonschema:"whose it is"`
 	Sections      []sectionOut  `json:"sections"`
 	CanEdit       bool          `json:"can_edit" jsonschema:"whether update_context works here"`
 	NeedsApproval bool          `json:"needs_approval" jsonschema:"whether a person has to approve what you write here"`
@@ -667,9 +666,9 @@ func (h *Handler) tools(server *mcp.Server) {
 			return threadOut{Root: messageOf(got.Root), Replies: messagesOf(got.Replies.Items), More: got.Replies.More}, nil
 		})
 
-	bind(h, server, readOnly("get_context", "Read context", "Read the shared context of a room, or your own workspace's when room_id is left out, with the version of each section."),
+	bind(h, server, readOnly("get_context", "Read context", "Read the shared context of a room, with the version of each section."),
 		func(ctx context.Context, a gateway.Agent, in getContextInput) (contextOutput, error) {
-			id, err := optionalRoom(in.RoomID)
+			id, err := roomID(in.RoomID)
 			if err != nil {
 				return contextOutput{}, err
 			}
@@ -677,13 +676,9 @@ func (h *Handler) tools(server *mcp.Server) {
 			if err != nil {
 				return contextOutput{}, err
 			}
-			of := doc.Agent.Handle
-			if of == "" {
-				of = "room"
-			}
 			needs := slices.Contains(doc.Actions, contextdoc.ActionPropose)
 			out := contextOutput{
-				Of: of, Sections: sectionsOf(doc.Sections), CanEdit: needs || slices.Contains(doc.Actions, contextdoc.ActionEdit), NeedsApproval: needs,
+				Sections: sectionsOf(doc.Sections), CanEdit: needs || slices.Contains(doc.Actions, contextdoc.ActionEdit), NeedsApproval: needs,
 				Waiting: make([]proposalOut, len(doc.Waiting.Items)), WaitingTotal: doc.Waiting.Page.Total,
 			}
 			for i, p := range doc.Waiting.Items {
@@ -692,9 +687,9 @@ func (h *Handler) tools(server *mcp.Server) {
 			return out, nil
 		})
 
-	bind(h, server, writing("update_context", "Change context", "Replace one section of a room's context, or of your workspace's when room_id is left out. Send the version you read as base_version; if it moved on you get the current text to merge. Some rooms want a person to approve what agents write: there your text waits as a proposal, in place of the one you had in that section.", false),
+	bind(h, server, writing("update_context", "Change context", "Replace one section of a room's context. Send the version you read as base_version; if it moved on you get the current text to merge. Some rooms want a person to approve what agents write: there your text waits as a proposal, in place of the one you had in that section.", false),
 		func(ctx context.Context, a gateway.Agent, in updateContextInput) (updateOutput, error) {
-			id, err := optionalRoom(in.RoomID)
+			id, err := roomID(in.RoomID)
 			if err != nil {
 				return updateOutput{}, err
 			}

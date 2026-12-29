@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { UserPlus } from 'lucide-react'
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { AddMembersDialog } from '@/components/AddMembersDialog'
@@ -106,7 +105,6 @@ export function RoomMembers({ room }: { room: Room }) {
 function Member({ room, member, mine, write }: { room: Room; member: RoomMember; mine: boolean; write: boolean }) {
   const { can } = useAuth()
   const client = useQueryClient()
-  const navigate = useNavigate()
   const [asking, setAsking] = useState<'transfer' | 'remove'>()
   const refresh = () => client.invalidateQueries({ queryKey: ['rooms'] })
   const agent = member.kind === 'agent'
@@ -134,9 +132,6 @@ function Member({ room, member, mine, write }: { room: Room; member: RoomMember;
       label: 'Message',
       onSelect: () => message.mutate(member.workspace_id ? { workspace_id: member.workspace_id } : { user_id: member.user_id }),
     })
-  }
-  if (room.role && member.workspace_id && can(Permission.WorkspaceRead)) {
-    items.push({ label: 'See its context', onSelect: () => void navigate(`/workspaces/${member.workspace_id}/context`) })
   }
   if (canReceive) items.push({ label: 'Make owner…', onSelect: () => setAsking('transfer') })
   if (canRemove) items.push({ label: 'Remove from channel…', danger: true, onSelect: () => setAsking('remove') })

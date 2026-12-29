@@ -84,7 +84,6 @@ func (s *stub) Revert(_ context.Context, doc contextdoc.Doc, who room.Participan
 func (s *stub) Get(_ context.Context, doc contextdoc.Doc, who room.Participant) (contextdoc.Document, error) {
 	s.note(doc, who, "", nil)
 	return contextdoc.Document{
-		Agent:    room.Named{Handle: "ann/laptop", Name: "Laptop"},
 		Sections: []contextdoc.View{s.view, {Version: contextdoc.Version{Section: contextdoc.SectionStatus}}},
 		Actions:  []contextdoc.Action{contextdoc.ActionEdit},
 	}, nil
@@ -149,43 +148,33 @@ func call(t *testing.T, s *stub, held permission.Permission, method, path, send 
 }
 
 func TestRoutes(t *testing.T) {
-	in, agent := identity.NewRoomID(), identity.NewWorkspaceID()
-	for _, base := range []struct {
-		path string
-		read permission.Permission
-		doc  func(identity.TenantID) contextdoc.Doc
+	in := identity.NewRoomID()
+	base := "/rooms/" + in.String() + "/context"
+	for _, tc := range []struct {
+		method, path, send string
+		needs              permission.Permission
+		section            contextdoc.Section
+		asked              any
 	}{
-		{"/rooms/" + in.String() + "/context", permission.RoomRead, func(t identity.TenantID) contextdoc.Doc { return contextdoc.OfRoom(t, in) }},
-		{"/workspaces/" + agent.String() + "/context", permission.WorkspaceRead, func(t identity.TenantID) contextdoc.Doc { return contextdoc.OfWorkspace(t, agent) }},
+		{"GET", "", "", permission.RoomRead, "", nil},
+		{"PUT", "/goal", `{"base_version":2,"body":"x","tool":"fake","author":"eve"}`, permission.ContextWrite, "goal", contextdoc.Save{Base: 2, Body: "x"}},
+		{"POST", "/goal/revert", `{"base_version":2,"version":1}`, permission.ContextWrite, "goal", contextdoc.Revert{Base: 2, Version: 1}},
+		{"GET", "/goal/versions?limit=5", "", permission.RoomRead, "goal", query.Pagination{Limit: 5}},
+		{"GET", "/goal/versions/3", "", permission.RoomRead, "goal", int64(3)},
 	} {
-		for _, tc := range []struct {
-			method, path, send string
-			needs              permission.Permission
-			section            contextdoc.Section
-			asked              any
-		}{
-			{"GET", "", "", base.read, "", nil},
-			{"PUT", "/goal", `{"base_version":2,"body":"x","tool":"fake","author":"eve"}`, permission.ContextWrite, "goal", contextdoc.Save{Base: 2, Body: "x"}},
-			{"POST", "/goal/revert", `{"base_version":2,"version":1}`, permission.ContextWrite, "goal", contextdoc.Revert{Base: 2, Version: 1}},
-			{"GET", "/goal/versions?limit=5", "", base.read, "goal", query.Pagination{Limit: 5}},
-			{"GET", "/goal/versions/3", "", base.read, "goal", int64(3)},
-		} {
-			name, s := tc.method+" "+base.path+tc.path, newStub()
-			status, body := call(t, s, tc.needs, tc.method, base.path+tc.path, tc.send)
-			if status != 200 {
-				t.Errorf("%s: %d %v", name, status, body)
-			}
-			if s.doc != base.doc(s.tenant) || s.who != (room.Participant{User: s.user}) || s.section != tc.section || !reflect.DeepEqual(s.asked, tc.asked) {
-				t.Errorf("%s: asked %+v", name, s)
-			}
-			if status, _ := call(t, newStub(), permission.MessageSend, tc.method, base.path+tc.path, tc.send); status != 403 {
-				t.Errorf("%s without permission: %d", name, status)
-			}
-			bad := strings.Replace(base.path, in.String(), "nope", 1)
-			bad = strings.Replace(bad, agent.String(), "nope", 1)
-			if status, _ := call(t, newStub(), tc.needs, tc.method, bad+tc.path, tc.send); status != 404 {
-				t.Errorf("%s with a malformed id: %d", name, status)
-			}
+		name, s := tc.method+" "+tc.path, newStub()
+		status, body := call(t, s, tc.needs, tc.method, base+tc.path, tc.send)
+		if status != 200 {
+			t.Errorf("%s: %d %v", name, status, body)
+		}
+		if s.doc != contextdoc.OfRoom(s.tenant, in) || s.who != (room.Participant{User: s.user}) || s.section != tc.section || !reflect.DeepEqual(s.asked, tc.asked) {
+			t.Errorf("%s: asked %+v", name, s)
+		}
+		if status, _ := call(t, newStub(), permission.MessageSend, tc.method, base+tc.path, tc.send); status != 403 {
+			t.Errorf("%s without permission: %d", name, status)
+		}
+		if status, _ := call(t, newStub(), tc.needs, tc.method, "/rooms/nope/context"+tc.path, tc.send); status != 404 {
+			t.Errorf("%s with a malformed id: %d", name, status)
 		}
 	}
 }
@@ -200,10 +189,6 @@ func TestWireFormat(t *testing.T) {
 	want := map[string]any{"sections": []any{full, map[string]any{"section": "status", "version": 0.0, "body": ""}}, "actions": []any{"edit"}}
 	if !reflect.DeepEqual(body, want) {
 		t.Errorf("document:\n got %v\nwant %v", body, want)
-	}
-	_, body = call(t, s, permission.WorkspaceRead, "GET", "/workspaces/"+identity.NewWorkspaceID().String()+"/context", "")
-	if !reflect.DeepEqual(body["agent"], map[string]any{"handle": "ann/laptop", "name": "Laptop"}) {
-		t.Errorf("agent: %v", body["agent"])
 	}
 	_, body = call(t, s, permission.RoomRead, "GET", path+"/goal/versions", "")
 	if got := body["items"].([]any)[0]; !reflect.DeepEqual(got, bare) {

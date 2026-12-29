@@ -29,7 +29,6 @@ const present: TeamAgent = {
   session: { online: true, state: '', last_seen_at: '2026-01-02T12:00:00Z', via: 'machine', tool: 'claude-code' },
 }
 const list = (...items: unknown[]) => json({ items, page: { total: items.length, limit: 200, offset: 0 } })
-const emptyContext = json({ sections: [], actions: ['edit'] })
 const sent = (fetch: ReturnType<typeof mockFetch>['fetch'], method: string) =>
   fetch.mock.calls.filter(([, init]) => init?.method === method).map(([, init]) => JSON.parse(String(init?.body)))
 
@@ -47,8 +46,6 @@ function serve(me = writer, start = laptop, extra: Parameters<typeof mockFetch>[
     },
     'GET /api/v1/team/agents?limit=200&offset=0': list(present),
     'GET /api/v1/workspaces/w-1/keys?offset=0': list(),
-    'GET /api/v1/workspaces/w-1/context': emptyContext,
-    'GET /api/v1/workspaces/w-1/context/proposals?limit=20&offset=0': list(),
   })
   return mock
 }
@@ -60,7 +57,6 @@ describe('a new agent', () => {
       'POST /api/v1/workspaces': json(laptop, 201),
       'GET /api/v1/workspaces/w-1': json(laptop),
       'GET /api/v1/workspaces/w-1/keys?offset=0': list(),
-      'GET /api/v1/workspaces/w-1/context': emptyContext,
     })
     renderApp('/agents/new')
     await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), 'Laptop')
@@ -76,7 +72,6 @@ describe('a new agent', () => {
       'POST /api/v1/workspaces': json({ ...laptop, bot: true }, 201),
       'GET /api/v1/workspaces/w-1': json({ ...laptop, bot: true }),
       'GET /api/v1/workspaces/w-1/keys?offset=0': list(),
-      'GET /api/v1/workspaces/w-1/context': emptyContext,
     })
     renderApp('/agents/new')
     await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), 'Laptop')
@@ -191,7 +186,6 @@ describe('the settings of an agent of mine', () => {
       'GET /api/v1/workspaces/w-1': json(laptop),
       'GET /api/v1/team/agents?limit=200&offset=0': list(present),
       'GET /api/v1/workspaces/w-1/keys?offset=0': list(),
-      'GET /api/v1/workspaces/w-1/context': emptyContext,
       'PATCH /api/v1/workspaces/w-1': json({ error: { code: 'VALIDATION', message: 'name is required' } }, 400),
     })
     renderApp('/agents/w-1/settings')
@@ -314,7 +308,6 @@ describe('the settings of an agent of mine', () => {
       'GET /api/v1/me': json(me),
       'GET /api/v1/workspaces/w-1': json(laptop),
       'GET /api/v1/team/agents?limit=200&offset=0': list(present),
-      'GET /api/v1/workspaces/w-1/context': emptyContext,
     })
 
     it('shows the secret once, when the key is made', async () => {

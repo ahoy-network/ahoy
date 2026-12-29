@@ -12,7 +12,6 @@ import { Permission } from '@/lib/permissions'
 import { rememberServer } from '@/lib/server'
 import { LiveProvider } from '@/live/LiveProvider'
 import { AdminPage } from '@/pages/AdminPage'
-import { AgentContextPage } from '@/pages/AgentContextPage'
 import { AgentInboxPage, AgentPage, AgentSettingsPage, NewAgentPage } from '@/pages/AgentPage'
 import { BotsLayout, BotsPage, NewBotPage } from '@/pages/BotsPage'
 import { ConnectionsPage } from '@/pages/ConnectionsPage'
@@ -101,9 +100,6 @@ export function AppRoutes() {
             <Route path="bots/new" element={<NewBotPage />} />
           </Route>
           <Route element={<Padded />}>
-            <Route element={<RequirePermission permission={Permission.WorkspaceRead} />}>
-              <Route path="workspaces/:id/context" element={<AgentContextPage />} />
-            </Route>
             <Route element={<RequirePermission permission={Permission.RoomRead} />}>
               <Route path="people" element={<Navigate to="/team" replace />} />
               <Route path="dms" element={<Navigate to="/team" replace />} />

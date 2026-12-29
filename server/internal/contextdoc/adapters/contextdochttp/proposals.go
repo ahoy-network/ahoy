@@ -68,7 +68,7 @@ func (h *Handler) waiting(c fiber.Ctx) error {
 }
 
 func (h *Handler) proposals(c fiber.Ctx) error {
-	at, err := document(ofRoom).target(c)
+	at, err := targetOf(c)
 	if err != nil {
 		return err
 	}
@@ -88,7 +88,7 @@ func (h *Handler) proposals(c fiber.Ctx) error {
 }
 
 func proposalOf(c fiber.Ctx) (target, identity.ContextProposalID, error) {
-	at, err := document(ofRoom).target(c)
+	at, err := targetOf(c)
 	if err != nil {
 		return at, identity.ContextProposalID{}, err
 	}

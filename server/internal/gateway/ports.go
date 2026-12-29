@@ -96,7 +96,6 @@ type Queries interface {
 	History(ctx context.Context, agent Agent, in identity.RoomID, r Range) (message.Page, error)
 	// Thread returns a message, or the root of the thread it is in, with replies.
 	Thread(ctx context.Context, agent Agent, in identity.RoomID, id identity.MessageID, r Range) (Thread, error)
-	// Context returns what the agent reads of a room, or of its own workspace
-	// when the room is zero.
+	// Context returns the shared document of a room.
 	Context(ctx context.Context, agent Agent, in identity.RoomID) (Context, error)
 }

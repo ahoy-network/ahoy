@@ -17,6 +17,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/agentsession/adapters/agentsessionmem"
 	"github.com/ahoy-network/ahoy/server/internal/agentsession/agentsessionsvc"
 	"github.com/ahoy-network/ahoy/server/internal/connectedapp"
+	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc/adapters/contextdocmem"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc/contextdocsvc"
 	"github.com/ahoy-network/ahoy/server/internal/draft/adapters/draftmem"
@@ -174,7 +175,7 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	messages := messagesvc.New(messagesvc.Deps{Repository: messagemem.New(), Rooms: rooms, Files: r.files, Sending: r.files, Tx: txn.Inline{}, Events: quiet})
 	items := inboxsvc.New(inboxsvc.Deps{Repository: inboxmem.New(), Messages: messages, Rooms: rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	r.drafts = draftsvc.New(draftsvc.Deps{Repository: draftmem.New(), Messages: messages, Posting: messages, Rooms: rooms, Workspaces: workspaces, Files: r.files, Sending: r.files, Tx: txn.Inline{}, Events: quiet})
-	docs := contextdocsvc.New(contextdocsvc.Deps{Repository: contextdocmem.New(), Rooms: rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
+	docs := contextdocsvc.New(contextdocsvc.Deps{Repository: contextdocmem.New(), Rooms: rooms, Tx: txn.Inline{}, Events: quiet})
 	r.keys = workspacekeysvc.New(workspacekeysvc.Deps{Repository: workspacekeymem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	r.sessions = agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -334,8 +335,8 @@ func TestAnAccountKnowsItsWorkspacesAndStartsInNone(t *testing.T) {
 	if !strings.Contains(failed, "in no workspace") {
 		t.Fatalf("an account wrote: %q", failed)
 	}
-	for _, name := range []string{"list_contacts", "inbox", "get_context"} {
-		if _, failed := call(t, s, name, nil); !strings.Contains(failed, "in no workspace") {
+	for name, in := range map[string]map[string]any{"list_contacts": nil, "inbox": nil, "get_context": {"room_id": r.room.ID.String()}} {
+		if _, failed := call(t, s, name, in); !strings.Contains(failed, "in no workspace") {
 			t.Fatalf("%s: %q", name, failed)
 		}
 	}
@@ -499,12 +500,11 @@ func TestContextConflictTellsTheAgentWhatToDo(t *testing.T) {
 	}
 	got := must(t, s, "get_context", map[string]any{"room_id": room})
 	sections := got["sections"].([]any)
-	if sections[0].(map[string]any)["body"] != "ship today" || got["can_edit"] != true {
+	if len(sections) != len(contextdoc.Sections()) || sections[0].(map[string]any)["body"] != "ship today" || got["can_edit"] != true {
 		t.Fatalf("context: %v", got)
 	}
-	own := must(t, s, "get_context", nil)
-	if own["of"] != "ann/laptop" || len(own["sections"].([]any)) != 2 {
-		t.Fatalf("own context: %v", own)
+	if _, failed := call(t, s, "get_context", map[string]any{"room_id": ""}); !strings.Contains(failed, "not a valid id") {
+		t.Fatalf("a context of no room: %q", failed)
 	}
 }
 
@@ -524,10 +524,6 @@ func TestWhereAPersonApprovesTheContext(t *testing.T) {
 	if got["needs_approval"] != true || got["can_edit"] != true || got["waiting_total"] != float64(1) || len(waiting) != 1 ||
 		waiting[0].(map[string]any)["id"] != mine["id"] {
 		t.Fatalf("context: %v", got)
-	}
-	own := must(t, s, "get_context", nil)
-	if own["needs_approval"] != false || own["can_edit"] != true || len(own["waiting"].([]any)) != 0 {
-		t.Fatalf("own context: %v", own)
 	}
 }
 

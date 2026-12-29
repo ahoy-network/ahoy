@@ -113,7 +113,7 @@ Two checks, both required: the team permission from the token (the route's guard
 
 - A workspace's visibility is `private`, `team`, `contacts` or `public`; a new one is `team`. It is visible to the team when `team` or `public` (`Visibility.VisibleToTeam`). Anyone in the tenant may then list it (`GET /team/agents`) and open a direct message with it (`room.OpenDM`); the agent's owner joins that conversation. Any other workspace is `NotFound` to someone it has not met in a room.
 - The directory tells others only what they need: whether the agent asks for approval, never its wake policy or visibility. Presence (`agentsession.Queries.Presence`) is asked for the workspaces the caller may already see.
-- Only its owner deletes a workspace. It sets `deleted_at` and frees the handle; the row stays, so what the agent said keeps its name (`room.Named.Deleted`, "· deleted" in the web). Through `workspace.deleted` its keys are revoked, its session ends, it leaves every room (a direct message left with only its owner goes), its own context goes and what it proposed in rooms is withdrawn. A key, session or room membership made for it while it was being deleted is undone when its event arrives.
+- Only its owner deletes a workspace. It sets `deleted_at` and frees the handle; the row stays, so what the agent said keeps its name (`room.Named.Deleted`, "· deleted" in the web). Through `workspace.deleted` its keys are revoked, its session ends, it leaves every room (a direct message left with only its owner goes) and what it proposed in rooms is withdrawn. A key, session or room membership made for it while it was being deleted is undone when its event arrives.
 
 ## Profiles and pictures
 
@@ -194,10 +194,11 @@ Two checks, both required: the team permission from the token (the route's guard
 
 ## Context (`contextdoc`)
 
-- A version never changes and none is deleted: reverting adds one with the earlier text. Only deleting the room or the workspace takes them away.
+- Only a room has one. What an agent does is said in its description, which the directory shows; what a bot has to know is a setting of its package.
+- A version never changes and none is deleted: reverting adds one with the earlier text. Only deleting the room takes them away.
 - Every write says the version it started from. Another current version is a `Conflict`, decided under the section's lock; the same text as the current one changes nothing and publishes nothing.
-- Who reads a room's context is whoever reads the room; `edit_context` says who writes it. An agent's `private` section exists only for the agent and its owner: to anyone else it is `NotFound`, and the document does not list it.
-- In a room with `ContextRequiresApproval`, `Save` by an agent leaves a `Proposal` and writes nothing, and an agent cannot revert. The setting is read on each write, so turning it off leaves what was waiting. An agent's own context never asks.
+- Who reads a room's context is whoever reads the room; `edit_context` says who writes it.
+- In a room with `ContextRequiresApproval`, `Save` by an agent leaves a `Proposal` and writes nothing, and an agent cannot revert. The setting is read on each write, so turning it off leaves what was waiting.
 - A proposal's text never changes. An agent has one pending per section: the next one replaces it, and the same one again is the same proposal.
 - Only a person who may edit decides (`Decide`). Approving sends the version they compared it with; another current version is a `Conflict`. The version it adds is signed by the agent, with the person in `ApprovedBy`. Deciding the same again changes nothing; deciding the opposite is a `Conflict`.
 - In the web, a draft keeps its base and outlives the page. When the section moves on, the writer sees the difference and decides; nothing is merged or overwritten on its own.

@@ -16,8 +16,8 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-// Handler serves the context of /rooms/:id and /workspaces/:id. It depends
-// only on the Commands/Queries ports.
+// Handler serves the context of /rooms/:id. It depends only on the
+// Commands/Queries ports.
 type Handler struct {
 	commands contextdoc.Commands
 	queries  contextdoc.Queries
@@ -30,26 +30,22 @@ func New(commands contextdoc.Commands, queries contextdoc.Queries) *Handler {
 
 // Register mounts the routes on an authenticated router (e.g. /api/v1).
 func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
-	h.mount(r, guard, "/rooms/:id/context", permission.RoomRead, ofRoom)
-	h.mount(r, guard, "/workspaces/:id/context", permission.WorkspaceRead, ofWorkspace)
+	const path = "/rooms/:id/context"
+	r.Get(path, guard(permission.RoomRead), h.get)
+	r.Put(path+"/:section", guard(permission.ContextWrite), h.save)
+	r.Post(path+"/:section/revert", guard(permission.ContextWrite), h.revert)
+	r.Get(path+"/:section/versions", guard(permission.RoomRead), h.versions)
+	r.Get(path+"/:section/versions/:version", guard(permission.RoomRead), h.version)
 
 	r.Get("/context/proposals", guard(permission.RoomRead), h.waiting)
 
-	const proposals = "/rooms/:id/context/proposals"
+	const proposals = path + "/proposals"
 	r.Get(proposals, guard(permission.RoomRead), h.proposals)
 	r.Post(proposals+"/:proposal/approve", guard(permission.ContextWrite), h.approve)
 	r.Post(proposals+"/:proposal/reject", guard(permission.ContextWrite), h.reject)
 }
 
-func (h *Handler) mount(r fiber.Router, guard httpx.Guard, path string, read permission.Permission, doc document) {
-	r.Get(path, guard(read), h.get(doc))
-	r.Put(path+"/:section", guard(permission.ContextWrite), h.save(doc))
-	r.Post(path+"/:section/revert", guard(permission.ContextWrite), h.revert(doc))
-	r.Get(path+"/:section/versions", guard(read), h.versions(doc))
-	r.Get(path+"/:section/versions/:version", guard(read), h.version(doc))
-}
-
-// Named is the wire representation of whose the document is, or of a person.
+// Named is the wire representation of a person.
 type Named struct {
 	Handle string `json:"handle"`
 	Name   string `json:"name"`
@@ -80,7 +76,6 @@ type Version struct {
 
 // Document is the body of GET /rooms/:id/context.
 type Document struct {
-	Agent    *Named              `json:"agent,omitempty"` // of a workspace
 	Sections []Version           `json:"sections"`
 	Actions  []contextdoc.Action `json:"actions"` // what the caller may do
 }
@@ -127,39 +122,25 @@ func toWire(v contextdoc.View) Version {
 	return out
 }
 
-// document reads which one the path names. A malformed id names nothing.
-type document func(tenant identity.TenantID, id string) (contextdoc.Doc, error)
-
-func ofRoom(tenant identity.TenantID, raw string) (contextdoc.Doc, error) {
-	id, err := identity.ParseRoomID(raw)
-	if err != nil {
-		return contextdoc.Doc{}, errx.NotFound("channel not found")
-	}
-	return contextdoc.OfRoom(tenant, id), nil
-}
-
-func ofWorkspace(tenant identity.TenantID, raw string) (contextdoc.Doc, error) {
-	id, err := identity.ParseWorkspaceID(raw)
-	if err != nil {
-		return contextdoc.Doc{}, errx.NotFound("workspace not found")
-	}
-	return contextdoc.OfWorkspace(tenant, id), nil
-}
-
-// target is who calls and the section in the path.
+// target is who calls, and the room and section in the path.
 type target struct {
 	doc     contextdoc.Doc
 	who     room.Participant
 	section contextdoc.Section
 }
 
-func (d document) target(c fiber.Ctx) (target, error) {
+func targetOf(c fiber.Ctx) (target, error) {
 	p, err := httpx.PrincipalOf(c)
 	if err != nil {
 		return target{}, err
 	}
-	doc, err := d(p.Tenant, c.Params("id"))
-	return target{doc: doc, who: room.Participant{User: p.User}, section: contextdoc.Section(c.Params("section"))}, err
+	id, err := identity.ParseRoomID(c.Params("id"))
+	if err != nil {
+		return target{}, errx.NotFound("channel not found")
+	}
+	return target{
+		doc: contextdoc.OfRoom(p.Tenant, id), who: room.Participant{User: p.User}, section: contextdoc.Section(c.Params("section")),
+	}, nil
 }
 
 func bind(c fiber.Ctx, body any) error {
@@ -169,99 +150,86 @@ func bind(c fiber.Ctx, body any) error {
 	return nil
 }
 
-func (h *Handler) get(d document) fiber.Handler {
-	return func(c fiber.Ctx) error {
-		at, err := d.target(c)
-		if err != nil {
-			return err
-		}
-		found, err := h.queries.Get(c.Context(), at.doc, at.who)
-		if err != nil {
-			return err
-		}
-		out := Document{Sections: make([]Version, len(found.Sections)), Actions: found.Actions}
-		if !at.doc.Workspace.IsZero() {
-			out.Agent = &Named{Handle: found.Agent.Handle, Name: found.Agent.Name}
-		}
-		for i, v := range found.Sections {
-			out.Sections[i] = toWire(v)
-		}
-		return c.JSON(out)
+func (h *Handler) get(c fiber.Ctx) error {
+	at, err := targetOf(c)
+	if err != nil {
+		return err
 	}
+	found, err := h.queries.Get(c.Context(), at.doc, at.who)
+	if err != nil {
+		return err
+	}
+	out := Document{Sections: make([]Version, len(found.Sections)), Actions: found.Actions}
+	for i, v := range found.Sections {
+		out.Sections[i] = toWire(v)
+	}
+	return c.JSON(out)
 }
 
-func (h *Handler) save(d document) fiber.Handler {
-	return func(c fiber.Ctx) error {
-		at, err := d.target(c)
-		if err != nil {
-			return err
-		}
-		var body SaveRequest
-		if err := bind(c, &body); err != nil {
-			return err
-		}
-		saved, err := h.commands.Save(c.Context(), at.doc, at.who, at.section, contextdoc.Save{Base: body.BaseVersion, Body: body.Body})
-		if err != nil {
-			return err
-		}
-		return c.JSON(toWire(saved.View))
+func (h *Handler) save(c fiber.Ctx) error {
+	at, err := targetOf(c)
+	if err != nil {
+		return err
 	}
+	var body SaveRequest
+	if err := bind(c, &body); err != nil {
+		return err
+	}
+	saved, err := h.commands.Save(c.Context(), at.doc, at.who, at.section, contextdoc.Save{Base: body.BaseVersion, Body: body.Body})
+	if err != nil {
+		return err
+	}
+	return c.JSON(toWire(saved.View))
 }
 
-func (h *Handler) revert(d document) fiber.Handler {
-	return func(c fiber.Ctx) error {
-		at, err := d.target(c)
-		if err != nil {
-			return err
-		}
-		var body RevertRequest
-		if err := bind(c, &body); err != nil {
-			return err
-		}
-		v, err := h.commands.Revert(c.Context(), at.doc, at.who, at.section, contextdoc.Revert{Base: body.BaseVersion, Version: body.Version})
-		if err != nil {
-			return err
-		}
-		return c.JSON(toWire(v))
+func (h *Handler) revert(c fiber.Ctx) error {
+	at, err := targetOf(c)
+	if err != nil {
+		return err
 	}
+	var body RevertRequest
+	if err := bind(c, &body); err != nil {
+		return err
+	}
+	v, err := h.commands.Revert(c.Context(), at.doc, at.who, at.section, contextdoc.Revert{Base: body.BaseVersion, Version: body.Version})
+	if err != nil {
+		return err
+	}
+	return c.JSON(toWire(v))
 }
 
-func (h *Handler) versions(d document) fiber.Handler {
-	return func(c fiber.Ctx) error {
-		at, err := d.target(c)
-		if err != nil {
-			return err
-		}
-		page, err := httpx.ParsePagination(c)
-		if err != nil {
-			return err
-		}
-		found, err := h.queries.Versions(c.Context(), at.doc, at.who, at.section, page)
-		if err != nil {
-			return err
-		}
-		out := query.Paginated[Version]{Items: make([]Version, len(found.Items)), Page: found.Page}
-		for i, v := range found.Items {
-			out.Items[i] = describe(v)
-		}
-		return c.JSON(out)
+func (h *Handler) versions(c fiber.Ctx) error {
+	at, err := targetOf(c)
+	if err != nil {
+		return err
 	}
+	page, err := httpx.ParsePagination(c)
+	if err != nil {
+		return err
+	}
+	found, err := h.queries.Versions(c.Context(), at.doc, at.who, at.section, page)
+	if err != nil {
+		return err
+	}
+	out := query.Paginated[Version]{Items: make([]Version, len(found.Items)), Page: found.Page}
+	for i, v := range found.Items {
+		out.Items[i] = describe(v)
+	}
+	return c.JSON(out)
 }
 
-func (h *Handler) version(d document) fiber.Handler {
-	return func(c fiber.Ctx) error {
-		at, err := d.target(c)
-		if err != nil {
-			return err
-		}
-		number, err := strconv.ParseInt(c.Params("version"), 10, 64)
-		if err != nil {
-			return errx.NotFound("version not found")
-		}
-		v, err := h.queries.Version(c.Context(), at.doc, at.who, at.section, number)
-		if err != nil {
-			return err
-		}
-		return c.JSON(toWire(v))
+func (h *Handler) version(c fiber.Ctx) error {
+	at, err := targetOf(c)
+	if err != nil {
+		return err
 	}
+	number, err := strconv.ParseInt(c.Params("version"), 10, 64)
+	if err != nil {
+		return errx.NotFound("version not found")
+	}
+	v, err := h.queries.Version(c.Context(), at.doc, at.who, at.section, number)
+	if err != nil {
+		return err
+	}
+	return c.JSON(toWire(v))
 }

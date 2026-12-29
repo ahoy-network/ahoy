@@ -4,11 +4,11 @@ import { useAuth } from '@/auth/context'
 import { Proposals } from '@/components/context/Proposals'
 import { Section } from '@/components/context/Section'
 import { Button } from '@/components/ui/button'
-import { ApiError, fetchContext, type ContextDocument, type ContextOf } from '@/lib/api'
+import { ApiError, fetchContext, type ContextOf } from '@/lib/api'
 import { contextKeys } from '@/lib/context'
 import { Permission } from '@/lib/permissions'
 
-/** The context of a room or an agent, under its heading. */
+/** The context of a room, under its heading. */
 export function ContextView({
   of,
   missing,
@@ -17,7 +17,7 @@ export function ContextView({
   of: ContextOf
   /** What to say when the caller cannot see it. */
   missing: string
-  heading: (doc: ContextDocument) => React.ReactNode
+  heading: React.ReactNode
 }) {
   const { can } = useAuth()
   const doc = useQuery({ queryKey: contextKeys.document(of), queryFn: () => fetchContext(of) })
@@ -29,8 +29,8 @@ export function ContextView({
     const canDecide = can(Permission.ContextWrite) && doc.data.actions.includes('decide')
     return (
       <div className="space-y-6">
-        {heading(doc.data)}
-        {of.kind === 'rooms' && <Proposals of={of} sections={doc.data.sections} canDecide={canDecide} />}
+        {heading}
+        <Proposals of={of} sections={doc.data.sections} canDecide={canDecide} />
         {doc.data.sections.map((s) => (
           <Section key={`${of.id}/${s.section}`} of={of} current={s} canEdit={canEdit} />
         ))}

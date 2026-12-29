@@ -476,11 +476,7 @@ func subscribe(bus *event.Bus, r reactors) {
 	})
 
 	event.Subscribe(bus, contextdoc.EventChanged, 1, "live.context_changed", func(ctx context.Context, e event.Event, p contextdoc.Changed) error {
-		n := live.Notice{Tenant: e.Tenant, Topic: live.TopicContext, Room: p.Room}
-		if p.Room.IsZero() {
-			n.Users = []identity.UserID{p.Owner}
-		}
-		return notices.Announce(ctx, n)
+		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicContext, Room: p.Room})
 	})
 	event.Subscribe(bus, contextdoc.EventProposed, 1, "live.context_proposed", func(ctx context.Context, e event.Event, p contextdoc.Proposed) error {
 		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicContext, Room: p.Room})

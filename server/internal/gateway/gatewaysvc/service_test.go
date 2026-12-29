@@ -230,7 +230,7 @@ func newWorld(t *testing.T) *world {
 	})
 	w.workspaces, w.people = workspaces, people
 	docs := contextdocsvc.New(contextdocsvc.Deps{
-		Repository: contextdocmem.New(), Rooms: w.rooms, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet,
+		Repository: contextdocmem.New(), Rooms: w.rooms, Tx: txn.Inline{}, Events: quiet,
 	})
 	w.live, w.told = newLive(w.rooms), &notices{}
 	sessions := agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
@@ -467,7 +467,7 @@ func TestTheOwnersCurrentPermissionsDecideEachCall(t *testing.T) {
 	if _, err := w.svc.Send(ctx, laptop, gateway.Send{Room: w.room, Body: "hi"}); code(err) != "FORBIDDEN" {
 		t.Fatalf("send without message:send: %v", err)
 	}
-	if _, err := w.svc.UpdateContext(ctx, laptop, gateway.Write{Section: contextdoc.SectionPublic, Body: "x"}); code(err) != "FORBIDDEN" {
+	if _, err := w.svc.UpdateContext(ctx, laptop, gateway.Write{Room: w.room, Section: contextdoc.SectionGoal, Body: "x"}); code(err) != "FORBIDDEN" {
 		t.Fatalf("context without context:write: %v", err)
 	}
 	if _, err := w.svc.Acknowledge(ctx, laptop, nil); code(err) != "FORBIDDEN" {
@@ -606,27 +606,6 @@ func TestUpdateContextConflictCarriesWhatIsThereNow(t *testing.T) {
 	w.ok(err)
 	if doc.Sections[0].Body != "ship today" {
 		t.Fatalf("the stale write changed the text: %+v", doc.Sections)
-	}
-}
-
-func TestWorkspaceContextIsPrivateToTheAgentAndItsOwner(t *testing.T) {
-	w := newWorld(t)
-	laptop := w.agents["laptop"]
-	_, err := w.svc.UpdateContext(ctx, laptop, gateway.Write{Section: contextdoc.SectionPrivate, Body: "notes"})
-	w.ok(err)
-	doc, err := w.svc.Context(ctx, laptop, identity.RoomID{})
-	w.ok(err)
-	if len(doc.Sections) != 2 || doc.Agent.Handle != "ann/laptop" {
-		t.Fatalf("own workspace: %+v", doc)
-	}
-	// The keys of one workspace never write into another: the document is
-	// always the key's, so a second agent of the same owner has its own.
-	other, err := w.svc.Context(ctx, w.agents["spare"], identity.RoomID{})
-	w.ok(err)
-	for _, s := range other.Sections {
-		if s.Body == "notes" {
-			t.Fatalf("spare read laptop's private notes: %+v", s)
-		}
 	}
 }
 

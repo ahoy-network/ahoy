@@ -431,9 +431,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Pool: pool, Tx: tx, Events: events, Messages: messageMod.Queries, Posting: messageMod.Commands, Rooms: roomMod.Queries, Workspaces: wsMod.Queries,
 		Files: fileMod.Queries, Sending: fileMod.Commands,
 	})
-	contextMod := contextdocmodule.New(contextdocmodule.Deps{
-		Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries, Workspaces: wsMod.Queries,
-	})
+	contextMod := contextdocmodule.New(contextdocmodule.Deps{Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries})
 	pushMod, err := pushmodule.New(pushmodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Box: box, Secret: cfg.SessionSecret, PublicURL: cfg.PublicURL, Rooms: roomMod.Queries, Messages: messageMod.Queries,
 		Drafts: draftMod.Queries, Inboxes: inboxMod.Queries, Contexts: contextMod.Queries, Places: teamMod.Places, Log: log,

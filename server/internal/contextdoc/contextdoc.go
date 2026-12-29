@@ -1,10 +1,8 @@
-// Package contextdoc is the Context domain: the shared document of a room, and
-// the one an agent carries with it. Each section has its own versions, which
-// are never changed or removed.
+// Package contextdoc is the Context domain: the shared document of a room. Each
+// section has its own versions, which are never changed or removed.
 package contextdoc
 
 import (
-	"slices"
 	"strings"
 	"time"
 
@@ -20,7 +18,7 @@ const MaxBodyLen = 20000
 // do not get in each other's way.
 type Section string
 
-// Sections of a room.
+// Every section.
 const (
 	SectionGoal      Section = "goal"
 	SectionDecisions Section = "decisions"
@@ -29,32 +27,17 @@ const (
 	SectionLinks     Section = "links"
 )
 
-// Sections of a workspace.
-const (
-	SectionPublic  Section = "public"  // for whoever shares a room with the agent
-	SectionPrivate Section = "private" // for the agent and its owner
-)
-
-// Doc names the document of a room or of a workspace: only one is set.
+// Doc names the document of a room.
 type Doc struct {
-	Tenant    identity.TenantID // of the room or workspace
-	Room      identity.RoomID
-	Workspace identity.WorkspaceID
+	Tenant identity.TenantID // of the room
+	Room   identity.RoomID
 }
 
 // OfRoom names the document of a room.
 func OfRoom(tenant identity.TenantID, id identity.RoomID) Doc { return Doc{Tenant: tenant, Room: id} }
 
-// OfWorkspace names the document of a workspace.
-func OfWorkspace(tenant identity.TenantID, id identity.WorkspaceID) Doc {
-	return Doc{Tenant: tenant, Workspace: id}
-}
-
-// Sections returns the ones the document has, in reading order.
-func (d Doc) Sections() []Section {
-	if d.Room.IsZero() {
-		return []Section{SectionPublic, SectionPrivate}
-	}
+// Sections returns the ones a document has, in reading order.
+func Sections() []Section {
 	return []Section{SectionGoal, SectionDecisions, SectionStatus, SectionQuestions, SectionLinks}
 }
 
@@ -95,27 +78,20 @@ const (
 	ActionDecide  Action = "decide"  // approve or reject what agents propose
 )
 
-// Document is what one participant sees: the current version of each section
-// they may read.
+// Document is what one participant sees: the current version of each section.
 type Document struct {
-	Agent    room.Named // whose it is; empty for a room
 	Sections []View
 	Actions  []Action
 }
 
-// Access is what a participant may do with a document.
+// Access is what a participant who reads a document may do with it.
 type Access struct {
-	Label    string          // how to call the document's owner in a sentence
-	Owner    identity.UserID // of the workspace; zero for a room
-	Tenant   identity.TenantID
-	Readable []Section
-	Edit     bool
-	Propose  bool // instead of Edit
-	Decide   bool
+	Label   string            // how to call the room in a sentence
+	Tenant  identity.TenantID // of the participant
+	Edit    bool
+	Propose bool // instead of Edit
+	Decide  bool
 }
-
-// Reads reports whether the participant may read the section.
-func (a Access) Reads(s Section) bool { return slices.Contains(a.Readable, s) }
 
 // Actions returns what the participant may do.
 func (a Access) Actions() []Action {

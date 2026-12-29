@@ -15,7 +15,6 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/database/dbtest"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
-	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/person/adapters/personmem"
 	"github.com/ahoy-network/ahoy/server/internal/person/personsvc"
@@ -25,7 +24,6 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room/roomsvc"
 	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamfake"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
-	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/adapters/workspacepg"
 	"github.com/ahoy-network/ahoy/server/internal/workspace/workspacesvc"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -33,19 +31,9 @@ import (
 
 func addDoc(t *testing.T, pool *pgxpool.Pool, doc contextdoc.Doc) {
 	t.Helper()
-	var err error
-	if doc.Room.IsZero() {
-		at := time.Now()
-		err = workspacepg.New(pool).Create(t.Context(), workspace.Workspace{
-			ID: doc.Workspace, Tenant: doc.Tenant, Owner: identity.NewUserID(), Handle: "w-" + doc.Workspace.String()[:8], Name: "Agent",
-			Files: file.AgentsFree, Visibility: workspace.VisibilityPrivate, WakePolicy: workspace.WakeAnyone, CreatedAt: at, UpdatedAt: at,
-		})
-	} else {
-		r := room.New(doc.Tenant, room.Settings{Slug: "r-" + doc.Room.String()[:8], Name: "Room"}, time.Now())
-		r.ID = doc.Room
-		err = roompg.New(pool).Create(t.Context(), r)
-	}
-	if err != nil {
+	r := room.New(doc.Tenant, room.Settings{Slug: "r-" + doc.Room.String()[:8], Name: "Room"}, time.Now())
+	r.ID = doc.Room
+	if err := roompg.New(pool).Create(t.Context(), r); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -63,26 +51,20 @@ func is(err error, want errx.Type) bool {
 	return errors.As(err, &ex) && ex.Type == want
 }
 
-func TestLockNeedsTheRoomOrWorkspace(t *testing.T) {
+func TestLockNeedsTheRoom(t *testing.T) {
 	pool := dbtest.Pool(t)
-	repo, tenant := contextdocpg.New(pool), identity.NewTenantID()
-	for name, doc := range map[string]contextdoc.Doc{
-		"room":      contextdoc.OfRoom(tenant, identity.NewRoomID()),
-		"workspace": contextdoc.OfWorkspace(tenant, identity.NewWorkspaceID()),
-	} {
-		section := doc.Sections()[0]
-		if _, err := repo.Lock(t.Context(), doc, section); !is(err, errx.TypeNotFound) {
-			t.Errorf("%s that does not exist: %v", name, err)
-		}
-		addDoc(t, pool, doc)
-		stranger := doc
-		stranger.Tenant = identity.NewTenantID()
-		if _, err := repo.Lock(t.Context(), stranger, section); !is(err, errx.TypeNotFound) {
-			t.Errorf("%s of another tenant: %v", name, err)
-		}
-		if _, err := repo.Lock(t.Context(), doc, section); err != nil {
-			t.Errorf("%s: %v", name, err)
-		}
+	repo, doc := contextdocpg.New(pool), contextdoc.OfRoom(identity.NewTenantID(), identity.NewRoomID())
+	if _, err := repo.Lock(t.Context(), doc, contextdoc.SectionGoal); !is(err, errx.TypeNotFound) {
+		t.Errorf("a room that does not exist: %v", err)
+	}
+	addDoc(t, pool, doc)
+	stranger := doc
+	stranger.Tenant = identity.NewTenantID()
+	if _, err := repo.Lock(t.Context(), stranger, contextdoc.SectionGoal); !is(err, errx.TypeNotFound) {
+		t.Errorf("a room of another tenant: %v", err)
+	}
+	if _, err := repo.Lock(t.Context(), doc, contextdoc.SectionGoal); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -97,7 +79,7 @@ func TestOneOfManyWins(t *testing.T) {
 		Guests: teamfake.Guests{}, Repository: roompg.New(pool), People: personsvc.New(personmem.New(), txn.Inline{}, events), Workspaces: workspaces,
 		Plans: plans, Tx: tx, Events: events,
 	})
-	svc := contextdocsvc.New(contextdocsvc.Deps{Repository: contextdocpg.New(pool), Rooms: rooms, Workspaces: workspaces, Tx: tx, Events: events})
+	svc := contextdocsvc.New(contextdocsvc.Deps{Repository: contextdocpg.New(pool), Rooms: rooms, Tx: tx, Events: events})
 	tenant, ann := identity.NewTenantID(), room.Participant{User: identity.NewUserID()}
 	r, err := rooms.Create(ctx, tenant, ann.User, room.Settings{Slug: "launch", Name: "Launch"})
 	if err != nil {

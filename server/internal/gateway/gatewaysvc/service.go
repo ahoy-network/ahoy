@@ -522,27 +522,17 @@ func (s *Service) Thread(ctx context.Context, a gateway.Agent, in identity.RoomI
 	return gateway.Thread{Root: root, Replies: replies}, nil
 }
 
-func (s *Service) doc(a gateway.Agent, in identity.RoomID) contextdoc.Doc {
-	if in.IsZero() {
-		return contextdoc.OfWorkspace(a.Tenant, a.Workspace)
-	}
-	return contextdoc.OfRoom(a.Tenant, in)
-}
-
-// Context returns the document of a room or of the agent's workspace.
+// Context returns the document of a room, with what waits for a person.
 func (s *Service) Context(ctx context.Context, a gateway.Agent, in identity.RoomID) (gateway.Context, error) {
-	need := permission.RoomRead
-	if in.IsZero() {
-		need = permission.WorkspaceRead
-	}
-	if err := s.require(ctx, a, need); err != nil {
+	if err := s.require(ctx, a, permission.RoomRead); err != nil {
 		return gateway.Context{}, err
 	}
-	found, err := s.contexts.Get(ctx, s.doc(a, in), a.Participant())
-	if err != nil || in.IsZero() {
-		return gateway.Context{Document: found}, err
+	doc := contextdoc.OfRoom(a.Tenant, in)
+	found, err := s.contexts.Get(ctx, doc, a.Participant())
+	if err != nil {
+		return gateway.Context{}, err
 	}
-	waiting, err := s.contexts.Proposals(ctx, s.doc(a, in), a.Participant(), contextdoc.ProposalFilter{}, query.Pagination{Limit: query.MaxLimit})
+	waiting, err := s.contexts.Proposals(ctx, doc, a.Participant(), contextdoc.ProposalFilter{}, query.Pagination{Limit: query.MaxLimit})
 	if err != nil {
 		return gateway.Context{}, err
 	}
@@ -555,7 +545,7 @@ func (s *Service) UpdateContext(ctx context.Context, a gateway.Agent, input gate
 	if err := s.require(ctx, a, permission.ContextWrite); err != nil {
 		return contextdoc.Saved{}, err
 	}
-	doc, who := s.doc(a, input.Room), a.Participant()
+	doc, who := contextdoc.OfRoom(a.Tenant, input.Room), a.Participant()
 	saved, err := s.writing.Save(ctx, doc, who, input.Section, contextdoc.Save{Base: input.Base, Body: input.Body, Tool: a.Tool})
 	var e *errx.Error
 	if err == nil || !errx.As(err, &e) || e.Type != errx.TypeConflict {

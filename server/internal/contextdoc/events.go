@@ -15,8 +15,8 @@ const (
 	EventProposalDecided = "context.proposal_decided"
 )
 
-// Changed v1. Either Room or Workspace, with its Owner, is set. Add fields
-// freely; renaming or removing one means v2.
+// Changed v1. Workspace and Owner are empty: only a room has a context. Add
+// fields freely; renaming or removing one means v2.
 type Changed struct {
 	Room         identity.RoomID      `json:"room"`
 	Workspace    identity.WorkspaceID `json:"workspace"`
@@ -33,14 +33,9 @@ func NewChanged(doc Doc, v Version, a Access) event.Event {
 	if v.RevertedFrom != 0 {
 		summary = fmt.Sprintf("Brought back version %d of the %s section of %s", v.RevertedFrom, v.Section, a.Label)
 	}
-	subject := event.Subject{Kind: "room", ID: doc.Room.String()}
-	if doc.Room.IsZero() {
-		subject = event.Subject{Kind: "workspace", ID: doc.Workspace.String()}
-	}
 	by := event.Actor{Tenant: v.Author.Tenant, User: v.Author.User, Workspace: v.Author.Workspace}
-	return event.New(EventChanged, 1, doc.Tenant, by, subject, summary, v.CreatedAt, Changed{
-		Room: doc.Room, Workspace: doc.Workspace, Owner: a.Owner, Section: v.Section, Version: v.Number, RevertedFrom: v.RevertedFrom,
-		ApprovedBy: v.ApprovedBy,
+	return event.New(EventChanged, 1, doc.Tenant, by, event.Subject{Kind: "room", ID: doc.Room.String()}, summary, v.CreatedAt, Changed{
+		Room: doc.Room, Section: v.Section, Version: v.Number, RevertedFrom: v.RevertedFrom, ApprovedBy: v.ApprovedBy,
 	})
 }
 

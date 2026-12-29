@@ -50,8 +50,13 @@ func utc(versions ...contextdoc.Version) []contextdoc.Version {
 }
 
 // RunRepositoryContract exercises a contextdoc.Repository. newRepo returns an
-// empty one, and how to create the room or workspace of a document.
+// empty one, and how to create the room of a document.
 func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo contextdoc.Repository, addDoc func(contextdoc.Doc))) {
+	t.Run("versions", func(t *testing.T) { versions(t, newRepo) })
+	t.Run("proposals", func(t *testing.T) { proposals(t, newRepo) })
+}
+
+func versions(t *testing.T, newRepo func(t *testing.T) (contextdoc.Repository, func(contextdoc.Doc))) {
 	ctx := context.Background()
 	tenant, other := identity.NewTenantID(), identity.NewTenantID()
 	person := contextdoc.Author{Tenant: other, Participant: room.Participant{User: identity.NewUserID()}}
@@ -60,86 +65,79 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo contex
 		return contextdoc.Version{Section: section, Number: number, Body: body, Author: by, CreatedAt: at.Add(time.Duration(number) * time.Minute)}
 	}
 
-	for name, docs := range map[string]struct{ doc, neighbour contextdoc.Doc }{
-		"room":      {contextdoc.OfRoom(tenant, identity.NewRoomID()), contextdoc.OfRoom(tenant, identity.NewRoomID())},
-		"workspace": {contextdoc.OfWorkspace(tenant, identity.NewWorkspaceID()), contextdoc.OfWorkspace(tenant, identity.NewWorkspaceID())},
-	} {
-		t.Run(name, func(t *testing.T) {
-			repo, addDoc := newRepo(t)
-			doc, section, second := docs.doc, docs.doc.Sections()[0], docs.doc.Sections()[1]
-			addDoc(doc)
-			addDoc(docs.neighbour)
+	repo, addDoc := newRepo(t)
+	doc, neighbour := contextdoc.OfRoom(tenant, identity.NewRoomID()), contextdoc.OfRoom(tenant, identity.NewRoomID())
+	section, second := contextdoc.SectionGoal, contextdoc.SectionDecisions
+	addDoc(doc)
+	addDoc(neighbour)
 
-			current, err := repo.Current(ctx, doc)
-			ok(t, err)
-			same(t, "nothing written", len(current), 0)
-			for range 2 { // opening a section twice changes nothing
-				v, err := repo.Lock(ctx, doc, section)
-				ok(t, err)
-				same(t, "unwritten", v, contextdoc.Version{Section: section})
-			}
-			current, err = repo.Current(ctx, doc)
-			ok(t, err)
-			same(t, "opened, not written", len(current), 0)
-
-			first, next, third := write(section, 1, "one", person), write(section, 2, "", agent), write(section, 3, "one", person)
-			next.ApprovedBy, third.RevertedFrom = person.User, 1
-			for _, v := range []contextdoc.Version{first, next, third} {
-				_, err := repo.Lock(ctx, doc, section)
-				ok(t, err)
-				ok(t, repo.Add(ctx, doc, v))
-			}
-			is(t, repo.Add(ctx, doc, write(section, 3, "again", person)), errx.TypeConflict)
-			is(t, repo.Add(ctx, doc, write(section, 5, "a gap", person)), errx.TypeConflict)
-
-			_, err = repo.Lock(ctx, doc, second)
-			ok(t, err)
-			aside := write(second, 1, "aside", person)
-			ok(t, repo.Add(ctx, doc, aside))
-
-			locked, err := repo.Lock(ctx, doc, section)
-			ok(t, err)
-			same(t, "locked", utc(locked), utc(third))
-			current, err = repo.Current(ctx, doc)
-			ok(t, err)
-			bySection := map[contextdoc.Section]contextdoc.Version{}
-			for _, v := range utc(current...) {
-				bySection[v.Section] = v
-			}
-			same(t, "current", bySection, map[contextdoc.Section]contextdoc.Version{section: third, second: aside})
-
-			found, err := repo.Find(ctx, doc, section, 2)
-			ok(t, err)
-			same(t, "found", utc(found), utc(next))
-			for _, number := range []int64{-1, 0, 4} {
-				_, err = repo.Find(ctx, doc, section, number)
-				is(t, err, errx.TypeNotFound)
-			}
-
-			page, err := repo.List(ctx, doc, section, query.Pagination{Limit: 2})
-			ok(t, err)
-			first.Body, next.Body, third.Body = "", "", ""
-			same(t, "newest first, without text", utc(page.Items...), []contextdoc.Version{third, next})
-			same(t, "page", page.Page, query.Page{Limit: 2, Total: 3})
-			page, err = repo.List(ctx, doc, section, query.Pagination{Limit: 2, Offset: 2})
-			ok(t, err)
-			same(t, "second page", utc(page.Items...), []contextdoc.Version{first})
-
-			stranger := doc
-			stranger.Tenant = other
-			for what, unrelated := range map[string]contextdoc.Doc{"neighbour": docs.neighbour, "other tenant": stranger} {
-				current, err := repo.Current(ctx, unrelated)
-				ok(t, err)
-				same(t, what+" current", len(current), 0)
-				page, err := repo.List(ctx, unrelated, section, query.Pagination{})
-				ok(t, err)
-				same(t, what+" history", len(page.Items)+page.Page.Total, 0)
-				_, err = repo.Find(ctx, unrelated, section, 1)
-				is(t, err, errx.TypeNotFound)
-			}
-		})
+	current, err := repo.Current(ctx, doc)
+	ok(t, err)
+	same(t, "nothing written", len(current), 0)
+	for range 2 { // opening a section twice changes nothing
+		v, err := repo.Lock(ctx, doc, section)
+		ok(t, err)
+		same(t, "unwritten", v, contextdoc.Version{Section: section})
 	}
-	t.Run("proposals", func(t *testing.T) { proposals(t, newRepo) })
+	current, err = repo.Current(ctx, doc)
+	ok(t, err)
+	same(t, "opened, not written", len(current), 0)
+
+	first, next, third := write(section, 1, "one", person), write(section, 2, "", agent), write(section, 3, "one", person)
+	next.ApprovedBy, third.RevertedFrom = person.User, 1
+	for _, v := range []contextdoc.Version{first, next, third} {
+		_, err := repo.Lock(ctx, doc, section)
+		ok(t, err)
+		ok(t, repo.Add(ctx, doc, v))
+	}
+	is(t, repo.Add(ctx, doc, write(section, 3, "again", person)), errx.TypeConflict)
+	is(t, repo.Add(ctx, doc, write(section, 5, "a gap", person)), errx.TypeConflict)
+
+	_, err = repo.Lock(ctx, doc, second)
+	ok(t, err)
+	aside := write(second, 1, "aside", person)
+	ok(t, repo.Add(ctx, doc, aside))
+
+	locked, err := repo.Lock(ctx, doc, section)
+	ok(t, err)
+	same(t, "locked", utc(locked), utc(third))
+	current, err = repo.Current(ctx, doc)
+	ok(t, err)
+	bySection := map[contextdoc.Section]contextdoc.Version{}
+	for _, v := range utc(current...) {
+		bySection[v.Section] = v
+	}
+	same(t, "current", bySection, map[contextdoc.Section]contextdoc.Version{section: third, second: aside})
+
+	found, err := repo.Find(ctx, doc, section, 2)
+	ok(t, err)
+	same(t, "found", utc(found), utc(next))
+	for _, number := range []int64{-1, 0, 4} {
+		_, err = repo.Find(ctx, doc, section, number)
+		is(t, err, errx.TypeNotFound)
+	}
+
+	page, err := repo.List(ctx, doc, section, query.Pagination{Limit: 2})
+	ok(t, err)
+	first.Body, next.Body, third.Body = "", "", ""
+	same(t, "newest first, without text", utc(page.Items...), []contextdoc.Version{third, next})
+	same(t, "page", page.Page, query.Page{Limit: 2, Total: 3})
+	page, err = repo.List(ctx, doc, section, query.Pagination{Limit: 2, Offset: 2})
+	ok(t, err)
+	same(t, "second page", utc(page.Items...), []contextdoc.Version{first})
+
+	stranger := doc
+	stranger.Tenant = other
+	for what, unrelated := range map[string]contextdoc.Doc{"neighbour": neighbour, "other tenant": stranger} {
+		current, err := repo.Current(ctx, unrelated)
+		ok(t, err)
+		same(t, what+" current", len(current), 0)
+		page, err := repo.List(ctx, unrelated, section, query.Pagination{})
+		ok(t, err)
+		same(t, what+" history", len(page.Items)+page.Page.Total, 0)
+		_, err = repo.Find(ctx, unrelated, section, 1)
+		is(t, err, errx.TypeNotFound)
+	}
 }
 
 func proposals(t *testing.T, newRepo func(t *testing.T) (contextdoc.Repository, func(contextdoc.Doc))) {
@@ -250,12 +248,4 @@ func proposals(t *testing.T, newRepo func(t *testing.T) (contextdoc.Repository, 
 	by, err = repo.PendingBy(ctx, stranger.Tenant, laptop)
 	ok(t, err)
 	same(t, "of an agent in another tenant", by, []contextdoc.Placed{})
-
-	ok(t, repo.Delete(ctx, doc))
-	same(t, "deleted", pendingIn(tenant, both, query.Pagination{}, 1), []contextdoc.Placed{in(neighbour, there)})
-	_, err = repo.FindProposal(ctx, doc, early.ID)
-	is(t, err, errx.TypeNotFound)
-	found, err = repo.FindProposal(ctx, neighbour, there.ID)
-	ok(t, err)
-	same(t, "the neighbour keeps its own", inUTC(found), inUTC(there))
 }

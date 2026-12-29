@@ -88,7 +88,7 @@ func (r *Repository) PendingIn(_ context.Context, tenant identity.TenantID, room
 	page = page.Normalize()
 	found := []contextdoc.Placed{}
 	for _, x := range r.proposals {
-		if x.doc.Tenant == tenant && !x.doc.Room.IsZero() && slices.Contains(rooms, x.doc.Room) && x.State == contextdoc.ProposalPending {
+		if x.doc.Tenant == tenant && slices.Contains(rooms, x.doc.Room) && x.State == contextdoc.ProposalPending {
 			found = append(found, contextdoc.Placed{Room: x.doc.Room, Proposal: x.Proposal})
 		}
 	}
@@ -106,7 +106,7 @@ func (r *Repository) PendingBy(_ context.Context, tenant identity.TenantID, work
 	defer r.mu.Unlock()
 	found := []contextdoc.Placed{}
 	for _, x := range r.proposals {
-		if x.doc.Tenant == tenant && !x.doc.Room.IsZero() && x.Author.Workspace == workspace && x.State == contextdoc.ProposalPending {
+		if x.doc.Tenant == tenant && x.Author.Workspace == workspace && x.State == contextdoc.ProposalPending {
 			found = append(found, contextdoc.Placed{Room: x.doc.Room, Proposal: x.Proposal})
 		}
 	}

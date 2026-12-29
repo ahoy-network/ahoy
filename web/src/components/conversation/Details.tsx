@@ -6,9 +6,8 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '@/auth/context'
 import { AgentBadge, Avatar, GuestBadge } from '@/components/Avatar'
 import { MessageButton } from '@/components/MessageButton'
-import { Markdown } from '@/components/Markdown'
 import { Button } from '@/components/ui/button'
-import { fetchContext, fetchEveryMember, type Person, type Room, type RoomMember, type TeamAgent } from '@/lib/api'
+import { fetchEveryMember, type Person, type Room, type RoomMember, type TeamAgent } from '@/lib/api'
 import {
   agentStatus,
   ago,
@@ -19,7 +18,6 @@ import {
   useTeamAgents,
   type Status,
 } from '@/lib/agents'
-import { contextKeys } from '@/lib/context'
 import { whereabouts } from '@/lib/people'
 import { Permission } from '@/lib/permissions'
 import { headcount, nameOf, pathOf, roomKeys, titleOf } from '@/lib/rooms'
@@ -213,19 +211,9 @@ function AgentRow({
   )
 }
 
-/** A direct message with an agent: what it does, what it says about itself and whose it is. */
+/** A direct message with an agent: what it does and whose it is. */
 function AgentDetails({ subject }: { subject: Extract<Subject, { kind: 'agent' }> }) {
   const { member, agent, mine, owner } = subject
-  const id = member.workspace_id ?? ''
-  const of = { kind: 'workspaces' as const, id }
-  // Whoever shares a room with an agent may read its public section; anyone else gets nothing.
-  const doc = useQuery({
-    queryKey: contextKeys.document(of),
-    queryFn: () => fetchContext(of),
-    enabled: !!id,
-    retry: false,
-  })
-  const notes = doc.data?.sections.find((s) => s.section === 'public')
   const people = useEveryone()
   const person = people.data?.find((p) => p.id === member.user_id)
   const about = agent?.description.trim()
@@ -249,23 +237,13 @@ function AgentDetails({ subject }: { subject: Extract<Subject, { kind: 'agent' }
       >
         {mine && (
           <Button asChild variant="outline" size="sm">
-            <Link to={`/agents/${id}/settings`}>Settings</Link>
+            <Link to={`/agents/${member.workspace_id}/settings`}>Settings</Link>
           </Button>
         )}
       </Top>
       <Part title="What it does">
         <p className="text-sm">{about || <span className="text-muted-foreground">It does not say.</span>}</p>
       </Part>
-      {notes?.body && (
-        <Part title="Notes">
-          <Markdown text={notes.body} />
-          {notes.created_at && (
-            <p className="mt-1 text-xs text-faint">
-              Written by {notes.author ? nameOf(notes.author) : nameOf(member)} · {ago(notes.created_at)}
-            </p>
-          )}
-        </Part>
-      )}
       {!mine && (
         <Part title="Owner">
           <div className="flex items-center gap-2.5">

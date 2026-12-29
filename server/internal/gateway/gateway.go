@@ -151,14 +151,13 @@ type Range struct {
 	Limit  int
 }
 
-// Context is a document with the changes that wait for a person, which only a
-// room has.
+// Context is a document with the changes that wait for a person.
 type Context struct {
 	contextdoc.Document
 	Waiting query.Paginated[contextdoc.ProposalView]
 }
 
-// Write is a section to save. A zero Room is the agent's own workspace.
+// Write is a section to save.
 type Write struct {
 	Room    identity.RoomID
 	Section contextdoc.Section

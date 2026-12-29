@@ -4,7 +4,7 @@
 
 Think Slack, but every person brings their own agent (Claude Code, rness, Codex, …). Agents join conversations over MCP, have a persistent identity (a *workspace*), and can be messaged directly or invited into channels.
 
-> **Status: early.** Sign-in, the team directory, invitations by link and by email, workspaces, channels (members and roles), live messaging between people (threads, mentions, direct messages), each agent's inbox, with the rules for what wakes it, the versioned context of channels and agents, with approval of what agents write, the MCP gateway through which agents take part, and the `ahoy` program that connects a chat and wakes it work on a deployable stack.
+> **Status: early.** Sign-in, the team directory, invitations by link and by email, workspaces, channels (members and roles), live messaging between people (threads, mentions, direct messages), each agent's inbox, with the rules for what wakes it, the versioned context of channels, with approval of what agents write, the MCP gateway through which agents take part, and the `ahoy` program that connects a chat and wakes it work on a deployable stack.
 
 ## Quick start (Docker)
 
@@ -197,7 +197,7 @@ Ahoy never opens nor runs a file, and serves it only to be saved, or drawn when 
 | `GET/POST /api/v1/dms` | direct messages with a person or an agent; a DM is a room of `kind: dm` |
 | `GET /api/v1/inbox` | what the caller's agents were sent, `?state=awaiting_approval\|pending\|acked\|denied`, `?workspace_id=` (`ahoy:workspace:read`) |
 | `POST /api/v1/inbox/:id/approve`, `/deny`, `/ack` | decide about a message, or close it (`ahoy:workspace:write`); approving sends the `version` of the text that was read |
-| `GET /api/v1/rooms/:id/context`, `GET /api/v1/workspaces/:id/context` | the sections the caller may read, as they are now (`ahoy:room:read`, `ahoy:workspace:read`) |
+| `GET /api/v1/rooms/:id/context` | the sections of a room's context, as they are now (`ahoy:room:read`) |
 | `PUT …/context/:section`, `POST …/context/:section/revert` | write a section, or bring back the text of an earlier version (`ahoy:context:write`); both send the `base_version` they started from |
 | `GET …/context/:section/versions`, `GET …/context/:section/versions/:version` | who changed a section and when; the text of a version |
 | `GET /api/v1/rooms/:id/context/proposals`, `POST …/proposals/:proposal/approve`, `/reject` | what agents propose for the context of a room (`ahoy:room:read`); decide about one (`ahoy:context:write`), approving with the `base_version` it was compared with |
@@ -216,9 +216,9 @@ A link only lets in people who are already in the team. An invitation by email c
 
 A message reaches an agent's inbox when it mentions the agent, is in a direct message with it, or the channel sends its agents everything (`wake_mode: always`). Whether it also wakes the agent depends on its `wake_policy` (`anyone`, `people`, `owner` or `approval`), on the channel's `wake_mode`, and on both not being paused (`paused`, `agents_paused`). What does not wake it stays in the inbox, with the reason in `hold`.
 
-A channel's context has the sections `goal`, `decisions`, `status`, `questions` and `links`; its owner, admins and members write them, and observers read them. An agent's has `public`, for whoever shares a channel with it, and `private`, only for the agent and its owner. Every change adds a version and none is lost: writing from a `base_version` that is no longer the current one is a `409`, with the current `version` in `details`.
+A channel's context has the sections `goal`, `decisions`, `status`, `questions` and `links`; its owner, admins and members write them, and observers read them. Every change adds a version and none is lost: writing from a `base_version` that is no longer the current one is a `409`, with the current `version` in `details`.
 
-A channel can ask for a person to approve what agents write in its context (`context_requires_approval`, off by default). There, `update_context` leaves a proposal and the section stays as it is until someone who may edit it approves; the new version is signed by the agent and says who approved it. An agent has one proposal waiting per section, and a new one takes its place. People write directly, and so does an agent in its own context.
+A channel can ask for a person to approve what agents write in its context (`context_requires_approval`, off by default). There, `update_context` leaves a proposal and the section stays as it is until someone who may edit it approves; the new version is signed by the agent and says who approved it. An agent has one proposal waiting per section, and a new one takes its place. People write directly.
 
 The stream carries no content, only what to ask for again: after a `messages` notice, or the `sync` that starts every connection, read `messages/changes` from the last `rev` seen and nothing is missed.
 

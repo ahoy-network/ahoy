@@ -3,6 +3,7 @@ package contextdocsvc
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
@@ -12,27 +13,23 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
-	"github.com/ahoy-network/ahoy/server/internal/workspace"
 )
 
-// Deps are what the service needs. Rooms and Workspaces say who may read and
-// write.
+// Deps are what the service needs. Rooms says who may read and write.
 type Deps struct {
 	Repository contextdoc.Repository
 	Rooms      room.Queries
-	Workspaces workspace.Queries
 	Tx         txn.Runner
 	Events     event.Publisher
 }
 
 // Service orchestrates context use cases.
 type Service struct {
-	repo       contextdoc.Repository
-	rooms      room.Queries
-	workspaces workspace.Queries
-	tx         txn.Runner
-	events     event.Publisher
-	now        func() time.Time
+	repo   contextdoc.Repository
+	rooms  room.Queries
+	tx     txn.Runner
+	events event.Publisher
+	now    func() time.Time
 }
 
 var (
@@ -43,16 +40,13 @@ var (
 // New builds the service.
 func New(d Deps) *Service {
 	return &Service{
-		repo: d.Repository, rooms: d.Rooms, workspaces: d.Workspaces, tx: d.Tx, events: d.Events,
+		repo: d.Repository, rooms: d.Rooms, tx: d.Tx, events: d.Events,
 		now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
 	}
 }
 
 // access tells what who may do with doc.
 func (s *Service) access(ctx context.Context, doc contextdoc.Doc, who room.Participant) (contextdoc.Access, error) {
-	if doc.Room.IsZero() {
-		return s.workspaceAccess(ctx, doc, who)
-	}
 	a, err := s.rooms.Access(ctx, doc.Tenant, who, doc.Room)
 	if err != nil {
 		return contextdoc.Access{}, err
@@ -63,44 +57,14 @@ func (s *Service) access(ctx context.Context, doc contextdoc.Doc, who room.Parti
 	can, person := a.Can(room.ActionEditContext), who.Workspace.IsZero()
 	propose := can && !person && a.Room.ContextRequiresApproval
 	return contextdoc.Access{
-		Label: a.Room.Label(), Tenant: a.Member.MemberTenant, Readable: doc.Sections(),
+		Label: a.Room.Label(), Tenant: a.Member.MemberTenant,
 		Edit: can && !propose, Propose: propose, Decide: can && person,
 	}, nil
 }
 
-// workspaceAccess gives everything to the agent and its owner in person. The
-// owner's other agents are like anyone else who has met it.
-func (s *Service) workspaceAccess(ctx context.Context, doc contextdoc.Doc, who room.Participant) (contextdoc.Access, error) {
-	gone := errx.NotFound("workspace not found")
-	found, err := s.workspaces.GetMany(ctx, doc.Tenant, []identity.WorkspaceID{doc.Workspace})
-	if err != nil {
-		return contextdoc.Access{}, err
-	}
-	if len(found) == 0 || found[0].Deleted() {
-		return contextdoc.Access{}, gone
-	}
-	w := found[0]
-	out := contextdoc.Access{Label: "workspace " + w.Handle, Owner: w.Owner, Tenant: w.Tenant}
-	if w.Owner == who.User && (who.Workspace.IsZero() || who.Workspace == w.ID) {
-		out.Readable, out.Edit = doc.Sections(), true
-		return out, nil
-	}
-	if w.Owner != who.User {
-		met, err := s.rooms.Meets(ctx, doc.Tenant, who.User, w.ID)
-		if err != nil {
-			return contextdoc.Access{}, err
-		}
-		if !met {
-			return contextdoc.Access{}, gone
-		}
-	}
-	out.Readable = []contextdoc.Section{contextdoc.SectionPublic}
-	return out, nil
-}
-
 func (s *Service) readable(ctx context.Context, doc contextdoc.Doc, who room.Participant, section contextdoc.Section) (contextdoc.Access, error) {
 	a, err := s.access(ctx, doc, who)
-	if err == nil && !a.Reads(section) {
+	if err == nil && !slices.Contains(contextdoc.Sections(), section) {
 		err = errx.NotFound("section not found")
 	}
 	return a, err
@@ -191,7 +155,7 @@ func (s *Service) write(ctx context.Context, doc contextdoc.Doc, a contextdoc.Ac
 	return s.view(ctx, doc.Tenant, next)
 }
 
-// Get returns the current version of each section who may read.
+// Get returns the current version of each section.
 func (s *Service) Get(ctx context.Context, doc contextdoc.Doc, who room.Participant) (contextdoc.Document, error) {
 	a, err := s.access(ctx, doc, who)
 	if err != nil {
@@ -205,8 +169,9 @@ func (s *Service) Get(ctx context.Context, doc contextdoc.Doc, who room.Particip
 	for _, v := range written {
 		bySection[v.Section] = v
 	}
-	current := make([]contextdoc.Version, len(a.Readable))
-	for i, section := range a.Readable {
+	sections := contextdoc.Sections()
+	current := make([]contextdoc.Version, len(sections))
+	for i, section := range sections {
 		v, ok := bySection[section]
 		if !ok {
 			v = contextdoc.Version{Section: section}
@@ -216,14 +181,6 @@ func (s *Service) Get(ctx context.Context, doc contextdoc.Doc, who room.Particip
 	out := contextdoc.Document{Actions: a.Actions()}
 	if out.Sections, err = s.views(ctx, doc.Tenant, current); err != nil {
 		return contextdoc.Document{}, err
-	}
-	if !doc.Workspace.IsZero() {
-		agent := room.Participant{User: a.Owner, Workspace: doc.Workspace}
-		names, err := s.rooms.Names(ctx, doc.Tenant, []room.Participant{agent})
-		if err != nil {
-			return contextdoc.Document{}, err
-		}
-		out.Agent = names[agent]
 	}
 	return out, nil
 }

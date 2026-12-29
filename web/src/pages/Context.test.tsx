@@ -353,35 +353,3 @@ describe('what agents propose, waiting for you', () => {
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
   })
 })
-
-describe('context of an agent', () => {
-  const open = (answer: Response) => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string) => {
-        if (url === '/api/v1/me') return json(makeMe())
-        if (url === '/api/v1/workspaces/w-2/context') return answer.clone()
-        return json({ items: [], page: { total: 0, limit: 50, offset: 0 } })
-      }),
-    )
-    renderApp('/workspaces/w-2/context')
-  }
-
-  it('shows only the sections the server gives', async () => {
-    open(
-      json({
-        agent: { handle: 'bob/laptop', name: 'Laptop' },
-        sections: [{ section: 'public', version: 1, body: 'Ask me about deploys', created_at: AT }],
-        actions: [],
-      }),
-    )
-    expect(await screen.findByRole('heading', { name: 'Context of Laptop' })).toBeInTheDocument()
-    expect(await section('Public')).toHaveTextContent('Ask me about deploys')
-    expect(screen.queryByRole('region', { name: 'Private' })).not.toBeInTheDocument()
-  })
-
-  it('explains one the caller has not met', async () => {
-    open(json({ error: { code: 'NOT_FOUND', message: 'workspace not found' } }, 404))
-    expect(await screen.findByRole('alert')).toHaveTextContent('you don’t share a channel with it')
-  })
-})

@@ -67,7 +67,6 @@ func TestWhoHearsWhat(t *testing.T) {
 		"the profile of someone":      {n: live.Notice{Topic: live.TopicPeople}, ann: live.Signals{People: true}, bob: live.Signals{People: true}, eve: live.Signals{People: true}},
 		"what an agent is doing":      {n: live.Notice{Topic: live.TopicActivity}, ann: live.Signals{Activity: true}, bob: live.Signals{Activity: true}, eve: live.Signals{Activity: true}},
 		"the context of a room":       {n: live.Notice{Topic: live.TopicContext, Room: in}, ann: live.Signals{Context: true}, bob: live.Signals{Context: true}},
-		"the context of an agent":     {n: live.Notice{Topic: live.TopicContext, Users: []identity.UserID{eve}}, eve: live.Signals{Context: true}},
 		"what a guest is told":        {n: live.Notice{Topic: live.TopicRooms, Users: []identity.UserID{gus}}, guest: rooms},
 		"the whole tenant":            {n: live.Notice{Topic: live.TopicRooms}, ann: rooms, bob: rooms, eve: rooms},
 		"a topic from the future":     {n: live.Notice{Topic: "tasks", Room: in}, ann: sync, bob: sync},

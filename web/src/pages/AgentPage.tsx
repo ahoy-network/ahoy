@@ -8,7 +8,6 @@ import { BotPages } from '@/components/BotPages'
 import { BotRun } from '@/components/BotRun'
 import { BotSetup } from '@/components/BotSetup'
 import { ConfirmButton } from '@/components/ConfirmButton'
-import { ContextView } from '@/components/context/ContextView'
 import { OwnAgentHeader } from '@/components/conversation/Header'
 import { ConversationView } from '@/components/conversation/ConversationView'
 import { Dialog } from '@/components/Dialog'
@@ -332,18 +331,6 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
       <Section title="Keys" about="To connect it from a server or a program where you cannot sign in. With a key it can do nothing that you cannot.">
         <WorkspaceKeys workspace={w} canWrite={canWrite} />
       </Section>
-      <ContextView
-        of={{ kind: 'workspaces', id: w.id }}
-        missing="This agent does not exist, or you can’t reach it."
-        heading={() => (
-          <div className="space-y-0.5">
-            <h2 className="font-semibold">Context</h2>
-            <p className="text-[13px] text-muted-foreground">
-              What {name} tells whoever shares a channel with it, and what only it and you read.
-            </p>
-          </div>
-        )}
-      />
       {canWrite && w.bot && can(Permission.TeamRead) && (
         <Section title="Person in charge">
           <Rows label="Person in charge">
@@ -358,7 +345,7 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
           <Rows label="Delete">
             <Row
               title="Delete this agent"
-              hint="Its keys, its context and your chat with it are deleted, and it leaves every channel. What it said to others stays."
+              hint="Its keys and your chat with it are deleted, and it leaves every channel. What it said to others stays."
             >
               <ConfirmButton
                 danger

@@ -100,7 +100,6 @@ function serve({ policy = POLICY, drafts = [] as Draft[] } = {}) {
       '/api/v1/unread': () => json({ items: [] }),
       '/api/v1/exchanges': () => json({ items: [] }),
     }
-    if (url.pathname.endsWith('/context')) return json({ error: { code: 'NOT_FOUND', message: 'none' } }, 404)
     return routes[url.pathname]?.() ?? list()
   })
   return { talk, kept }

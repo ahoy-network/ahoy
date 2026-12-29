@@ -79,11 +79,6 @@ function serve({ room = launch, dms = [], agents = [], unread = [], permissions 
     'GET /api/v1/workspaces': () => list(),
     'GET /api/v1/team/agents': () => list(...agents),
     'POST /api/v1/dms': () => json(room.kind === 'dm' ? room : dm('r-1', bob), 201),
-    'GET /api/v1/workspaces/w-2/context': () =>
-      json({
-        sections: [{ section: 'public', version: 2, body: 'Fixing the login.', author: bot, created_at: launch.created_at }],
-        actions: [],
-      }),
   }
   vi.stubGlobal(
     'fetch',
@@ -912,16 +907,13 @@ describe('details', () => {
     expect(screen.queryByRole('complementary', { name: 'Details' })).not.toBeInTheDocument()
   })
 
-  it('of an agent say what it does, its notes and whose it is', async () => {
+  it('of an agent say what it does and whose it is', async () => {
     serve({ room: dm('r-1', bot), agents: [agent({ description: 'Runs the build.' })] })
     renderApp('/dms/r-1?details')
     const details = await panel()
     expect(within(details).getByRole('heading', { name: 'Laptop' })).toBeInTheDocument()
     expect(within(details).getByRole('region', { name: 'What it does' })).toHaveTextContent('Runs the build.')
-    expect(await within(details).findByRole('region', { name: 'Notes' })).toHaveTextContent(
-      'Fixing the login.Written by Laptop',
-    )
-    expect(within(details).getByRole('region', { name: 'Owner' })).toHaveTextContent('Bob')
+    await waitFor(() => expect(within(details).getByRole('region', { name: 'Owner' })).toHaveTextContent('Bob'))
     expect(within(details).getByRole('button', { name: 'Message Bob' })).toBeInTheDocument()
   })
 

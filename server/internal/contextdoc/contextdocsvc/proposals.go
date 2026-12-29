@@ -141,7 +141,6 @@ func (s *Service) decide(ctx context.Context, doc contextdoc.Doc, who room.Parti
 // Proposals returns the ones that wait for a person, from the oldest.
 func (s *Service) Proposals(ctx context.Context, doc contextdoc.Doc, who room.Participant, filter contextdoc.ProposalFilter, page query.Pagination) (query.Paginated[contextdoc.ProposalView], error) {
 	none := query.Paginated[contextdoc.ProposalView]{}
-	// Only a room has proposals, and whoever reads its context reads every section.
 	if _, err := s.access(ctx, doc, who); err != nil {
 		return none, err
 	}
@@ -216,8 +215,8 @@ func (s *Service) proposalViews(ctx context.Context, tenant identity.TenantID, p
 	return out, nil
 }
 
-// ForgetWorkspace takes away the context of a deleted workspace and withdraws
-// what its agent left waiting in rooms.
+// ForgetWorkspace withdraws what the agent of a deleted workspace left waiting
+// in rooms.
 func (s *Service) ForgetWorkspace(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) error {
 	waiting, err := s.repo.PendingBy(ctx, tenant, workspace)
 	if err != nil {
@@ -240,15 +239,7 @@ func (s *Service) ForgetWorkspace(ctx context.Context, tenant identity.TenantID,
 			return err
 		}
 	}
-	doc := contextdoc.OfWorkspace(tenant, workspace)
-	return s.tx.Do(ctx, func(ctx context.Context) error {
-		for _, section := range doc.Sections() {
-			if _, err := s.repo.Lock(ctx, doc, section); err != nil && !isNotFound(err) {
-				return err
-			}
-		}
-		return s.repo.Delete(ctx, doc)
-	})
+	return nil
 }
 
 // withdraw closes a proposal whose agent is gone, unless it was decided.
