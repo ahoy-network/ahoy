@@ -419,7 +419,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	logo := teamLogo(pictureMod.Queries)
 	teamMod.HTTP.WithLogo(logo)
 	app := server.New(server.Deps{
-		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version, Agents: gatewayMod.MCP.Handle(), AppSignIn: appSignIn,
+		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version, Agents: gatewayMod.MCP.Handle(), AppSignIn: appSignIn, PublicURL: cfg.PublicURL,
 		Domains: []server.Registrar{teamMod.HTTP, wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries), personMod.HTTP, pictureMod.HTTP, roomMod.HTTP, messageMod.HTTP, fileMod.HTTP, inboxMod.HTTP, draftMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, appMod.HTTP, sessionMod.HTTP, liveMod.HTTP, viewMod.HTTP},
 		Glance:  glance(messageMod.Queries, draftMod.Queries, inboxMod.Queries, contextMod.Queries, pictureMod.Queries),
 		Logo:    logo,

@@ -303,3 +303,10 @@ func TestCommandLine(t *testing.T) {
 		m.run(t, 0, args...)
 	}
 }
+
+func setVersion(t *testing.T, v string) {
+	t.Helper()
+	before := cli.Version
+	cli.Version = v
+	t.Cleanup(func() { cli.Version = before })
+}

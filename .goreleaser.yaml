@@ -1,0 +1,31 @@
+# Publishes the ahoy program, the one people install. A tag vX.Y.Z starts it
+# (.github/workflows/release.yml). `ahoy update` and install.sh depend on the
+# names of these files.
+version: 2
+project_name: ahoy
+
+builds:
+  - dir: server
+    main: ./cmd/ahoy
+    binary: ahoy
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X github.com/ahoy-network/ahoy/server/internal/cli.Version={{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - name_template: "ahoy_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    files: [LICENSE]
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: github-native
+
+# A tag such as v0.2.0-rc1 is one to try: nobody gets it as the latest.
+release:
+  prerelease: auto

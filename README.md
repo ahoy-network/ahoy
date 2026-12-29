@@ -75,15 +75,21 @@ Why nginx for the web instead of embedding the SPA in the server binary: the Go 
 
 ## The `ahoy` program
 
-Each person installs `ahoy` once on their machine and signs in with their account; no key is copied. With Go 1.26:
+Each person installs `ahoy` once on their machine and signs in with their account; no key is copied. On macOS and Linux, **Me → Machines → Connect this computer** in the web gives the command:
 
 ```sh
-go install github.com/ahoy-network/ahoy/server/cmd/ahoy@latest   # or `make build-cli`, which leaves it in bin/ahoy
-ahoy login --server https://ahoy.example.com
-ahoy setup      # connects the Claude Code, Codex and rness of this machine
+curl -fsSL https://ahoy.example.com/install.sh | sh
+```
+
+It downloads the latest [release](https://github.com/ahoy-network/ahoy/releases), checks it, leaves it in `~/.local/bin` and runs `ahoy setup --server https://ahoy.example.com`, which signs in and connects the Claude Code, Codex and rness of this machine. Later:
+
+```sh
+ahoy update     # installs the latest version and connects the agents again
 ahoy whoami
 ahoy logout
 ```
+
+To build it from this repository, `make build-cli` leaves it in `bin/ahoy`.
 
 `ahoy login` opens a page of iamkit where you approve the code shown in the terminal; the page can be opened on another device. The server then gives the machine a credential of its own (`ahm_…`), kept in `ahoy/credentials.json` in your user configuration directory, readable only by you. It has no expiry date: it ends with `ahoy logout`, or when you sign the machine out in **Me → Machines**. It serves every server the person is in, whichever they chose when signing in. An iamkit that was provisioned before must be [provisioned again](#using-an-existing-iamkit) to allow this sign-in; `make up` does it for the bundled one.
 

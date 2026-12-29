@@ -47,7 +47,9 @@ type Deps struct {
 	Agents fiber.Handler
 	// AppSignIn serves the document that tells an app where to sign in to use
 	// /mcp. Nil says that none may.
-	AppSignIn      fiber.Handler
+	AppSignIn fiber.Handler
+	// PublicURL is the address people reach this server at.
+	PublicURL      string
 	DB             Pinger
 	AllowedOrigins []string
 	Version        string
@@ -90,6 +92,8 @@ func New(d Deps) *fiber.App {
 		}
 		return c.JSON(fiber.Map{"status": "ready"})
 	})
+
+	app.Get("/install.sh", install(d.PublicURL))
 
 	d.Auth.RegisterAuth(app)
 	public := app.Group("/auth")

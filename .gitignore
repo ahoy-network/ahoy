@@ -8,6 +8,7 @@ deploy/secrets/*
 
 # Go
 /bin/
+/dist/
 server/*.test
 server/coverage.out
 server/data/

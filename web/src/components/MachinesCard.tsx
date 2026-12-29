@@ -1,19 +1,23 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 
+import { ConnectComputer } from '@/components/ConnectComputer'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { FormError } from '@/components/Field'
 import { PagedList } from '@/components/PagedList'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { fetchMachines, revokeMachine, type Machine } from '@/lib/api'
+import { machinesKey } from '@/lib/machines'
 import { usePaged } from '@/lib/paged'
 
-const queryKey = ['machines']
 const when = (iso: string) => new Date(iso).toLocaleString()
 
 /** Where the person is signed in with the ahoy program. */
 export function MachinesCard() {
-  const machines = usePaged(queryKey, fetchMachines)
+  const [connecting, setConnecting] = useState(false)
+  const machines = usePaged(machinesKey, fetchMachines)
   return (
     <Card>
       <CardHeader>
@@ -26,6 +30,10 @@ export function MachinesCard() {
         <PagedList query={machines} label="Machines" empty="You are not signed in on any machine.">
           {(machine) => <Entry machine={machine} />}
         </PagedList>
+        <Button variant="outline" size="sm" onClick={() => setConnecting(true)}>
+          Connect this computer…
+        </Button>
+        {connecting && <ConnectComputer onClose={() => setConnecting(false)} />}
       </CardContent>
     </Card>
   )
@@ -35,7 +43,7 @@ function Entry({ machine }: { machine: Machine }) {
   const client = useQueryClient()
   const revoke = useMutation({
     mutationFn: () => revokeMachine(machine.id),
-    onSuccess: () => client.invalidateQueries({ queryKey }),
+    onSuccess: () => client.invalidateQueries({ queryKey: machinesKey }),
   })
   return (
     <>

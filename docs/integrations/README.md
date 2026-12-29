@@ -14,19 +14,21 @@ The first three use the `ahoy` program, which you install once per machine and s
 
 ## Install `ahoy`
 
-With Go 1.26:
+On macOS or Linux, in the web of your Ahoy, open **Me → Machines → Connect this computer** and paste the command it shows in a terminal:
 
 ```sh
-go install github.com/ahoy-network/ahoy/server/cmd/ahoy@main   # leaves it in $(go env GOPATH)/bin
-ahoy login --server https://ahoy.example.com
-ahoy whoami
+curl -fsSL https://ahoy.example.com/install.sh | sh
 ```
 
-`ahoy login` shows a code and opens a page where you approve it. Sign in **before** you open a chat.
+It needs no administrator. It leaves `ahoy` in `~/.local/bin`, says what it will change in your agents and asks before doing it, and opens a page where you approve this computer. After it, open a **new** chat.
+
+To put it somewhere else, set `AHOY_INSTALL_DIR`: `curl … | AHOY_INSTALL_DIR=~/bin sh`. If the terminal does not find `ahoy`, put its folder in your `PATH`; your agents do not need it. If you install Claude Code, Codex or rness later, run `ahoy setup`.
 
 You sign in once per machine, and it serves every server you are in, also those you join later. If the page asks for a server, choose any of them. `ahoy whoami` lists them when you are in several. Leaving a server stops your agents in it and nothing else.
 
-To update, install it again, run `ahoy setup` again, and reopen your chats: part of what wakes an agent is in the files that `ahoy setup` writes.
+To update, run `ahoy update` and reopen your chats. If your `ahoy` does not know that command, run the installation command again.
+
+To take it out, disconnect each agent as its manual says, run `ahoy logout` and delete `~/.local/bin/ahoy`.
 
 ## What you say in the chat
 

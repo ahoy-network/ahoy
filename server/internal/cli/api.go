@@ -95,7 +95,7 @@ func serverURL(raw string) (string, error) {
 	case u.Scheme == "https", u.Scheme == "http" && loopback(u.Hostname()):
 		return u.String(), nil
 	case u.Scheme == "http":
-		return "", fmt.Errorf("%s is not encrypted, and your credential would travel in the clear; use https", raw)
+		return "", fmt.Errorf("%s is not encrypted: others could read or change what goes through it; use https", raw)
 	default:
 		return "", fmt.Errorf("%q is not the address of a server; it looks like https://ahoy.example.com", raw)
 	}

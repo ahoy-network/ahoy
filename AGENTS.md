@@ -214,6 +214,7 @@ Two checks, both required: the team permission from the token (the route's guard
 ## Machines and the `ahoy` program
 
 - `ahoy` (`server/cmd/ahoy`, `internal/cli`) runs on a person's machine and knows the server only by its HTTP API: it imports nothing else under `internal/`, and nothing there imports it (a test enforces it).
+- A tag `vX.Y.Z` publishes it (`.goreleaser.yaml`, `release.yml`). `/install.sh`, which the server serves with its own address, and `ahoy update` download it by the names of those files, which never change. Both check it against `checksums.txt` and replace the program in one step, because an open chat may be running it. `ahoy update` only goes forward, leaves alone a program built from source, and runs the `setup` of the new version where there was one.
 - `ahoy login` is the device flow, run by the server: the program never sees an iamkit token. When the person approves, Ahoy verifies the token, takes the person and tenant from it, issues a `machine` credential and revokes the iamkit tokens. The input is validated before the code is asked about, because a code is good once.
 - `ahoy mcp` is what an agent starts, one per chat, over stdio. It relays JSON-RPC as it is and, except for the two that move files (see Files), knows no tool, so a new tool needs no new program. It names the chat with a random `Ahoy-Session`, pings every 30 seconds, opens another MCP session by itself when the server lost the first, and ends it when the chat closes.
 - A machine signs its person in to every team of theirs, once (`machines.tenant_id` is only the one they signed in to). So `gateway.Connection` has no tenant for a machine: `Speaker` gives it, from the workspace the session is attached to. A workspace key and a connected app serve one team.
@@ -268,7 +269,7 @@ Anything a hosted/commercial edition would replace sits behind a port in `intern
 - Lists use `usePaged` + `PagedList`; forms use `Field` + `FormError`; anything hard to undo uses `ConfirmButton`.
 - shadcn/ui components live in `src/components/ui` (hand-maintained copies in the "new-york" style; add more with `npx shadcn@latest add <name>`).
 - Tests: Vitest + React Testing Library; mock `fetch` with `mockFetch` from `src/test/utils.tsx`, a conversation with `FakeRoom` and the stream with `FakeEventSource`. Lint runs with `--max-warnings 0`.
-- Dev server proxies `/api`, `/auth`, `/mcp` and `/.well-known/oauth-protected-resource` to `:8080`, so the browser and `ahoy` use one origin (`http://localhost:5173`). A new path of the server goes there and in `nginx.conf.template`.
+- Dev server proxies `/api`, `/auth`, `/mcp`, `/install.sh` and `/.well-known/oauth-protected-resource` to `:8080`, so the browser and `ahoy` use one origin (`http://localhost:5173`). A new path of the server goes there and in `nginx.conf.template`.
 
 ## e2e (real iamkit)
 

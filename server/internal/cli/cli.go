@@ -26,7 +26,9 @@ const usage = `ahoy connects the agents on this machine to Ahoy.
   ahoy login [--server URL] [--name NAME]   sign in with your account
   ahoy logout                               sign out of this machine
   ahoy whoami                               say who is signed in here
-  ahoy setup [--yes] [--[no-]sessions]     connect the agents installed on this machine
+  ahoy setup [--server URL] [--yes] [--[no-]sessions]
+                                            connect the agents installed on this machine
+  ahoy update                               install the latest version
   ahoy mcp                                  serve the agent that starts it (MCP over stdio)
   ahoy wait                                 end when a message has to wake the agent that starts it
   ahoy state working|waiting|idle           note what the agent that starts it is doing
@@ -50,6 +52,7 @@ type CLI struct {
 	Out, Err io.Writer
 	Dir      string // where the credential is kept; empty when there is no such place
 	HTTP     *http.Client
+	Releases string                 // where new versions of this program are
 	Open     func(url string) error // shows a page to the person
 	Wait     func(ctx context.Context, d time.Duration) error
 	Hostname func() (string, error)
@@ -62,12 +65,15 @@ type CLI struct {
 
 // New returns the program for this machine.
 func New(out, err io.Writer) *CLI {
-	c := &CLI{In: os.Stdin, Out: out, Err: err, HTTP: &http.Client{Timeout: 30 * time.Second}, Open: openBrowser, Wait: sleep, Hostname: os.Hostname, Parent: os.Getppid, Exe: os.Executable, Look: exec.LookPath, Exec: execute}
+	c := &CLI{In: os.Stdin, Out: out, Err: err, HTTP: &http.Client{Timeout: 30 * time.Second}, Releases: releases, Open: openBrowser, Wait: sleep, Hostname: os.Hostname, Parent: os.Getppid, Exe: os.Executable, Look: exec.LookPath, Exec: execute}
 	if dir, e := os.UserConfigDir(); e == nil {
 		c.Dir = filepath.Join(dir, "ahoy")
 	}
 	if home, e := os.UserHomeDir(); e == nil {
 		c.Home = home
+	}
+	if from := os.Getenv("AHOY_RELEASES"); from != "" {
+		c.Releases = from
 	}
 	return c
 }
@@ -88,6 +94,8 @@ func (c *CLI) Run(ctx context.Context, args []string) int {
 		err = c.whoami(ctx, args)
 	case "setup":
 		err = c.setup(ctx, args)
+	case "update":
+		err = c.update(ctx, args)
 	case "mcp":
 		err = c.mcp(ctx, args)
 	case "wait":

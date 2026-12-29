@@ -28,17 +28,20 @@ type pinger struct{ err error }
 
 func (p pinger) Ping(context.Context) error { return p.err }
 
-func build(t *testing.T, db server.Pinger) *fiber.App {
+func authOf(t *testing.T) *authhttp.Handler {
 	t.Helper()
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	idp := authfake.NewProvider()
 	box, _ := secretbox.New(strings.Repeat("s", 32))
-	mod := authmodule.New(authmodule.Deps{
+	return authmodule.New(authmodule.Deps{
 		Repository: authfake.NewRepository(), Tx: txn.Inline{}, Events: &eventtest.Recorder{}, Provider: idp, Verifier: authfake.Verifier{P: idp}, Authorizer: authfake.Allow(),
-		Tenants: platformoss.SingleTenant{Tenant: platform.Tenant{ID: identity.NewTenantID()}}, Box: box, Log: log, SessionTTL: time.Hour,
+		Tenants: platformoss.SingleTenant{Tenant: platform.Tenant{ID: identity.NewTenantID()}}, Box: box, Log: slog.New(slog.DiscardHandler), SessionTTL: time.Hour,
 		HTTP: authhttp.Options{PublicURL: "http://localhost:5173", AllowedOrigins: []string{"http://localhost:5173"}},
-	})
-	return server.New(server.Deps{Log: log, Auth: mod.HTTP, DB: db, AllowedOrigins: []string{"http://localhost:5173"}, Version: "test"})
+	}).HTTP
+}
+
+func build(t *testing.T, db server.Pinger) *fiber.App {
+	t.Helper()
+	return server.New(server.Deps{Log: slog.New(slog.DiscardHandler), Auth: authOf(t), DB: db, AllowedOrigins: []string{"http://localhost:5173"}, Version: "test"})
 }
 
 // Fiber strings alias buffers that fasthttp reuses; a stored handle or slug
@@ -147,3 +150,19 @@ func TestPanicIsRecovered(t *testing.T) {
 type panicker struct{}
 
 func (panicker) Ping(context.Context) error { panic("boom") }
+
+func TestTheInstallScriptSignsInToThisServer(t *testing.T) {
+	app := server.New(server.Deps{Log: slog.New(slog.DiscardHandler), Auth: authOf(t), DB: pinger{}, AllowedOrigins: []string{"http://localhost:5173"}, PublicURL: "https://ahoy.test/it's $(here)"})
+	res, err := app.Test(httptest.NewRequest(http.MethodGet, "/install.sh", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	script, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusOK || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/plain") {
+		t.Fatalf("%d %s", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	if !strings.HasPrefix(string(script), "#!/bin/sh\n") || strings.Contains(string(script), "@SERVER@") ||
+		!strings.Contains(string(script), `server='https://ahoy.test/it'\''s $(here)'`+"\n") {
+		t.Fatalf("the script does not name this server: %s", script)
+	}
+}

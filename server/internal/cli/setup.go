@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,11 +44,14 @@ func (c *CLI) harnesses() []harness {
 	}
 }
 
-// setup connects the agents installed on this machine. Doing it again leaves
+// setup connects the agents installed on this machine, after signing in to
+// server when it is given and it is not signed in there. Doing it again leaves
 // everything as doing it once.
 func (c *CLI) setup(ctx context.Context, args []string) error {
 	var yes, show, private bool
+	var server string
 	if err := c.parse("setup", args, func(fs *flag.FlagSet) {
+		fs.StringVar(&server, "server", "", "")
 		fs.BoolVar(&yes, "yes", false, "")
 		fs.BoolVar(&show, "sessions", false, "")
 		fs.BoolVar(&private, "no-sessions", false, "")
@@ -62,6 +66,13 @@ func (c *CLI) setup(ctx context.Context, args []string) error {
 	}
 	if _, err := c.path(); err != nil {
 		return err
+	}
+	var before credential
+	if server != "" {
+		var err error
+		if server, before, err = c.toSignIn(ctx, server); err != nil {
+			return err
+		}
 	}
 	exe, err := c.Exe()
 	if err != nil {
@@ -80,6 +91,9 @@ func (c *CLI) setup(ctx context.Context, args []string) error {
 	if len(here) == 0 {
 		return errors.New("neither Claude Code, rness nor Codex is installed here")
 	}
+	if server != "" && before.Server != "" && before.Server != server {
+		c.say("This machine is signed in to %s. Your agents here will leave it for %s.\n", before.Server, server)
+	}
 	c.say("This will connect to Ahoy:\n")
 	for _, h := range here {
 		c.say("  %s: %s\n", h.name, h.does)
@@ -91,6 +105,11 @@ func (c *CLI) setup(ctx context.Context, args []string) error {
 	}
 	if !yes && !c.agreed() {
 		return errors.New("nothing was changed")
+	}
+	if server != "" {
+		if err := c.signIn(ctx, server, c.machineName(), before); err != nil {
+			return err
+		}
 	}
 	if err := c.saveSettings(settings{ShowSessions: !private}); err != nil {
 		return err
@@ -116,6 +135,27 @@ func (c *CLI) setup(ctx context.Context, args []string) error {
 		return errors.New("some agents were not connected")
 	}
 	return nil
+}
+
+// toSignIn returns the server to sign in to, or none when this machine already
+// is, and the sign-in there was.
+func (c *CLI) toSignIn(ctx context.Context, server string) (string, credential, error) {
+	server, err := serverURL(server)
+	if err != nil {
+		return "", credential{}, err
+	}
+	before, err := c.load()
+	if errors.Is(err, errSignedOut) {
+		return server, before, nil
+	}
+	if err != nil || before.Server != server {
+		return server, before, err
+	}
+	err = c.api(server, before.Secret).call(ctx, http.MethodGet, "/auth/device", nil, nil)
+	if isStatus(err, http.StatusUnauthorized) {
+		return server, before, nil
+	}
+	return "", before, err
 }
 
 func (c *CLI) agreed() bool {

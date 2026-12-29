@@ -46,7 +46,11 @@ func (c *CLI) login(ctx context.Context, args []string) error {
 	if server, err = serverURL(server); err != nil {
 		return err
 	}
+	return c.signIn(ctx, server, name, before)
+}
 
+// signIn takes the place of the sign-in of before, if there was one.
+func (c *CLI) signIn(ctx context.Context, server, name string, before credential) error {
 	api := c.api(server, "")
 	var d device
 	if err := api.call(ctx, http.MethodPost, "/auth/device", nil, &d); err != nil {

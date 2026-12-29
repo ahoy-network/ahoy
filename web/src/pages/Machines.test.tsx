@@ -37,6 +37,26 @@ describe('machines on the Me page', () => {
     expect(screen.queryByRole('button', { name: 'Sign out Desk' })).not.toBeInTheDocument()
   })
 
+  it('tells how to connect this computer, and when it is signed in', async () => {
+    let stored = [desk]
+    mockFetch({ 'GET /api/v1/me': json(makeMe()), 'GET /api/v1/machines?offset=0': () => page(...stored) })
+    renderApp('/me')
+    await userEvent.click(await screen.findByRole('button', { name: 'Connect this computer…' }))
+    const dialog = screen.getByRole('dialog', { name: 'Connect this computer' })
+    expect(within(dialog).getByRole('textbox', { name: 'Command' })).toHaveValue(
+      `curl -fsSL ${window.location.origin}/install.sh | sh`,
+    )
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Waiting for this computer')
+
+    // The one that was there before does not count.
+    await new Promise((r) => setTimeout(r, 50))
+    stored = [{ ...desk, id: 'm-2', name: 'Laptop' }, desk]
+    await waitFor(() => expect(within(dialog).getByRole('status')).toHaveTextContent('Laptop is signed in'), {
+      timeout: 5000,
+    })
+    expect(await within(screen.getByRole('list', { name: 'Machines' })).findByText('Laptop')).toBeInTheDocument()
+  }, 10000)
+
   it('says when there is none', async () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()), 'GET /api/v1/machines?offset=0': page() })
     renderApp('/me')

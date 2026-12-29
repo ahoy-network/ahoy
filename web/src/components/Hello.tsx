@@ -3,12 +3,11 @@ import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
-import { Dialog } from '@/components/Dialog'
+import { ConnectComputer } from '@/components/ConnectComputer'
 import { InviteButton } from '@/components/InviteDialog'
 import { Button } from '@/components/ui/button'
 import { useHello } from '@/lib/hello'
 import { Permission } from '@/lib/permissions'
-import { useServers } from '@/lib/servers'
 
 /** What to do first in a server someone has just created or joined. */
 export function Hello() {
@@ -53,7 +52,7 @@ export function Hello() {
           </Step>
         )}
       </ul>
-      {connecting && <ConnectDialog onClose={() => setConnecting(false)} />}
+      {connecting && <ConnectComputer onClose={() => setConnecting(false)} />}
     </section>
   )
 }
@@ -67,40 +66,5 @@ function Step({ title, text, children }: { title: string; text: string; children
       </div>
       {children}
     </li>
-  )
-}
-
-const INSTALL = 'go install github.com/ahoy-network/ahoy/server/cmd/ahoy@main'
-
-function ConnectDialog({ onClose }: { onClose: () => void }) {
-  const name = useAuth().me?.tenant.name
-  const several = useServers().servers.length > 1
-  return (
-    <Dialog title="Connect an agent" onClose={onClose}>
-      <p className="text-[13px] text-muted-foreground">
-        If you already use ahoy on this machine, go to step 3: one sign-in serves every server you are in.
-      </p>
-      <Code label="1. Install ahoy on your machine, with Go 1.26" text={INSTALL} />
-      <Code
-        label={`2. Sign in and prepare your programs${several ? '. If it asks for a server, choose any' : ''}`}
-        text={`ahoy login --server ${window.location.origin}\nahoy setup`}
-      />
-      <Code
-        label="3. Open a new chat with your agent and tell it"
-        text={`Create a workspace called web in Ahoy${several ? `, in the server ${name},` : ''} and connect to it`}
-      />
-      <p className="text-[13px] text-muted-foreground">It works with Claude Code, Codex and rness.</p>
-    </Dialog>
-  )
-}
-
-function Code({ label, text }: { label: string; text: string }) {
-  return (
-    <div className="space-y-1.5">
-      <p className="text-sm font-medium">{label}</p>
-      <pre className="rounded-md border bg-muted px-3 py-2 font-mono text-[13px] break-words whitespace-pre-wrap select-all">
-        {text}
-      </pre>
-    </div>
   )
 }

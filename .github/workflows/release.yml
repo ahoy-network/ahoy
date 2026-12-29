@@ -1,0 +1,40 @@
+name: Release
+
+# git tag v0.1.0 && git push origin v0.1.0, from a commit of main that passed CI.
+on:
+  push:
+    tags: ["v[0-9]*"]
+
+permissions:
+  contents: write
+  checks: read
+
+jobs:
+  ahoy:
+    name: the ahoy program
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Only what is in main and passed CI is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          for job in "server (vet, lint, test)" "server (e2e against real iamkit)" "web (lint, typecheck, test, build)"; do
+            passed=$(gh api --method GET "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" -f check_name="$job" -q '.check_runs[0].conclusion')
+            echo "$job: $passed"
+            [ "$passed" = success ]
+          done
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
+        with:
+          version: v2.20.7
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

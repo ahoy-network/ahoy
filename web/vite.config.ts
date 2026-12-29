@@ -20,6 +20,7 @@ export default defineConfig({
       '/api': { target: backend, changeOrigin: false },
       '/auth': { target: backend, changeOrigin: false },
       '/mcp': { target: backend, changeOrigin: false },
+      '/install.sh': { target: backend, changeOrigin: false },
       '/.well-known/oauth-protected-resource': { target: backend, changeOrigin: false },
     },
   },
