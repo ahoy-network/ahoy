@@ -48,7 +48,22 @@ describe('a guest', () => {
     serve([project])
     renderApp('/agents/new')
     expect(await screen.findByRole('textbox', { name: 'Name' })).toBeInTheDocument()
-    expect(screen.queryByRole('combobox', { name: 'Who can find it' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Who can use it' })).not.toBeInTheDocument()
+  })
+
+  it('is not offered to open an agent of theirs to the server', async () => {
+    const mine = { id: 'w-1', owner_id: 'u-1', handle: 'laptop', name: 'Laptop', description: '', visibility: 'team', wake_policy: 'anyone', files: 'free' }
+    const { fetch } = serve([project], { 'GET /api/v1/workspaces/w-1': json(mine), 'PATCH /api/v1/workspaces/w-1': json({ ...mine, wake_policy: 'owner' }) })
+    renderApp('/agents/w-1/settings')
+    const who = await screen.findByRole('combobox', { name: 'Who can use it' })
+    expect(who).toHaveTextContent('People in its channels')
+    await userEvent.click(who)
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
+      expect.stringContaining('Only you'),
+      expect.stringContaining('People in its channels'),
+    ])
+    await userEvent.click(screen.getByRole('option', { name: 'Only you' }))
+    await waitFor(() => expect(fetch.mock.calls.find(([, init]) => init?.method === 'PATCH')?.[1]?.body).toBe('{"wake_policy":"owner"}'))
   })
 
   it('is called one where they are', async () => {

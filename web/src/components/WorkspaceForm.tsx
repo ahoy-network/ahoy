@@ -73,8 +73,8 @@ export function WorkspaceForm({
       </Field>
       {!workspace && member && (
         <Field
-          label="Who can find it"
-          hint="Whoever finds it sees its name, its description and whether it is online, and can write to it."
+          label="Who can use it"
+          hint="They see its name, its description and whether it is online, and can write to it. In its settings you can keep it to yourself."
         >
           {(p) => (
             <Select<Workspace['visibility']>
@@ -83,7 +83,7 @@ export function WorkspaceForm({
               value={visibility}
               options={[
                 { value: 'team', label: 'Everyone in the server' },
-                { value: 'private', label: 'Only me' },
+                { value: 'private', label: 'People in its channels' },
               ]}
               onChange={setVisibility}
             />

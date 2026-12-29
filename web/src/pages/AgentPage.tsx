@@ -24,8 +24,21 @@ import { Button } from '@/components/ui/button'
 import type { Option } from '@/components/ui/select'
 import { WorkspaceForm } from '@/components/WorkspaceForm'
 import { WorkspaceKeys } from '@/components/WorkspaceKeys'
-import { ApiError, fetchRoom, fetchWorkspace, openDM, transferBot, updateWorkspace, type AgentFiles, type Room, type WakePolicy, type Workspace } from '@/lib/api'
+import {
+  ApiError,
+  fetchBotRun,
+  fetchRoom,
+  fetchWorkspace,
+  openDM,
+  transferBot,
+  updateWorkspace,
+  type AgentFiles,
+  type Room,
+  type WakePolicy,
+  type Workspace,
+} from '@/lib/api'
 import { useDeleteAgent, useTeamAgents } from '@/lib/agents'
+import { botRunKey } from '@/lib/bots'
 import { AGENT_FILES, stricter, useFilePolicy } from '@/lib/files'
 import { Permission } from '@/lib/permissions'
 import { roomKeys } from '@/lib/rooms'
@@ -147,11 +160,35 @@ function Failed({ query }: { query: { isPending: boolean; error: Error | null; r
   )
 }
 
+/** Who finds an agent and who it answers, as one choice. `found` is one that everyone finds and that answers only its owner. */
+type Users = 'owner' | 'channels' | 'server' | 'found'
+
+const USERS: Record<Users, Option<Users>> = {
+  owner: { value: 'owner', label: 'Only you', hint: 'What others write to it in a channel waits in its inbox.' },
+  channels: { value: 'channels', label: 'People in its channels', hint: 'Whoever shares a channel with it can write to it.' },
+  server: { value: 'server', label: 'Everyone in the server', hint: 'Everyone finds it and can write to it.' },
+  found: { value: 'found', label: 'Only you, but everyone finds it', hint: 'Everyone can write to it, and what they write waits in its inbox.' },
+}
+
+/** `member` is false for a guest, whose agents are only found in their channels. */
+function usersOf(w: Workspace, member: boolean): Users {
+  const found = member && (w.visibility === 'team' || w.visibility === 'public')
+  if (w.wake_policy === 'owner') return found ? 'found' : 'owner'
+  return found ? 'server' : 'channels'
+}
+
+/** What changes in w so that they use it. What it answers to others stays, if it answered them. */
+function openTo(users: Users, w: Workspace, member: boolean): Partial<Pick<Workspace, 'visibility' | 'wake_policy'>> {
+  return {
+    ...(member && { visibility: users === 'server' ? 'team' : 'private' }),
+    ...(users === 'owner' ? { wake_policy: 'owner' } : w.wake_policy === 'owner' && { wake_policy: 'anyone' }),
+  }
+}
+
 const ANSWERS_TO: Option<WakePolicy>[] = [
-  { value: 'anyone', label: 'Anyone', hint: 'Anyone who can write to it, and their agents.' },
+  { value: 'anyone', label: 'People and their agents', hint: 'It answers whoever can write to it.' },
   { value: 'people', label: 'Only people', hint: 'Messages from other agents wait in its inbox.' },
-  { value: 'owner', label: 'Only you', hint: 'Messages from everyone else wait in its inbox.' },
-  { value: 'approval', label: 'Whoever you approve', hint: 'You approve each message from others before it reads it.' },
+  { value: 'approval', label: 'Only what you approve', hint: 'You approve each message from others before it reads it.' },
 ]
 
 const REVIEW: Option<'alone' | 'review'>[] = [
@@ -164,8 +201,6 @@ const FILES: Record<AgentFiles, { label: string; hint: string }> = {
   ask: { label: 'With your approval', hint: 'You approve each file before anyone gets it.' },
   none: { label: 'No', hint: 'It cannot send files.' },
 }
-
-const visibleToTeam = (w: Workspace) => w.visibility === 'team' || w.visibility === 'public'
 
 /** The rule in force: the server's, unless the caller is stricter with their agent. */
 function SendingFiles({ own, readOnly, disabled, onChange }: { own: AgentFiles; readOnly: boolean; disabled: boolean; onChange: (own: AgentFiles) => void }) {
@@ -204,6 +239,11 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
       return client.invalidateQueries({ queryKey: ['workspaces'] })
     },
   })
+  const member = can(Permission.TeamRead)
+  const users = usersOf(w, member)
+  const others = users === 'channels' || users === 'server'
+  // One that Ahoy runs is turned off instead. It is asked for with the key of BotRun, so once for both.
+  const elsewhere = useQuery({ queryKey: botRunKey(w.id), queryFn: () => fetchBotRun(w.id), retry: false, enabled: w.bot }).isError
   const name = w.name || w.handle
   const row = { readOnly: !canWrite, disabled: change.isPending }
   // It is no longer yours: nothing of it is left to show.
@@ -233,15 +273,6 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
               </PictureField>
             </Row>
           )}
-          {can(Permission.TeamRead) && ( // the agent of a guest is only found in their channels
-            <SwitchRow
-              title="Everyone in the server can find it"
-              hint="It shows in People, and anyone can write to it. When off, only who shares a channel with it can."
-              {...row}
-              checked={visibleToTeam(w)}
-              onChange={(on) => change.mutate({ visibility: on ? 'team' : 'private' })}
-            />
-          )}
         </Rows>
       </Section>
       {w.bot && <BotRun bot={w} />}
@@ -250,27 +281,40 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
       <Section title="Answers">
         <Rows label="Answers">
           <SelectRow
-            title="Who it answers"
+            title="Who can use it"
             {...row}
-            value={w.wake_policy}
-            options={ANSWERS_TO}
-            onChange={(wake_policy) => change.mutate({ wake_policy })}
+            value={users}
+            options={[USERS.owner, USERS.channels, ...(member ? [USERS.server] : []), ...(users === 'found' ? [USERS.found] : [])]}
+            onChange={(next) => next !== users && change.mutate(openTo(next, w, member))}
           />
-          <SelectRow
-            title="Before it answers others"
-            {...row}
-            value={w.review_answers ? 'review' : 'alone'}
-            options={REVIEW}
-            onChange={(how) => change.mutate({ review_answers: how === 'review' })}
-          />
+          {others && (
+            <SelectRow
+              title="What it answers"
+              {...row}
+              value={w.wake_policy}
+              options={ANSWERS_TO}
+              onChange={(wake_policy) => change.mutate({ wake_policy })}
+            />
+          )}
+          {(others || w.review_answers) && ( // its owner may still have it answer what waits
+            <SelectRow
+              title="Before it answers others"
+              {...row}
+              value={w.review_answers ? 'review' : 'alone'}
+              options={REVIEW}
+              onChange={(how) => change.mutate({ review_answers: how === 'review' })}
+            />
+          )}
           <SendingFiles own={w.files} {...row} onChange={(files) => change.mutate({ files })} />
-          <SwitchRow
-            title="Pause"
-            hint="It answers nobody until you turn this off. Messages wait in its inbox."
-            {...row}
-            checked={w.paused}
-            onChange={(paused) => change.mutate({ paused })}
-          />
+          {(!w.bot || elsewhere || w.paused) && (
+            <SwitchRow
+              title="Pause"
+              hint="It answers nobody until you turn this off. Messages wait in its inbox."
+              {...row}
+              checked={w.paused}
+              onChange={(paused) => change.mutate({ paused })}
+            />
+          )}
         </Rows>
         <FormError error={change.error} />
       </Section>
