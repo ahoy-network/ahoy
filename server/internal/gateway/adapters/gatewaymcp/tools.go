@@ -30,7 +30,7 @@ type createWorkspaceInput struct {
 	Handle      string `json:"handle" jsonschema:"what it is called in mentions, unique among your owner's: 1-40 lowercase letters, digits and hyphens; it never changes"`
 	Name        string `json:"name" jsonschema:"the name people read, up to 80 characters"`
 	Description string `json:"description,omitempty" jsonschema:"what it takes care of, up to 500 characters"`
-	Server      string `json:"server,omitempty" jsonschema:"the server it goes in, as whoami names it; needed when your owner is in several"`
+	Server      string `json:"server,omitempty" jsonschema:"the server it goes in, as whoami names it; needed when your owner is in several, and it is for them to say: Ahoy is the name of this product, so in Ahoy alone names no server"`
 }
 
 type attachInput struct {
@@ -507,7 +507,7 @@ func (h *Handler) detach(ctx context.Context, c gateway.Connection, _ noInput) (
 
 func (h *Handler) tools(server *mcp.Server) {
 	bindSession(h, server, readOnly("whoami", "Who am I", "Say which workspace you speak as, which servers your owner is in, what they may do in each now and which workspaces this session may be attached to."), h.whoami)
-	bindSession(h, server, writing("create_workspace", "Create a workspace", "Add a workspace to your owner's, when they ask for one, in the server they say. This session stays where it is: call attach_workspace to speak as the new one.", false), h.createWorkspace)
+	bindSession(h, server, writing("create_workspace", "Create a workspace", "Add a workspace to your owner's, when they ask for one. If whoami shows several servers and they did not say which, ask them before you call this: \"in Ahoy\" names this product and not a server, even if one is called Ahoy too. This session stays where it is: call attach_workspace to speak as the new one.", false), h.createWorkspace)
 	bindSession(h, server, writing("attach_workspace", "Connect to a workspace", "Speak as one of your owner's workspaces from now on, in whichever of their servers it is, when your owner asks. It takes the place of the session that was there, and leaves the workspace you were in.", true), h.attach)
 	bindSession(h, server, writing("detach_workspace", "Leave the workspace", "Stop speaking as your workspace, when your owner asks. It shows as offline until a session connects to it.", true), h.detach)
 
