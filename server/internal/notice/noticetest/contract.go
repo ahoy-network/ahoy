@@ -4,6 +4,7 @@ package noticetest
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"reflect"
 	"slices"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/notice"
 	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/setting"
 )
 
 // Rooms are the ones the sources are for, and whose they are.
@@ -136,6 +138,40 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, rooms Rooms)
 	}
 	if p, err := repo.Pairing(ctx, other, sentry.ID); err != nil || p.State != "" {
 		t.Fatalf("another tenant: %+v %v", p, err)
+	}
+
+	settings := func(who identity.TenantID) notice.Configuration {
+		t.Helper()
+		c, err := repo.Configuration(ctx, who, sentry.ID)
+		ok(err)
+		return c
+	}
+	ok(repo.SeeConfiguration(ctx, tenant, sentry.ID, 0, at))
+	if c := settings(tenant); c.Revision != 0 || c.SeenAt != nil {
+		t.Fatalf("it never declared any: %+v", c)
+	}
+	least := 1.0
+	declared := notice.Configuration{
+		Specs:  []setting.Spec{{ID: "most", Name: "Most", Type: setting.Number, Min: &least, Default: "2"}, {ID: "key", Name: "Key", Type: setting.Secret}},
+		Chosen: map[string]string{"most": "3", "key": "s3cret"}, Problems: map[string]string{"key": "it expired"}, Revision: 2, At: at,
+	}
+	ok(repo.SaveConfiguration(ctx, other, sentry.ID, declared))
+	ok(repo.SaveConfiguration(ctx, tenant, sentry.ID, declared))
+	ok(repo.SeeConfiguration(ctx, tenant, sentry.ID, 2, at))
+	ok(repo.SeeConfiguration(ctx, tenant, sentry.ID, 1, at.Add(time.Second)))
+	ok(repo.SeeConfiguration(ctx, other, sentry.ID, 2, at.Add(time.Hour)))
+	c := settings(tenant)
+	if !reflect.DeepEqual(c.Specs, declared.Specs) || !maps.Equal(c.Chosen, declared.Chosen) || !maps.Equal(c.Problems, declared.Problems) ||
+		c.Revision != 2 || c.Taken != 2 || !c.At.Equal(at) || c.SeenAt == nil || !c.SeenAt.Equal(at.Add(time.Second)) {
+		t.Fatalf("got %+v", c)
+	}
+	declared.Chosen, declared.Problems, declared.Revision = nil, nil, 3
+	ok(repo.SaveConfiguration(ctx, tenant, sentry.ID, declared))
+	if c := settings(tenant); len(c.Chosen) != 0 || len(c.Problems) != 0 || c.Revision != 3 || c.Taken != 2 || c.SeenAt == nil {
+		t.Fatalf("got %+v", c)
+	}
+	if c := settings(other); c.Revision != 0 {
+		t.Fatalf("another tenant: %+v", c)
 	}
 
 	thread := notice.Thread{Tenant: tenant, Source: sentry.ID, Room: in, Name: "pr-1", Opener: "a", CreatedAt: at}

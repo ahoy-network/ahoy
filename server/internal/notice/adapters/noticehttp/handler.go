@@ -49,6 +49,8 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Delete("/admin/connectors/:source", guard(permission.AdminAccess), h.takeOut)
 	r.Put("/admin/connectors/:source/room", guard(permission.AdminAccess), h.moveTo)
 	r.Post("/admin/connectors/:source/pairing", guard(permission.AdminAccess), h.wantPairing)
+	r.Get("/admin/connectors/:source/settings", guard(permission.AdminAccess), h.configured)
+	r.Patch("/admin/connectors/:source/settings", guard(permission.AdminAccess), h.configure)
 }
 
 // Source is the wire representation, without its address.
@@ -66,7 +68,8 @@ type Source struct {
 	Tools      []Tool     `json:"tools"`   // what it can do for an agent
 	Agents     []Linked   `json:"agents"`  // the ones that hear it
 	Recipe     *Reading   `json:"recipe,omitempty"`
-	Pairing    *Pairing   `json:"pairing,omitempty"` // of an app that has to be linked
+	Pairing    *Pairing   `json:"pairing,omitempty"`  // of an app that has to be linked
+	Settings   string     `json:"settings,omitempty"` // of an app that has them: ready, or attention
 }
 
 // Tool is something an app can do.
@@ -178,6 +181,7 @@ func sourceOf(v notice.View) Source {
 	}
 	out := Source{ID: v.ID.String(), Name: v.Name, Kind: string(v.Kind), Hint: v.Hint, By: by, Silent: v.Silent, CreatedAt: v.CreatedAt, LastUsedAt: v.LastUsedAt, SeenAt: v.SeenAt, Waiting: v.Waiting, Tools: []Tool{}, Agents: []Linked{}}
 	out.Recipe, out.Pairing = readingOf(v.Source), pairingOf(v.Pairing)
+	out.Settings = string(v.Settings)
 	for _, t := range v.Offers() {
 		out.Tools = append(out.Tools, Tool{Name: t.Name, Description: t.Description, For: string(t.For)})
 	}

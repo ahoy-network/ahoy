@@ -32,7 +32,7 @@ Postgres tests **skip** when `AHOY_TEST_DATABASE_URL` is unset. Each test gets i
 Each domain `x` is `x/` (entities, `Commands`/`Queries`/`Repository` interfaces in `ports.go`), `x/xsvc/` (use cases), `x/adapters/*` (http, pg, fake, …) and `x/xmodule/` (wiring). Rules the tests enforce:
 
 - Domains never import adapters, `net/http`, `pgx` or `fiber`; they talk to other domains only through their `Commands`/`Queries`.
-- Foundation packages (`errx`, `identity`, `permission`, `query`, `config`, `httpx`, `secretbox`, `database`, `txn`, `event`, …) import no domain.
+- Foundation packages (`errx`, `identity`, `permission`, `query`, `config`, `httpx`, `secretbox`, `database`, `setting`, `txn`, `event`, …) import no domain.
 - `ports.go` only declares interfaces. A service method that takes a type with `Validate() error` must call it.
 - Only `internal/bootstrap` (composition root) and `internal/server` wire modules; `cmd/ahoy-server` only calls `bootstrap`.
 - IDs are typed (`identity.ID[T]`: `UserID`, `TenantID`, `WorkspaceID`…); never pass raw strings/UUIDs across layers.
@@ -214,6 +214,7 @@ Two checks, both required: the team permission from the token (the route's guard
 - The list of the server opens no channel. Of a private one that the administrator is not in, it does not tell the name, the agents nor a recipe that someone wrote, and they may take the connector out but not move it: they would read what comes for that channel.
 - Moving (`MoveTo`) keeps the key and the account, and changes who is in charge. Threads and agents are of the channel, so they are forgotten, and what waits to be sent fails. `Reserve` refuses a thread for a channel where the connector no longer is.
 - A connector that needs an account linked (`notice.Pairing`) gives Ahoy a code only while an administrator looks at it. The code links someone's account: it is sealed in the database, only `WantPairing` returns it, and no list, event or log has it.
+- What people may configure of a bot or of a connector is a `setting.Spec`, and both have the same form (`SettingField`). A connector declares its own (`notice.Configuration`), and waits for changes with the revision that it has, so nothing is started again and the web can say whether it took them. Its secrets are sealed and go only to the connector; one that is declared later as another type is forgotten, never shown. In a private channel, only an administrator who is in it sees or changes them.
 - `examples/connectors` are what people copy: a test runs them against the server.
 - `connectors/whatsapp` is a Go module of its own, which imports nothing of `server/`: it uses the contract as anyone would. WhatsApp is told that a message arrived only once it is in `/data`, and it leaves there when Ahoy has it. What goes out has an id made from that of the item, so sending it again shows nothing twice. The library is not official: a change is tried with a number that can be lost.
 

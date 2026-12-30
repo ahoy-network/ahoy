@@ -22,6 +22,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/room/adapters/roompg"
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
+	"github.com/ahoy-network/ahoy/server/internal/setting"
 	"github.com/ahoy-network/ahoy/server/internal/team"
 )
 
@@ -69,6 +70,37 @@ func TestTheSigningKeyIsSealed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, err := noticepg.New(pool, other).Find(ctx, r.Tenant, s.ID); err != nil || got.SignKey != "" || got.Recipe.Known != "github" {
+		t.Errorf("with another secret: %+v %v", got, err)
+	}
+}
+
+func TestTheSecretsOfAConnectorAreSealed(t *testing.T) {
+	dbtest.URL(t) // skip cleanly when AHOY_TEST_DATABASE_URL is unset
+	pool, ctx := dbtest.Pool(t), t.Context()
+	r := room.New(identity.NewTenantID(), room.Settings{Slug: "dev", Name: "Dev"}, time.Now())
+	if err := roompg.New(pool).Create(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	id := identity.NewNoticeSourceID()
+	repo := noticepg.New(pool, box(t))
+	if err := repo.Create(ctx, notice.Source{ID: id, Tenant: r.Tenant, Room: r.ID, Kind: notice.KindApp, Name: "Mail", Hash: []byte("x"), CreatedBy: identity.NewUserID(), CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SaveConfiguration(ctx, r.Tenant, id, notice.Configuration{
+		Specs:  []setting.Spec{{ID: "from", Name: "From", Type: setting.Text}, {ID: "token", Name: "Token", Type: setting.Secret}},
+		Chosen: map[string]string{"from": "shop", "token": "a very secret token"}, Revision: 1, At: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var kept string
+	if err := pool.QueryRow(ctx, `SELECT s::text || encode(secrets, 'escape') FROM notice_settings s`).Scan(&kept); err != nil || strings.Contains(kept, "secret token") {
+		t.Errorf("it is there to read: %s %v", kept, err)
+	}
+	other, err := secretbox.New(strings.Repeat("z", secretbox.MinSecretLen))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := noticepg.New(pool, other).Configuration(ctx, r.Tenant, id); err != nil || got.Chosen["token"] != "" || got.Chosen["from"] != "shop" {
 		t.Errorf("with another secret: %+v %v", got, err)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/httpx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
+	"github.com/ahoy-network/ahoy/server/internal/setting"
 	"github.com/gofiber/fiber/v3"
 )
 
@@ -74,23 +75,6 @@ type ConfigureRequest struct {
 	Published     map[string]bool    `json:"published"` // public pages, by id
 }
 
-// Setting is one the package declares, with what it has now. The value of a
-// secret is never here: only whether there is one.
-type Setting struct {
-	ID        string           `json:"id"`
-	Name      string           `json:"name"`
-	Hint      string           `json:"hint,omitempty"`
-	Type      string           `json:"type"`
-	Multiline bool             `json:"multiline,omitempty"`
-	Required  bool             `json:"required,omitempty"`
-	Options   []botpack.Option `json:"options,omitempty"`
-	Min       *float64         `json:"min,omitempty"`
-	Max       *float64         `json:"max,omitempty"`
-	Default   string           `json:"default"`
-	Value     string           `json:"value"`
-	Chosen    bool             `json:"chosen"` // by the person, instead of the default
-}
-
 // Number is one of the scale, and the most it can be.
 type Number struct {
 	Value  int  `json:"value"`
@@ -110,20 +94,20 @@ type Page struct {
 
 // Setup is what a bot has.
 type Setup struct {
-	Name          string    `json:"name"`
-	About         string    `json:"about"`
-	Settings      []Setting `json:"settings"`
-	Missing       []string  `json:"missing"` // the settings it cannot start without
-	Conversations Number    `json:"conversations"`
-	Environments  Number    `json:"environments"`
-	Pages         []Page    `json:"pages"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	Name          string          `json:"name"`
+	About         string          `json:"about"`
+	Settings      []setting.Field `json:"settings"`
+	Missing       []string        `json:"missing"` // the settings it cannot start without
+	Conversations Number          `json:"conversations"`
+	Environments  Number          `json:"environments"`
+	Pages         []Page          `json:"pages"`
+	UpdatedAt     time.Time       `json:"updated_at"`
 }
 
 func (h *Handler) setupToWire(s botpack.Setup) Setup {
 	conversations, environments := s.AtOnce()
 	out := Setup{
-		Name: s.Manifest.Name, About: s.Manifest.About, Settings: make([]Setting, len(s.Manifest.Settings)), Missing: s.Missing(),
+		Name: s.Manifest.Name, About: s.Manifest.About, Settings: make([]setting.Field, len(s.Manifest.Settings)), Missing: s.Missing(),
 		Conversations: Number{Value: conversations, Max: s.Manifest.Scale.Conversations.Max, Chosen: s.Conversations != 0},
 		Environments:  Number{Value: environments, Max: s.Manifest.Scale.Environments.Max, Chosen: s.Environments != 0},
 		Pages:         make([]Page, len(s.Manifest.Pages)),
@@ -138,17 +122,11 @@ func (h *Handler) setupToWire(s botpack.Setup) Setup {
 		out.Pages[i] = w
 	}
 	for i, x := range s.Manifest.Settings {
-		w := Setting{
-			ID: x.ID, Name: x.Name, Hint: x.Hint, Type: string(x.Type), Multiline: x.Multiline, Required: x.Required,
-			Options: x.Options, Min: x.Min, Max: x.Max, Default: string(x.Default),
+		_, chosen := s.Values[x.ID]
+		if x.Type == setting.Secret {
+			_, chosen = s.Secrets[x.ID]
 		}
-		if x.Type == botpack.TypeSecret {
-			_, w.Chosen = s.Secrets[x.ID]
-		} else {
-			w.Value = s.Value(x)
-			_, w.Chosen = s.Values[x.ID]
-		}
-		out.Settings[i] = w
+		out.Settings[i] = x.Show(s.Value(x), chosen)
 	}
 	return out
 }

@@ -16,17 +16,18 @@ It is linked as WhatsApp Web is, with a code that you scan. **It is not an offic
      -v ahoy-whatsapp:/data ahoy-whatsapp
    ```
 
-3. In the same page, **Link a phone…** shows a code. In the phone, **WhatsApp → Settings → Linked devices → Link a device**, and scan it.
+3. In the same page, **Settings…** in its menu says which conversations go to the channel. To try it, choose one number and nothing else.
+4. **Link a phone…** shows a code. In the phone, **WhatsApp → Settings → Linked devices → Link a device**, and scan it.
 
 For an agent to answer, give it the connector in the **Settings → Connectors** of the channel, with **Give it to an agent**.
 
 | | |
 |---|---|
 | `AHOY_URL`, `AHOY_KEY` | The address of your Ahoy, and the key of the connector |
-| `WHATSAPP_CHATS` | The conversations that go to the channel, with commas: `direct` for those with one person, `groups` for all the groups, a number such as `+51999888777`, or the id of a group. Without it, `direct` |
+| `WHATSAPP_CHATS` | What those settings have until someone changes them, with commas: `direct` for those with one person, `groups` for all the groups, a number such as `+51999888777`, or the id of a group. Without it, `direct` |
 | `DATA_DIR` | Where it keeps what it needs. `/data` in the container |
 
-To try it, begin with one number in `WHATSAPP_CHATS`: nothing else goes to the channel.
+A change in the settings works at once, for what arrives from then on.
 
 `/data` has the keys of the session: whoever copies it can read and write as that number. Run only one program with it. To unlink, close the session in **Linked devices** of the phone.
 

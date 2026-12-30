@@ -10,6 +10,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/botpack"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/setting"
 )
 
 // Bots are the workspaces a repository needs to exist, and their tenants.
@@ -43,7 +44,7 @@ func RunRepositoryContract(t *testing.T, open func(t *testing.T, bots Bots) botp
 	most := 9.0
 	manifest := botpack.Manifest{
 		Version: 1, Name: "Browser", About: "Reads",
-		Settings: []botpack.Setting{{ID: "tone", Name: "Tone", Type: "select", Options: []botpack.Option{{Value: "a", Name: "A"}}, Max: &most, Default: "a", Env: "TONE"}},
+		Settings: []botpack.Setting{{Spec: setting.Spec{ID: "tone", Name: "Tone", Type: "select", Options: []setting.Option{{Value: "a", Name: "A"}}, Max: &most, Default: "a"}, Env: "TONE"}},
 		Pages:    []botpack.Page{{ID: "chrome", Name: "Chrome", Port: 6080, Path: "/", Access: "owner"}},
 		Scale:    botpack.Scale{Conversations: botpack.Range{Default: 1, Max: 4}, Environments: botpack.Range{Default: 1, Max: 1}},
 		Size:     botpack.Size{MemoryMB: 1024, CPU: 0.5},

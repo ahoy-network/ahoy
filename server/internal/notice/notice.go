@@ -71,6 +71,8 @@ type View struct {
 	Agents []LinkView
 	// Pairing is of an app that has to be linked. It never has the code.
 	Pairing Pairing
+	// Settings says whether an app has what it needs of them.
+	Settings Readiness
 }
 
 // Placed is a source and its room, for an administrator of the team.

@@ -229,6 +229,46 @@ func (a *ahoy) pairingWanted(ctx context.Context) (bool, error) {
 	return out.Wanted, err
 }
 
+// setting is something that an administrator may change in Ahoy.
+type setting struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Hint      string `json:"hint,omitempty"`
+	Type      string `json:"type"`
+	Multiline bool   `json:"multiline,omitempty"`
+	Default   string `json:"default"`
+}
+
+type settings struct {
+	Revision int64             `json:"revision"`
+	Values   map[string]string `json:"values"`
+}
+
+// declare says what may be configured, and returns what was chosen.
+func (a *ahoy) declare(ctx context.Context, all []setting) (settings, error) {
+	var out settings
+	err := a.json(ctx, http.MethodPut, "/settings", map[string]any{"settings": all}, &out)
+	return out, err
+}
+
+// settings waits for others than those of a revision, and returns the same when
+// there were none.
+func (a *ahoy) settings(ctx context.Context, after int64) (settings, error) {
+	var out settings
+	err := a.json(ctx, http.MethodGet, "/settings?after="+strconv.FormatInt(after, 10), nil, &out)
+	return out, err
+}
+
+// complain says which settings of a revision are wrong, and why.
+func (a *ahoy) complain(ctx context.Context, revision int64, problems map[string]string) error {
+	err := a.json(ctx, http.MethodPost, "/settings", map[string]any{"revision": revision, "problems": problems}, nil)
+	var no *refusal
+	if errors.As(err, &no) && no.Status == http.StatusConflict {
+		return nil // they changed meanwhile
+	}
+	return err
+}
+
 // settle says what became of an item: it was sent, unless there is a problem.
 func (a *ahoy) settle(ctx context.Context, id, problem string) error {
 	body := map[string]string{"state": "sent"}

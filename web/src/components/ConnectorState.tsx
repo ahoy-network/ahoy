@@ -18,6 +18,7 @@ export function ConnectorState({ source }: { source: NoticeSource }) {
       </p>
       {unlinked(source) && <p className="text-[13px] text-attention">Not linked{source.pairing?.problem && `: ${source.pairing.problem}`}</p>}
       {source.pairing?.state === 'done' && <p className="text-[13px] text-muted-foreground">Linked{source.pairing.account && ` · ${source.pairing.account}`}</p>}
+      {source.settings === 'attention' && <p className="text-[13px] text-attention">Its settings are missing something, or it cannot use them</p>}
       {source.kind === 'app' && <Sending source={source} />}
       {source.recipe && (
         <p className={source.recipe.needs_key ? 'text-[13px] text-attention' : 'text-[13px] text-muted-foreground'}>

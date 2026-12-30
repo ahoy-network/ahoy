@@ -8,6 +8,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/setting"
 )
 
 // PartBytes is the most of a package that is uploaded at once.
@@ -106,7 +107,7 @@ type Configure struct {
 
 // Validate implements the input contract. The rest depends on the package.
 func (c Configure) Validate() error {
-	if len(c.Values) > MaxSettings || len(c.Published) > MaxPages {
+	if len(c.Values) > setting.MaxSpecs || len(c.Published) > MaxPages {
 		return errx.Validation("too many settings")
 	}
 	return nil
@@ -126,7 +127,7 @@ func (m Manifest) Setting(id string) (Setting, bool) {
 func (s Setup) Install(id identity.BotPackageID, m Manifest, at time.Time) Setup {
 	values, secrets := map[string]string{}, map[string]Secret{}
 	for _, x := range m.Settings {
-		if x.Type == TypeSecret {
+		if x.Type == setting.Secret {
 			if kept, ok := s.Secrets[x.ID]; ok {
 				secrets[x.ID] = kept
 			}
@@ -157,13 +158,11 @@ func (s Setup) Configure(by identity.UserID, c Configure, at time.Time) (Setup, 
 		if !ok {
 			return s, nil, errx.Validation("this bot has no setting "+strconv.Quote(id)).WithDetail("field", id)
 		}
-		given := c.Values[id]
-		// An empty one is the same as none, except where the package has a
-		// default that someone wants to be empty.
-		if given != nil && *given == "" && (x.Type != TypeText || x.Default == "") {
-			given = nil
+		v, chosen, err := x.Take(c.Values[id])
+		if err != nil {
+			return s, nil, err
 		}
-		if given == nil {
+		if !chosen {
 			_, had := values[id]
 			_, hid := secrets[id]
 			delete(values, id)
@@ -173,11 +172,7 @@ func (s Setup) Configure(by identity.UserID, c Configure, at time.Time) (Setup, 
 			}
 			continue
 		}
-		v, err := x.Check(*given)
-		if err != nil {
-			return s, nil, err
-		}
-		if x.Type == TypeSecret {
+		if x.Type == setting.Secret {
 			secrets[id] = Secret{Value: v, By: by}
 		} else if was, had := values[id]; had && was == v {
 			continue
@@ -228,7 +223,7 @@ func (s Setup) Configure(by identity.UserID, c Configure, at time.Time) (Setup, 
 
 // Value is what the bot gets for a setting, a secret too.
 func (s Setup) Value(x Setting) string {
-	if x.Type == TypeSecret {
+	if x.Type == setting.Secret {
 		return s.Secrets[x.ID].Value
 	}
 	if v, ok := s.Values[x.ID]; ok {

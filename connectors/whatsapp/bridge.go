@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.mau.fi/whatsmeow"
@@ -54,8 +55,8 @@ type phone interface {
 type bridge struct {
 	ahoy   *ahoy
 	store  *store
-	chats  chats
-	dir    string // for files on their way
+	chats  atomic.Pointer[chats] // who runs it may change them at any moment
+	dir    string                // for files on their way
 	came   chan struct{}
 	apart  time.Duration
 	failed map[string]int // the tries of each item
@@ -64,44 +65,8 @@ type bridge struct {
 	problem string
 }
 
-func newBridge(a *ahoy, s *store, c chats, dir string) *bridge {
-	return &bridge{ahoy: a, store: s, chats: c, dir: dir, came: make(chan struct{}, 1), apart: apart, failed: map[string]int{}}
-}
-
-// chats are the conversations that go to the channel. Everyone in it reads
-// them, so those of groups have to be asked for.
-type chats struct {
-	direct, groups bool
-	only           []string
-}
-
-func parseChats(text string) (chats, error) {
-	c := chats{}
-	for part := range strings.SplitSeq(text, ",") {
-		switch part = strings.TrimSpace(part); {
-		case part == "":
-		case part == "direct":
-			c.direct = true
-		case part == "groups":
-			c.groups = true
-		case strings.HasSuffix(part, "@"+types.GroupServer):
-			c.only = append(c.only, part)
-		default:
-			number := strings.NewReplacer("+", "", " ", "", "-", "", "(", "", ")", "").Replace(part)
-			if len(number) < 6 || strings.Trim(number, "0123456789") != "" {
-				return c, fmt.Errorf("%q is not direct, groups, a number with its country or the id of a group", part)
-			}
-			c.only = append(c.only, number)
-		}
-	}
-	if !c.direct && !c.groups && len(c.only) == 0 {
-		c.direct = true
-	}
-	return c, nil
-}
-
-func (c chats) take(thread string, group bool) bool {
-	return (group && c.groups) || (!group && c.direct) || slices.Contains(c.only, thread)
+func newBridge(a *ahoy, s *store, dir string) *bridge {
+	return &bridge{ahoy: a, store: s, dir: dir, came: make(chan struct{}, 1), apart: apart, failed: map[string]int{}}
 }
 
 // who returns the id that a person has in Ahoy and, when it is known, their
@@ -185,9 +150,10 @@ func (b *bridge) receive(ctx context.Context, p phone, e *events.Message) error 
 	if text == "" {
 		out.Message.Text = strings.TrimSpace(quoteOf(m))
 	}
+	allowed := b.chats.Load()
 	if group {
 		out.Message.Thread = chat.String()
-		if !b.chats.take(out.Message.Thread, true) {
+		if !allowed.take(out.Message.Thread, true) {
 			return nil
 		}
 		out.Message.Title = line(p.groupName(ctx, chat), maxTitle)
@@ -200,7 +166,7 @@ func (b *bridge) receive(ctx context.Context, p phone, e *events.Message) error 
 		if err != nil {
 			return err
 		}
-		if !b.chats.take(thread, false) && (number == "" || !b.chats.take(number, false)) {
+		if !allowed.take(thread, false) && (number == "" || !allowed.take(number, false)) {
 			return nil
 		}
 		out.Message.Thread = thread

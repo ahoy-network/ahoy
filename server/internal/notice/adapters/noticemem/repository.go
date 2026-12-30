@@ -28,6 +28,7 @@ type Repository struct {
 	links   []notice.Link
 	calls   []notice.Call
 	paired  map[identity.NoticeSourceID]notice.Pairing
+	chosen  map[identity.NoticeSourceID]notice.Configuration
 }
 
 type minute struct {
@@ -44,7 +45,8 @@ var _ notice.Repository = (*Repository)(nil)
 
 // New returns an empty repository.
 func New() *Repository {
-	return &Repository{used: map[identity.NoticeSourceID]int{}, talked: map[string]*minute{}, paired: map[identity.NoticeSourceID]notice.Pairing{}}
+	return &Repository{used: map[identity.NoticeSourceID]int{}, talked: map[string]*minute{}, paired: map[identity.NoticeSourceID]notice.Pairing{},
+		chosen: map[identity.NoticeSourceID]notice.Configuration{}}
 }
 
 func (r *Repository) find(tenant identity.TenantID, match func(notice.Source) bool) (int, error) {
@@ -84,6 +86,7 @@ func (r *Repository) Delete(_ context.Context, tenant identity.TenantID, id iden
 	defer r.mu.Unlock()
 	if _, err := r.find(tenant, func(s notice.Source) bool { return s.ID == id }); err == nil {
 		delete(r.paired, id)
+		delete(r.chosen, id)
 	}
 	r.sources = slices.DeleteFunc(r.sources, func(s notice.Source) bool { return s.Tenant == tenant && s.ID == id })
 	r.threads = slices.DeleteFunc(r.threads, func(t notice.Thread) bool { return t.Tenant == tenant && t.Source == id })

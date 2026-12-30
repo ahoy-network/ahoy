@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/setting"
 )
 
 // What every package has.
@@ -190,7 +191,7 @@ func Read(content []byte) (Manifest, error) {
 		if f == nil {
 			return "", false, nil
 		}
-		raw, _, err := contentOf(f, MaxTextBytes) // one byte more, if there is, does not pass Check
+		raw, _, err := contentOf(f, setting.MaxTextBytes) // one byte more, if there is, does not pass Check
 		return string(raw), true, err
 	})
 }

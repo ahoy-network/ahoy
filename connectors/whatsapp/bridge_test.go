@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -101,6 +102,9 @@ type pretendAhoy struct {
 	lose     bool  // the next part arrives, and its answer does not
 	paired   []pairing
 	looking  int // how many more times someone waits for a code
+	declared []setting
+	chosen   settings
+	problems []map[string]string
 }
 
 func (a *pretendAhoy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -146,6 +150,25 @@ func (a *pretendAhoy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		a.looking--
 		answer(wanted{Wanted: a.looking >= 0})
+	case path == "/settings":
+		switch r.Method {
+		case http.MethodPut:
+			var said struct{ Settings []setting }
+			_ = json.Unmarshal(raw, &said)
+			a.declared = said.Settings
+		case http.MethodPost:
+			var said struct{ Problems map[string]string }
+			_ = json.Unmarshal(raw, &said)
+			a.problems = append(a.problems, said.Problems)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		values := map[string]string{}
+		for _, s := range a.declared {
+			values[s.ID] = s.Default
+		}
+		maps.Copy(values, a.chosen.Values)
+		answer(settings{Revision: a.chosen.Revision, Values: values})
 	case r.Method == http.MethodPut:
 		at, _ := strconv.Atoi(r.URL.Query().Get("offset"))
 		if at != len(a.uploads[id]) {
@@ -194,7 +217,8 @@ func newWorld(t *testing.T, allowed string) *world {
 	w.ok(err)
 	a := newAhoy(server.URL, "key")
 	a.pause = time.Millisecond
-	w.b = newBridge(a, s, c, t.TempDir())
+	w.b = newBridge(a, s, t.TempDir())
+	w.b.chats.Store(&c)
 	w.b.apart = 0
 	return w
 }

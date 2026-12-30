@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import type { BotRun, BotSetting, BotSetup, Workspace } from '@/lib/api'
+import type { BotRun, BotSetup, DeclaredSetting, Workspace } from '@/lib/api'
 import { choose, json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
 const ADMIN = ['ahoy:workspace:read', 'ahoy:workspace:write', 'ahoy:room:read', 'ahoy:team:read', 'ahoy:admin:access']
@@ -21,7 +21,7 @@ const bot = {
   created_at: '2026-01-02T12:00:00Z',
   updated_at: '2026-01-02T12:00:00Z',
 } satisfies Workspace
-const setting = (s: Partial<BotSetting> & Pick<BotSetting, 'id' | 'name' | 'type'>): BotSetting => ({ default: '', value: '', chosen: false, ...s })
+const setting = (s: Partial<DeclaredSetting> & Pick<DeclaredSetting, 'id' | 'name' | 'type'>): DeclaredSetting => ({ default: '', value: '', chosen: false, ...s })
 const setup = (over: Partial<BotSetup> = {}): BotSetup => ({
   name: 'Browser',
   about: 'Reads the web',

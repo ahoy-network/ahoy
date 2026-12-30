@@ -10,6 +10,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/setting"
 )
 
 // Commands change who sends notices to a room. Only who manages the room may.
@@ -64,6 +65,12 @@ type Administration interface {
 	// WantPairing asks an app for a code to link it, and returns the one there
 	// is. It is wanted for WantedFor, so who looks at it asks again.
 	WantPairing(ctx context.Context, tenant identity.TenantID, admin identity.UserID, id identity.NoticeSourceID) (PairingView, error)
+	// Configured returns the settings of an app, and Configure changes the ones in
+	// values: nil goes back to the default. Both are Forbidden for one in a private
+	// room that admin is not in: they say what comes for it, and may change where
+	// it goes.
+	Configured(ctx context.Context, tenant identity.TenantID, admin identity.UserID, id identity.NoticeSourceID) (ConfigurationView, error)
+	Configure(ctx context.Context, tenant identity.TenantID, admin identity.UserID, id identity.NoticeSourceID, values map[string]*string) (ConfigurationView, error)
 }
 
 // AgentTools are the tools of the apps, for the agents linked to them. What an
@@ -104,6 +111,15 @@ type Connector interface {
 	// PairingWanted returns as soon as someone waits for a code, or false once
 	// the time is up.
 	PairingWanted(ctx context.Context, app Source, upTo time.Duration) (bool, error)
+	// DeclareSettings says what may be configured of the app, in place of what it
+	// said before, and returns what was chosen, with its secrets.
+	DeclareSettings(ctx context.Context, app Source, specs []setting.Spec) (Configuration, error)
+	// Settings returns them as soon as their revision is not after, or the same
+	// once the time is up. Asking after one says that the app has it.
+	Settings(ctx context.Context, app Source, after int64, upTo time.Duration) (Configuration, error)
+	// Complain says which values of a revision the app cannot use, and why, in
+	// place of what it said before. It is a Conflict once there is another one.
+	Complain(ctx context.Context, app Source, revision int64, problems map[string]string) error
 	// File returns a file of a message that is in the outbox.
 	File(ctx context.Context, app Source, id identity.FileID) (file.Info, io.ReadSeekCloser, error)
 }
@@ -167,6 +183,14 @@ type Repository interface {
 	// WantPairing and SeePairing change nothing for one that never spoke of it.
 	WantPairing(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, until time.Time) error
 	SeePairing(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, at time.Time) error
+	// Configuration returns the settings of a source; without a revision, for one
+	// that never declared any.
+	Configuration(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID) (Configuration, error)
+	// SaveConfiguration stores them, and leaves what SeeConfiguration writes.
+	SaveConfiguration(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, c Configuration) error
+	// SeeConfiguration writes down that the source asked for its settings at a
+	// moment, and that it has that revision if it is still the current one.
+	SeeConfiguration(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, revision int64, at time.Time) error
 	// Queue adds something to send, once.
 	Queue(ctx context.Context, item Outbound) error
 	// Take returns the first of each thread that nobody has at a moment, and

@@ -36,7 +36,7 @@ func run(ctx context.Context) error {
 	if dir == "" {
 		dir = "/data"
 	}
-	chosen, err := parseChats(os.Getenv("WHATSAPP_CHATS"))
+	usual, err := parseChats(os.Getenv("WHATSAPP_CHATS"))
 	if err != nil {
 		return fmt.Errorf("WHATSAPP_CHATS: %w", err)
 	}
@@ -75,7 +75,19 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("prepare the keys of WhatsApp: %w", err)
 	}
 	wastore.SetOSInfo("Ahoy", [3]uint32{1, 0, 0}) // how the phone calls it
-	return known(newBridge(a, s, chosen, files).keep(ctx, keys))
+	b := newBridge(a, s, files)
+	revision, err := b.configure(ctx, usual)
+	if err != nil {
+		return known(err)
+	}
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	go func() { stop(b.follow(ctx, revision)) }()
+	err = b.keep(ctx, keys)
+	if ctx.Err() != nil {
+		err = context.Cause(ctx)
+	}
+	return known(err)
 }
 
 func known(err error) error {

@@ -314,6 +314,21 @@ export interface NoticeSource {
   recipe?: Reading
   /** Of an app that has to be linked to a phone. */
   pairing?: Pairing
+  /** Of an app that has some. With `attention` one is missing, or the app cannot use it. */
+  settings?: 'ready' | 'attention'
+}
+
+export interface ConnectorSettings {
+  settings: (DeclaredSetting & {
+    /** The connector needs it, and it has no value. */
+    missing?: boolean
+    /** Why the connector cannot use it. */
+    problem?: string
+  })[]
+  /** The connector has what is here. */
+  taken: boolean
+  /** The connector is there to take a change. */
+  connected: boolean
 }
 
 export interface Pairing {
@@ -465,8 +480,8 @@ export interface BotPackage extends Upload {
   about?: string
 }
 
-/** Something that the package of a bot lets the person in charge change. */
-export interface BotSetting {
+/** Something that a bot or a connector lets people change. */
+export interface DeclaredSetting {
   id: string
   name: string
   hint?: string
@@ -479,7 +494,7 @@ export interface BotSetting {
   default: string
   /** Always empty in a secret, which is never shown. */
   value: string
-  /** Someone wrote it, instead of what the package brings. */
+  /** Someone wrote it, instead of the default. */
   chosen: boolean
 }
 
@@ -503,7 +518,7 @@ export interface BotPage {
 export interface BotSetup {
   name: string
   about: string
-  settings: BotSetting[]
+  settings: DeclaredSetting[]
   /** Ids of the settings it cannot start without. */
   missing: string[]
   conversations: BotNumber
@@ -1288,6 +1303,15 @@ export function decideConnectorCall(id: string, approve: boolean): Promise<Conne
 /** Asks a connector for a code, which it goes on giving while this is asked again. */
 export function fetchPairing(source: string): Promise<PairingNow> {
   return request('POST', `${connectorPath(source)}/pairing`)
+}
+
+export function fetchConnectorSettings(source: string): Promise<ConnectorSettings> {
+  return request('GET', `${connectorPath(source)}/settings`)
+}
+
+/** What is not there stays, and null goes back to the default. */
+export function configureConnector(source: string, values: Record<string, string | null>): Promise<ConnectorSettings> {
+  return request('PATCH', `${connectorPath(source)}/settings`, { values })
 }
 
 /** The caller answers for it from now on. */

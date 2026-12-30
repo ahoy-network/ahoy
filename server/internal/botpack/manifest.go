@@ -15,37 +15,21 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/plainyaml"
-	"go.yaml.in/yaml/v3"
+	"github.com/ahoy-network/ahoy/server/internal/setting"
 )
 
 // Limits of what a package declares.
 const (
 	MaxNameLen     = 80
 	MaxAboutLen    = 500
-	MaxHintLen     = 300
-	MaxSettings    = 50
-	MaxOptions     = 100
 	MaxPages       = 10
-	MaxLineLen     = 2000     // of a value of one line, in characters
-	MaxTextBytes   = 64 << 10 // of a value of several lines
-	MaxAtOnce      = 100      // conversations or environments
+	MaxPathLen     = 2000
+	MaxAtOnce      = 100 // conversations or environments
 	MinMemoryMB    = 128
 	MaxMemoryMB    = 64 << 10
 	MaxCPU         = 64
 	defaultMemory  = 1 << 10
 	currentVersion = 1
-)
-
-// Type is what a setting takes.
-type Type string
-
-// Types.
-const (
-	TypeText    Type = "text"
-	TypeNumber  Type = "number"
-	TypeSelect  Type = "select"
-	TypeBoolean Type = "boolean"
-	TypeSecret  Type = "secret" // written once, and never shown again
 )
 
 // Access is who reaches a page of a bot.
@@ -68,70 +52,14 @@ type Manifest struct {
 	Size     Size      `yaml:"size" json:"size"`
 }
 
-// Setting is something the person in charge may change. Every value is a text,
-// which is how the bot gets it: in an environment variable, or as a file.
+// Setting is something the person in charge may change. The bot gets its value in
+// an environment variable, or as a file. The default of a file is what the
+// package has in its place.
 type Setting struct {
-	ID        string   `yaml:"id" json:"id"`
-	Name      string   `yaml:"name" json:"name"`
-	Hint      string   `yaml:"hint" json:"hint,omitempty"`
-	Type      Type     `yaml:"type" json:"type"`
-	Multiline bool     `yaml:"multiline" json:"multiline,omitempty"`
-	Required  bool     `yaml:"required" json:"required,omitempty"`
-	Options   []Option `yaml:"options" json:"options,omitempty"`
-	Min       *float64 `yaml:"min" json:"min,omitempty"`
-	Max       *float64 `yaml:"max" json:"max,omitempty"`
-	// Default is what it has until someone changes it. That of a file is what
-	// the package has in its place.
-	Default Scalar `yaml:"default" json:"default,omitempty"`
-	Env     string `yaml:"env" json:"env,omitempty"`
-	File    string `yaml:"file" json:"file,omitempty"` // in the folder of the bot
-}
+	setting.Spec `yaml:",inline"`
 
-// Scalar is a text, or a number or boolean written without quotes.
-type Scalar string
-
-// UnmarshalYAML takes any scalar as it was written.
-func (s *Scalar) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind != yaml.ScalarNode {
-		return fmt.Errorf("line %d: a default is a single value", n.Line)
-	}
-	if n.Tag != "!!null" {
-		*s = Scalar(n.Value)
-	}
-	return nil
-}
-
-// Option is one of the answers of a select.
-type Option struct {
-	Value string `json:"value"`
-	Name  string `json:"name"`
-}
-
-// UnmarshalYAML takes a value alone, which is its own name, or both.
-func (o *Option) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind == yaml.ScalarNode {
-		o.Value, o.Name = n.Value, n.Value
-		return nil
-	}
-	if n.Kind != yaml.MappingNode {
-		return fmt.Errorf("line %d: an option is a value, or a value and its name", n.Line)
-	}
-	for i := 0; i+1 < len(n.Content); i += 2 {
-		switch key, value := n.Content[i], n.Content[i+1]; {
-		case value.Kind != yaml.ScalarNode:
-			return fmt.Errorf("line %d: %s of an option is a single value", value.Line, key.Value)
-		case key.Value == "value":
-			o.Value = value.Value
-		case key.Value == "name":
-			o.Name = value.Value
-		default:
-			return fmt.Errorf("line %d: field %s not found in an option", key.Line, key.Value)
-		}
-	}
-	if o.Name == "" {
-		o.Name = o.Value
-	}
-	return nil
+	Env  string `yaml:"env" json:"env,omitempty"`
+	File string `yaml:"file" json:"file,omitempty"` // in the folder of the bot
 }
 
 // Page is a port of the container that gets an address on the web.
@@ -165,7 +93,6 @@ type Size struct {
 }
 
 var (
-	idPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
 	// A page is part of a name on the internet, with the number of the bot.
 	pagePattern   = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,18}[a-z0-9])?$`)
 	envPattern    = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,99}$`)
@@ -184,7 +111,7 @@ func invalid(format string, args ...any) error {
 // false when there is none.
 func parseManifest(raw []byte, fileOf func(name string) (string, bool, error)) (Manifest, error) {
 	var m Manifest
-	if err := plainyaml.Decode(raw, &m, "botpack.Type", "botpack.Access"); err != nil {
+	if err := plainyaml.Decode(raw, &m, "setting.Type", "botpack.Access"); err != nil {
 		return m, invalid("%s", err)
 	}
 	if m.Version != currentVersion {
@@ -234,88 +161,27 @@ func variable(where, name string, taken map[string]bool) error {
 }
 
 func (m *Manifest) readSettings(taken map[string]bool, fileOf func(string) (string, bool, error)) error {
-	if len(m.Settings) > MaxSettings {
-		return invalid("it has more than %d settings", MaxSettings)
+	specs := make([]*setting.Spec, len(m.Settings))
+	for i := range m.Settings {
+		specs[i] = &m.Settings[i].Spec
 	}
-	ids := map[string]bool{}
+	if err := setting.Read(specs); err != nil {
+		return invalid("%s", err)
+	}
 	for i := range m.Settings {
 		s := &m.Settings[i]
-		where := fmt.Sprintf("setting %d", i+1)
-		if !idPattern.MatchString(s.ID) {
-			return invalid("%s: id must start with a letter and have lowercase letters, digits, - or _", where)
+		var err error
+		switch where := "setting " + s.ID; {
+		case (s.Env == "") == (s.File == ""):
+			err = invalid("%s: say where the bot reads it, with env or with file", where)
+		case s.File != "":
+			err = s.readFile(where, taken, fileOf)
+		default:
+			err = variable(where, s.Env, taken)
 		}
-		where = "setting " + s.ID
-		if ids[s.ID] {
-			return invalid("%s: there are two with that id", where)
-		}
-		ids[s.ID] = true
-		if err := s.read(where, taken, fileOf); err != nil {
+		if err != nil {
 			return err
 		}
-	}
-	return nil
-}
-
-func (s *Setting) read(where string, taken map[string]bool, fileOf func(string) (string, bool, error)) error {
-	s.Name = strings.TrimSpace(s.Name)
-	if err := label(where+": name", s.Name, MaxNameLen); err != nil {
-		return err
-	}
-	if utf8.RuneCountInString(s.Hint) > MaxHintLen {
-		return invalid("%s: hint has at most %d characters", where, MaxHintLen)
-	}
-	if err := s.readType(where); err != nil {
-		return err
-	}
-	switch {
-	case (s.Env == "") == (s.File == ""):
-		return invalid("%s: say where the bot reads it, with env or with file", where)
-	case s.File != "":
-		return s.readFile(where, taken, fileOf)
-	}
-	if err := variable(where, s.Env, taken); err != nil {
-		return err
-	}
-	if s.Default == "" {
-		return nil
-	}
-	value, err := s.Check(string(s.Default))
-	if err != nil {
-		return invalid("%s: its default is not valid", where)
-	}
-	s.Default = Scalar(value)
-	return nil
-}
-
-func (s *Setting) readType(where string) error {
-	switch s.Type {
-	case TypeText, TypeNumber, TypeSelect, TypeBoolean, TypeSecret:
-	default:
-		return invalid("%s: type must be text, number, select, boolean or secret", where)
-	}
-	switch {
-	case s.Multiline && s.Type != TypeText:
-		return invalid("%s: only a text can be multiline", where)
-	case (s.Min != nil || s.Max != nil) && s.Type != TypeNumber:
-		return invalid("%s: only a number has min and max", where)
-	case s.Min != nil && s.Max != nil && *s.Min > *s.Max:
-		return invalid("%s: min is greater than max", where)
-	case s.Type == TypeSecret && s.Default != "":
-		return invalid("%s: a secret cannot come in the package", where)
-	case (len(s.Options) > 0) != (s.Type == TypeSelect):
-		return invalid("%s: a select has options, and nothing else does", where)
-	case len(s.Options) > MaxOptions:
-		return invalid("%s: it has more than %d options", where, MaxOptions)
-	}
-	seen := map[string]bool{}
-	for _, o := range s.Options {
-		if label("", o.Value, MaxLineLen) != nil || label("", o.Name, MaxNameLen) != nil {
-			return invalid("%s: an option is empty or too long", where)
-		}
-		if seen[o.Value] {
-			return invalid("%s: two options have the value %q", where, o.Value)
-		}
-		seen[o.Value] = true
 	}
 	return nil
 }
@@ -323,7 +189,7 @@ func (s *Setting) readType(where string) error {
 func (s *Setting) readFile(where string, taken map[string]bool, fileOf func(string) (string, bool, error)) error {
 	clean := path.Clean(s.File)
 	switch {
-	case s.Type != TypeText:
+	case s.Type != setting.Text:
 		return invalid("%s: only a text can go to a file", where)
 	case s.Default != "":
 		return invalid("%s: its default is the file of the package, not default", where)
@@ -339,9 +205,9 @@ func (s *Setting) readFile(where string, taken map[string]bool, fileOf func(stri
 		return err
 	}
 	if _, err := s.Check(text); err != nil && text != "" {
-		return invalid("%s: %s must be a text of at most %d KB", where, clean, MaxTextBytes>>10)
+		return invalid("%s: %s must be a text of at most %d KB", where, clean, setting.MaxTextBytes>>10)
 	}
-	s.Default = Scalar(text)
+	s.Default = setting.Scalar(text)
 	return nil
 }
 
@@ -368,7 +234,7 @@ func (m *Manifest) readPages(taken map[string]bool) error {
 		if p.Path == "" {
 			p.Path = "/"
 		}
-		if !strings.HasPrefix(p.Path, "/") || strings.HasPrefix(p.Path, "//") || label("", p.Path, MaxLineLen) != nil || strings.Contains(p.Path, `\`) {
+		if !strings.HasPrefix(p.Path, "/") || strings.HasPrefix(p.Path, "//") || label("", p.Path, MaxPathLen) != nil || strings.Contains(p.Path, `\`) {
 			return invalid("%s: path must start with one /", where)
 		}
 		if p.Access == "" {

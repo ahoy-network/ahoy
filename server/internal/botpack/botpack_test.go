@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/botpack"
+	"github.com/ahoy-network/ahoy/server/internal/setting"
 )
 
 type entry struct {
@@ -96,11 +97,11 @@ func TestWhatAPackageDeclares(t *testing.T) {
 	want := botpack.Manifest{
 		Version: 1, Name: "Browser", About: "Reads the web",
 		Settings: []botpack.Setting{
-			{ID: "prompt", Name: "Instructions", Type: "text", Multiline: true, Default: "Be brief.\n", File: "AGENTS.md"},
-			{ID: "tone", Name: "Tone", Type: "select", Options: []botpack.Option{{Value: "Formal", Name: "Formal"}, {Value: "close", Name: "Friendly"}}, Default: "close", Env: "TONE"},
-			{ID: "most", Name: "At most", Type: "number", Min: &one, Max: &ten, Default: "5", Env: "MOST"},
-			{ID: "loud", Name: "Loud", Type: "boolean", Default: "true", Env: "LOUD"},
-			{ID: "key", Name: "Key", Type: "secret", Required: true, Env: "API_KEY"},
+			{Spec: setting.Spec{ID: "prompt", Name: "Instructions", Type: "text", Multiline: true, Default: "Be brief.\n"}, File: "AGENTS.md"},
+			{Spec: setting.Spec{ID: "tone", Name: "Tone", Type: "select", Options: []setting.Option{{Value: "Formal", Name: "Formal"}, {Value: "close", Name: "Friendly"}}, Default: "close"}, Env: "TONE"},
+			{Spec: setting.Spec{ID: "most", Name: "At most", Type: "number", Min: &one, Max: &ten, Default: "5"}, Env: "MOST"},
+			{Spec: setting.Spec{ID: "loud", Name: "Loud", Type: "boolean", Default: "true"}, Env: "LOUD"},
+			{Spec: setting.Spec{ID: "key", Name: "Key", Type: "secret", Required: true}, Env: "API_KEY"},
 		},
 		Pages: []botpack.Page{
 			{ID: "chrome", Name: "Chrome", Port: 6080, Path: "/vnc.html?autoconnect=1", Access: "owner"},
@@ -203,10 +204,10 @@ func TestAManifestThatIsNotRight(t *testing.T) {
 
 func TestATextLargerThanAValueIsNoDefault(t *testing.T) {
 	manifest := "{version: 1, name: x, settings: [{id: a, name: a, type: text, file: a.md}]}"
-	if _, err := botpack.Read(bot(t, manifest, entry{name: "a.md", body: strings.Repeat("a", botpack.MaxTextBytes)})); err != nil {
+	if _, err := botpack.Read(bot(t, manifest, entry{name: "a.md", body: strings.Repeat("a", setting.MaxTextBytes)})); err != nil {
 		t.Errorf("one that fits: %v", err)
 	}
-	for _, body := range []string{strings.Repeat("a", botpack.MaxTextBytes+1), "\xff\xfe"} {
+	for _, body := range []string{strings.Repeat("a", setting.MaxTextBytes+1), "\xff\xfe"} {
 		if _, err := botpack.Read(bot(t, manifest, entry{name: "a.md", body: body})); err == nil || !strings.Contains(err.Error(), "must be a text of at most") {
 			t.Errorf("got %v", err)
 		}

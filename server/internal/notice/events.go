@@ -52,7 +52,8 @@ func NewSourceAdopted(s Source, from identity.UserID, at time.Time) event.Event 
 		SourceAdopted{Source: s.ID, Room: s.Room, User: s.CreatedBy, From: from})
 }
 
-// SourceChanged v1. Fields are among recipe, events and signing_key.
+// SourceChanged v1. Fields are among recipe, events,
+// signing_key and settings.
 type SourceChanged struct {
 	Source identity.NoticeSourceID `json:"source"`
 	Room   identity.RoomID         `json:"room"`

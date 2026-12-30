@@ -100,6 +100,46 @@ describe('the connectors of the server', () => {
     await waitFor(() => expect(calls).toContain('DELETE /api/v1/admin/connectors/n-1'))
   })
 
+  it('changes the settings that the connector declares, and says when it took them', async () => {
+    const setting = (s: object) => ({ default: '', value: '', chosen: false, ...s })
+    const answer = (taken: boolean, only: object) =>
+      json({
+        taken,
+        connected: true,
+        settings: [
+          setting({ id: 'direct', name: 'Everyone', type: 'boolean', default: 'true', value: 'true' }),
+          setting({ id: 'only', name: 'Only these', type: 'text', multiline: true, ...only }),
+          setting({ id: 'token', name: 'Token', type: 'secret', required: true, missing: true }),
+        ],
+      })
+    let saved = false
+    const { fetch } = serve({
+      'GET /api/v1/admin/connectors?offset=0': list({ ...whatsapp, settings: 'attention' }, hidden),
+      'GET /api/v1/admin/connectors/n-1/settings': () => (saved ? answer(true, { value: '+51 1', chosen: true }) : answer(true, { value: 'Ana', chosen: true, problem: 'It is not a number.' })),
+      'PATCH /api/v1/admin/connectors/n-1/settings': () => {
+        saved = true
+        return answer(false, { value: '+51 1', chosen: true })
+      },
+    })
+    renderApp('/admin/connectors')
+    expect(await screen.findByText(/Its settings are missing something/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Settings of WhatsApp' }))
+    const dialog = screen.getByRole('dialog', { name: 'Settings of WhatsApp' })
+    expect(await within(dialog).findByText('It is not a number.')).toBeInTheDocument()
+    expect(within(dialog).getByText('The connector needs this to work.')).toBeInTheDocument()
+    const save = within(dialog).getByRole('button', { name: 'Save' })
+    expect(save).toBeDisabled()
+    await userEvent.click(within(dialog).getByRole('switch', { name: 'Everyone' }))
+    const only = within(dialog).getByRole('textbox', { name: 'Only these' })
+    await userEvent.clear(only)
+    await userEvent.type(only, '+51 1')
+    await userEvent.type(within(dialog).getByLabelText('Token'), 's3cret')
+    await userEvent.click(save)
+    expect(await within(dialog).findByText(/Waiting for the connector to take them/)).toBeInTheDocument()
+    expect(sent(fetch, 'PATCH')).toEqual([{ values: { direct: 'false', only: '+51 1', token: 's3cret' } }])
+    expect(await within(dialog).findByText('The connector has these settings.', {}, { timeout: 4000 })).toBeInTheDocument()
+  }, 15_000)
+
   it('links a phone with the code that the connector gives', async () => {
     const answers = [
       { state: 'needed', connected: false },

@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 import { AddConnector } from '@/components/AddConnector'
 import { ChannelField } from '@/components/ChannelField'
 import { ConfirmDialog } from '@/components/ConfirmButton'
+import { ConnectorSettings } from '@/components/ConnectorSettings'
 import { ConnectorState } from '@/components/ConnectorState'
 import { Dialog } from '@/components/Dialog'
 import { FormError } from '@/components/Field'
@@ -43,7 +44,7 @@ export function ServerConnectorsPage() {
 
 function Entry({ connector: c }: { connector: ServerConnector }) {
   const client = useQueryClient()
-  const [asking, setAsking] = useState<'link' | 'move' | 'remove'>()
+  const [asking, setAsking] = useState<'link' | 'settings' | 'move' | 'remove'>()
   const close = () => setAsking(undefined)
   const done = () => {
     close()
@@ -79,15 +80,22 @@ function Entry({ connector: c }: { connector: ServerConnector }) {
             Link a phone…
           </Button>
         )}
+        {c.room && c.settings === 'attention' && (
+          <Button size="sm" variant="outline" aria-label={`Settings of ${c.name}`} onClick={() => setAsking('settings')}>
+            Settings…
+          </Button>
+        )}
         <Menu
           label={`More about ${c.name}`}
           items={[
+            ...(c.room && c.settings ? [{ label: 'Settings…', onSelect: () => setAsking('settings') }] : []),
             ...(c.room ? [{ label: 'Move to another channel…', onSelect: () => setAsking('move') }] : []),
             { label: 'Remove…', danger: true, onSelect: () => setAsking('remove') },
           ]}
         />
       </div>
       {asking === 'link' && <LinkPhone source={c} onClose={() => void done()} />}
+      {asking === 'settings' && <ConnectorSettings source={c} onClose={() => void done()} />}
       {asking === 'move' && <Move connector={c} onDone={done} onClose={close} />}
       {asking === 'remove' && (
         <ConfirmDialog title={`Remove ${c.name}?`} action="Remove" danger pending={remove.isPending} error={remove.error} onConfirm={() => remove.mutate()} onClose={close}>

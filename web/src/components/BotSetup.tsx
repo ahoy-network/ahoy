@@ -6,13 +6,11 @@ import { CodeBlock } from '@/components/CodeBlock'
 import { Dialog } from '@/components/Dialog'
 import { Field, FormError } from '@/components/Field'
 import { PackageButton } from '@/components/PackageButton'
-import { Switch } from '@/components/Rows'
 import { Section } from '@/components/Section'
+import { SettingField } from '@/components/SettingField'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Select } from '@/components/ui/select'
-import { Textarea } from '@/components/ui/textarea'
-import { ApiError, configureBot, fetchBotManifest, fetchBotSetup, installPackage, type BotNumber, type BotSetting, type BotSetup as Setup } from '@/lib/api'
+import { ApiError, configureBot, fetchBotManifest, fetchBotSetup, installPackage, type BotNumber, type BotSetup as Setup } from '@/lib/api'
 import { botRunKey, botSetupKey } from '@/lib/bots'
 import { Permission } from '@/lib/permissions'
 
@@ -105,15 +103,15 @@ function Form({ bot, setup, canWrite, onSaved }: { bot: string; setup: Setup; ca
     >
       <fieldset disabled={!canWrite || save.isPending} className="space-y-4">
         {setup.settings.map((s) => (
-          <Setting
+          <SettingField
             key={s.id}
             setting={s}
-            missing={setup.missing.includes(s.id) && !values[s.id]}
+            needs={setup.missing.includes(s.id) && !values[s.id] ? 'The bot needs this to work.' : undefined}
             draft={values[s.id]}
             onChange={(v) =>
               setValues((now) => {
                 const rest = Object.fromEntries(Object.entries(now).filter(([id]) => id !== s.id))
-                return v === undefined || (s.type !== 'secret' && v === s.value) ? rest : { ...rest, [s.id]: v }
+                return v === undefined ? rest : { ...rest, [s.id]: v }
               })
             }
           />
@@ -160,71 +158,5 @@ function Amount({ label, hint, number, draft, onChange }: { label: string; hint:
         />
       )}
     </Field>
-  )
-}
-
-/** One setting. `draft` is what was written and not saved: null goes back to the package, and nothing means untouched. */
-function Setting({
-  setting: s,
-  missing,
-  draft,
-  onChange,
-}: {
-  setting: BotSetting
-  missing: boolean
-  draft: string | null | undefined
-  onChange: (value: string | null | undefined) => void
-}) {
-  const secret = s.type === 'secret'
-  const value = draft === undefined ? s.value : (draft ?? s.default)
-  const hints = [s.hint, missing && 'The bot needs this to work.', secret && s.chosen && draft === undefined && 'Saved. It is not shown again.']
-  const undo = s.chosen && draft === undefined
-  return (
-    <div className="space-y-1.5">
-      <Field label={s.name} hint={hints.filter(Boolean).join(' ') || undefined}>
-        {(p) => {
-          if (s.type === 'boolean') {
-            return (
-              <div>
-                <Switch label={s.name} checked={value === 'true'} onChange={(on) => onChange(String(on))} />
-              </div>
-            )
-          }
-          if (s.type === 'select') {
-            return (
-              <Select
-                {...p}
-                className="w-full"
-                value={value}
-                placeholder="Choose…"
-                options={(s.options ?? []).map((o) => ({ value: o.value, label: o.name }))}
-                onChange={onChange}
-              />
-            )
-          }
-          if (s.multiline) {
-            return <Textarea {...p} rows={Math.min(16, Math.max(5, value.split('\n').length + 1))} value={value} onChange={(e) => onChange(e.target.value)} />
-          }
-          return (
-            <Input
-              {...p}
-              type={secret ? 'password' : s.type}
-              autoComplete={secret ? 'new-password' : 'off'}
-              spellCheck={false}
-              {...(s.type === 'number' && { min: s.min, max: s.max, step: 'any' })}
-              placeholder={secret && s.chosen && draft !== null ? '••••••••' : undefined}
-              value={secret ? (draft ?? '') : value}
-              // An empty secret is one nobody wrote.
-              onChange={(e) => onChange(secret && e.target.value === '' ? undefined : e.target.value)}
-            />
-          )
-        }}
-      </Field>
-      {undo && (
-        <Button type="button" variant="ghost" size="sm" aria-label={`${secret ? 'Remove' : 'Use the default'}: ${s.name}`} onClick={() => onChange(null)}>
-          {secret ? 'Remove' : 'Use the default'}
-        </Button>
-      )}
-    </div>
   )
 }

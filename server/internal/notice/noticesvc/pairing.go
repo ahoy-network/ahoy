@@ -82,8 +82,12 @@ func (s *Service) WantPairing(ctx context.Context, tenant identity.TenantID, _ i
 		if p.State == "" {
 			return notice.ErrNoPairing()
 		}
+		settings, err := s.repo.Configuration(ctx, tenant, id)
+		if err != nil {
+			return err
+		}
 		now := s.now()
-		source.SeenAt = lastSeen(source, p)
+		source.SeenAt = lastSeen(source, p, settings)
 		out = notice.PairingView{Pairing: p.Now(now), Connected: !s.away(source)}
 		if p.State == notice.PairingDone {
 			return nil
@@ -94,10 +98,14 @@ func (s *Service) WantPairing(ctx context.Context, tenant identity.TenantID, _ i
 }
 
 // lastSeen is when an app was last there. One that is not linked yet only asks
-// whether someone wants a code.
-func lastSeen(source notice.Source, p notice.Pairing) *time.Time {
-	if p.State != "" && (source.SeenAt == nil || p.SaidAt.After(*source.SeenAt)) {
-		return &p.SaidAt
+// whether someone wants a code, and one that is not configured, for its settings.
+func lastSeen(source notice.Source, p notice.Pairing, c notice.Configuration) *time.Time {
+	last := source.SeenAt
+	if p.State != "" && (last == nil || p.SaidAt.After(*last)) {
+		last = &p.SaidAt
 	}
-	return source.SeenAt
+	if c.SeenAt != nil && (last == nil || c.SeenAt.After(*last)) {
+		last = c.SeenAt
+	}
+	return last
 }

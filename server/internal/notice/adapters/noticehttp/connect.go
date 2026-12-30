@@ -31,6 +31,9 @@ func (h *Handler) RegisterConnect(r fiber.Router) {
 	r.Post("/calls/:id", h.answer)
 	r.Put("/pairing", h.pair)
 	r.Get("/pairing", h.pairingWanted)
+	r.Put("/settings", h.declareSettings)
+	r.Get("/settings", h.settings)
+	r.Post("/settings", h.complain)
 }
 
 // Hello is the answer of GET /connect/v1, to try a key.
@@ -149,6 +152,10 @@ func strict(c fiber.Ctx, into any) error {
 	}
 	if name, unknown := strings.CutPrefix(err.Error(), "json: unknown field "); unknown {
 		return errx.Validation("there is no field " + name)
+	}
+	var said *errx.Error
+	if errx.As(err, &said) {
+		return said
 	}
 	var wrong *json.UnmarshalTypeError
 	if errors.As(err, &wrong) && wrong.Field != "" {

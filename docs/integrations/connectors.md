@@ -8,6 +8,8 @@ Take only the part you need. Each one works without the ones after it:
 2. [Bring conversations](#2-bring-conversations): what Ana writes, in a thread of hers.
 3. [Take the answers](#3-take-the-answers) to Ana.
 4. [Give tools to agents](#4-give-tools-to-agents): book a table, look at an order.
+5. [Link an account](#5-link-an-account), with a code that a phone scans.
+6. [Be configured from Ahoy](#6-be-configured-from-ahoy): a token, or which conversations to bring.
 
 If you only send notices, you may not need a program at all: choose **Sends notices** when you add the connector, and you get an address that takes the same as a [Slack webhook](bots.md#what-it-answers-without-a-mention). For GitHub, or a service that posts a JSON of its own, there are [recipes](recipes.md).
 
@@ -242,6 +244,51 @@ The answer says whether someone waits for a code now:
 1. Say `needed`, and ask with `GET` until it is `wanted`.
 2. Ask your service for a code and say `code`, each time that it changes. When the answer is no longer `wanted`, nobody looks: stop, and go back to 1.
 3. Once it is scanned say `done`, and each time that you start with it linked. When the service closes the session, go back to 1.
+
+## 6. Be configured from Ahoy
+
+Say what may be configured, and Ahoy makes the form: **Settings…** in **Server settings → Connectors**, only for administrators. What they write arrives without starting the connector again, wherever it runs.
+
+`PUT /connect/v1/settings` declares them, each time that the connector starts:
+
+```json
+{
+  "settings": [
+    {"id": "token", "name": "Token", "type": "secret", "required": true, "hint": "In your shop: Settings → API"},
+    {"id": "every", "name": "Minutes between two looks", "type": "number", "min": 1, "max": 60, "default": 5},
+    {"id": "tone", "name": "Tone", "type": "select", "options": [{"value": "close", "name": "Friendly"}, "Formal"], "default": "close"}
+  ]
+}
+```
+
+| | |
+|---|---|
+| `id` | Lowercase letters, digits, `-` or `_`, starting with a letter, up to 40. What was chosen is kept by it |
+| `name`, `hint` | What people read: up to 80 and 300 characters |
+| `type` | `text`, `number`, `select`, `boolean` or `secret`. A secret is kept encrypted, and nobody sees it again in Ahoy |
+| `required` | Until it has a value, Ahoy says that it is missing. The connector decides what it does meanwhile |
+| `default` | What it has until someone changes it. Not for a `secret` |
+| `multiline` | For a `text` of several lines, up to 64 KB |
+| `min`, `max` | For a `number` |
+| `options` | For a `select`: a value, or a `value` with a `name` |
+
+These are the types of the [settings of a bot](bots.md). The list takes the place of the one before, up to 50, and an empty one takes them all out. The answer has what was chosen, always as texts, and empty where there is nothing:
+
+```json
+{"revision": 3, "values": {"token": "", "every": "5", "tone": "close"}}
+```
+
+`GET /connect/v1/settings?after=3` waits up to some 20 seconds for another revision, and answers the same one if there was none. Ask again each time with the one that you have: that is also how Ahoy knows that you took it, and tells whoever changed it.
+
+When a value is not good, as a token that your service refuses, say so and it is shown next to it:
+
+```
+POST /connect/v1/settings    {"revision": 3, "problems": {"token": "The shop does not accept it"}}
+```
+
+It takes the place of what you said before, so an empty `problems` says that all is well. A `409` means that they have changed: look at them again.
+
+Whoever has the key of the connector reads its secrets. Write none in a log.
 
 ## Errors
 

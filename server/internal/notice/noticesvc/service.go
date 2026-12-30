@@ -305,10 +305,14 @@ func (s *Service) views(ctx context.Context, tenant identity.TenantID, sources [
 		if err != nil {
 			return nil, err
 		}
-		x.SeenAt = lastSeen(x, pairing)
+		settings, err := s.repo.Configuration(ctx, tenant, x.ID)
+		if err != nil {
+			return nil, err
+		}
+		x.SeenAt = lastSeen(x, pairing, settings)
 		pairing = pairing.Now(s.now())
 		pairing.Code = ""
-		out[i] = notice.View{Pairing: pairing, Source: x, By: names[who[i]], Silent: len(here) == 0, Waiting: len(waiting), Agents: agents}
+		out[i] = notice.View{Pairing: pairing, Settings: settings.Readiness(), Source: x, By: names[who[i]], Silent: len(here) == 0, Waiting: len(waiting), Agents: agents}
 	}
 	return out, nil
 }
