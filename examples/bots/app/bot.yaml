@@ -1,0 +1,33 @@
+version: 1
+name: Expenses
+about: Keeps the expenses of the team, and asks before it deletes one
+
+settings:
+  - id: prompt
+    name: Instructions
+    type: text
+    file: AGENTS.md
+  - id: model
+    name: Model
+    type: text
+    env: ANTHROPIC_MODEL
+    default: claude-sonnet-5-5
+    required: true
+  - id: anthropic_key
+    name: Anthropic key
+    type: secret
+    env: ANTHROPIC_API_KEY
+    required: true
+
+# The panel of the application: what there is, and what waits for approval.
+web:
+  - id: panel
+    name: Expenses
+    port: 3000
+    access: owner
+
+scale:
+  conversations: {default: 4, max: 10}
+  environments: {default: 1, max: 1}   # each one would have expenses of its own
+
+size: {memory: 2g, cpu: 1}

@@ -7,6 +7,7 @@ What it does is all in its container: its program, its model, its tools. Ahoy bu
 - [Where bots run](#where-bots-run): a machine, or several
 - [Make a bot](#make-a-bot), from an example
 - [bot.yaml](#botyaml), what it declares
+- [Put a program next to the agent](#put-a-program-next-to-the-agent): tools, hooks and a panel of your own
 - [Pages of a bot on the web](#pages-of-a-bot-on-the-web)
 - [How it answers](#how-it-answers)
 
@@ -52,6 +53,7 @@ A bot is a folder, with a `Dockerfile` and a `bot.yaml`. Start from one of [the 
 | [`rness`](../../examples/bots/rness) | The same with rness |
 | [`codex`](../../examples/bots/codex) | The same with Codex, and an OpenAI key |
 | [`browser`](../../examples/bots/browser) | Claude Code with a Chrome that its person in charge can see and use, and links of one use to it |
+| [`app`](../../examples/bots/app) | Claude Code with an application of its own: a SQLite, its tools, a panel, and a hook that asks for approval |
 
 1. Change what it knows, in `AGENTS.md` and `skills/<name>/SKILL.md`, and what it has, in the `Dockerfile`.
 2. Put it in a zip: `cd my-bot && zip -r ../my-bot.zip .`
@@ -151,6 +153,101 @@ It uses the model of the program, not Ahoy, and checks that it answers with a to
 | `--data DIR` | What it keeps (`/data`) |
 | `--mode NAME` | The session mode to choose, for programs that only stop asking in one |
 | `--at-once N` | How many conversations it works on at once (4). `AHOY_CONVERSATIONS` goes before it |
+
+## Put a program next to the agent
+
+The container is yours, so anything can run in it beside the agent: an application with its database, a worker, a client of your ERP, a program that you already have. It meets the agent and people in three places:
+
+| | Who starts it | What it is for |
+|---|---|---|
+| **Tools**, over MCP | The agent, when it decides to | Giving it something new to do |
+| **Hooks** of its program | The program of the agent, always | Stopping a call, asking for approval, writing down what was done, adding what the agent should know |
+| **A page**, with `web` | A person | Seeing the same data, and deciding |
+
+One small program can be all three. In [`app`](../../examples/bots/app), `app.mjs` keeps expenses in a SQLite:
+
+1. Someone asks the bot to delete an expense, and the agent calls `delete_expense`.
+2. The hook asks the application first. It refuses, and leaves a request in its panel.
+3. The bot says that it needs approval, and ends its turn.
+4. The person in charge opens the panel from Ahoy and approves it.
+5. Someone tells the bot. It makes the same call again, and this time it goes through, once.
+
+The agent does not choose whether to ask: the hook runs on every call that it matches.
+
+With the same pieces a bot can keep a stock or a queue of work, use a service through tools that allow only what you chose, hold payments over an amount, check a text before it is sent, or stop at a budget.
+
+### Start it
+
+The bot starts with a script, which leaves the program running and then becomes `ahoy bot`:
+
+```sh
+while :; do env -u AHOY_TOKEN node /bot/app.mjs || true; sleep 1; done &
+exec "$@"
+```
+
+```dockerfile
+ENTRYPOINT ["tini", "--", "/bot/start.sh"]
+CMD ["ahoy", "bot", "--", "claude-agent-acp"]
+```
+
+Make it listen in `127.0.0.1` and keep its files in `/data`.
+
+### Give it tools
+
+It is an MCP server like any other, and each program has its own place for it:
+
+| | |
+|---|---|
+| Claude Code | `.mcp.json` in `/data/work`, and `"enableAllProjectMcpServers": true` in its settings |
+| Codex | `[mcp_servers.expenses]` with its `url`, in `/ahoy/home/.codex/config.toml` |
+| rness | `rness.mcp.connect { name = "expenses", url = "…" }` in a plugin that its `init.lua` loads |
+
+### Add a hook
+
+The three send the call as JSON and read a decision. A bot has nobody at a terminal, so a hook does not wait for a person: it refuses with a reason, which the agent reads, and lets the call through later.
+
+**Claude Code**, in `/ahoy/home/.claude/settings.json`. It can call the program directly:
+
+```json
+{ "hooks": { "PreToolUse": [ {
+  "matcher": "mcp__expenses__delete_.*",
+  "hooks": [{ "type": "http", "url": "http://127.0.0.1:8001/hook", "timeout": 10, "onFailure": "block" }]
+} ] } }
+```
+
+**Codex**, in `/etc/codex/hooks.json`. In its home it would wait for someone to trust it, and would not run:
+
+```json
+{ "hooks": { "PreToolUse": [ {
+  "matcher": "mcp__expenses__delete_.*",
+  "hooks": [{ "type": "command", "timeout": 10, "command": "curl -sf -m 5 -d @- http://127.0.0.1:8001/hook || { echo 'the application does not answer' >&2; exit 2; }" }]
+} ] } }
+```
+
+Both take this answer to refuse, and `{}` to let it go on:
+
+```json
+{ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "…" } }
+```
+
+**rness**, in `/ahoy/home/.rness/hooks.json`. It takes `{"kind": "deny", "reason": "…"}` or `{"kind": "allow"}`:
+
+```json
+{ "hooks": { "pre_tool": [ {
+  "matcher": "mcp__expenses__delete_.*",
+  "hooks": [{ "type": "command", "timeout": 10, "command": "curl -sf -m 5 -d @- http://127.0.0.1:8001/hook || echo '{\"kind\":\"deny\",\"reason\":\"the application does not answer\"}'" }]
+} ] } }
+```
+
+There are more moments than before a tool: after it, when a message arrives, when the turn ends. See the hooks of [Claude Code](https://code.claude.com/docs/en/hooks) and [Codex](https://learn.chatgpt.com/docs/hooks).
+
+### What to take care of
+
+- **Say what happens when the program does not answer.** Without `onFailure`, or the end of those commands, the call goes on without having been checked.
+- **A hook is worth what the agent cannot do around it.** The agent and your program are the same user in the same container: if it can run commands, it can open the SQLite or press the button of the panel. The example takes the terminal and the writing of files away from it. If it needs them, keep the data and the approval in a service outside of the container.
+- **Each environment has its own `/data`**, and so its own database. With one inside, leave `environments` at `max: 1`.
+- **Its files are deleted when the bot moves to another machine.** What cannot be lost goes in a database outside, or needs a copy.
+- **A page is for the person in charge, or for anyone.** In a `public` one, your program has to know who comes in.
 
 ## Pages of a bot on the web
 

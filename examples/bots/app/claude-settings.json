@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "defaultMode": "bypassPermissions",
+    "deny": ["Bash", "Monitor", "Edit", "Write", "NotebookEdit"]
+  },
+  "skipDangerousModePermissionPrompt": true,
+  "enableAllProjectMcpServers": true,
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__expenses__delete_.*",
+        "hooks": [
+          { "type": "http", "url": "http://127.0.0.1:8001/hook", "timeout": 10, "onFailure": "block" }
+        ]
+      }
+    ]
+  }
+}
