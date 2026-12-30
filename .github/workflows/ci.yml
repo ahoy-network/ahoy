@@ -48,6 +48,27 @@ jobs:
       - name: Test (unit + Postgres integration + architecture rules)
         run: go test ./... -count=1 -race
 
+  whatsapp:
+    name: connector of WhatsApp (vet, lint, test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: connectors/whatsapp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: connectors/whatsapp/go.mod
+          cache-dependency-path: connectors/whatsapp/go.sum
+      - run: go vet ./...
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.5.0
+          install-mode: goinstall
+          working-directory: connectors/whatsapp
+          args: --config=${{ github.workspace }}/server/.golangci.yml
+      - run: go test ./... -count=1 -race
+
   e2e-iamkit:
     name: server (e2e against real iamkit)
     runs-on: ubuntu-latest

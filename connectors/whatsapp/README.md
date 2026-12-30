@@ -1,0 +1,42 @@
+# WhatsApp
+
+This connector joins a number of WhatsApp with a channel of Ahoy. Each conversation is a thread of the channel, and what you choose to send outside goes to that person.
+
+It is linked as WhatsApp Web is, with a code that you scan. **It is not an official way to use WhatsApp**: it uses [whatsmeow](https://github.com/tulir/whatsmeow), and WhatsApp may block a number for it. Do not use one that you cannot lose, and do not write to people who did not write to you first.
+
+## Run it
+
+1. In the channel, **Settings → Connectors → Add a connector → Talks with people**, and copy the key. Everyone in the channel will read the conversations.
+2. Where you want it to run:
+
+   ```sh
+   docker build -t ahoy-whatsapp connectors/whatsapp
+   docker run -d --name ahoy-whatsapp --restart unless-stopped \
+     -e AHOY_URL=https://ahoy.example.com -e AHOY_KEY=ahc_... \
+     -v ahoy-whatsapp:/data ahoy-whatsapp
+   docker logs -f ahoy-whatsapp
+   ```
+
+3. The log shows a code. In the phone, **WhatsApp → Settings → Linked devices → Link a device**, and scan it. After some minutes without anyone scanning it, restart the container to see another.
+
+For an agent to answer, give it the connector in the same settings, with **Give it to an agent**.
+
+| | |
+|---|---|
+| `AHOY_URL`, `AHOY_KEY` | The address of your Ahoy, and the key of the connector |
+| `WHATSAPP_CHATS` | The conversations that go to the channel, with commas: `direct` for those with one person, `groups` for all the groups, a number such as `+51999888777`, or the id of a group. Without it, `direct` |
+| `DATA_DIR` | Where it keeps what it needs. `/data` in the container |
+
+To try it, begin with one number in `WHATSAPP_CHATS`: nothing else goes to the channel.
+
+`/data` has the keys of the session: whoever copies it can read and write as that number. Run only one program with it. To unlink, close the session in **Linked devices** of the phone.
+
+## What goes and what does not
+
+- Text, photos, documents, audios, videos and stickers of up to 25 MB, places and contacts. An edited message comes as another one. Voice messages are not transcribed.
+- What you write in the phone goes to its thread too, as of your team.
+- Reactions, deleted messages, calls, statuses and channels of WhatsApp do not go. Something to be seen once is only mentioned.
+- Conversations from before it was linked do not go.
+- Whoever hides their number has another id, and their thread keeps the first id that it had.
+
+If Ahoy or the network fail, nothing is lost: what came waits in `/data`, and what goes out waits in Ahoy. When WhatsApp closes the session, the connector says so in the channel.

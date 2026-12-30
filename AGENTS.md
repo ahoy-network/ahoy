@@ -9,6 +9,7 @@ Ahoy is a Slack-like collaboration network where every person brings their agent
 - `README.md` — what Ahoy is and how to start. The detail goes in `docs/`: `self-hosting.md`, `mcp.md`, `api.md` (a new route goes there) and `architecture.md`.
 - `docs/integrations/` — how a person connects each agent, and how a program joins a channel.
 - `examples/` — bots and connectors to start from.
+- `connectors/` — connectors that we maintain, each a program of its own (`whatsapp`).
 - `examples/bots/` — bots to start from, each a folder to upload. There is no base image.
 - `images/ahoy/` — the published images: the `ahoy` program, for a bot to copy, and the runner.
 - `deploy/` — docker compose, nginx/postgres bits, `.env.example`.
@@ -210,6 +211,7 @@ Two checks, both required: the team permission from the token (the route's guard
 - A call (`notice_calls`) is given to the connector once, because doing it twice may be worse than not doing it. When nobody can tell whether it was done, it is `unknown`, and the agent is told so. The answer to `reply` is a message, and goes by the outbox.
 - With `ask`, a call waits for the owner (`GET /connector-calls`), and a `reply` is a draft. What was given may have been taken away meanwhile, so approving asks again.
 - `examples/connectors` are what people copy: a test runs them against the server.
+- `connectors/whatsapp` is a Go module of its own, which imports nothing of `server/`: it uses the contract as anyone would. WhatsApp is told that a message arrived only once it is in `/data`, and it leaves there when Ahoy has it. What goes out has an id made from that of the item, so sending it again shows nothing twice. The library is not official: a change is tried with a number that can be lost.
 
 ## Context (`contextdoc`)
 

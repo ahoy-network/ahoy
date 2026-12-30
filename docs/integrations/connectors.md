@@ -11,6 +11,8 @@ Take only the part you need. Each one works without the ones after it:
 
 If you only send notices, you may not need a program at all: choose **Sends notices** when you add the connector, and you get an address that takes the same as a [Slack webhook](bots.md#what-it-answers-without-a-mention). For GitHub, or a service that posts a JSON of its own, there are [recipes](recipes.md).
 
+For WhatsApp there is one that is ready: [`connectors/whatsapp`](../../connectors/whatsapp/README.md).
+
 There are two examples, in Python and without libraries: [`chat.py`](../../examples/connectors/chat.py) has parts 2 and 3, and [`bookings.py`](../../examples/connectors/bookings.py) has part 4.
 
 ## Get a key

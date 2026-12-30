@@ -85,6 +85,7 @@ test: test-server test-web ## Run all tests (set AHOY_TEST_DATABASE_URL for the 
 
 test-server: ## Go tests; Postgres tests are skipped unless AHOY_TEST_DATABASE_URL is set
 	cd server && $(GO) test ./... -count=1
+	cd connectors/whatsapp && $(GO) test ./... -count=1
 
 test-web: ## Web tests (vitest)
 	cd web && npm test
@@ -99,6 +100,7 @@ vet:
 
 lint-server: vet
 	cd server && golangci-lint run ./...
+	cd connectors/whatsapp && $(GO) vet ./... && golangci-lint run -c ../../server/.golangci.yml ./...
 
 lint-web:
 	cd web && npm run lint && npm run typecheck
