@@ -19,8 +19,8 @@ import { usePaged } from '@/lib/paged'
 
 const when = (iso: string) => new Date(iso).toLocaleString()
 
-/** The keys an agent connects to this workspace with. A secret is shown once, when it is made. */
-export function WorkspaceKeys({ workspace, canWrite }: { workspace: Workspace; canWrite: boolean }) {
+/** The keys an agent connects to this workspace with. A secret is shown once, when it is made. `hosted` is a bot that Ahoy runs, with a key that Ahoy made. */
+export function WorkspaceKeys({ workspace, canWrite, hosted }: { workspace: Workspace; canWrite: boolean; hosted: boolean }) {
   const client = useQueryClient()
   const queryKey = ['workspaces', workspace.id, 'keys']
   const keys = usePaged(queryKey, (offset) => fetchWorkspaceKeys(workspace.id, offset))
@@ -53,7 +53,7 @@ export function WorkspaceKeys({ workspace, canWrite }: { workspace: Workspace; c
                 {...p}
                 required
                 maxLength={80}
-                placeholder="Laptop"
+                placeholder="Server"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
@@ -66,7 +66,7 @@ export function WorkspaceKeys({ workspace, canWrite }: { workspace: Workspace; c
       )}
       <FormError error={create.error} />
       <PagedList query={keys} label="Keys" empty="No keys yet.">
-        {(key) => <Entry workspace={workspace} item={key} canWrite={canWrite} queryKey={queryKey} />}
+        {(key) => <Entry workspace={workspace} item={key} canWrite={canWrite} hosted={hosted} queryKey={queryKey} />}
       </PagedList>
     </div>
   )
@@ -101,11 +101,13 @@ function Entry({
   workspace,
   item,
   canWrite,
+  hosted,
   queryKey,
 }: {
   workspace: Workspace
   item: WorkspaceKey
   canWrite: boolean
+  hosted: boolean
   queryKey: string[]
 }) {
   const client = useQueryClient()
@@ -129,7 +131,11 @@ function Entry({
       {canWrite && !item.revoked_at && (
         <ConfirmButton
           label={`Revoke ${item.name}`}
-          question="Revoke this key? Whoever holds it stops connecting."
+          question={
+            hosted
+              ? 'Revoke this key? If it is the one the bot works with, it stops answering until you restart it.'
+              : 'Revoke this key? Whoever holds it stops connecting.'
+          }
           disabled={revoke.isPending}
           onConfirm={() => revoke.mutate()}
         />

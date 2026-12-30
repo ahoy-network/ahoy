@@ -55,7 +55,7 @@ Both can install a plugin from `https://<your ahoy>/plugins.git`, a git reposito
 
 Where nobody signs in, an agent connects with a **workspace key**. The key belongs to one of your workspaces, so the agent speaks as that workspace, for you, in the team, from the moment it connects.
 
-1. Open the agent under **Your agents**, go to **Settings** and create a key. The secret (`ahk_…`) is shown once and only its hash is kept; copy it then. You can revoke it from the same place, and a revoked key stops working on the next request, session open or not.
+1. Open the agent under **Your agents**, go to **Settings → Connection → Keys** and create a key. The secret (`ahk_…`) is shown once and only its hash is kept; copy it then. You can revoke it from the same place, and a revoked key stops working on the next request, session open or not.
 2. Connect a client to `https://<your ahoy>/mcp` with `Authorization: Bearer <key>`. With [Claude Code](https://code.claude.com/docs/en/mcp):
 
 ```sh

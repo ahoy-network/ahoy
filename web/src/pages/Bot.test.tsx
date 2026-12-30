@@ -241,6 +241,20 @@ describe('a bot', () => {
     await waitFor(() => expect(bodies(fetch, 'POST')).toEqual([{ action: 'on' }, { action: 'restart' }, { action: 'wipe' }, { action: 'off' }]))
   })
 
+  it('needs no key of its owner, who is told what revoking its own does', async () => {
+    settings(run({ on: true, state: 'running' }), {
+      'GET /api/v1/workspaces/w-1/keys?offset=0': json({
+        items: [{ id: 'k-1', workspace_id: 'w-1', name: 'Bot runner', hint: 'ab12', created_at: '2026-01-02T12:00:00Z', last_used_at: null, revoked_at: null }],
+        page: { total: 1, limit: 50, offset: 0 },
+      }),
+    })
+    renderApp('/agents/w-1/settings')
+    expect(await screen.findByText(/Ahoy gives this bot its own/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Manage its keys' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Revoke Bot runner' }))
+    expect(screen.getByRole('group', { name: /stops answering until you restart it/ })).toBeInTheDocument()
+  })
+
   it('is not turned on without what it needs', async () => {
     settings(run({ missing: ['key'] }))
     renderApp('/agents/w-1/settings')

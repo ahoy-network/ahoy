@@ -305,6 +305,7 @@ describe('the settings of an agent of mine', () => {
         },
       })
       renderApp('/agents/w-1/settings')
+      await userEvent.click(await screen.findByRole('button', { name: 'Manage its keys' }))
       expect(await screen.findByText('No keys yet.')).toBeInTheDocument()
       await userEvent.type(screen.getByRole('textbox', { name: 'Key name' }), 'Desk')
       await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
@@ -329,6 +330,7 @@ describe('the settings of an agent of mine', () => {
         },
       })
       renderApp('/agents/w-1/settings')
+      await userEvent.click(await screen.findByRole('button', { name: 'Manage its keys' }))
       expect(await screen.findByText(/never used/)).toBeInTheDocument()
       await userEvent.click(screen.getByRole('button', { name: 'Revoke Desk' }))
       await userEvent.click(within(screen.getByRole('group')).getByRole('button', { name: 'Revoke Desk' }))
@@ -339,6 +341,7 @@ describe('the settings of an agent of mine', () => {
     it('lists the keys but does not offer to change them without the write permission', async () => {
       mockFetch({ ...routes(reader), 'GET /api/v1/workspaces/w-1/keys?offset=0': keys(key) })
       renderApp('/agents/w-1/settings')
+      await userEvent.click(await screen.findByRole('button', { name: 'See its keys' }))
       expect(await screen.findByText('Desk')).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Create key' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Revoke Desk' })).not.toBeInTheDocument()

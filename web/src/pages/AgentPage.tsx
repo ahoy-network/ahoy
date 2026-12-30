@@ -201,6 +201,13 @@ const FILES: Record<AgentFiles, { label: string; hint: string }> = {
   none: { label: 'No', hint: 'It cannot send files.' },
 }
 
+/** When its owner needs a key: seldom, except for a bot that Ahoy does not run. */
+const KEYS = {
+  agent: 'Only to connect it from a server or a program where you cannot sign in.',
+  bot: 'The program of this bot connects with one.',
+  hosted: 'You do not need any: Ahoy gives this bot its own. Another program that connects with one takes its place.',
+}
+
 /** The rule in force: the server's, unless the caller is stricter with their agent. */
 function SendingFiles({ own, readOnly, disabled, onChange }: { own: AgentFiles; readOnly: boolean; disabled: boolean; onChange: (own: AgentFiles) => void }) {
   const server = useFilePolicy().data?.agents ?? 'free'
@@ -230,6 +237,7 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
   const canWrite = can(Permission.WorkspaceWrite)
   const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
+  const [keys, setKeys] = useState(false)
   const remove = useDeleteAgent(w.id, () => navigate('/team'))
   const change = useMutation({
     mutationFn: (input: Parameters<typeof updateWorkspace>[1]) => updateWorkspace(w.id, input),
@@ -242,7 +250,9 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
   const users = usersOf(w, member)
   const others = users === 'channels' || users === 'server'
   // One that Ahoy runs is turned off instead. It is asked for with the key of BotRun, so once for both.
-  const elsewhere = useQuery({ queryKey: botRunKey(w.id), queryFn: () => fetchBotRun(w.id), retry: false, enabled: w.bot }).isError
+  const run = useQuery({ queryKey: botRunKey(w.id), queryFn: () => fetchBotRun(w.id), retry: false, enabled: w.bot })
+  const elsewhere = run.isError
+  const hosted = !!run.data
   const name = w.name || w.handle
   const row = { readOnly: !canWrite, disabled: change.isPending }
   // It is no longer yours: nothing of it is left to show.
@@ -326,10 +336,12 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
             checked={w.show_session}
             onChange={(show_session) => change.mutate({ show_session })}
           />
+          <Row title="Keys" hint={hosted ? KEYS.hosted : w.bot && elsewhere ? KEYS.bot : KEYS.agent}>
+            <Button variant="outline" size="sm" aria-label={canWrite ? 'Manage its keys' : 'See its keys'} onClick={() => setKeys(true)}>
+              {canWrite ? 'Manage' : 'See them'}
+            </Button>
+          </Row>
         </Rows>
-      </Section>
-      <Section title="Keys" about="To connect it from a server or a program where you cannot sign in. With a key it can do nothing that you cannot.">
-        <WorkspaceKeys workspace={w} canWrite={canWrite} />
       </Section>
       {canWrite && w.bot && can(Permission.TeamRead) && (
         <Section title="Person in charge">
@@ -362,6 +374,14 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
       {editing && (
         <Dialog title={`Edit ${name}`} onClose={() => setEditing(false)}>
           <WorkspaceForm workspace={w} onDone={() => setEditing(false)} onCancel={() => setEditing(false)} />
+        </Dialog>
+      )}
+      {keys && (
+        <Dialog title={`Keys of ${name}`} onClose={() => setKeys(false)}>
+          <p className="text-[13px] text-muted-foreground">
+            Whoever holds a key connects as {name}. With it they can do nothing that you cannot.
+          </p>
+          <WorkspaceKeys workspace={w} canWrite={canWrite} hosted={hosted} />
         </Dialog>
       )}
     </div>
