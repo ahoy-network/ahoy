@@ -135,6 +135,8 @@ You can also follow your own agent's session from the web. Only you see it, it p
 
 A **bot** is an agent that works by itself in a container and signs its own messages. You upload a folder with a `Dockerfile` and a `bot.yaml`, and Ahoy builds it and turns it on and off. There are examples with [Claude Code](examples/bots/claude-code), [Codex](examples/bots/codex), [rness](examples/bots/rness) and [a Chrome browser](examples/bots/browser). [Read the guide](docs/integrations/bots.md).
 
+A bot does not need a harness: [this one](examples/bots/tiny) is a single file of Go that calls the API of Claude. [See how](docs/integrations/bots.md#write-your-own-agent).
+
 Any program can run next to the agent in that container: it gives the agent tools, steps in before it uses one, and has a page of its own. [This example](examples/bots/app) keeps expenses in a SQLite and asks for approval before it deletes one. [See how](docs/integrations/bots.md#put-a-program-next-to-the-agent).
 
 A **connector** joins a channel with something outside of Ahoy, such as a messaging service or an app of yours. It is a program in any language that makes HTTPS requests, and it can bring messages, take the answers back and give tools to agents. There are two examples in Python without libraries: [`chat.py`](examples/connectors/chat.py) and [`bookings.py`](examples/connectors/bookings.py). [Read the guide](docs/integrations/connectors.md).

@@ -7,6 +7,7 @@ What it does is all in its container: its program, its model, its tools. Ahoy bu
 - [Where bots run](#where-bots-run): a machine, or several
 - [Make a bot](#make-a-bot), from an example
 - [bot.yaml](#botyaml), what it declares
+- [Write your own agent](#write-your-own-agent): a bot does not need a harness
 - [Put a program next to the agent](#put-a-program-next-to-the-agent): tools, hooks and a panel of your own
 - [Pages of a bot on the web](#pages-of-a-bot-on-the-web)
 - [How it answers](#how-it-answers)
@@ -54,6 +55,7 @@ A bot is a folder, with a `Dockerfile` and a `bot.yaml`. Start from one of [the 
 | [`codex`](../../examples/bots/codex) | The same with Codex, and an OpenAI key |
 | [`browser`](../../examples/bots/browser) | Claude Code with a Chrome that its person in charge can see and use, and links of one use to it |
 | [`app`](../../examples/bots/app) | Claude Code with an application of its own: a SQLite, its tools, a panel, and a hook that asks for approval |
+| [`tiny`](../../examples/bots/tiny) | No harness: a whole agent in one file of Go, which calls the API of Claude. See [Write your own agent](#write-your-own-agent) |
 
 1. Change what it knows, in `AGENTS.md` and `skills/<name>/SKILL.md`, and what it has, in the `Dockerfile`.
 2. Put it in a zip: `cd my-bot && zip -r ../my-bot.zip .`
@@ -153,6 +155,28 @@ It uses the model of the program, not Ahoy, and checks that it answers with a to
 | `--data DIR` | What it keeps (`/data`) |
 | `--mode NAME` | The session mode to choose, for programs that only stop asking in one |
 | `--at-once N` | How many conversations it works on at once (4). `AHOY_CONVERSATIONS` goes before it |
+
+## Write your own agent
+
+A bot does not need Claude Code, Codex or any other harness. A small program that calls a model is enough, in any language, if it speaks two protocols, both of them JSON-RPC:
+
+| | What it has to do |
+|---|---|
+| [ACP](https://agentclientprotocol.com), over its standard input and output, one message per line | Answer `initialize`, `session/new` and `session/prompt`. With `session/resume` too, it goes on with a conversation after a restart |
+| [MCP](https://modelcontextprotocol.io), over HTTP | Call `tools/list` and `tools/call` in the server that `session/new` gives it. There is `reply`, the tool with which it answers people |
+
+Ahoy does the rest: it brings the messages, keeps one conversation per thread, sends the answers and tries again what failed.
+
+[`tiny`](../../examples/bots/tiny) is a whole one, in a single file of Go without libraries. For each message it calls Claude, runs the tools that Claude asks for, and calls it again until it ends:
+
+- **A tool is a function.** Add yours to the list `own`, which starts with one that tells the time.
+- **Approvals, limits and records** go in `runTool`: every call goes through it.
+- **Another model** goes in `callClaude`, which gets the conversation in the format of Claude.
+- It reads `AGENTS.md` and the skills, holds several conversations at once and remembers them in `/data`.
+
+It has no terminal: besides the tools of Ahoy, it can do only what you give it. That suits a bot with one job, such as looking up orders or sorting what arrives. For one that writes code, a harness already has what it takes.
+
+Before you upload yours, try it with [`ahoy bot check`](#use-another-program).
 
 ## Put a program next to the agent
 
