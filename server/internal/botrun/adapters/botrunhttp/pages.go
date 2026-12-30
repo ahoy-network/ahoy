@@ -46,7 +46,7 @@ func (h *Handler) pages(c fiber.Ctx) error {
 	c.RequestCtx().Hijack(func(raw net.Conn) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		ws, err := websocket.Accept(&handshake{conn: raw, header: http.Header{}}, asked, nil)
+		ws, err := websocket.Accept(&handshake{conn: closable{raw}, header: http.Header{}}, asked, nil)
 		if err != nil {
 			return
 		}
@@ -68,6 +68,18 @@ func (h *Handler) pages(c fiber.Ctx) error {
 		h.lines.Hold(ctx, r.ID, websocket.NetConn(ctx, ws, websocket.MessageBinary))
 	})
 	return nil
+}
+
+// closable closes a hijacked connection at once. By itself, fasthttp does it
+// only when the handler returns, and the handler waits for a read that nothing
+// else would end.
+type closable struct{ net.Conn }
+
+func (c closable) Close() error {
+	if under, ok := c.Conn.(interface{ UnsafeConn() net.Conn }); ok {
+		return under.UnsafeConn().Close()
+	}
+	return c.Conn.Close()
 }
 
 // handshake answers over a connection that no longer belongs to the server.
