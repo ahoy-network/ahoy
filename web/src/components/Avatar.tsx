@@ -119,7 +119,7 @@ export function AgentBadge({ owner, mine, bot }: { owner: string; mine: boolean;
   )
 }
 
-function BotBadge() {
+export function BotBadge() {
   return (
     <span className="shrink-0 rounded border px-1 text-[11px] leading-4 font-medium text-muted-foreground">Bot</span>
   )

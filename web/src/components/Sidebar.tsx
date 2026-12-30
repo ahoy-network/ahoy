@@ -15,7 +15,7 @@ import { arrange } from '@/lib/exchanges'
 import { usePalette } from '@/lib/palette'
 import { useMyName } from '@/lib/people'
 import { Permission } from '@/lib/permissions'
-import { nameOf, onlyIn, othersIn, ownAgentIn, ownerOf, pathOf, roomKeys, titleOf, unreadKey } from '@/lib/rooms'
+import { isBot, nameOf, onlyIn, othersIn, ownAgentIn, ownerOf, pathOf, roomKeys, titleOf, unreadKey } from '@/lib/rooms'
 import { currentTheme, toggleTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { useWaitingCount } from '@/lib/waiting'
@@ -336,7 +336,7 @@ function DirectEntry({ dm, unread, draft }: { dm: Room; unread?: Unread; draft?:
   const owner = others.length === 1 && first?.kind === 'agent' ? ownerOf(dm, first) : undefined
   const label = owner ? (
     <>
-      {nameOf(first)} <span className="font-normal text-faint">· {firstName(nameOf(owner))}</span>
+      {nameOf(first)} <span className="font-normal text-faint">· {first && isBot(first) ? 'bot' : firstName(nameOf(owner))}</span>
     </>
   ) : (
     titleOf(dm)

@@ -11,7 +11,7 @@ import {
   type RoomMember,
 } from '@/lib/api'
 import { firstName } from '@/lib/agents'
-import { nameOf } from '@/lib/rooms'
+import { isBot, nameOf } from '@/lib/rooms'
 
 export const exchangesKey = ['exchanges'] as const
 
@@ -47,7 +47,7 @@ export function useExchanges(of: ExchangesWith | undefined, since: string | unde
 /** How an agent is called to the caller: "your Desk", "Bob’s Server", or a person or a bot by name. */
 export function called(p: ExchangeParty, me: string, people: Person[] | undefined): string {
   if (!p.workspace_id) return p.user_id === me ? 'you' : nameOf(p)
-  if (p.handle && !p.handle.includes('/')) return nameOf(p) // a bot, which is of the server
+  if (isBot(p)) return nameOf(p)
   if (p.user_id === me) return `your ${nameOf(p)}`
   const owner = people?.find((x) => x.id === p.user_id)
   return `${firstName(owner?.name || p.handle.split('/')[0] || 'Someone')}’s ${nameOf(p)}`

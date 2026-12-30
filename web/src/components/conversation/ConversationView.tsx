@@ -19,7 +19,7 @@ import type { Conversation, ConversationState } from '@/lib/conversation'
 import { useDrafts } from '@/lib/drafts'
 import { idOf, useExchanges } from '@/lib/exchanges'
 import { Permission } from '@/lib/permissions'
-import { handlesOf, nameOf, othersIn, ownerIn, roomKeys, titleOf } from '@/lib/rooms'
+import { handlesOf, isBot, nameOf, othersIn, ownerIn, roomKeys, titleOf } from '@/lib/rooms'
 import { canLook, useSession } from '@/lib/session'
 import { useSubject, type Subject } from '@/lib/subject'
 import { useMyName } from '@/lib/people'
@@ -152,7 +152,7 @@ function ConversationHeader({
     <Header
       lead={<Lead subject={subject} size={24} />}
       title={titleOf(room)}
-      badge={subject.kind === 'agent' && <AgentBadge owner={subject.owner} mine={subject.mine} bot={subject.agent?.bot} />}
+      badge={subject.kind === 'agent' && <AgentBadge owner={subject.owner} mine={subject.mine} bot={isBot(subject.member)} />}
       status={statusOf(room, subject)}
       tabs={tabs}
     >
@@ -211,7 +211,12 @@ function Intro({ room, subject }: { room: Room; subject: Subject }) {
       `${lead}What you write here reaches its inbox; if it is connected, it answers.`
     ) : (
       <>
-        {lead}This conversation is between you and {subject.owner}’s agent; <b className="font-semibold text-foreground">{subject.owner} reads it too</b>.
+        {lead}This conversation is between you and {isBot(subject.member) ? 'a bot' : `${subject.owner}’s agent`};{' '}
+        <b className="font-semibold text-foreground">
+          {subject.owner}
+          {isBot(subject.member) && ', who is in charge of it,'} reads it too
+        </b>
+        .
       </>
     )
   } else if (subject.kind === 'group') {
@@ -232,7 +237,7 @@ function Intro({ room, subject }: { room: Room; subject: Subject }) {
       <div className="min-w-0">
         <h2 className="flex flex-wrap items-baseline gap-x-2 text-base leading-[22px] font-semibold">
           {title}
-          {subject.kind === 'agent' && <AgentBadge owner={subject.owner} mine={subject.mine} bot={subject.agent?.bot} />}
+          {subject.kind === 'agent' && <AgentBadge owner={subject.owner} mine={subject.mine} bot={isBot(subject.member)} />}
         </h2>
         <p className="max-w-[560px] text-[13px] text-muted-foreground">{about}</p>
         {readers.length > 0 && (

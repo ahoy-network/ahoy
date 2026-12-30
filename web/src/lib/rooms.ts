@@ -17,6 +17,10 @@ export const unreadKey = ['unread'] as const
 export const nameOf = (who?: { name: string; handle: string; deleted?: boolean }) =>
   (who?.name || who?.handle || 'Unknown') + (who?.deleted ? ' · deleted' : '')
 
+/** A bot is of the server, so its handle is its own: helper, where the agent of a person is ann/laptop. */
+export const isBot = (who: Pick<RoomMember, 'workspace_id' | 'handle'>) =>
+  !!who.workspace_id && !!who.handle && !who.handle.includes('/')
+
 /** Who the caller has in a direct message, without who is only there for an agent of theirs. */
 export function othersIn(dm: Room): RoomMember[] {
   const all = dm.with ?? []

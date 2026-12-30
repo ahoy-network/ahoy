@@ -62,16 +62,17 @@ interface Setup {
   agents?: TeamAgent[]
   unread?: Unread[]
   permissions?: string[]
+  members?: RoomMember[]
 }
 
 /** A server with one room and its conversation. */
-function serve({ room = launch, dms = [], agents = [], unread = [], permissions = PERMISSIONS }: Setup = {}) {
+function serve({ room = launch, dms = [], agents = [], unread = [], permissions = PERMISSIONS, members = [ann, bob, bot] }: Setup = {}) {
   const talk = new FakeRoom()
   const sent: { key: string; body: unknown }[] = []
   const routes: Record<string, () => Response> = {
     'GET /api/v1/me': () => json(makeMe({ permissions })),
     'GET /api/v1/rooms/r-1': () => json(room),
-    'GET /api/v1/rooms/r-1/members': () => list(ann, bob, bot),
+    'GET /api/v1/rooms/r-1/members': () => list(...members),
     'GET /api/v1/rooms': () => list(...(room.kind === 'room' ? [room] : [])),
     'GET /api/v1/dms': () => list(...dms),
     'GET /api/v1/unread': () => json({ items: unread }),
@@ -938,6 +939,26 @@ describe('details', () => {
     expect(screen.getByRole('link', { name: 'Details' })).toHaveAttribute('aria-expanded', 'true')
     await userEvent.click(within(await panel()).getByRole('link', { name: 'Close details' }))
     expect(screen.queryByRole('complementary', { name: 'Details' })).not.toBeInTheDocument()
+  })
+
+  it('of a room list its bots apart, for anyone in it to write to them', async () => {
+    const helper: RoomMember = { ...bob, id: 'm-5', kind: 'agent', workspace_id: 'w-5', handle: 'helper', name: 'Helper' }
+    const ours: RoomMember = { ...ann, id: 'm-6', kind: 'agent', workspace_id: 'w-6', handle: 'reports', name: 'Reports' }
+    const { sent } = serve({
+      members: [ann, bob, bot, helper, ours],
+      // The server does not show Helper to Ann: she only knows it from this channel.
+      agents: [agent({}), agent({ id: 'w-6', owner_id: 'u-1', handle: 'reports', name: 'Reports', bot: true, mine: true })],
+    })
+    renderApp('/rooms/r-1?details')
+    const bots = await within(await panel()).findByRole('region', { name: 'Bots' })
+    expect(within(bots).getAllByText('Bot')).toHaveLength(2)
+    expect(await within(bots).findByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/agents/w-6')
+    const members = within(await panel()).getByRole('region', { name: 'Members' })
+    expect(within(members).getByText('Laptop')).toBeInTheDocument()
+    expect(within(members).queryByText(/Helper|Reports/)).not.toBeInTheDocument()
+
+    await userEvent.click(within(bots).getByRole('button', { name: 'Message Helper' }))
+    await waitFor(() => expect(sent.find((s) => s.key === 'POST /api/v1/dms')?.body).toEqual({ workspace_id: 'w-5' }))
   })
 
   it('make way for a thread', async () => {

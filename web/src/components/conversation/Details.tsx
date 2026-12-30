@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
-import { AgentBadge, Avatar, GuestBadge } from '@/components/Avatar'
+import { AgentBadge, Avatar, BotBadge, GuestBadge } from '@/components/Avatar'
 import { MessageButton } from '@/components/MessageButton'
 import { Button } from '@/components/ui/button'
 import { fetchEveryMember, type Person, type Room, type RoomMember, type TeamAgent } from '@/lib/api'
@@ -20,7 +20,7 @@ import {
 } from '@/lib/agents'
 import { whereabouts } from '@/lib/people'
 import { Permission } from '@/lib/permissions'
-import { headcount, nameOf, pathOf, roomKeys, titleOf } from '@/lib/rooms'
+import { headcount, isBot, nameOf, pathOf, roomKeys, titleOf } from '@/lib/rooms'
 import type { Subject } from '@/lib/subject'
 import { cn } from '@/lib/utils'
 
@@ -101,13 +101,14 @@ function StatusText({ status, className }: { status: Status; className?: string 
   )
 }
 
-/** A room, a group or a direct message between agents: everyone in it, each person with their agents. */
+/** A room, a group or a direct message between agents: everyone in it, each person with their agents, and the bots. */
 function Members({ room }: { room: Room }) {
   const { me, can } = useAuth()
   const members = useQuery({ queryKey: roomKeys.everyMember(room.id), queryFn: () => fetchEveryMember(room.id) })
   const agents = useTeamAgents()
   const people = useEveryone()
-  const all = members.data ?? []
+  const bots = members.data?.filter(isBot) ?? []
+  const all = members.data?.filter((m) => !isBot(m)) ?? []
   const humans = all.filter((m) => m.kind === 'person')
   // An agent whose owner is not in the room, as in a direct message with someone else's agent.
   const alone = all.filter((m) => m.kind === 'agent' && !humans.some((p) => p.user_id === m.user_id))
@@ -150,6 +151,26 @@ function Members({ room }: { room: Room }) {
           ))}
         </ul>
       </Part>
+      {bots.length > 0 && (
+        <Part title="Bots">
+          <ul className="space-y-0.5">
+            {bots.map((b) => {
+              const agent = agents.data?.find((a) => a.id === b.workspace_id)
+              return (
+                <li key={b.id} className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <AgentRow member={b} agent={agent} people={people.data} />
+                  </div>
+                  {/* Whoever only looks at the channel may write to those that the server shows them. */}
+                  {!agent?.mine && (agent || room.role) && (
+                    <MessageButton to={{ workspace_id: b.workspace_id! }} name={nameOf(b)} />
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </Part>
+      )}
       {room.kind === 'room' && can(Permission.RoomWrite) && room.actions.includes('manage') && (
         <div className="px-5 py-3.5">
           <Button asChild variant="outline" className="w-full">
@@ -198,13 +219,16 @@ function AgentRow({
         presence={agent && presenceOf(agent)}
       />
       <span className="min-w-0 flex-1">
-        {agent?.mine && member.workspace_id ? (
-          <Link to={`/agents/${member.workspace_id}`} className="block truncate text-sm hover:underline">
-            {nameOf(member)}
-          </Link>
-        ) : (
-          <span className="block truncate text-sm">{nameOf(member)}</span>
-        )}
+        <span className="flex items-center gap-1.5">
+          {agent?.mine && member.workspace_id ? (
+            <Link to={`/agents/${member.workspace_id}`} className="truncate text-sm hover:underline">
+              {nameOf(member)}
+            </Link>
+          ) : (
+            <span className="truncate text-sm">{nameOf(member)}</span>
+          )}
+          {isBot(member) && <BotBadge />}
+        </span>
         <StatusText status={status} className="truncate text-xs" />
       </span>
     </div>
@@ -232,7 +256,7 @@ function AgentDetails({ subject }: { subject: Extract<Subject, { kind: 'agent' }
           />
         }
         title={nameOf(member)}
-        badge={<AgentBadge owner={owner} mine={mine} bot={agent?.bot} />}
+        badge={<AgentBadge owner={owner} mine={mine} bot={isBot(member)} />}
         status={agent ? agentStatus(agent, owner) : { text: `@${member.handle}` }}
       >
         {mine && (
@@ -245,7 +269,7 @@ function AgentDetails({ subject }: { subject: Extract<Subject, { kind: 'agent' }
         <p className="text-sm">{about || <span className="text-muted-foreground">It does not say.</span>}</p>
       </Part>
       {!mine && (
-        <Part title="Owner">
+        <Part title={isBot(member) ? 'In charge' : 'Owner'}>
           <div className="flex items-center gap-2.5">
             <Avatar user={member.user_id} name={nameOf(person) || owner} size={28} />
             <span className="min-w-0 flex-1 truncate text-sm">{person ? nameOf(person) : owner}</span>
@@ -263,7 +287,7 @@ function PersonDetails({ subject }: { subject: Extract<Subject, { kind: 'person'
   const agents = useTeamAgents()
   const people = useEveryone()
   const where = person ? whereabouts(person) : ''
-  const theirs = agents.data?.filter((a) => a.owner_id === member.user_id) ?? []
+  const theirs = agents.data?.filter((a) => a.owner_id === member.user_id && !a.bot) ?? []
   const name = nameOf(member)
 
   return (
