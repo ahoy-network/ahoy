@@ -232,6 +232,7 @@ describe('a connector with code', () => {
     expect(within(ready).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Add WhatsApp', 'Add GitHub', 'Add Bookings'])
     expect(within(ready).getByRole('link', { name: 'Download Bookings' })).toHaveAttribute('href', expect.stringMatching(/\/catalog\/connectors\/bookings\/content$/))
     expect(within(ready).queryByRole('link', { name: 'Download GitHub' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'How to write one' })).toHaveAttribute('href', expect.stringMatching(/\/docs\/integrations\/connectors\.md$/))
 
     await userEvent.click(within(ready).getByRole('button', { name: 'Add WhatsApp' }))
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('WhatsApp')

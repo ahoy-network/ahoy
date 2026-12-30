@@ -57,7 +57,14 @@ export function ChooseConnector({ inChannel, onChoose, onClose }: { inChannel: b
       </Rows>
       <FormError error={recipes.error ?? coded.error} />
       <div className="space-y-2">
-        <h3 className="text-[13px] font-medium">{inChannel ? 'Another service' : 'Make your own'}</h3>
+        <div className="flex items-baseline justify-between gap-3 text-[13px]">
+          <h3 className="font-medium">{inChannel ? 'Another service' : 'Make your own'}</h3>
+          {!inChannel && (
+            <a href={`${SOURCE}/docs/integrations/connectors.md`} target="_blank" rel="noreferrer" className={link}>
+              How to write one
+            </a>
+          )}
+        </div>
         <Rows label={inChannel ? 'Another service' : 'Make your own'}>
           {!inChannel && (
             <Row title="Upload a zip" hint="A connector with its code. It runs on a machine of this server.">
