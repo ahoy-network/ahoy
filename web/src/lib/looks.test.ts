@@ -51,5 +51,5 @@ describe('looksOf', () => {
     for (let i = 0; i < 100_000; i++) at(i % source.length)
     expect(performance.now() - from).toBeLessThan(400)
     expect(at(source.length)).toBe(text.length)
-  })
+  }, 30_000) // reading the text, which is not what it measures, is slow on a busy machine
 })

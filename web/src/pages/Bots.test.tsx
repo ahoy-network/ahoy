@@ -1,8 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import type { ListedBot, ServerBot, TeamAgent } from '@/lib/api'
+import type { ListedBot, Room, ServerBot, TeamAgent } from '@/lib/api'
 import { stateOf } from '@/lib/bots'
+import { FakeRoom } from '@/test/room'
 import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
 const MEMBER = ['ahoy:workspace:read', 'ahoy:workspace:write', 'ahoy:room:read', 'ahoy:team:read', 'ahoy:message:send']
@@ -44,14 +45,40 @@ function serve(permissions: string[], more: Parameters<typeof mockFetch>[0] = {}
 }
 
 describe('the bots of the server', () => {
-  const talk = (id: string, bot: TeamAgent) => ({
+  const then = '2026-01-02T12:00:00Z'
+  const talk = (id: string, bot: TeamAgent): Room => ({
     id,
     kind: 'dm',
     slug: '',
     name: '',
-    with: [{ id: `m-${id}`, kind: 'agent', user_id: bot.owner_id, workspace_id: bot.id, handle: bot.handle, name: bot.name }],
+    topic: '',
+    visibility: 'private',
+    join_policy: 'invite',
+    wake_mode: 'mention',
+    context_requires_approval: false,
+    default: false,
+    agents_paused: false,
+    role: 'member',
+    actions: ['post'],
+    people: 2,
+    agents: 1,
+    with: [
+      {
+        id: `m-${id}`,
+        kind: 'agent',
+        user_id: bot.owner_id,
+        workspace_id: bot.id,
+        handle: bot.handle,
+        name: bot.name,
+        role: 'member',
+        effective_role: 'member',
+        joined_at: then,
+      },
+    ],
+    created_at: then,
+    updated_at: then,
   })
-  const dms = (...items: unknown[]) => json({ items, page: { total: items.length, limit: 200, offset: 0 } })
+  const dms = (...items: Room[]) => json({ items, page: { total: items.length, limit: 200, offset: 0 } })
 
   it('are among the direct messages once there is one, apart from the agents of people', async () => {
     const { calls } = serve(MEMBER, { 'GET /api/v1/dms?limit=200&offset=0': dms(talk('d-1', helper), talk('d-2', theirs)) })
@@ -67,7 +94,13 @@ describe('the bots of the server', () => {
   })
 
   it('are found by name before that, and are nowhere else beside', async () => {
-    const { calls } = serve(ADMIN, { 'GET /api/v1/dms?limit=200&offset=0': dms(), 'POST /api/v1/dms': json(talk('d-9', theirs), 201) })
+    const opened = talk('d-9', theirs)
+    const { calls } = serve(ADMIN, {
+      'GET /api/v1/dms?limit=200&offset=0': dms(),
+      'POST /api/v1/dms': json(opened, 201),
+      'GET /api/v1/rooms/d-9': json(opened),
+      'GET /api/v1/rooms/d-9/messages': ({ method, path }) => new FakeRoom('d-9').answer(method, path, undefined)!,
+    })
     renderApp('/team')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
     expect(await within(nav).findByRole('link', { name: /Laptop/ })).toBeInTheDocument()
@@ -78,6 +111,7 @@ describe('the bots of the server', () => {
     await userEvent.keyboard('repor')
     await userEvent.click(await screen.findByRole('option', { name: /Reports/ }))
     await waitFor(() => expect(calls).toContain('POST /api/v1/dms'))
+    expect(await screen.findByRole('textbox', { name: 'Message Reports' })).toBeInTheDocument()
   })
 
   it('are in the settings of the server, and say who is in charge', async () => {
