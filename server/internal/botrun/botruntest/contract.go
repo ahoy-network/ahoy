@@ -44,6 +44,7 @@ func RunRepositoryContract(t *testing.T, open func(t *testing.T, bots Bots) botr
 		got, err := repo.Find(ctx, tenant, bot)
 		ok(t, err)
 		same(t, "before a report", got, r)
+		r.Runner, r.Left = identity.NewBotRunnerID(), []identity.BotRunnerID{identity.NewBotRunnerID(), identity.NewBotRunnerID()}
 		r.Keys = []identity.WorkspaceKeyID{identity.NewWorkspaceKeyID(), {}, identity.NewWorkspaceKeyID()}
 		r.Report = botrun.Report{State: botrun.StateFailed, Detail: "no", Serving: true, Up: 2, Revision: 7, Restarts: 1, Wipes: 1, At: at}
 		ok(t, repo.Update(ctx, r))
@@ -68,34 +69,41 @@ func RunRepositoryContract(t *testing.T, open func(t *testing.T, bots Bots) botr
 		same(t, "deleted", len(all), 0)
 	})
 
-	t.Run("a runner", func(t *testing.T) {
+	t.Run("the runners", func(t *testing.T) {
 		tenant, other := identity.NewTenantID(), identity.NewTenantID()
 		repo := open(t, nil)
-		none, err := repo.Runner(ctx, tenant)
-		ok(t, err)
-		same(t, "none", none, botrun.Runner{})
+		are := func(what string, want ...botrun.Runner) {
+			t.Helper()
+			for _, read := range []func(context.Context, identity.TenantID) ([]botrun.Runner, error){repo.Runners, repo.LockRunners} {
+				got, err := read(ctx, tenant)
+				ok(t, err)
+				same(t, what, len(got), len(want))
+				for i := range want {
+					same(t, what, got[i], want[i])
+				}
+			}
+		}
+		are("none")
 		first := botrun.Runner{ID: identity.NewBotRunnerID(), Tenant: tenant, By: identity.NewUserID(), Name: "One", Hint: "abcd", Hash: []byte("a"), CreatedAt: at}
+		next := botrun.Runner{ID: identity.NewBotRunnerID(), Tenant: tenant, By: first.By, Name: "Two", Hint: "efgh", Hash: []byte("b"), CreatedAt: at.Add(time.Second)}
+		ok(t, repo.SetRunner(ctx, next))
 		ok(t, repo.SetRunner(ctx, first))
+		are("in the order they came", first, next)
 		machine := botrun.Machine{Version: "1", MemoryMB: 2048, CPUs: 4}
 		ok(t, repo.Seen(ctx, tenant, first.ID, machine, at))
+		ok(t, repo.Seen(ctx, other, next.ID, machine, at))
 		first.SeenAt, first.Machine = &at, machine
-		got, err := repo.Runner(ctx, tenant)
-		ok(t, err)
-		same(t, "seen", got, first)
+		are("only one seen", first, next)
 
-		next := botrun.Runner{ID: identity.NewBotRunnerID(), Tenant: tenant, By: first.By, Name: "Two", Hint: "efgh", Hash: []byte("b"), CreatedAt: at}
-		ok(t, repo.SetRunner(ctx, next))
-		ok(t, repo.Seen(ctx, tenant, first.ID, machine, at)) // the one before
-		got, err = repo.Runner(ctx, tenant)
-		ok(t, err)
-		same(t, "in its place", got, next)
-		ok(t, repo.DropRunner(ctx, other))
-		got, err = repo.Runner(ctx, tenant)
-		ok(t, err)
-		same(t, "another tenant drops nothing", got, next)
-		ok(t, repo.DropRunner(ctx, tenant))
-		got, err = repo.Runner(ctx, tenant)
-		ok(t, err)
-		same(t, "dropped", got, botrun.Runner{})
+		first.Name, first.Hint, first.Hash = "Uno", "ijkl", []byte("c")
+		ok(t, repo.SetRunner(ctx, first))
+		are("changed", first, next)
+		first.SeenAt, first.Machine = nil, botrun.Machine{}
+		ok(t, repo.SetRunner(ctx, first))
+		are("as one that has not come", first, next)
+		ok(t, repo.DropRunner(ctx, other, first.ID))
+		are("another tenant drops nothing", first, next)
+		ok(t, repo.DropRunner(ctx, tenant, first.ID))
+		are("one dropped", next)
 	})
 }

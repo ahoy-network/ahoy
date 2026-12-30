@@ -10,8 +10,8 @@ import (
 // logs joins who looks at the log of a bot with the runner that has it. Nothing
 // is kept: with several replicas, both have to reach the same one.
 type logs struct {
-	mu    sync.Mutex
-	teams map[identity.TenantID]*asking
+	mu      sync.Mutex
+	runners map[identity.BotRunnerID]*asking
 }
 
 type asking struct {
@@ -20,29 +20,29 @@ type asking struct {
 	fresh map[identity.WorkspaceID]bool // not told to the runner yet
 }
 
-func newLogs() *logs { return &logs{teams: map[identity.TenantID]*asking{}} }
+func newLogs() *logs { return &logs{runners: map[identity.BotRunnerID]*asking{}} }
 
-// team is called with the lock held.
-func (l *logs) team(id identity.TenantID) *asking {
-	a := l.teams[id]
+// of is called with the lock held.
+func (l *logs) of(id identity.BotRunnerID) *asking {
+	a := l.runners[id]
 	if a == nil {
 		a = &asking{wake: make(chan struct{}, 1), bots: map[identity.WorkspaceID][]chan string{}, fresh: map[identity.WorkspaceID]bool{}}
-		l.teams[id] = a
+		l.runners[id] = a
 	}
 	return a
 }
 
-func (l *logs) ready(id identity.TenantID) <-chan struct{} {
+func (l *logs) ready(id identity.BotRunnerID) <-chan struct{} {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.team(id).wake
+	return l.of(id).wake
 }
 
 // ask waits for the log of a bot, and says false when it does not come.
-func (l *logs) ask(ctx context.Context, tenant identity.TenantID, bot identity.WorkspaceID) (string, bool) {
+func (l *logs) ask(ctx context.Context, runner identity.BotRunnerID, bot identity.WorkspaceID) (string, bool) {
 	mine := make(chan string, 1)
 	l.mu.Lock()
-	a := l.team(tenant)
+	a := l.of(runner)
 	a.bots[bot], a.fresh[bot] = append(a.bots[bot], mine), true
 	l.mu.Unlock()
 	select {
@@ -70,11 +70,11 @@ func (l *logs) ask(ctx context.Context, tenant identity.TenantID, bot identity.W
 }
 
 // asked returns the bots whose log is wanted, each once.
-func (l *logs) asked(tenant identity.TenantID) []identity.WorkspaceID {
+func (l *logs) asked(runner identity.BotRunnerID) []identity.WorkspaceID {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	out := []identity.WorkspaceID{}
-	a := l.team(tenant)
+	a := l.of(runner)
 	for id := range a.fresh {
 		out = append(out, id)
 	}
@@ -82,10 +82,10 @@ func (l *logs) asked(tenant identity.TenantID) []identity.WorkspaceID {
 	return out
 }
 
-func (l *logs) give(tenant identity.TenantID, bot identity.WorkspaceID, text string) {
+func (l *logs) give(runner identity.BotRunnerID, bot identity.WorkspaceID, text string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	a := l.team(tenant)
+	a := l.of(runner)
 	for _, waiting := range a.bots[bot] {
 		waiting <- text
 	}

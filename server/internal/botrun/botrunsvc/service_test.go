@@ -46,6 +46,7 @@ func (n *notices) Announce(_ context.Context, x live.Notice) error {
 type keys struct {
 	workspacekey.Commands
 	good map[identity.WorkspaceKeyID]workspacekey.Share
+	fail error // of revoking
 }
 
 func (k *keys) Create(_ context.Context, _ identity.TenantID, _ identity.UserID, _ identity.WorkspaceID, input workspacekey.Create) (workspacekey.Issued, error) {
@@ -55,6 +56,9 @@ func (k *keys) Create(_ context.Context, _ identity.TenantID, _ identity.UserID,
 }
 
 func (k *keys) Revoke(_ context.Context, _ identity.TenantID, _ identity.UserID, _ identity.WorkspaceID, id identity.WorkspaceKeyID) (workspacekey.Key, error) {
+	if k.fail != nil {
+		return workspacekey.Key{}, k.fail
+	}
 	delete(k.good, id)
 	return workspacekey.Key{}, nil
 }
@@ -85,7 +89,7 @@ func newWorld(t *testing.T) *world {
 	w.ok(err)
 	w.bot = made.ID
 	w.install()
-	issued, err := w.svc.AddRunner(w.ctx, w.tenant, w.bob, botrun.Add{Name: " Machine "})
+	issued, err := w.svc.AddRunner(w.ctx, w.tenant, w.bob, botrun.Name{Name: " Machine "})
 	w.ok(err)
 	w.runner, err = w.svc.Authenticate(w.ctx, issued.Secret)
 	w.ok(err)
@@ -188,21 +192,236 @@ func TestABotIsTurnedOnByWhoeverIsInCharge(t *testing.T) {
 func TestWithoutARunnerNothingIsTurnedOn(t *testing.T) {
 	w := newWorld(t)
 	w.set("key", "x")
-	w.ok(w.svc.RemoveRunner(w.ctx, w.tenant, w.bob))
+	w.ok(w.svc.RemoveRunner(w.ctx, w.tenant, w.bob, w.runner.ID))
 	_, err := w.svc.Ask(w.ctx, w.tenant, w.ann, w.bot, botrun.Ask{Action: botrun.ActionOn})
 	w.refused("nowhere to run", err, errx.TypeBusiness)
 }
 
-func TestTheKeyOfARunnerThatWasReplacedDoesNotWork(t *testing.T) {
+func TestTheKeyThatARunnerHadStopsWorking(t *testing.T) {
 	w := newWorld(t)
-	first, err := w.svc.AddRunner(w.ctx, w.tenant, w.bob, botrun.Add{Name: "One"})
+	w.set("key", "x")
+	w.ask(botrun.ActionOn)
+	first, err := w.svc.ChangeRunnerKey(w.ctx, w.tenant, w.bob, w.runner.ID)
 	w.ok(err)
-	second, err := w.svc.AddRunner(w.ctx, w.tenant, w.bob, botrun.Add{Name: "Two"})
+	second, err := w.svc.ChangeRunnerKey(w.ctx, w.tenant, w.bob, w.runner.ID)
 	w.ok(err)
 	_, err = w.svc.Authenticate(w.ctx, first.Secret)
 	w.refused("the one before", err, errx.TypeAuthorization)
-	_, err = w.svc.Authenticate(w.ctx, second.Secret)
+	w.runner, err = w.svc.Authenticate(w.ctx, second.Secret)
 	w.ok(err)
+	if got := w.work("").Bots; len(got) != 1 || !got[0].On {
+		t.Errorf("its bots stay with it: %+v", got)
+	}
+	_, err = w.svc.ChangeRunnerKey(w.ctx, identity.NewTenantID(), w.bob, w.runner.ID)
+	w.refused("of another team", err, errx.TypeNotFound)
+}
+
+// another lets in another runner, and returns it as it calls.
+func (w *world) another(name string) botrun.Runner {
+	w.t.Helper()
+	issued, err := w.svc.AddRunner(w.ctx, w.tenant, w.bob, botrun.Name{Name: name})
+	w.ok(err)
+	r, err := w.svc.Authenticate(w.ctx, issued.Secret)
+	w.ok(err)
+	return r
+}
+
+func (w *world) workOf(r botrun.Runner) []botrun.Desired {
+	w.t.Helper()
+	got, err := w.svc.Work(w.ctx, r, botrun.Machine{}, "", time.Millisecond)
+	w.ok(err)
+	return got.Bots
+}
+
+func TestMachinesHaveDifferentNames(t *testing.T) {
+	w := newWorld(t)
+	_, err := w.svc.AddRunner(w.ctx, w.tenant, w.bob, botrun.Name{Name: "machine"})
+	w.refused("taken", err, errx.TypeConflict)
+	other := w.another("Other")
+	_, err = w.svc.RenameRunner(w.ctx, w.tenant, w.bob, other.ID, botrun.Name{Name: "MACHINE"})
+	w.refused("taken", err, errx.TypeConflict)
+	_, err = w.svc.RenameRunner(w.ctx, w.tenant, w.bob, other.ID, botrun.Name{Name: "OTHER"})
+	w.ok(err)
+	_, err = w.svc.RenameRunner(w.ctx, w.tenant, w.bob, identity.NewBotRunnerID(), botrun.Name{Name: "x"})
+	w.refused("not there", err, errx.TypeNotFound)
+	all, err := w.svc.Runners(w.ctx, w.tenant)
+	w.ok(err)
+	if len(all) != 2 {
+		t.Errorf("got %+v", all)
+	}
+}
+
+func TestWithSeveralMachinesSomeoneChooses(t *testing.T) {
+	w := newWorld(t)
+	w.set("key", "x")
+	other := w.another("Other")
+	_, err := w.svc.Ask(w.ctx, w.tenant, w.ann, w.bot, botrun.Ask{Action: botrun.ActionOn})
+	w.refused("not chosen", err, errx.TypeBusiness)
+	if s, err := w.svc.Get(w.ctx, w.tenant, w.ann, w.bot); err != nil || s.Runner != botrun.RunnerUnchosen {
+		t.Errorf("got %+v, %v", s, err)
+	}
+	if all, err := w.svc.All(w.ctx, w.tenant); err != nil || len(all) != 1 || !all[0].Run.Runner.IsZero() {
+		t.Errorf("whoever chooses has to see it: %+v, %v", all, err)
+	}
+	w.refused("not there", w.svc.Move(w.ctx, w.tenant, w.bob, w.bot, identity.NewBotRunnerID()), errx.TypeNotFound)
+	w.ok(w.svc.Move(w.ctx, w.tenant, w.bob, w.bot, other.ID))
+	w.ask(botrun.ActionOn)
+	if got := w.workOf(other); len(got) != 1 || !got[0].On || got[0].Wipes != 0 {
+		t.Errorf("got %+v", got)
+	}
+	if got := w.workOf(w.runner); len(got) != 0 {
+		t.Errorf("the other machine was told of it: %+v", got)
+	}
+}
+
+func TestABotMovesToAnotherMachine(t *testing.T) {
+	w := newWorld(t)
+	w.set("key", "x")
+	w.ask(botrun.ActionOn)
+	_, err := w.svc.Key(w.ctx, w.runner, w.bot, 1)
+	w.ok(err)
+	w.ok(w.svc.Report(w.ctx, w.runner, w.bot, botrun.Report{State: botrun.StateRunning, Serving: true, Revision: 2}))
+	other := w.another("Other")
+	for range 2 {
+		w.ok(w.svc.Move(w.ctx, w.tenant, w.bob, w.bot, other.ID))
+	}
+	if len(w.keys.good) != 0 {
+		t.Error("it can still answer from the machine it left")
+	}
+	if got := w.workOf(w.runner); len(got) != 1 || !got[0].Gone || got[0].On || got[0].Env != nil {
+		t.Errorf("the one it left has to delete it, and gets no secret: %+v", got)
+	}
+	there := w.workOf(other)
+	if len(there) != 1 || !there[0].On || there[0].Wipes != 1 || there[0].Wiped != 0 {
+		t.Errorf("got %+v", there)
+	}
+	_, err = w.svc.Key(w.ctx, w.runner, w.bot, 1)
+	w.refused("a key where it was", err, errx.TypeConflict)
+	_, err = w.svc.Package(w.ctx, w.runner, w.bot, w.pack)
+	w.refused("its package where it was", err, errx.TypeNotFound)
+	_, err = w.svc.Key(w.ctx, other, w.bot, 1)
+	w.ok(err)
+
+	// What the one it left says of it is no longer how it is.
+	w.ok(w.svc.Report(w.ctx, w.runner, w.bot, botrun.Report{State: botrun.StateFailed}))
+	w.ok(w.svc.Report(w.ctx, w.runner, w.bot, botrun.Report{State: botrun.StateStopped, Gone: true}))
+	if s, err := w.svc.Get(w.ctx, w.tenant, w.ann, w.bot); err != nil || s.Run.Report.State != "" || !s.Run.On {
+		t.Errorf("got %+v, %v", s, err)
+	}
+	if got := w.workOf(w.runner); len(got) != 0 {
+		t.Errorf("it is done there: %+v", got)
+	}
+	if got := w.workOf(other); len(got) != 1 {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestAMoveThatCouldNotRevokeTheKeysIsFinishedByAskingAgain(t *testing.T) {
+	w := newWorld(t)
+	w.set("key", "x")
+	w.ask(botrun.ActionOn)
+	_, err := w.svc.Key(w.ctx, w.runner, w.bot, 1)
+	w.ok(err)
+	other := w.another("Other")
+	w.keys.fail = errx.Internal("no")
+	w.refused("not finished", w.svc.Move(w.ctx, w.tenant, w.bob, w.bot, other.ID), errx.TypeInternal)
+	w.keys.fail = nil
+	w.ok(w.svc.Move(w.ctx, w.tenant, w.bob, w.bot, other.ID))
+	if len(w.keys.good) != 0 {
+		t.Error("it can still answer from the machine it left")
+	}
+	w.ok(w.svc.Report(w.ctx, other, w.bot, botrun.Report{State: botrun.StateStopped, Wipes: 1}))
+	_, err = w.svc.Key(w.ctx, other, w.bot, 1)
+	w.ok(err)
+	w.ok(w.svc.Move(w.ctx, w.tenant, w.bob, w.bot, other.ID))
+	if len(w.keys.good) != 1 {
+		t.Error("asking again took the key of the new one")
+	}
+}
+
+func TestABotThatComesBackHasNothingOfBefore(t *testing.T) {
+	w := newWorld(t)
+	w.set("key", "x")
+	w.ask(botrun.ActionOn)
+	other := w.another("Other")
+	w.ok(w.svc.Move(w.ctx, w.tenant, w.bob, w.bot, other.ID))
+	w.ok(w.svc.Move(w.ctx, w.tenant, w.bob, w.bot, w.runner.ID)) // before the first one deleted it
+	if got := w.workOf(w.runner); len(got) != 1 || got[0].Gone || !got[0].On || got[0].Wipes != 2 || got[0].Wiped >= got[0].Wipes {
+		t.Errorf("got %+v", got)
+	}
+	w.ok(w.svc.Report(w.ctx, w.runner, w.bot, botrun.Report{State: botrun.StateStopped, Gone: true})) // late, of the first time
+	if got := w.workOf(w.runner); len(got) != 1 || got[0].Wiped >= got[0].Wipes {
+		t.Errorf("what it had may still be there: %+v", got)
+	}
+}
+
+func TestWhoWaitsWithTheKeyOfBeforeGetsNothing(t *testing.T) {
+	w := newWorld(t)
+	w.set("key", "x")
+	mark := w.work("").Mark
+	got := make(chan error, 1)
+	go func() {
+		_, err := w.svc.Work(w.ctx, w.runner, botrun.Machine{}, mark, 20*time.Second)
+		got <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	_, err := w.svc.ChangeRunnerKey(w.ctx, w.tenant, w.bob, w.runner.ID)
+	w.ok(err)
+	w.ask(botrun.ActionOn)
+	select {
+	case err := <-got:
+		w.refused("its key was changed", err, errx.TypeAuthorization)
+	case <-time.After(10 * time.Second):
+		t.Fatal("it goes on waiting")
+	}
+}
+
+func TestADeletedBotIsForgottenOnceNoMachineHasIt(t *testing.T) {
+	w := newWorld(t)
+	w.set("key", "x")
+	w.ask(botrun.ActionOn)
+	other := w.another("Other")
+	w.ok(w.svc.Move(w.ctx, w.tenant, w.bob, w.bot, other.ID))
+	w.ok(w.bots.Delete(w.ctx, w.tenant, w.ann, w.bot))
+	gone := botrun.Report{State: botrun.StateStopped, Gone: true}
+	w.ok(w.svc.Report(w.ctx, other, w.bot, gone))
+	if got := w.workOf(w.runner); len(got) != 1 || !got[0].Gone {
+		t.Errorf("the first one still has it: %+v", got)
+	}
+	w.ok(w.svc.Report(w.ctx, w.runner, w.bot, gone))
+	if got := w.workOf(w.runner); len(got) != 0 {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestTheBotsOfARemovedMachineStop(t *testing.T) {
+	w := newWorld(t)
+	w.set("key", "x")
+	w.ask(botrun.ActionOn)
+	_, err := w.svc.Key(w.ctx, w.runner, w.bot, 1)
+	w.ok(err)
+	other := w.another("Other")
+	w.ok(w.svc.RemoveRunner(w.ctx, w.tenant, w.bob, other.ID))
+	if len(w.keys.good) != 1 || len(w.workOf(w.runner)) != 1 {
+		t.Error("it was of the other machine")
+	}
+	w.ok(w.svc.RemoveRunner(w.ctx, identity.NewTenantID(), w.bob, w.runner.ID))
+	for range 2 {
+		w.ok(w.svc.RemoveRunner(w.ctx, w.tenant, w.bob, w.runner.ID))
+	}
+	if len(w.keys.good) != 0 {
+		t.Error("its bot can still answer from there")
+	}
+	s, err := w.svc.Get(w.ctx, w.tenant, w.ann, w.bot)
+	w.ok(err)
+	if s.Run.On || s.Runner != botrun.RunnerNone || !s.Current {
+		t.Errorf("got %+v", s)
+	}
+	next := w.another("Next")
+	w.ask(botrun.ActionOn)
+	if got := w.workOf(next); len(got) != 1 || !got[0].On {
+		t.Errorf("the only machine there is takes it: %+v", got)
+	}
 }
 
 func TestARunnerHearsWhatChangesWhileItWaits(t *testing.T) {
@@ -368,6 +587,10 @@ func TestNothingIsLeftOfADeletedBot(t *testing.T) {
 
 func TestThePackageIsATarOfItsFolder(t *testing.T) {
 	w := newWorld(t)
+	w.set("key", "x")
+	_, err := w.svc.Package(w.ctx, w.runner, w.bot, w.pack)
+	w.refused("one that runs nowhere", err, errx.TypeNotFound)
+	w.ask(botrun.ActionOn)
 	raw, err := w.svc.Package(w.ctx, w.runner, w.bot, w.pack)
 	w.ok(err)
 	names := []string{}

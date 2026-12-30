@@ -26,9 +26,13 @@ export function BotRun({ bot }: { bot: Workspace }) {
   if (!now) return null
 
   const canWrite = can(Permission.WorkspaceWrite)
-  const blocked = !now.on && (now.missing.length > 0 || now.runner === 'none')
+  const blocked = !now.on && (now.missing.length > 0 || now.runner === 'none' || now.runner === 'unchosen')
   const why =
-    now.runner === 'none' ? 'This server has no machine for its bots yet. An administrator adds it in Server settings, under Bots.' : 'Fill in the settings it needs, below, to turn it on.'
+    now.runner === 'none'
+      ? 'This server has no machine for its bots yet. An administrator adds it in Server settings, under Bots.'
+      : now.runner === 'unchosen'
+        ? 'It has no machine to run on yet. An administrator chooses it in Server settings, under Bots.'
+        : 'Fill in the settings it needs, below, to turn it on.'
   return (
     <Section title="Running">
       <Rows label="Running">
@@ -47,7 +51,7 @@ export function BotRun({ bot }: { bot: Workspace }) {
             </Button>
           </Row>
         )}
-        {(now.on || now.state !== '') && now.runner !== 'none' && (
+        {(now.on || now.state !== '') && now.runner !== 'none' && now.runner !== 'unchosen' && (
           <Row title="Log" hint="What it wrote last, to see what goes wrong.">
             <Button variant="outline" size="sm" aria-label="See the log" onClick={() => setReading(true)}>
               See it

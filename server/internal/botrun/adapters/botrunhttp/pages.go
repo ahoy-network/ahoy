@@ -21,10 +21,10 @@ import (
 const stillEvery = 15 * time.Second
 
 // Lines keeps the connection through which the environments of the bots of a
-// team are reached.
+// runner are reached.
 type Lines interface {
-	// Hold uses it until it ends, or until another one of the team comes.
-	Hold(ctx context.Context, tenant identity.TenantID, conn net.Conn)
+	// Hold uses it until it ends, or until another one of the runner comes.
+	Hold(ctx context.Context, runner identity.BotRunnerID, conn net.Conn)
 }
 
 // pages takes the connection of a runner, which is a WebSocket because that is
@@ -39,7 +39,7 @@ func (h *Handler) pages(c fiber.Ctx) error {
 		asked.Header.Set(name, strings.Clone(c.Get(name))) // the request is used again after it ends
 	}
 	if !strings.EqualFold(asked.Header.Get("Upgrade"), "websocket") {
-		return errx.Validation("this is only for the runner of the bots")
+		return errx.Validation("this is only for a runner of bots")
 	}
 	secret := strings.Clone(strings.TrimPrefix(c.Get(fiber.HeaderAuthorization), "Bearer "))
 	c.RequestCtx().HijackSetNoResponse(true)
@@ -65,7 +65,7 @@ func (h *Handler) pages(c fiber.Ctx) error {
 				}
 			}
 		}()
-		h.lines.Hold(ctx, r.Tenant, websocket.NetConn(ctx, ws, websocket.MessageBinary))
+		h.lines.Hold(ctx, r.ID, websocket.NetConn(ctx, ws, websocket.MessageBinary))
 	})
 	return nil
 }

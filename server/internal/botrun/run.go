@@ -1,6 +1,7 @@
 package botrun
 
 import (
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,16 +19,52 @@ const MaxDetailBytes = 4 << 10
 type Run struct {
 	Tenant    identity.TenantID
 	Workspace identity.WorkspaceID
-	On        bool
-	Restarts  int64
-	Wipes     int64 // of /data, which nothing else deletes
+	// Runner is the one it runs with, zero while it has none. Left are those it
+	// ran with before and that have not said yet that nothing of it is there.
+	Runner   identity.BotRunnerID
+	Left     []identity.BotRunnerID
+	On       bool
+	Restarts int64
+	Wipes    int64 // of /data, which nothing else deletes
 	// Keys are those its environments were given, in their order; zero for one
 	// that was not.
 	Keys      []identity.WorkspaceKeyID
 	Report    Report
-	UpdatedAt time.Time // zero for one that was never turned on
+	UpdatedAt time.Time // zero for one that never had a runner
 	// HandedOverAt is the last change of owner it was renewed for.
 	HandedOverAt time.Time
+}
+
+// MoveTo returns r with another runner, where it has no files. The new one
+// deletes what it may have from when the bot was there before.
+func (r Run) MoveTo(to identity.BotRunnerID, at time.Time) Run {
+	if !r.UpdatedAt.IsZero() {
+		r.Wipes++
+		r.Report = Report{Wipes: r.Wipes - 1}
+	}
+	left := without(r.Left, to)
+	if !r.Runner.IsZero() {
+		left = append(left, r.Runner)
+	}
+	r.Runner, r.Left, r.UpdatedAt = to, left, at
+	return r
+}
+
+// Without returns r once a runner has nothing of it, or is not there any more.
+// One that ran with it is off until it has another.
+func (r Run) Without(id identity.BotRunnerID) Run {
+	if r.Runner == id {
+		r.Runner, r.On, r.Report = identity.BotRunnerID{}, false, Report{Wipes: r.Wipes}
+	}
+	r.Left = without(r.Left, id)
+	return r
+}
+
+// Nowhere reports whether no runner has anything of it.
+func (r Run) Nowhere() bool { return r.Runner.IsZero() && len(r.Left) == 0 }
+
+func without(ids []identity.BotRunnerID, id identity.BotRunnerID) []identity.BotRunnerID {
+	return slices.DeleteFunc(slices.Clone(ids), func(x identity.BotRunnerID) bool { return x == id })
 }
 
 // State is what the runner says a bot is doing.
@@ -134,6 +171,9 @@ func (r Run) Do(a Action, at time.Time) (Run, bool, error) {
 // Current reports whether what the runner said is about what is wanted now, for
 // a bot whose setup has that revision.
 func (r Run) Current(revision int64) bool {
+	if !r.On && r.Runner.IsZero() {
+		return true
+	}
 	if r.Report.Wipes < r.Wipes {
 		return false
 	}
@@ -151,8 +191,8 @@ type Desired struct {
 	Restarts  int64
 	Wipes     int64
 	Wiped     int64 // the wipes already done
-	// Gone is a deleted bot, of which nothing has to be left. What follows is
-	// empty for it.
+	// Gone is a bot that was deleted or moved, of which nothing has to be left
+	// there. What follows is empty for it.
 	Gone          bool
 	Package       identity.BotPackageID
 	Revision      int64
@@ -205,6 +245,8 @@ const (
 	RunnerNone   RunnerState = "none"
 	RunnerOnline RunnerState = "online"
 	RunnerSilent RunnerState = "silent"
+	// RunnerUnchosen is of a bot without a runner, where there are several.
+	RunnerUnchosen RunnerState = "unchosen"
 )
 
 // MaxLogBytes is the most that is passed on of a log.

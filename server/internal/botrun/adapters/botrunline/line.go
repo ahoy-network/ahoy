@@ -17,17 +17,20 @@ import (
 	"github.com/hashicorp/yamux"
 )
 
-// Lines has one connection for each team.
+// Lines has one connection for each runner.
 type Lines struct {
-	mu   sync.Mutex
-	held map[identity.TenantID]*yamux.Session
-	shut bool
+	places botrun.Places
+	mu     sync.Mutex
+	held   map[identity.BotRunnerID]*yamux.Session
+	shut   bool
 }
 
 var _ botrun.Line = (*Lines)(nil)
 
 // New returns it without any.
-func New() *Lines { return &Lines{held: map[identity.TenantID]*yamux.Session{}} }
+func New(places botrun.Places) *Lines {
+	return &Lines{places: places, held: map[identity.BotRunnerID]*yamux.Session{}}
+}
 
 // Call is the first line of each stream: what to connect it to.
 type Call struct {
@@ -36,8 +39,8 @@ type Call struct {
 	Port  int    `json:"port"`
 }
 
-// Hold uses a connection until it ends, or until another one of the team comes.
-func (l *Lines) Hold(ctx context.Context, tenant identity.TenantID, conn net.Conn) {
+// Hold uses a connection until it ends, or until another one of the runner comes.
+func (l *Lines) Hold(ctx context.Context, runner identity.BotRunnerID, conn net.Conn) {
 	config := yamux.DefaultConfig()
 	config.LogOutput = io.Discard
 	config.KeepAliveInterval = 20 * time.Second // less than what proxies wait
@@ -53,8 +56,8 @@ func (l *Lines) Hold(ctx context.Context, tenant identity.TenantID, conn net.Con
 		l.mu.Unlock()
 		return
 	}
-	before := l.held[tenant]
-	l.held[tenant] = s
+	before := l.held[runner]
+	l.held[runner] = s
 	l.mu.Unlock()
 	if before != nil {
 		_ = before.Close()
@@ -65,8 +68,8 @@ func (l *Lines) Hold(ctx context.Context, tenant identity.TenantID, conn net.Con
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.held[tenant] == s {
-		delete(l.held, tenant)
+	if l.held[runner] == s {
+		delete(l.held, runner)
 	}
 }
 
@@ -81,12 +84,16 @@ func (l *Lines) Stop() {
 }
 
 // Dial implements botrun.Line.
-func (l *Lines) Dial(_ context.Context, tenant identity.TenantID, workspace identity.WorkspaceID, place, port int) (net.Conn, error) {
+func (l *Lines) Dial(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID, place, port int) (net.Conn, error) {
+	runner, err := l.places.PlaceOf(ctx, tenant, workspace)
+	if err != nil {
+		return nil, err
+	}
 	l.mu.Lock()
-	s := l.held[tenant]
+	s := l.held[runner]
 	l.mu.Unlock()
 	if s == nil {
-		return nil, errx.External("the machine of the bots does not answer")
+		return nil, errx.External("the machine of the bot does not answer")
 	}
 	stream, err := s.Open()
 	if err != nil {

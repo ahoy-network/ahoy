@@ -35,9 +35,12 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 
 	r.Get("/bots/runs", guard(permission.AdminAccess), h.all)
 	r.Post("/bots/runs/:id/off", guard(permission.AdminAccess), h.turnOff)
-	r.Get("/bots/runner", guard(permission.AdminAccess), h.runner)
-	r.Put("/bots/runner", guard(permission.AdminAccess), h.addRunner)
-	r.Delete("/bots/runner", guard(permission.AdminAccess), h.removeRunner)
+	r.Put("/bots/runs/:id/runner", guard(permission.AdminAccess), h.move)
+	r.Get("/bots/runners", guard(permission.AdminAccess), h.runners)
+	r.Post("/bots/runners", guard(permission.AdminAccess), h.addRunner)
+	r.Patch("/bots/runners/:id", guard(permission.AdminAccess), h.renameRunner)
+	r.Post("/bots/runners/:id/key", guard(permission.AdminAccess), h.changeRunnerKey)
+	r.Delete("/bots/runners/:id", guard(permission.AdminAccess), h.removeRunner)
 }
 
 // Run is how a bot is.
@@ -51,7 +54,7 @@ type Run struct {
 	Up           int    `json:"up"`
 	Environments int    `json:"environments"`
 	Current      bool   `json:"current"` // the runner already knows what is wanted
-	Runner       string `json:"runner"`  // none, online or silent
+	Runner       string `json:"runner"`  // none, unchosen, online or silent
 	// Missing are the settings it cannot start without.
 	Missing []string   `json:"missing"`
 	At      *time.Time `json:"at,omitempty"`
@@ -83,35 +86,38 @@ type Listed struct {
 	OwnerID string `json:"owner_id"`
 	On      bool   `json:"on"`
 	State   string `json:"state"`
+	// RunnerID is where it runs, empty while nobody chose.
+	RunnerID string `json:"runner_id,omitempty"`
 }
 
-// Runner is the program that runs the bots. State is none when there is none.
+// Runner is a program that runs bots.
 type Runner struct {
-	State     string     `json:"state"`
-	Name      string     `json:"name,omitempty"`
-	Hint      string     `json:"hint,omitempty"`
+	ID        string     `json:"id"`
+	State     string     `json:"state"` // online or silent
+	Name      string     `json:"name"`
+	Hint      string     `json:"hint"`
 	Version   string     `json:"version,omitempty"`
 	MemoryMB  int        `json:"memory_mb,omitempty"`
 	CPUs      int        `json:"cpus,omitempty"`
-	CreatedAt *time.Time `json:"created_at,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
 	SeenAt    *time.Time `json:"seen_at,omitempty"`
 	// Secret is only in the answer that made it.
 	Secret string `json:"secret,omitempty"`
 }
 
 func runnerToWire(r botrun.Runner) Runner {
-	out := Runner{State: string(r.State(time.Now()))}
-	if r.ID.IsZero() {
-		return out
-	}
-	out.Name, out.Hint, out.Version, out.MemoryMB, out.CPUs = r.Name, r.Hint, r.Machine.Version, r.Machine.MemoryMB, r.Machine.CPUs
-	out.CreatedAt, out.SeenAt = &r.CreatedAt, r.SeenAt
-	return out
+	return Runner{ID: r.ID.String(), State: string(r.State(time.Now())), Name: r.Name, Hint: r.Hint, Version: r.Machine.Version,
+		MemoryMB: r.Machine.MemoryMB, CPUs: r.Machine.CPUs, CreatedAt: r.CreatedAt, SeenAt: r.SeenAt}
 }
 
-// AddRequest is the body of PUT /bots/runner.
-type AddRequest struct {
+// NameRequest is the body of POST /bots/runners and PATCH /bots/runners/:id.
+type NameRequest struct {
 	Name string `json:"name"`
+}
+
+// MoveRequest is the body of PUT /bots/runs/:id/runner.
+type MoveRequest struct {
+	RunnerID string `json:"runner_id"`
 }
 
 func errBody() error { return errx.Validation("request body must be valid JSON") }
@@ -178,6 +184,9 @@ func (h *Handler) all(c fiber.Ctx) error {
 	out := make([]Listed, len(found))
 	for i, x := range found {
 		out[i] = Listed{ID: x.Run.Workspace.String(), Name: x.Name, OwnerID: x.Owner.String(), On: x.Run.On, State: string(x.Run.Report.State)}
+		if !x.Run.Runner.IsZero() {
+			out[i].RunnerID = x.Run.Runner.String()
+		}
 	}
 	return c.JSON(out)
 }
@@ -193,16 +202,56 @@ func (h *Handler) turnOff(c fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
-func (h *Handler) runner(c fiber.Ctx) error {
+func (h *Handler) move(c fiber.Ctx) error {
+	p, bot, err := of(c)
+	if err != nil {
+		return err
+	}
+	var body MoveRequest
+	if err := c.Bind().JSON(&body); err != nil {
+		return errBody()
+	}
+	to, err := identity.ParseBotRunnerID(body.RunnerID)
+	if err != nil {
+		return err
+	}
+	if err := h.commands.Move(c.Context(), p.Tenant, p.User, bot, to); err != nil {
+		return err
+	}
+	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func (h *Handler) runners(c fiber.Ctx) error {
 	p, err := httpx.PrincipalOf(c)
 	if err != nil {
 		return err
 	}
-	r, err := h.queries.Runner(c.Context(), p.Tenant)
+	found, err := h.queries.Runners(c.Context(), p.Tenant)
 	if err != nil {
 		return err
 	}
-	return c.JSON(runnerToWire(r))
+	out := make([]Runner, len(found))
+	for i, r := range found {
+		out[i] = runnerToWire(r)
+	}
+	return c.JSON(out)
+}
+
+// runnerOf returns who asks and the runner of the route.
+func runnerOf(c fiber.Ctx) (identity.Principal, identity.BotRunnerID, error) {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return p, identity.BotRunnerID{}, err
+	}
+	id, err := identity.ParseBotRunnerID(c.Params("id"))
+	return p, id, err
+}
+
+func issued(c fiber.Ctx, made botrun.Issued) error {
+	out := runnerToWire(made.Runner)
+	out.Secret = made.Secret
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.JSON(out)
 }
 
 func (h *Handler) addRunner(c fiber.Ctx) error {
@@ -210,26 +259,52 @@ func (h *Handler) addRunner(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	var body AddRequest
+	var body NameRequest
 	if err := c.Bind().JSON(&body); err != nil {
 		return errBody()
 	}
-	made, err := h.commands.AddRunner(c.Context(), p.Tenant, p.User, botrun.Add(body))
+	made, err := h.commands.AddRunner(c.Context(), p.Tenant, p.User, botrun.Name(body))
 	if err != nil {
 		return err
 	}
-	out := runnerToWire(made.Runner)
-	out.Secret = made.Secret
-	c.Set(fiber.HeaderCacheControl, "no-store")
-	return c.JSON(out)
+	c.Status(fiber.StatusCreated)
+	return issued(c, made)
+}
+
+func (h *Handler) renameRunner(c fiber.Ctx) error {
+	p, id, err := runnerOf(c)
+	if err != nil {
+		return err
+	}
+	var body NameRequest
+	if err := c.Bind().JSON(&body); err != nil {
+		return errBody()
+	}
+	r, err := h.commands.RenameRunner(c.Context(), p.Tenant, p.User, id, botrun.Name(body))
+	if err != nil {
+		return err
+	}
+	return c.JSON(runnerToWire(r))
+}
+
+func (h *Handler) changeRunnerKey(c fiber.Ctx) error {
+	p, id, err := runnerOf(c)
+	if err != nil {
+		return err
+	}
+	made, err := h.commands.ChangeRunnerKey(c.Context(), p.Tenant, p.User, id)
+	if err != nil {
+		return err
+	}
+	return issued(c, made)
 }
 
 func (h *Handler) removeRunner(c fiber.Ctx) error {
-	p, err := httpx.PrincipalOf(c)
+	p, id, err := runnerOf(c)
 	if err != nil {
 		return err
 	}
-	if err := h.commands.RemoveRunner(c.Context(), p.Tenant, p.User); err != nil {
+	if err := h.commands.RemoveRunner(c.Context(), p.Tenant, p.User, id); err != nil {
 		return err
 	}
 	return c.SendStatus(fiber.StatusNoContent)

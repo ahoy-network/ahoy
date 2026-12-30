@@ -45,6 +45,6 @@ type Module struct {
 func New(d Deps) Module {
 	svc := botrunsvc.New(botrunsvc.Deps{Repository: botrunpg.New(d.Pool), Workspaces: d.Workspaces, Packages: d.Packages, Site: d.Site, Keys: d.Keys,
 		Notices: d.Notices, Tx: d.Tx, Events: d.Events})
-	lines := botrunline.New()
+	lines := botrunline.New(svc)
 	return Module{Commands: svc, Queries: svc, HTTP: botrunhttp.New(svc, svc, svc, lines, waitFor), Line: lines}
 }

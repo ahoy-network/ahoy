@@ -34,10 +34,21 @@ func (r runners) Authenticate(_ context.Context, secret string) (botrun.Runner, 
 	return r.runner, nil
 }
 
+// places says that every bot is with one runner.
+type places struct{ runner botrun.Runner }
+
+func (p places) PlaceOf(_ context.Context, tenant identity.TenantID, _ identity.WorkspaceID) (identity.BotRunnerID, error) {
+	if tenant != p.runner.Tenant {
+		return identity.BotRunnerID{}, nil
+	}
+	return p.runner.ID, nil
+}
+
 // TestABotIsReachedThroughItsRunner uses the real server, because taking a
 // connection from it is what may fail.
 func TestABotIsReachedThroughItsRunner(t *testing.T) {
-	lines, runner := botrunline.New(), botrun.Runner{ID: identity.NewBotRunnerID(), Tenant: identity.NewTenantID()}
+	runner := botrun.Runner{ID: identity.NewBotRunnerID(), Tenant: identity.NewTenantID()}
+	lines := botrunline.New(places{runner})
 	// Short, to see that they do not cut what lasts.
 	app := fiber.New(fiber.Config{ReadTimeout: 200 * time.Millisecond, WriteTimeout: 200 * time.Millisecond, ErrorHandler: httpx.ErrorHandler(slog.New(slog.DiscardHandler))})
 	botrunhttp.New(nil, nil, runners{runner: runner}, lines, time.Second).RegisterRunner(app.Group("/runner"))
@@ -111,6 +122,17 @@ func TestABotIsReachedThroughItsRunner(t *testing.T) {
 	if _, err := lines.Dial(t.Context(), identity.NewTenantID(), bot, 1, 6080); err == nil {
 		t.Error("another team reached it")
 	}
+	// That of another machine of the team changes nothing here.
+	mine, theirs := net.Pipe()
+	aside, leave := context.WithCancel(t.Context())
+	go lines.Hold(aside, identity.NewBotRunnerID(), mine)
+	if c, err := dial(runner.Tenant); err != nil || first.IsClosed() {
+		t.Errorf("another machine took its place: %v", err)
+	} else {
+		_ = c.Close()
+	}
+	leave()
+	_ = theirs.Close()
 	// A second one takes the place of the first.
 	second, _ := open("ahr_good")
 	select {

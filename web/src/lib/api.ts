@@ -508,7 +508,8 @@ export interface BotRun {
   environments: number
   /** What the machine says is about what is wanted now. */
   current: boolean
-  runner: 'none' | 'online' | 'silent'
+  /** Of the machine where it runs. Unchosen is that there are several and none was chosen for it. */
+  runner: 'none' | 'unchosen' | 'online' | 'silent'
   missing: string[]
   at?: string
 }
@@ -522,17 +523,20 @@ export interface ListedBot {
   owner_id: string
   on: boolean
   state: BotRun['state']
+  /** The machine where it runs, missing while it has none. */
+  runner_id?: string
 }
 
-/** The machine where the bots of the server run. */
+/** A machine where bots of the server run. */
 export interface BotRunner {
-  state: BotRun['runner']
-  name?: string
-  hint?: string
+  id: string
+  state: 'online' | 'silent'
+  name: string
+  hint: string
   version?: string
   memory_mb?: number
   cpus?: number
-  created_at?: string
+  created_at: string
   seen_at?: string
   /** Only in the answer that made it. */
   secret?: string
@@ -1432,11 +1436,19 @@ export const fetchBots = (): Promise<ListedBot[]> => request('GET', '/api/v1/bot
 
 export const turnOffBot = (bot: string): Promise<void> => request('POST', `/api/v1/bots/runs/${encodeURIComponent(bot)}/off`)
 
-export const fetchRunner = (): Promise<BotRunner> => request('GET', '/api/v1/bots/runner')
+/** Has a bot run on another machine, where it starts without files. */
+export const moveBot = (bot: string, runner: string): Promise<void> =>
+  request('PUT', `/api/v1/bots/runs/${encodeURIComponent(bot)}/runner`, { runner_id: runner })
 
-export const addRunner = (name: string): Promise<BotRunner> => request('PUT', '/api/v1/bots/runner', { name })
+export const fetchRunners = (): Promise<BotRunner[]> => request('GET', '/api/v1/bots/runners')
 
-export const removeRunner = (): Promise<void> => request('DELETE', '/api/v1/bots/runner')
+export const addRunner = (name: string): Promise<BotRunner> => request('POST', '/api/v1/bots/runners', { name })
+
+export const renameRunner = (id: string, name: string): Promise<BotRunner> => request('PATCH', `/api/v1/bots/runners/${encodeURIComponent(id)}`, { name })
+
+export const changeRunnerKey = (id: string): Promise<BotRunner> => request('POST', `/api/v1/bots/runners/${encodeURIComponent(id)}/key`)
+
+export const removeRunner = (id: string): Promise<void> => request('DELETE', `/api/v1/bots/runners/${encodeURIComponent(id)}`)
 
 export const fetchFilePolicy = (): Promise<FilePolicy> => request('GET', '/api/v1/files/policy')
 

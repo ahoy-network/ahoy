@@ -1,6 +1,7 @@
 package botrun_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -46,7 +47,9 @@ func TestCurrentIsAboutWhatIsWantedNow(t *testing.T) {
 		"as wanted":          {botrun.Run{On: true, Restarts: 1, Wipes: 1, Report: up}, true},
 		"to be restarted":    {botrun.Run{On: true, Restarts: 2, Wipes: 1, Report: up}, false},
 		"to be wiped":        {botrun.Run{On: true, Restarts: 1, Wipes: 2, Report: up}, false},
-		"to be turned off":   {botrun.Run{Restarts: 1, Wipes: 1, Report: up}, false},
+		"to be turned off":   {botrun.Run{Runner: identity.NewBotRunnerID(), Restarts: 1, Wipes: 1, Report: up}, false},
+		"to be turned on":    {botrun.Run{On: true}, false},
+		"off, and nowhere":   {botrun.Run{Wipes: 1}, true},
 		"off":                {botrun.Run{Report: botrun.Report{State: botrun.StateStopped}}, true},
 		"stopped and wanted": {botrun.Run{On: true, Report: botrun.Report{State: botrun.StateStopped, Revision: 3}}, false},
 	} {
@@ -102,5 +105,48 @@ func TestARunnerThatSaysNothingIsSilent(t *testing.T) {
 	}
 	if (botrun.Runner{ID: id}).State(now) != botrun.RunnerSilent {
 		t.Error("one that never came is there")
+	}
+}
+
+func TestABotThatMovesStartsWithoutFiles(t *testing.T) {
+	a, b, at := identity.NewBotRunnerID(), identity.NewBotRunnerID(), time.Now()
+	r := botrun.Run{}.MoveTo(a, at)
+	if r.Wipes != 0 || r.Runner != a || r.Left != nil {
+		t.Errorf("the first time there is nothing to delete: %+v", r)
+	}
+	r.On, r.Report = true, botrun.Report{State: botrun.StateRunning}
+	r = r.MoveTo(b, at)
+	if !r.On || r.Runner != b || !slices.Equal(r.Left, []identity.BotRunnerID{a}) || r.Report.State != "" || r.Report.Wipes >= r.Wipes {
+		t.Errorf("moved: %+v", r)
+	}
+	r = r.MoveTo(a, at)
+	if r.Runner != a || !slices.Equal(r.Left, []identity.BotRunnerID{b}) || r.Report.Wipes >= r.Wipes {
+		t.Errorf("back, where what it had may still be: %+v", r)
+	}
+	if r = r.Without(b); r.Nowhere() || !r.On {
+		t.Errorf("the one it left has nothing: %+v", r)
+	}
+	if r = r.Without(a); !r.Nowhere() || r.On || !r.Current(1) {
+		t.Errorf("nowhere: %+v", r)
+	}
+}
+
+func TestABotUsesTheOnlyMachineThereIs(t *testing.T) {
+	now := time.Now()
+	one, two := botrun.Runner{ID: identity.NewBotRunnerID(), SeenAt: &now}, botrun.Runner{ID: identity.NewBotRunnerID()}
+	for name, c := range map[string]struct {
+		run   botrun.Run
+		all   []botrun.Runner
+		id    identity.BotRunnerID
+		state botrun.RunnerState
+	}{
+		"none":       {botrun.Run{}, nil, identity.BotRunnerID{}, botrun.RunnerNone},
+		"only one":   {botrun.Run{}, []botrun.Runner{one}, one.ID, botrun.RunnerOnline},
+		"not chosen": {botrun.Run{}, []botrun.Runner{one, two}, identity.BotRunnerID{}, botrun.RunnerUnchosen},
+		"chosen":     {botrun.Run{Runner: two.ID}, []botrun.Runner{one, two}, two.ID, botrun.RunnerSilent},
+	} {
+		if got, state := botrun.Of(c.run, c.all, now); got.ID != c.id || state != c.state {
+			t.Errorf("%s: got %v, %s", name, got.ID, state)
+		}
 	}
 }

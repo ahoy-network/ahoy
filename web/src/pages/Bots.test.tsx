@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import type { ListedBot, Room, ServerBot, TeamAgent } from '@/lib/api'
+import type { BotRunner, ListedBot, Room, ServerBot, TeamAgent } from '@/lib/api'
 import { stateOf } from '@/lib/bots'
 import { FakeRoom } from '@/test/room'
 import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
@@ -28,21 +28,25 @@ const people = json({
   ],
   page: { total: 2, limit: 200, offset: 0 },
 })
-const listed = (over: Partial<ListedBot> & Pick<ListedBot, 'id' | 'name'>): ListedBot => ({ owner_id: 'u-1', on: true, state: 'running', ...over })
+const listed = (over: Partial<ListedBot> & Pick<ListedBot, 'id' | 'name'>): ListedBot => ({ owner_id: 'u-1', on: true, state: 'running', runner_id: 'm-1', ...over })
 const of = (a: TeamAgent, ownerless = false): ServerBot => ({ id: a.id, owner_id: a.owner_id, handle: a.handle, name: a.name, ownerless })
-const online = { state: 'online', memory_mb: 7755, cpus: 4 }
+const cellar: BotRunner = { id: 'm-1', name: 'Cellar', state: 'online', hint: 'ab12', memory_mb: 7755, cpus: 4, created_at: '2026-01-02T12:00:00Z' }
+const attic: BotRunner = { ...cellar, id: 'm-2', name: 'Attic', state: 'silent', memory_mb: undefined, cpus: undefined }
 
 function serve(permissions: string[], more: Parameters<typeof mockFetch>[0] = {}) {
   return mockFetch({
     'GET /api/v1/me': json(makeMe({ permissions })),
     'GET /api/v1/team/agents?limit=200&offset=0': json({ items: [laptop, helper, theirs], page: { total: 3, limit: 200, offset: 0 } }),
     'GET /api/v1/people?limit=200&offset=0': people,
-    'GET /api/v1/bots/runner': json(online),
+    'GET /api/v1/bots/runners': json([cellar]),
     'GET /api/v1/bots/runs': json([]),
     'GET /api/v1/admin/bots': json({ items: [of(helper), of(theirs)] }),
     ...more,
   })
 }
+
+const sent = (fetch: ReturnType<typeof mockFetch>['fetch'], method: string) =>
+  fetch.mock.calls.filter(([, init]) => init?.method === method).map(([, init]) => JSON.parse(init!.body as string) as unknown)
 
 describe('the bots of the server', () => {
   const then = '2026-01-02T12:00:00Z'
@@ -168,7 +172,7 @@ describe('the bots of the server', () => {
   })
 
   it('say to an administrator that they have nowhere to run', async () => {
-    serve(ADMIN, { 'GET /api/v1/bots/runner': json({ state: 'none' }) })
+    serve(ADMIN, { 'GET /api/v1/bots/runners': json([]) })
     renderApp('/admin/bots')
     expect(await screen.findByText('Without one, no bot can be turned on.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add a machine' })).toBeEnabled()
@@ -182,24 +186,97 @@ describe('the bots of the server', () => {
     expect(stateOf(run({ state: 'failed' }), false)).toBe('It does not work')
     expect(stateOf(run({ on: false }), true)).toBe('Off')
     expect(stateOf(undefined, true)).toBe('On')
+    expect(stateOf(run({ on: false, runner_id: undefined }), true)).toBe('On')
   })
 })
 
-describe('the machine of the bots', () => {
-  it('gives another key only after saying what happens', async () => {
-    const { calls } = serve(ADMIN, { 'PUT /api/v1/bots/runner': json({ ...online, secret: 'ahr_new' }) })
+describe('the machines of the bots', () => {
+  const two = { 'GET /api/v1/bots/runners': json([cellar, attic]) }
+  const menu = async (of: string, item: string) => {
+    await userEvent.click(await screen.findByRole('button', { name: `More about ${of}` }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: item }))
+  }
+
+  it('say how they are and how many bots they have', async () => {
+    serve(ADMIN, { ...two, 'GET /api/v1/bots/runs': json([listed({ id: 'w-2', name: 'Helper' })]) })
     renderApp('/admin/bots')
-    expect(await screen.findByText('7.6 GB of memory · 4 CPUs')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'More about the machine' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Change its key…' }))
-    const asking = await screen.findByRole('dialog', { name: 'Change the key of the machine?' })
+    const machines = await screen.findByRole('list', { name: 'Machines' })
+    expect(await within(machines).findByText('Connected · 7.6 GB of memory · 4 CPUs · 1 bot')).toBeInTheDocument()
+    expect(within(machines).getByText('Waiting for it to connect · No bots')).toBeInTheDocument()
+  })
+
+  it('are added with a name, and show their key once', async () => {
+    const { calls, fetch } = serve(ADMIN, { 'POST /api/v1/bots/runners': json({ ...attic, secret: 'ahr_new' }, 201) })
+    renderApp('/admin/bots')
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a machine' }))
+    const asking = await screen.findByRole('dialog', { name: 'Add a machine' })
+    expect(within(asking).getByRole('button', { name: 'Add' })).toBeDisabled()
+    await userEvent.type(within(asking).getByLabelText('Name'), 'Attic')
+    await userEvent.click(within(asking).getByRole('button', { name: 'Add' }))
+    expect(await screen.findByText(/AHOY_RUNNER_KEY=ahr_new/)).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Run this on Attic')
+    expect(calls).toContain('POST /api/v1/bots/runners')
+    expect(sent(fetch, 'POST')).toEqual([{ name: 'Attic' }])
+  })
+
+  it('get another key only after saying what happens', async () => {
+    const { calls } = serve(ADMIN, { 'POST /api/v1/bots/runners/m-1/key': json({ ...cellar, secret: 'ahr_new' }) })
+    renderApp('/admin/bots')
+    await menu('Cellar', 'Change its key…')
+    const asking = await screen.findByRole('dialog', { name: 'Change the key of Cellar?' })
     expect(asking).toHaveTextContent('stops working at once')
-    expect(calls).not.toContain('PUT /api/v1/bots/runner')
+    expect(calls).not.toContain('POST /api/v1/bots/runners/m-1/key')
     await userEvent.click(within(asking).getByRole('button', { name: 'Change its key' }))
     expect(await screen.findByText(/AHOY_RUNNER_KEY=ahr_new/)).toBeInTheDocument()
   })
 
-  it('is only for administrators', async () => {
+  it('say which bots stop when they are removed', async () => {
+    const { calls } = serve(ADMIN, {
+      ...two,
+      'GET /api/v1/bots/runs': json([listed({ id: 'w-2', name: 'Helper' })]),
+      'DELETE /api/v1/bots/runners/m-1': new Response(null, { status: 204 }),
+    })
+    renderApp('/admin/bots')
+    await screen.findByText(/1 bot$/)
+    await menu('Cellar', 'Remove…')
+    const asking = await screen.findByRole('dialog', { name: 'Remove Cellar?' })
+    expect(asking).toHaveTextContent('turned off and answer nobody: Helper.')
+    await userEvent.click(within(asking).getByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(calls).toContain('DELETE /api/v1/bots/runners/m-1'))
+  })
+
+  it('are nothing to choose while there is one', async () => {
+    serve(ADMIN, { 'GET /api/v1/bots/runs': json([listed({ id: 'w-2', name: 'Helper' })]) })
+    renderApp('/admin/bots')
+    const helper = await screen.findByRole('listitem', { name: 'Helper' })
+    expect(helper).not.toHaveTextContent('Cellar')
+    await userEvent.click(within(helper).getByRole('button', { name: 'More about Helper' }))
+    expect(screen.queryByRole('menuitem', { name: /machine/ })).not.toBeInTheDocument()
+  })
+
+  it('change for a bot after saying that its files are deleted', async () => {
+    const { calls, fetch } = serve(ADMIN, {
+      ...two,
+      'GET /api/v1/bots/runs': json([listed({ id: 'w-2', name: 'Helper' }), listed({ id: 'w-3', name: 'Reports', on: false, state: '', runner_id: undefined })]),
+      'PUT /api/v1/bots/runs/w-2/runner': new Response(null, { status: 204 }),
+    })
+    renderApp('/admin/bots')
+    await waitFor(() => expect(screen.getByRole('listitem', { name: 'Helper' })).toHaveTextContent('On · Cellar'))
+    expect(screen.getByRole('listitem', { name: 'Reports' })).toHaveTextContent('No machine chosen')
+    await menu('Helper', 'Move to another machine…')
+    const asking = await screen.findByRole('dialog', { name: 'Move Helper to another machine' })
+    expect(asking).toHaveTextContent('Its files are not copied. What it saved in Cellar')
+    const go = within(asking).getByRole('button', { name: 'Delete its files and move it' })
+    expect(go).toBeDisabled()
+    await userEvent.click(within(asking).getByRole('combobox', { name: 'Machine' }))
+    expect(screen.queryByRole('option', { name: /Cellar/ })).not.toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('option', { name: /Attic/ }))
+    await userEvent.click(go)
+    await waitFor(() => expect(calls).toContain('PUT /api/v1/bots/runs/w-2/runner'))
+    expect(sent(fetch, 'PUT')).toEqual([{ runner_id: 'm-2' }])
+  })
+
+  it('are only for administrators', async () => {
     serve(MEMBER)
     renderApp('/admin/bots')
     expect(await screen.findByRole('alert')).toHaveTextContent('Not allowed')

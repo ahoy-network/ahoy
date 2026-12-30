@@ -18,11 +18,19 @@ type Commands interface {
 	// administers the team.
 	TurnOff(ctx context.Context, tenant identity.TenantID, by identity.UserID, workspace identity.WorkspaceID) error
 
-	// AddRunner lets a runner in, in place of the one there was. It returns the
-	// secret, which cannot be read again.
-	AddRunner(ctx context.Context, tenant identity.TenantID, by identity.UserID, input Add) (Issued, error)
-	// RemoveRunner takes the runner out. Without one it changes nothing.
-	RemoveRunner(ctx context.Context, tenant identity.TenantID, by identity.UserID) error
+	// Move has a bot run with another runner, where it starts without files. The
+	// one it leaves deletes what it has of it as soon as it can.
+	Move(ctx context.Context, tenant identity.TenantID, by identity.UserID, workspace identity.WorkspaceID, to identity.BotRunnerID) error
+
+	// AddRunner lets another runner in. It returns the secret, which cannot be
+	// read again. Two of a team have different names.
+	AddRunner(ctx context.Context, tenant identity.TenantID, by identity.UserID, input Name) (Issued, error)
+	RenameRunner(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.BotRunnerID, input Name) (Runner, error)
+	// ChangeRunnerKey gives a runner another secret. Its bots stay with it.
+	ChangeRunnerKey(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.BotRunnerID) (Issued, error)
+	// RemoveRunner takes a runner out and turns off its bots, whose keys stop
+	// working. One that is not there changes nothing.
+	RemoveRunner(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.BotRunnerID) error
 
 	// Renew leaves nothing of the former owner in a bot that was handed over
 	// then: its files go and, if it is on, it starts again with another key. It
@@ -34,17 +42,22 @@ type Commands interface {
 type Queries interface {
 	// Get is NotFound to anyone but the owner of the bot.
 	Get(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) (Status, error)
-	// All returns every bot that was ever turned on and still exists, for
-	// whoever administers the team.
+	// All returns every bot with a package, for whoever administers the team.
 	All(ctx context.Context, tenant identity.TenantID) ([]Listed, error)
 	// Log asks the runner for the end of the log of a bot of owner, and waits
 	// for it. It passes through memory and is not kept.
 	Log(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) (string, error)
-	// Runner is a zero one when the team has none.
-	Runner(ctx context.Context, tenant identity.TenantID) (Runner, error)
+	// Runners returns those of the team, the first one that came first.
+	Runners(ctx context.Context, tenant identity.TenantID) ([]Runner, error)
 }
 
-// Service is what a runner uses.
+// Places says where each bot is.
+type Places interface {
+	// PlaceOf returns the runner of a bot, zero for one that has none.
+	PlaceOf(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) (identity.BotRunnerID, error)
+}
+
+// Service is what a runner uses. It gets nothing of the bots of another one.
 type Service interface {
 	// Authenticate returns whose secret it is. Unauthorized for one that is
 	// malformed, unknown or replaced, whichever it is.
@@ -56,7 +69,7 @@ type Service interface {
 	Report(ctx context.Context, runner Runner, workspace identity.WorkspaceID, input Report) error
 	// Key makes the key of an environment that is about to start, by its number
 	// from 1, and revokes the one it had and those of the ones there are no
-	// longer. It is Conflict when it has to be off.
+	// longer. It is Conflict when it has to be off, or with another runner.
 	Key(ctx context.Context, runner Runner, workspace identity.WorkspaceID, place int) (string, error)
 	// Package returns what a bot is built from, as a tar. It is NotFound for one
 	// that is no longer the package of the bot.
@@ -66,8 +79,8 @@ type Service interface {
 }
 
 // Line is how the server reaches what listens in an environment of a bot. It
-// goes through the connection that the runner opened, because nobody calls the
-// machine of the bots.
+// goes through the connection that its runner opened, because nobody calls the
+// machines of the bots.
 type Line interface {
 	// Dial connects to a port of an environment. A bot that does not listen
 	// there closes the connection.
@@ -86,11 +99,14 @@ type Repository interface {
 	// List returns every run, in the order of their workspaces.
 	List(ctx context.Context, tenant identity.TenantID) ([]Run, error)
 
-	// SetRunner replaces the runner of the tenant.
+	// Runners returns those of the tenant, the first one that came first.
+	Runners(ctx context.Context, tenant identity.TenantID) ([]Runner, error)
+	// LockRunners is Runners, and holds which there are until the transaction
+	// ends. Who takes a run too takes it after this.
+	LockRunners(ctx context.Context, tenant identity.TenantID) ([]Runner, error)
+	// SetRunner adds a runner, or changes the one with its id.
 	SetRunner(ctx context.Context, r Runner) error
-	// Runner is a zero one when there is none.
-	Runner(ctx context.Context, tenant identity.TenantID) (Runner, error)
-	DropRunner(ctx context.Context, tenant identity.TenantID) error
-	// Seen notes that a runner is there, unless another took its place.
+	DropRunner(ctx context.Context, tenant identity.TenantID, id identity.BotRunnerID) error
+	// Seen notes that a runner is there.
 	Seen(ctx context.Context, tenant identity.TenantID, id identity.BotRunnerID, machine Machine, at time.Time) error
 }

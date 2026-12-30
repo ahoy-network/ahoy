@@ -87,7 +87,7 @@ function serve({ policy = POLICY, drafts = [] as Draft[] } = {}) {
       kept.drafts = []
       return method === 'DELETE' ? new Response(null, { status: 204 }) : json({ room_id: 'r-2', message_id: 'msg-9' })
     }
-    if (key === 'GET /api/v1/bots/runner') return json({ state: 'none' })
+    if (key === 'GET /api/v1/bots/runners') return json([])
     if (key === 'GET /api/v1/bots/runs') return json([])
     if (url.pathname.startsWith('/api/v1/rooms/r-1/messages')) return talk.answer(method, path, body)!
     const routes: Record<string, () => Response> = {

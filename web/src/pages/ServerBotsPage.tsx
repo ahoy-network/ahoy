@@ -4,11 +4,12 @@ import { Link, useNavigate } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
-import { BotMachine } from '@/components/BotMachine'
+import { BotMachines } from '@/components/BotMachines'
 import { ConfirmDialog } from '@/components/ConfirmButton'
 import { Dialog } from '@/components/Dialog'
 import { FormError } from '@/components/Field'
 import { HandOverBot } from '@/components/HandOverBot'
+import { MoveBot } from '@/components/MoveBot'
 import { NewBot } from '@/components/NewBot'
 import { Page } from '@/components/Page'
 import { Rows } from '@/components/Rows'
@@ -17,7 +18,7 @@ import { Button } from '@/components/ui/button'
 import { Menu } from '@/components/ui/menu'
 import { useEveryone, useTeamAgents } from '@/lib/agents'
 import { fetchBots, fetchServerBots, reassignBot, removeBot, turnOffBot, type ListedBot, type ServerBot } from '@/lib/api'
-import { botsKey, serverBotsKey, stateOf } from '@/lib/bots'
+import { botsKey, serverBotsKey, stateOf, useRunners } from '@/lib/bots'
 import { nameOf } from '@/lib/rooms'
 import { cn } from '@/lib/utils'
 
@@ -58,7 +59,7 @@ export function ServerBotsPage() {
         )}
         <FormError error={bots.error ?? runs.error} />
       </Section>
-      <BotMachine />
+      <BotMachines bots={bots.data && runs.data?.filter((r) => bots.data.some((b) => b.id === r.id))} />
     </div>
   )
 }
@@ -67,7 +68,10 @@ function Entry({ bot, run, online }: { bot: ServerBot; run?: ListedBot; online: 
   const { me } = useAuth()
   const client = useQueryClient()
   const people = useEveryone()
-  const [asking, setAsking] = useState<'off' | 'person' | 'remove'>()
+  const [asking, setAsking] = useState<'off' | 'person' | 'machine' | 'remove'>()
+  const machines = useRunners().data ?? []
+  // With one machine there is nothing to choose, and without a package Ahoy does not run it.
+  const place = run && machines.length > 1 ? (machines.find((m) => m.id === run.runner_id)?.name ?? 'No machine chosen') : undefined
   const done = () => {
     setAsking(undefined)
     void client.invalidateQueries({ queryKey: ['rooms'] })
@@ -88,7 +92,7 @@ function Entry({ bot, run, online }: { bot: ServerBot; run?: ListedBot; online: 
           {name} <span className="text-[13px] font-normal text-faint">@{bot.handle}</span>
         </p>
         <p className={cn('text-[13px] text-muted-foreground', bot.ownerless && 'text-attention')}>
-          {[stateOf(run, online), charge].filter(Boolean).join(' · ')}
+          {[stateOf(run, online), place, charge].filter(Boolean).join(' · ')}
         </p>
       </div>
       {mine && (
@@ -102,6 +106,7 @@ function Entry({ bot, run, online }: { bot: ServerBot; run?: ListedBot; online: 
         label={`More about ${name}`}
         items={[
           { label: 'Change who is in charge…', onSelect: () => setAsking('person') },
+          ...(place ? [{ label: run?.runner_id ? 'Move to another machine…' : 'Choose its machine…', onSelect: () => setAsking('machine') }] : []),
           ...(run?.on ? [{ label: 'Turn off…', onSelect: () => setAsking('off') }] : []),
           { label: 'Remove…', danger: true, onSelect: () => setAsking('remove') },
         ]}
@@ -124,6 +129,7 @@ function Entry({ bot, run, online }: { bot: ServerBot; run?: ListedBot; online: 
           It leaves every channel, and its files, its settings and its keys are deleted. What it said stays. This cannot be undone.
         </ConfirmDialog>
       )}
+      {asking === 'machine' && run && <MoveBot run={run} machines={machines} onDone={done} onClose={close} />}
       {asking === 'person' && (
         <Dialog title={`Who is in charge of ${name}`} onClose={close}>
           <p>They configure it from then on. It leaves the channels they are not in, and nobody gets to read what it said in private.</p>

@@ -4,15 +4,15 @@ A bot is an agent that works by itself, in a container, for whoever writes to it
 
 What it does is all in its container: its program, its model, its tools. Ahoy builds it, turns it on and off, and shows the settings that it declares.
 
-- [The machine where bots run](#the-machine-where-bots-run), once per server
+- [Where bots run](#where-bots-run): a machine, or several
 - [Make a bot](#make-a-bot), from an example
 - [bot.yaml](#botyaml), what it declares
 - [Pages of a bot on the web](#pages-of-a-bot-on-the-web)
 - [How it answers](#how-it-answers)
 
-## The machine where bots run
+## Where bots run
 
-It is a Linux machine with Docker. In **Server settings → Bots → Add a machine**, an administrator gets a key, once. Then:
+On a Linux machine with Docker. In **Server settings → Bots → Add a machine**, an administrator names it and gets its key, once. Then:
 
 **Where Ahoy itself runs, with its Docker Compose.** Put the key in `deploy/.env` and run `make up`:
 
@@ -29,6 +29,16 @@ A bot is code that someone uploaded. In its container it has no privileges, and 
 | `AHOY_URL` | The address of Ahoy. https, except on `localhost` |
 | `AHOY_RUNNER_KEY` | The key |
 | `AHOY_RUNNER_ALLOW` | What bots may reach besides the internet: `10.0.0.5:5432,10.1.0.0/16` |
+
+### Several machines
+
+Add as many as you want, each with its own key: the key of one does not work in two. In a machine goes only one runner of a server.
+
+Each bot runs on one of them. With several, whoever creates a bot chooses its machine, and an administrator changes it in **Server settings → Bots**, in the menu of the bot.
+
+A bot that moves starts again without its files: what it saved is deleted in the machine it leaves, and it has to sign in again wherever it was signed in. Its settings stay. If the machine it leaves does not answer, the bot stops answering from there at once, and its files are deleted when that machine connects again.
+
+Removing a machine turns off its bots, which start without their files when they are turned on again, also if you add the same machine. For another key, use **Change its key**: the bots and their files stay. Once a machine is removed Ahoy can no longer reach it, so delete there what is left: `docker rm -f` for the runner and the containers `ahoy-bot-…`, and `docker volume rm` for their files.
 
 Without Docker for the runner, `ahoy runner` does the same with the [`ahoy` program](README.md) and the `docker` command.
 
@@ -253,6 +263,8 @@ In `collections.env`, which only you should be able to read, go `AHOY_URL`, `AHO
 ## Problems
 
 **Log**, in the settings of the bot, says what it wrote last. `docker logs ahoy-runner` says what the machine does; with Docker Compose, `make logs`.
+
+**It has no machine to run on yet**: the server has several, and an administrator has to choose one for it.
 
 **It cannot be built**: the end of what Docker said is in its settings. The version before goes on, if there was one.
 

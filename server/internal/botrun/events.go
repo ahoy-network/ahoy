@@ -9,9 +9,12 @@ import (
 
 // Event types.
 const (
-	EventAsked         = "botrun.asked"
-	EventRunnerAdded   = "botrun.runner_added"
-	EventRunnerRemoved = "botrun.runner_removed"
+	EventAsked            = "botrun.asked"
+	EventMoved            = "botrun.moved"
+	EventRunnerAdded      = "botrun.runner_added"
+	EventRunnerRenamed    = "botrun.runner_renamed"
+	EventRunnerKeyChanged = "botrun.runner_key_changed"
+	EventRunnerRemoved    = "botrun.runner_removed"
 )
 
 // Asked v1. Add fields freely; renaming or removing one means v2.
@@ -21,7 +24,14 @@ type Asked struct {
 	Action    Action               `json:"action"`
 }
 
-// RunnerChanged v1 is the payload of both events of a runner.
+// Moved v1. Add fields freely; renaming or removing one means v2.
+type Moved struct {
+	Workspace identity.WorkspaceID `json:"workspace"`
+	By        identity.UserID      `json:"by"`
+	To        identity.BotRunnerID `json:"to"`
+}
+
+// RunnerChanged v1 is the payload of every event of a runner.
 type RunnerChanged struct {
 	Runner identity.BotRunnerID `json:"runner"`
 	By     identity.UserID      `json:"by"`
@@ -41,14 +51,31 @@ func NewAsked(r Run, by identity.UserID, a Action, at time.Time) event.Event {
 		Asked{Workspace: r.Workspace, By: by, Action: a})
 }
 
+// NewMoved is published when a bot is to run with another runner.
+func NewMoved(r Run, by identity.UserID, at time.Time) event.Event {
+	return event.New(EventMoved, 1, r.Tenant, event.Actor{Tenant: r.Tenant, User: by},
+		event.Subject{Kind: "workspace", ID: r.Workspace.String()}, "Chose the machine of a bot", at,
+		Moved{Workspace: r.Workspace, By: by, To: r.Runner})
+}
+
 // NewRunnerAdded is published when a runner is let in.
 func NewRunnerAdded(r Runner) event.Event {
 	return runnerEvent(EventRunnerAdded, "Let in a runner of bots", r, r.By, r.CreatedAt)
 }
 
-// NewRunnerRemoved is published when the runner is taken out.
+// NewRunnerRenamed is published when a runner is called something else.
+func NewRunnerRenamed(r Runner, by identity.UserID, at time.Time) event.Event {
+	return runnerEvent(EventRunnerRenamed, "Renamed a runner of bots", r, by, at)
+}
+
+// NewRunnerKeyChanged is published when a runner gets another secret.
+func NewRunnerKeyChanged(r Runner, by identity.UserID, at time.Time) event.Event {
+	return runnerEvent(EventRunnerKeyChanged, "Changed the key of a runner of bots", r, by, at)
+}
+
+// NewRunnerRemoved is published when a runner is taken out.
 func NewRunnerRemoved(r Runner, by identity.UserID, at time.Time) event.Event {
-	return runnerEvent(EventRunnerRemoved, "Took out the runner of bots", r, by, at)
+	return runnerEvent(EventRunnerRemoved, "Took out a runner of bots", r, by, at)
 }
 
 func runnerEvent(kind, summary string, r Runner, by identity.UserID, at time.Time) event.Event {

@@ -1,6 +1,6 @@
 // Package botrun is the running of bots: how each one has to be, and the runner
 // that makes it so. Ahoy gives no orders, which could be lost: it keeps what is
-// wanted, and a runner, on the machine of the bots, asks for it and tells how it
+// wanted, and a runner, on a machine of the bots, asks for it and tells how it
 // went. Nothing here knows what a runner runs them with.
 package botrun
 
@@ -28,8 +28,9 @@ const (
 	secretBytes  = 32
 )
 
-// Runner is the program that runs the bots of a team. A team has one. The
-// secret is never stored, only its hash.
+// Runner is the program that runs bots of a team on a machine. A team may have
+// several, and each bot runs with one. The secret is never stored, only its
+// hash.
 type Runner struct {
 	ID        identity.BotRunnerID
 	Tenant    identity.TenantID
@@ -69,19 +70,41 @@ func (r Runner) State(now time.Time) RunnerState {
 	}
 }
 
-// Add is the input to let a runner in.
-type Add struct{ Name string }
+// Of returns the runner a bot runs with, out of those of its team: its own or,
+// when it has none, the only one there is. Without either it is a zero one, and
+// the state says why.
+func Of(r Run, all []Runner, now time.Time) (Runner, RunnerState) {
+	for _, x := range all {
+		if x.ID == r.Runner {
+			return x, x.State(now)
+		}
+	}
+	switch len(all) {
+	case 0:
+		return Runner{}, RunnerNone
+	case 1:
+		return all[0], all[0].State(now)
+	default:
+		return Runner{}, RunnerUnchosen
+	}
+}
+
+// Name is the input to let a runner in, and to call it something else.
+type Name struct{ Name string }
 
 // Validate implements the input contract.
-func (a Add) Validate() error {
-	name := strings.TrimSpace(a.Name)
+func (n Name) Validate() error {
+	name := strings.TrimSpace(n.Name)
 	if name == "" || len([]rune(name)) > MaxNameLen {
 		return errx.Validation("name is required and at most 80 characters").WithDetail("field", "name")
 	}
 	return nil
 }
 
-// Issued is a new runner with the only copy of its secret.
+// ErrNoRunner is the answer for a runner the team does not have.
+func ErrNoRunner() error { return errx.NotFound("machine not found") }
+
+// Issued is a runner with the only copy of its secret.
 type Issued struct {
 	Runner Runner
 	Secret string
@@ -121,6 +144,6 @@ func HashOf(secret string) []byte {
 	return sum[:]
 }
 
-// ErrInvalidSecret is the one answer for a secret that is malformed, unknown or
-// of a runner that was replaced or taken out.
+// ErrInvalidSecret is the one answer for a secret that is malformed, unknown,
+// replaced or of a runner that was taken out.
 func ErrInvalidSecret() error { return errx.Unauthorized("invalid runner key") }

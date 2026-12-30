@@ -3,6 +3,7 @@ package botrunmem
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"slices"
 	"sync"
@@ -16,14 +17,14 @@ import (
 type Repository struct {
 	mu      sync.Mutex
 	runs    map[identity.WorkspaceID]botrun.Run
-	runners map[identity.TenantID]botrun.Runner
+	runners map[identity.BotRunnerID]botrun.Runner
 }
 
 var _ botrun.Repository = (*Repository)(nil)
 
 // New returns an empty Repository.
 func New() *Repository {
-	return &Repository{runs: map[identity.WorkspaceID]botrun.Run{}, runners: map[identity.TenantID]botrun.Runner{}}
+	return &Repository{runs: map[identity.WorkspaceID]botrun.Run{}, runners: map[identity.BotRunnerID]botrun.Runner{}}
 }
 
 // Lock implements botrun.Repository, without holding anything.
@@ -75,26 +76,42 @@ func (r *Repository) List(_ context.Context, tenant identity.TenantID) ([]botrun
 	return out, nil
 }
 
+// Runners implements botrun.Repository.
+func (r *Repository) Runners(_ context.Context, tenant identity.TenantID) ([]botrun.Runner, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []botrun.Runner{}
+	for _, x := range r.runners {
+		if x.Tenant == tenant {
+			out = append(out, x)
+		}
+	}
+	slices.SortFunc(out, func(a, b botrun.Runner) int {
+		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.ID.String(), b.ID.String()))
+	})
+	return out, nil
+}
+
+// LockRunners implements botrun.Repository, without holding anything.
+func (r *Repository) LockRunners(ctx context.Context, tenant identity.TenantID) ([]botrun.Runner, error) {
+	return r.Runners(ctx, tenant)
+}
+
 // SetRunner implements botrun.Repository.
 func (r *Repository) SetRunner(_ context.Context, x botrun.Runner) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.runners[x.Tenant] = x
+	r.runners[x.ID] = x
 	return nil
 }
 
-// Runner implements botrun.Repository.
-func (r *Repository) Runner(_ context.Context, tenant identity.TenantID) (botrun.Runner, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.runners[tenant], nil
-}
-
 // DropRunner implements botrun.Repository.
-func (r *Repository) DropRunner(_ context.Context, tenant identity.TenantID) error {
+func (r *Repository) DropRunner(_ context.Context, tenant identity.TenantID, id identity.BotRunnerID) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	delete(r.runners, tenant)
+	if r.runners[id].Tenant == tenant {
+		delete(r.runners, id)
+	}
 	return nil
 }
 
@@ -102,9 +119,9 @@ func (r *Repository) DropRunner(_ context.Context, tenant identity.TenantID) err
 func (r *Repository) Seen(_ context.Context, tenant identity.TenantID, id identity.BotRunnerID, m botrun.Machine, at time.Time) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if x := r.runners[tenant]; x.ID == id {
+	if x, ok := r.runners[id]; ok && x.Tenant == tenant {
 		x.SeenAt, x.Machine = &at, m
-		r.runners[tenant] = x
+		r.runners[id] = x
 	}
 	return nil
 }

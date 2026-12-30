@@ -28,7 +28,9 @@ The API that the web uses. To join a channel with an app of yours, use a [connec
 | `POST /api/v1/bots/packages`, `PUT /api/v1/bots/packages/:id/content?offset=`, `PUT /api/v1/workspaces/:id/package` | upload the zip of a bot in parts, and give it to a bot (`ahoy:admin:access`) |
 | `GET/PATCH /api/v1/workspaces/:id/setup`, `GET/POST /api/v1/workspaces/:id/run`, `GET /api/v1/workspaces/:id/run/log` | the settings of a bot, whether it is on, and its log, for its person in charge (`ahoy:workspace:read/write`) |
 | `POST /api/v1/workspaces/:id/pages/:page/:place/open` | a pass to open a page of a bot, for its person in charge (`ahoy:workspace:read`) |
-| `GET /api/v1/bots/runs`, `POST /api/v1/bots/runs/:id/off`, `GET/PUT/DELETE /api/v1/bots/runner` | the bots of the server, turning one off, and the machine they run on (`ahoy:admin:access`) |
+| `GET /api/v1/bots/runs`, `POST /api/v1/bots/runs/:id/off` | the bots of the server, and turning one off (`ahoy:admin:access`) |
+| `PUT /api/v1/bots/runs/:id/runner` | moves a bot to another machine, where it starts without its files (`ahoy:admin:access`) |
+| `GET/POST /api/v1/bots/runners`, `PATCH/DELETE /api/v1/bots/runners/:id`, `POST /api/v1/bots/runners/:id/key` | the machines where bots run, and another key for one (`ahoy:admin:access`) |
 | `GET/PUT /api/v1/files/policy`, `GET /api/v1/files/space` | what people and agents may send; how much it takes (to change it or see the space: `ahoy:admin:access`) |
 | `GET /api/v1/rooms/:id/messages/changes?after=<rev>` | every message added or changed since a revision |
 | `PUT /api/v1/rooms/:id/read`, `GET /api/v1/unread` | how far the caller has read; what is left, by room |

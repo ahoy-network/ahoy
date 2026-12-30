@@ -335,7 +335,7 @@ describe('bots without a person in charge', () => {
       'GET /api/v1/me': json(admin),
       'GET /api/v1/admin/bots': json({ items: [bot] }),
       'GET /api/v1/bots/runs': json([]),
-      'GET /api/v1/bots/runner': json({ state: 'none' }),
+      'GET /api/v1/bots/runners': json([]),
       'GET /api/v1/people?limit=200&offset=0': json(people),
       'POST /api/v1/admin/bots/w-7/transfer': () => new Response(null, { status: 204 }),
     })

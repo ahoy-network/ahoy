@@ -6,7 +6,9 @@ import { PackageButton } from '@/components/PackageButton'
 import { Row, Rows } from '@/components/Rows'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { createBot, installPackage, type BotPackage } from '@/lib/api'
+import { Select } from '@/components/ui/select'
+import { createBot, installPackage, moveBot, type BotPackage } from '@/lib/api'
+import { machineOption, useRunners } from '@/lib/bots'
 import { slugify } from '@/lib/slug'
 
 /** Makes a bot from its zip, or one that runs somewhere else. */
@@ -32,10 +34,14 @@ function Named({ pack, onDone, onCancel }: { pack?: BotPackage; onDone: (id: str
   const made = useRef<string>(undefined) // so that trying again does not make another
   const [name, setName] = useState(pack?.name ?? '')
   const [handle, setHandle] = useState<string>() // until written by hand, it follows the name
+  const [place, setPlace] = useState<string>()
+  const machines = useRunners().data ?? []
+  const choosing = !!pack && machines.length > 1 // with one, that is where it runs
   const create = useMutation({
     mutationFn: async () => {
       made.current ??= (await createBot({ handle: handle ?? slugify(name), name, description: pack?.about ?? '', visibility: 'team' })).id
       if (pack) await installPackage(made.current, pack.id)
+      if (choosing && place) await moveBot(made.current, place)
       return made.current
     },
     onSuccess: async (id) => {
@@ -70,12 +76,17 @@ function Named({ pack, onDone, onCancel }: { pack?: BotPackage; onDone: (id: str
           />
         )}
       </Field>
+      {choosing && (
+        <Field label="Machine" hint="Where it runs. If you change it later, it starts there without its files.">
+          {(p) => <Select {...p} value={place} placeholder="Choose a machine…" options={machines.map(machineOption)} onChange={setPlace} />}
+        </Field>
+      )}
       <FormError error={create.error} />
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" disabled={create.isPending} onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" disabled={create.isPending}>
+        <Button type="submit" disabled={create.isPending || (choosing && !place)}>
           Create bot
         </Button>
       </div>
