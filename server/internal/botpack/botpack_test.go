@@ -313,7 +313,7 @@ func TestTheExamplesAreRight(t *testing.T) {
 	if err != nil || len(folders) == 0 {
 		t.Fatal("there are none", err)
 	}
-	for _, folder := range append(folders, "../../../examples/connectors/bookings") {
+	for _, folder := range folders {
 		var b bytes.Buffer
 		z := zip.NewWriter(&b)
 		if err := errors.Join(z.AddFS(os.DirFS(folder)), z.Close()); err != nil {

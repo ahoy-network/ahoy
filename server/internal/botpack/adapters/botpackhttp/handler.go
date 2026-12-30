@@ -3,6 +3,8 @@
 package botpackhttp
 
 import (
+	"bytes"
+	"io"
 	"strconv"
 	"time"
 
@@ -36,6 +38,10 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Get("/workspaces/:id/setup", guard(permission.WorkspaceRead), h.get)
 	r.Get("/workspaces/:id/setup/manifest", guard(permission.WorkspaceRead), h.manifest)
 	r.Patch("/workspaces/:id/setup", guard(permission.WorkspaceWrite), h.configure)
+
+	r.Get("/catalog/connectors", guard(permission.AdminAccess), h.catalog)
+	r.Get("/catalog/connectors/:known/content", guard(permission.AdminAccess), h.download)
+	r.Post("/catalog/connectors/:known/package", guard(permission.AdminAccess), h.take)
 
 	r.Put("/admin/connectors/:id/package", guard(permission.AdminAccess), h.install)
 	r.Get("/admin/connectors/:id/setup", guard(permission.AdminAccess), h.get)
@@ -172,6 +178,43 @@ func (h *Handler) append(c fiber.Ctx) error {
 		return err
 	}
 	return c.JSON(packageToWire(pack))
+}
+
+// Known is a connector that comes with Ahoy.
+type Known struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	About   string `json:"about"`
+	Example bool   `json:"example"` // to be read and changed
+}
+
+func (h *Handler) catalog(c fiber.Ctx) error {
+	all := botpack.Catalog()
+	out := make([]Known, len(all))
+	for i, k := range all {
+		out[i] = Known{ID: k.ID, Name: k.Manifest.Name, About: k.Manifest.About, Example: k.Example}
+	}
+	return c.JSON(fiber.Map{"items": out})
+}
+
+func (h *Handler) download(c fiber.Ctx) error {
+	k, err := botpack.KnownBy(c.Params("known"))
+	if err != nil {
+		return err
+	}
+	return httpx.SendFile(c, httpx.File{Name: k.ID + ".zip", Size: int64(len(k.Content)), Content: io.NopCloser(bytes.NewReader(k.Content))})
+}
+
+func (h *Handler) take(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	pack, err := h.commands.Take(c.Context(), p.Tenant, p.User, c.Params("known"))
+	if err != nil {
+		return err
+	}
+	return c.Status(fiber.StatusCreated).JSON(packageToWire(pack))
 }
 
 // of returns who asks and the bot of the route.

@@ -11,15 +11,18 @@ Take only the part you need. Each one works without the ones after it:
 5. [Link an account](#5-link-an-account), with a code that a phone scans.
 6. [Be configured from Ahoy](#6-be-configured-from-ahoy): a token, or which conversations to bring.
 
-If you only send notices, you may not need a program at all: choose **Sends notices** when you add the connector, and you get an address that takes the same as a [Slack webhook](bots.md#what-it-answers-without-a-mention). For GitHub, or a service that posts a JSON of its own, there are [recipes](recipes.md).
+If you only send notices, you may not need a program at all: choose **Webhook address** when you add the connector, and you get an address that takes the same as a [Slack webhook](bots.md#what-it-answers-without-a-mention). For GitHub, or a service that posts a JSON of its own, there are [recipes](recipes.md).
 
-For WhatsApp there is one that is ready: [`connectors/whatsapp`](../../connectors/whatsapp/README.md).
+Ahoy brings some that are ready, in [`connectors/`](../../connectors): **Add a connector** offers them, and they are there to be copied too. **Download** gives you the zip of one, to change it and upload it as yours.
 
-There are two examples, in Python and without libraries: [`chat.py`](../../examples/connectors/chat.py) has parts 2 and 3, and [`bookings`](../../examples/connectors/bookings) has part 4, in a folder that can be uploaded.
+- [`whatsapp`](../../connectors/whatsapp/README.md), in Go, has every part except the tools of your own.
+- [`bookings`](../../connectors/bookings), in one file of Python without libraries, has part 4.
+
+[`chat.py`](../../examples/connectors/chat.py) has parts 2 and 3 in a few lines, to run in a terminal.
 
 ## Get a key
 
-An administrator of the server opens **Server settings → Connectors → Add a connector**, chooses **Talks with people** and one of the channels that they manage. The key, `ahc_...`, is shown once. It goes in every request:
+An administrator of the server opens **Server settings → Connectors → Add a connector**, chooses **Run it yourself** and one of the channels that they manage. The key, `ahc_...`, is shown once. It goes in every request:
 
 ```sh
 curl https://ahoy.example.com/connect/v1 -H 'Authorization: Bearer ahc_...'
@@ -39,7 +42,7 @@ Instead of running the program yourself, put it in a folder with a `Dockerfile` 
 
 1. The server needs [a machine](bots.md#where-bots-run). It is the same one for bots and connectors.
 2. Zip the folder: `cd bookings && zip -r ../bookings.zip .`
-3. An administrator opens **Server settings → Connectors → Add a connector**, chooses **With code**, the zip and a channel.
+3. An administrator opens **Server settings → Connectors → Add a connector**, chooses **Upload a zip**, the zip and a channel.
 4. In its page, fill in its settings and turn it on.
 
 ```yaml

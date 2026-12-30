@@ -53,7 +53,13 @@ const serve = (more: Parameters<typeof mockFetch>[0] = {}) =>
     'GET /api/v1/me': json(makeMe({ permissions: ADMIN })),
     'GET /api/v1/admin/connectors?offset=0': list(whatsapp, hidden),
     'GET /api/v1/rooms?joined=true&limit=200&offset=0': list(sales, help, news),
-    'GET /api/v1/recipes': json({ items: [] }),
+    'GET /api/v1/recipes': json({ items: [{ id: 'github', name: 'GitHub', about: 'Pull requests and issues', setup: '', signed: 'ours', events: [] }] }),
+    'GET /api/v1/catalog/connectors': json({
+      items: [
+        { id: 'whatsapp', name: 'WhatsApp', about: 'The conversations of a number.', example: false },
+        { id: 'bookings', name: 'Bookings', about: 'Books tables', example: true },
+      ],
+    }),
     'GET /api/v1/bots/runs': json([]),
     'GET /api/v1/bots/runners': json([cellar]),
     ...more,
@@ -88,10 +94,11 @@ describe('the connectors of the server', () => {
     expect(calls).not.toContain('GET /api/v1/admin/connectors?offset=0')
   })
 
-  it('adds one that talks with people to a channel that the caller manages', async () => {
+  it('gives a key for a program that runs somewhere else, in a channel that the caller manages', async () => {
     const { fetch } = serve({ 'POST /api/v1/admin/connectors': json({ id: 'n-3', name: 'Shop', key: 'ahc_1' }, 201) })
     renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Add a connector' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Get a key…' }))
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Shop')
     expect(screen.getByRole('button', { name: 'Create key' })).toBeDisabled()
     await userEvent.click(await screen.findByRole('combobox', { name: 'Channel' }))
@@ -206,9 +213,37 @@ describe('a connector with code', () => {
   const start = async () => {
     renderApp('/admin/connectors')
     await userEvent.click(await screen.findByRole('button', { name: 'Add a connector' }))
-    await choose('What it does', /With code/)
+    await userEvent.click(await screen.findByRole('button', { name: 'Upload…' }))
     await userEvent.upload(await screen.findByLabelText('Choose a zip: file'), zip)
   }
+
+  it('is taken from the catalog, without a zip or a key', async () => {
+    const { calls, fetch } = serve({
+      ...page,
+      'POST /api/v1/admin/connectors': json({ id: 'n-3', name: 'Bookings', key: 'ahc_1' }, 201),
+      'POST /api/v1/catalog/connectors/bookings/package': pack({ kind: 'connector', name: 'Bookings' }),
+      'PUT /api/v1/admin/connectors/n-3/package': json(setup),
+    })
+    renderApp('/admin/connectors')
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a connector' }))
+    const ready = await screen.findByRole('list', { name: 'Ready to use' })
+    await within(ready).findByText('WhatsApp')
+    await within(ready).findByText('GitHub')
+    expect(within(ready).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Add WhatsApp', 'Add GitHub', 'Add Bookings'])
+    expect(within(ready).getByRole('link', { name: 'Download Bookings' })).toHaveAttribute('href', expect.stringMatching(/\/catalog\/connectors\/bookings\/content$/))
+    expect(within(ready).queryByRole('link', { name: 'Download GitHub' })).not.toBeInTheDocument()
+
+    await userEvent.click(within(ready).getByRole('button', { name: 'Add WhatsApp' }))
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('WhatsApp')
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Add Bookings' }))
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Bookings')
+    await choose('Channel', /#help/)
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Add Bookings' })).getByRole('button', { name: 'Add' }))
+    expect(await screen.findByRole('form', { name: 'Configuration' })).toBeInTheDocument()
+    expect(calls).toContain('POST /api/v1/catalog/connectors/bookings/package')
+    expect(sent(fetch, 'PUT')).toEqual([{ package_id: 'p-1' }])
+  }, 15_000)
 
   it('is added from its zip, and never shows a key', async () => {
     let failed = false
@@ -223,7 +258,7 @@ describe('a connector with code', () => {
       },
     })
     await start()
-    const dialog = screen.getByRole('dialog', { name: 'Add a connector with code' })
+    const dialog = screen.getByRole('dialog', { name: 'Upload a connector' })
     expect(await within(dialog).findByRole('textbox', { name: 'Name' })).toHaveValue('Bookings')
     const add = within(dialog).getByRole('button', { name: 'Add' })
     expect(add).toBeDisabled()

@@ -1,67 +1,66 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 
 import { AddCodedConnector } from '@/components/AddCodedConnector'
 import { ChannelField } from '@/components/ChannelField'
+import { ChooseConnector, type Choice } from '@/components/ChooseConnector'
 import { CopyLink } from '@/components/CopyLink'
 import { Dialog } from '@/components/Dialog'
 import { Field, FormError } from '@/components/Field'
 import { Markdown } from '@/components/Markdown'
 import { EventRows, RecipeText, TryRecipe } from '@/components/Recipes'
+import { Rows, SwitchRow } from '@/components/Rows'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Select, type Option } from '@/components/ui/select'
-import { createNoticeSource, createServerConnector, fetchRecipes, tryRecipe, type Recipe, type Room } from '@/lib/api'
-
-/** Besides these, a recipe of Ahoy goes by its id. */
-type What = 'hook' | 'app' | 'code' | 'own' | `recipe:${string}`
-
-const KINDS: Option<What>[] = [
-  { value: 'hook', label: 'Sends notices', hint: 'A monitor or a form writes here, in the words it chooses. It gets an address.' },
-  {
-    value: 'app',
-    label: 'Talks with people',
-    hint: 'A program brings what people outside write, and takes them your answers. You run it, and it gets a key.',
-  },
-  { value: 'code', label: 'With code', hint: 'The same, from a zip that runs on a machine of this server.' },
-  { value: 'own', label: 'With a recipe of yours', hint: 'For a service that sends JSON in a form of its own.' },
-]
+import { createNoticeSource, createServerConnector, tryRecipe, type Recipe, type Room } from '@/lib/api'
 
 /**
- * Adds a connector to a channel. Without one it asks which, and only then it offers those that talk with people:
+ * Adds a connector to a channel. Without one it asks which, and only then it offers those that run a program:
  * that is for the settings of the server.
  */
 export function AddConnector({ room, queryKey, onClose }: { room?: Room; queryKey: string[]; onClose: () => void }) {
+  const [choice, setChoice] = useState<Choice>()
+  const back = () => setChoice(undefined)
+  if (!choice) return <ChooseConnector inChannel={!!room} onChoose={setChoice} onClose={onClose} />
+  if (choice.kind === 'known') return <AddCodedConnector known={choice.connector} onBack={back} onClose={onClose} />
+  if (choice.kind === 'zip') return <AddCodedConnector onBack={back} onClose={onClose} />
+  return <AddSource room={room} known={choice.kind === 'recipe' ? choice.recipe : undefined} app={choice.kind === 'app'} queryKey={queryKey} onBack={back} onClose={onClose} />
+}
+
+/** One that only needs an address or, if it is an `app`, a key. */
+function AddSource({
+  room,
+  known,
+  app,
+  queryKey,
+  onBack,
+  onClose,
+}: {
+  room?: Room
+  /** A recipe that comes with Ahoy. */
+  known?: Recipe
+  app: boolean
+  queryKey: string[]
+  onBack: () => void
+  onClose: () => void
+}) {
   const client = useQueryClient()
   const form = useId()
-  const [name, setName] = useState('')
-  const [what, setWhat] = useState<What>(room ? 'hook' : 'app')
+  const [name, setName] = useState(known?.name ?? '')
   const [channel, setChannel] = useState(room?.id ?? '')
+  const [own, setOwn] = useState(false) // a recipe of yours
   const [text, setText] = useState('')
   const [picked, setPicked] = useState<string[]>()
   const [theirKey, setTheirKey] = useState('')
-  const recipes = useQuery({ queryKey: ['recipes'], queryFn: fetchRecipes, staleTime: Infinity })
   // One of yours is read by the server before anything is created.
   const read = useMutation({ mutationFn: () => tryRecipe(channel, { recipe_text: text }) })
-  const known = recipes.data?.find((r) => what === `recipe:${r.id}`)
-  const recipe: Recipe | undefined = known ?? (what === 'own' ? read.data?.recipe : undefined)
+  const recipe = known ?? (own ? read.data?.recipe : undefined)
   const chosen = picked ?? recipe?.events.filter((e) => e.usual).map((e) => e.id) ?? []
-  const options: Option<What>[] = [
-    ...(recipes.data ?? []).map((r) => ({ value: `recipe:${r.id}` as const, label: r.name, hint: `${r.about}.` })),
-    ...KINDS.filter((k) => !room || (k.value !== 'app' && k.value !== 'code')),
-  ]
-  const change = (next: What) => {
-    const other = recipes.data?.find((r) => next === `recipe:${r.id}`)
-    // The name of the service, unless another was written.
-    if (!name || name === known?.name) setName(other?.name ?? '')
-    setWhat(next)
-    setPicked(undefined)
-  }
   const create = useMutation({
     mutationFn: () =>
       (room ? createNoticeSource : createServerConnector)(channel, {
         name,
-        kind: what === 'app' ? 'app' : 'hook',
+        kind: app ? 'app' : 'hook',
         ...(recipe && {
           ...(known ? { recipe: known.id } : { recipe_text: text }),
           events: chosen,
@@ -71,7 +70,6 @@ export function AddConnector({ room, queryKey, onClose }: { room?: Room; queryKe
     onSuccess: () => client.invalidateQueries({ queryKey }),
   })
   const made = create.data
-  if (what === 'code') return <AddCodedConnector onBack={() => change('app')} onClose={onClose} />
   if (made?.key) {
     return (
       <Dialog title={`Key for ${made.name}`} onClose={onClose} actions={<Button onClick={onClose}>Done</Button>}>
@@ -134,15 +132,15 @@ export function AddConnector({ room, queryKey, onClose }: { room?: Room; queryKe
   }
   return (
     <Dialog
-      title="Add a connector"
+      title={known ? `Add ${known.name}` : app ? 'Run it yourself' : 'Get a webhook address'}
       onClose={onClose}
       actions={
         <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
+          <Button variant="ghost" disabled={create.isPending} onClick={onBack}>
+            Back
           </Button>
           <Button type="submit" form={form} disabled={!channel || create.isPending || read.isPending || (!!recipe && chosen.length === 0)}>
-            {what === 'app' ? 'Create key' : what === 'own' && !recipe ? 'Read the recipe' : 'Create address'}
+            {app ? 'Create key' : own && !recipe ? 'Read the recipe' : 'Create address'}
           </Button>
         </>
       }
@@ -152,20 +150,37 @@ export function AddConnector({ room, queryKey, onClose }: { room?: Room; queryKe
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault()
-          if (what === 'own' && !recipe) read.mutate()
+          if (own && !recipe) read.mutate()
           else create.mutate()
         }}
       >
         <Field label="Name" hint="What it brings is signed with it.">
-          {(p) => (
-            <Input {...p} required autoFocus maxLength={80} placeholder={what === 'app' ? 'WhatsApp' : 'Sentry'} value={name} onChange={(e) => setName(e.target.value)} />
-          )}
-        </Field>
-        <Field label="What it does" hint={options.find((k) => k.value === what)?.hint}>
-          {(p) => <Select {...p} aria-label="What it does" className="w-full" value={what} options={options} onChange={change} />}
+          {(p) => <Input {...p} required autoFocus maxLength={80} placeholder={app ? 'Telegram' : 'Sentry'} value={name} onChange={(e) => setName(e.target.value)} />}
         </Field>
         {!room && <ChannelField value={channel} onChange={setChannel} hint="Everyone in it reads what the connector brings." />}
-        {what === 'own' && (
+        {!known && !app && (
+          <Rows label="How it is read">
+            <SwitchRow
+              title="Read it with a recipe"
+              hint={
+                <>
+                  For a service that sends JSON of its own: the recipe says which of it is posted, and in what words.{' '}
+                  <a
+                    href="https://github.com/ahoy-network/ahoy/blob/main/docs/integrations/recipes.md"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-link underline-offset-4 hover:underline"
+                  >
+                    How to write one
+                  </a>
+                </>
+              }
+              checked={own}
+              onChange={setOwn}
+            />
+          </Rows>
+        )}
+        {own && (
           <RecipeText
             value={text}
             onChange={(next) => {
@@ -184,8 +199,8 @@ export function AddConnector({ room, queryKey, onClose }: { room?: Room; queryKe
           </Field>
         )}
       </form>
-      {recipe && channel && <TryRecipe key={what} room={channel} recipe={known?.id ? { recipe: known.id } : { recipe_text: text }} />}
-      <FormError error={recipes.error ?? read.error ?? create.error} />
+      {recipe && channel && <TryRecipe room={channel} recipe={known?.id ? { recipe: known.id } : { recipe_text: text }} />}
+      <FormError error={(own ? read.error : null) ?? create.error} />
     </Dialog>
   )
 }

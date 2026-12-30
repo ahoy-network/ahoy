@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -29,9 +30,10 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	address, key, dir := os.Getenv("AHOY_URL"), os.Getenv("AHOY_KEY"), os.Getenv("DATA_DIR")
+	// AHOY_KEY is how the key was called before Ahoy ran connectors.
+	address, key, dir := os.Getenv("AHOY_URL"), cmp.Or(os.Getenv("AHOY_TOKEN"), os.Getenv("AHOY_KEY")), os.Getenv("DATA_DIR")
 	if address == "" || key == "" {
-		return errors.New("AHOY_URL and AHOY_KEY are needed: the address of Ahoy, and the key of the connector")
+		return errors.New("AHOY_URL and AHOY_TOKEN are needed: the address of Ahoy, and the key of the connector")
 	}
 	if dir == "" {
 		dir = "/data"

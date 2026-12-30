@@ -12,7 +12,7 @@ What happens in a pull request or an issue goes in its thread. To have an agent 
 
 ## One of yours
 
-Choose **With a recipe of yours** and paste it. For a shop that posts this:
+Choose **Webhook address**, turn on **Read it with a recipe** and paste it. For a shop that posts this:
 
 ```json
 {"id": "evt_81", "type": "order.paid", "order": {"number": 1042, "customer": "Ana", "total": "35.00", "note": "Leave it at the door"}}

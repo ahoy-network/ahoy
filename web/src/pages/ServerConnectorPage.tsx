@@ -5,6 +5,7 @@ import { Link, useParams } from 'react-router-dom'
 import { BotPages } from '@/components/BotPages'
 import { BotRun } from '@/components/BotRun'
 import { BotSetup } from '@/components/BotSetup'
+import { ConnectorSettings } from '@/components/ConnectorSettings'
 import { ConnectorState } from '@/components/ConnectorState'
 import { FormError } from '@/components/Field'
 import { LinkPhone } from '@/components/LinkPhone'
@@ -16,9 +17,13 @@ import { connected, unlinked } from '@/lib/connectors'
 /** The code of a connector: its zip, what it lets configure, and whether it is on. */
 export function ServerConnectorPage() {
   const { id = '' } = useParams()
-  const [linking, setLinking] = useState(false)
+  const [asking, setAsking] = useState<'link' | 'settings'>()
   const all = useQuery({ queryKey: ['admin', 'connectors', 'every'], queryFn: fetchEveryConnector, refetchInterval: 10_000 })
   const c = all.data?.find((x) => x.id === id && x.kind === 'app')
+  const close = () => {
+    setAsking(undefined)
+    void all.refetch()
+  }
   const back = (
     <Link to="/admin/connectors" className="text-[13px] text-link underline-offset-4 hover:underline">
       All connectors
@@ -45,11 +50,18 @@ export function ServerConnectorPage() {
         <Section
           title={c.name}
           actions={
-            unlinked(c) && (
-              <Button size="sm" variant="outline" onClick={() => setLinking(true)}>
-                Link a phone…
-              </Button>
-            )
+            <>
+              {c.room && c.settings && (
+                <Button size="sm" variant="outline" onClick={() => setAsking('settings')}>
+                  Settings…
+                </Button>
+              )}
+              {unlinked(c) && (
+                <Button size="sm" variant="outline" onClick={() => setAsking('link')}>
+                  Link a phone…
+                </Button>
+              )}
+            </>
           }
         >
           <div>
@@ -67,15 +79,8 @@ export function ServerConnectorPage() {
       ) : (
         <p>It is in a private channel that you are not in, so you may only remove it.</p>
       )}
-      {linking && (
-        <LinkPhone
-          source={c}
-          onClose={() => {
-            setLinking(false)
-            void all.refetch()
-          }}
-        />
-      )}
+      {asking === 'settings' && <ConnectorSettings source={c} onClose={close} />}
+      {asking === 'link' && <LinkPhone source={c} onClose={close} />}
     </div>
   )
 }

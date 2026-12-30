@@ -332,6 +332,7 @@ describe('room page', () => {
     renderApp('/rooms/r-1/settings')
     expect(await screen.findByText(/Bob is no longer in this channel/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Add a connector…' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Get an address…' }))
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'CI')
     await userEvent.click(screen.getByRole('button', { name: 'Create address' }))
     expect(await screen.findByRole('textbox', { name: 'Webhook address' })).toHaveValue('https://ahoy.test/hooks/ahn_1')
@@ -354,7 +355,7 @@ describe('room page', () => {
     const posted = () => fetch.mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init?.body)) as unknown)
     renderApp('/rooms/r-1/settings')
     await userEvent.click(await screen.findByRole('button', { name: 'Add a connector…' }))
-    await choose(screen.getByRole('combobox', { name: 'What it does' }), 'GitHub')
+    await userEvent.click(await screen.findByRole('button', { name: 'Add GitHub' }))
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('GitHub')
     expect(screen.getByRole('switch', { name: 'An issue is opened' })).toBeChecked()
     await userEvent.click(screen.getByRole('switch', { name: 'Commits are pushed' }))
@@ -395,7 +396,8 @@ describe('room page', () => {
     renderApp('/rooms/r-1/settings')
     expect(await screen.findByText(/It needs its signing key/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Add a connector…' }))
-    await choose(screen.getByRole('combobox', { name: 'What it does' }), 'With a recipe of yours')
+    await userEvent.click(screen.getByRole('button', { name: 'Get an address…' }))
+    await userEvent.click(screen.getByRole('switch', { name: 'Read it with a recipe' }))
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Shop')
     fireEvent.change(screen.getByRole('textbox', { name: 'Recipe' }), { target: { value: 'version: 1' } })
     await userEvent.click(screen.getByRole('button', { name: 'Read the recipe' }))
@@ -414,7 +416,7 @@ describe('room page', () => {
     expect(sent(fetch, 'PATCH')).toEqual({ events: ['paid'], signing_key: 's3cret' })
   })
 
-  it('leaves the connectors that talk with people to the settings of the server', async () => {
+  it('leaves the connectors that run a program to the settings of the server', async () => {
     const app: NoticeSource = {
       id: 'n-1', name: 'WhatsApp', kind: 'app', hint: 'abcd', by: 'Bob', silent: true, waiting: 2, tools: [], agents: [],
       created_at: '2026-01-02T12:00:00Z', last_used_at: null, seen_at: null, pairing: { state: 'needed' },
@@ -432,9 +434,10 @@ describe('room page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Take charge' }))
     await waitFor(() => expect(calls).toContain('POST /api/v1/rooms/r-1/notices/n-1/adopt'))
     await userEvent.click(screen.getByRole('button', { name: 'Add a connector…' }))
-    await userEvent.click(screen.getByRole('combobox', { name: 'What it does' }))
-    expect(await screen.findByRole('option', { name: /Sends notices/ })).toBeInTheDocument()
-    expect(screen.queryByRole('option', { name: /Talks with people/ })).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Add GitHub' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Get an address…' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Upload|Get a key|Add WhatsApp/ })).not.toBeInTheDocument()
+    expect(calls).not.toContain('GET /api/v1/catalog/connectors')
   })
 
   it('gives a connector to an agent, which may only do what is chosen', async () => {

@@ -27,6 +27,7 @@ The API that the web uses. To join a channel with an app of yours, use a [connec
 | `GET /api/v1/files/:id/content` | a file of a message, for whoever can read the message (`ahoy:room:read`) |
 | `POST /api/v1/bots/packages`, `PUT /api/v1/bots/packages/:id/content?offset=`, `PUT /api/v1/workspaces/:id/package` | upload the zip of a bot or a connector in parts, and give it to a bot (`ahoy:admin:access`) |
 | `GET/PATCH /api/v1/workspaces/:id/setup`, `GET/POST /api/v1/workspaces/:id/run`, `GET /api/v1/workspaces/:id/run/log` | the settings of a bot, whether it is on, and its log, for its person in charge (`ahoy:workspace:read/write`) |
+| `GET /api/v1/catalog/connectors`, `GET …/:known/content`, `POST …/:known/package` | the connectors with code that come with Ahoy, the zip of one, and taking it as if it had been uploaded (`ahoy:admin:access`) |
 | `PUT /api/v1/admin/connectors/:id/package`, `GET/PATCH …/setup`, `GET/POST …/run`, `GET …/run/log`, `POST …/pages/:page/:place/open` | the same of a connector with code (`ahoy:admin:access`) |
 | `POST /api/v1/workspaces/:id/pages/:page/:place/open` | a pass to open a page of a bot, for its person in charge (`ahoy:workspace:read`) |
 | `GET /api/v1/bots/runs`, `POST /api/v1/bots/runs/:id/off` | the bots and the connectors with code of the server, and turning one off (`ahoy:admin:access`) |

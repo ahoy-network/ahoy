@@ -73,6 +73,9 @@ var guestRoutes = map[string]struct {
 
 	"POST /bots/packages":                          {want: refused, body: `{"size":1}`},
 	"PUT /bots/packages/:id/content":               {want: refused, body: `x`, query: "?offset=0"},
+	"GET /catalog/connectors":                      {want: refused},
+	"GET /catalog/connectors/:known/content":       {want: refused},
+	"POST /catalog/connectors/:known/package":      {want: refused},
 	"PUT /workspaces/:id/package":                  {want: refused, body: `{"package_id":"` + someID + `"}`},
 	"GET /workspaces/:id/run":                      {want: missing},
 	"POST /workspaces/:id/run":                     {want: missing, body: `{"action":"on"}`},

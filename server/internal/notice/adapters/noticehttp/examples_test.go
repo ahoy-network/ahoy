@@ -25,14 +25,14 @@ type program struct {
 	lines chan string
 }
 
-// run starts an example of examples/connectors, which is what people copy.
+// run starts a connector of the repository, which is what people copy.
 func (r rig) run(url string, of outside, script string, args ...string) program {
 	r.t.Helper()
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		r.t.Skip("python3 is needed to run the examples")
 	}
-	path, err := filepath.Abs("../../../../../examples/connectors/" + script)
+	path, err := filepath.Abs("../../../../../" + script)
 	r.ok(err)
 	cmd := exec.CommandContext(r.t.Context(), python, append([]string{path}, args...)...)
 	cmd.Dir, cmd.Stderr = r.t.TempDir(), os.Stderr
@@ -90,7 +90,7 @@ func TestTheExamplesOfConnectors(t *testing.T) {
 		t.Fatalf("nothing of %s arrived", name)
 		return message.Message{}
 	}
-	ana := r.run(url, chatKey, "chat.py", "519", "Ana")
+	ana := r.run(url, chatKey, "examples/connectors/chat.py", "519", "Ana")
 	ana.says("Connected as Chat")
 	_, err = io.WriteString(ana.in, "a table at 20:00?\n")
 	r.ok(err)
@@ -103,7 +103,7 @@ func TestTheExamplesOfConnectors(t *testing.T) {
 	chatKey.want(200, "POST", "/messages", `{"id":"l1","thread":"600","from":{"id":"600","name":"Luis"},"text":"cancel the one at 20:00"}`)
 	his := first("Luis")
 
-	r.run(url, shopKey, "bookings/bookings.py").says("Connected")
+	r.run(url, shopKey, "connectors/bookings/bookings.py").says("Connected")
 	free := notice.Grants{}
 	for _, name := range []string{"book", "my_bookings", "cancel_my_booking", "all_bookings"} {
 		free[name] = notice.GrantFree

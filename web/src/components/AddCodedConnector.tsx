@@ -9,11 +9,11 @@ import { PackageButton } from '@/components/PackageButton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
-import { createServerConnector, installPackage, moveBot, type BotPackage } from '@/lib/api'
+import { createServerConnector, installPackage, moveBot, takeKnownConnector, type BotPackage, type KnownConnector } from '@/lib/api'
 import { machineOption, useRunners } from '@/lib/bots'
 
-/** Adds a connector from its zip, which runs on a machine of the server. */
-export function AddCodedConnector({ onBack, onClose }: { onBack: () => void; onClose: () => void }) {
+/** Adds a connector that runs on a machine of the server: a `known` one, that comes with Ahoy, or from its zip. */
+export function AddCodedConnector({ known, onBack, onClose }: { known?: KnownConnector; onBack: () => void; onClose: () => void }) {
   const client = useQueryClient()
   const navigate = useNavigate()
   const form = useId()
@@ -21,16 +21,20 @@ export function AddCodedConnector({ onBack, onClose }: { onBack: () => void; onC
   const [made, setMade] = useState<string>()
   const [installed, setInstalled] = useState(false)
   const [pack, setPack] = useState<BotPackage>()
-  const [name, setName] = useState('')
+  const [name, setName] = useState(known?.name ?? '')
   const [channel, setChannel] = useState('')
   const [place, setPlace] = useState<string>()
   const machines = useRunners().data ?? []
   const choosing = machines.length > 1 // with one, that is where it runs
+  const what = known ?? pack
   const create = useMutation({
-    mutationFn: async (zip: BotPackage) => {
+    mutationFn: async () => {
       const id = made ?? (await createServerConnector(channel, { name, kind: 'app' })).id
       setMade(id)
-      if (!installed) await installPackage(id, zip.id, 'connector')
+      if (!installed) {
+        const zip = known ? await takeKnownConnector(known.id) : pack
+        if (zip) await installPackage(id, zip.id, 'connector')
+      }
       setInstalled(true)
       if (choosing && place) await moveBot(id, place)
       return id
@@ -48,20 +52,20 @@ export function AddCodedConnector({ onBack, onClose }: { onBack: () => void; onC
   }
   return (
     <Dialog
-      title="Add a connector with code"
+      title={known ? `Add ${known.name}` : 'Upload a connector'}
       onClose={onClose}
       actions={
         <>
           <Button variant="ghost" disabled={create.isPending} onClick={made ? onClose : onBack}>
             {made ? 'Close' : 'Back'}
           </Button>
-          <Button type="submit" form={form} disabled={!pack || !channel || create.isPending || (choosing && !place)}>
+          <Button type="submit" form={form} disabled={!what || !channel || create.isPending || (choosing && !place)}>
             {create.isPending ? 'Adding…' : 'Add'}
           </Button>
         </>
       }
     >
-      {!pack && (
+      {!what && (
         <>
           <p>
             A zip with its Dockerfile and its <code>connector.yaml</code>, which says what you can configure. It runs on a machine of this server, so only upload
@@ -78,17 +82,17 @@ export function AddCodedConnector({ onBack, onClose }: { onBack: () => void; onC
           <PackageButton label="Choose a zip" onReady={take} />
         </>
       )}
-      {pack && (
+      {what && (
         <form
           id={form}
           aria-label="Connector"
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault()
-            create.mutate(pack)
+            create.mutate()
           }}
         >
-          {pack.about && <p className="text-muted-foreground">{pack.about}</p>}
+          {what.about && <p className="text-muted-foreground">{what.about}</p>}
           <fieldset disabled={create.isPending || !!made} className="space-y-4">
             <Field label="Name" hint="What it brings is signed with it.">
               {(p) => <Input {...p} required autoFocus maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}

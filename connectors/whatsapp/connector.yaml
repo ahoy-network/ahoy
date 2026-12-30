@@ -1,0 +1,10 @@
+version: 1
+name: WhatsApp
+about: >-
+  The conversations of a WhatsApp number, each in a thread, and your answers to them.
+  It is linked as WhatsApp Web is, which is not an official way to connect a program: WhatsApp may block the number.
+
+# Which conversations it brings is asked by the connector itself, so that a
+# change does not start it again.
+
+size: {memory: 256m, cpu: 0.5}

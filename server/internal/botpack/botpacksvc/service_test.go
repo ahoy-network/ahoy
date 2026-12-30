@@ -152,6 +152,26 @@ func TestUploading(t *testing.T) {
 	}
 }
 
+func TestTakingOneOfTheCatalog(t *testing.T) {
+	w := newWorld(t)
+	_, err := w.svc.Take(ctx, w.tenant, w.ann, "nothing")
+	w.want("one that is not there", err, "NOT_FOUND")
+	for _, k := range botpack.Catalog() {
+		p, err := w.svc.Take(ctx, w.tenant, w.ann, k.ID)
+		w.ok(err)
+		if p.Manifest == nil || p.Manifest.Name != k.Manifest.Name || p.Received != p.Size {
+			t.Errorf("%s: got %+v", k.ID, p)
+		}
+		got, err := w.repo.Content(ctx, w.tenant, p.ID)
+		w.ok(err)
+		if !bytes.Equal(got, k.Content) {
+			t.Errorf("%s: its zip is another", k.ID)
+		}
+		_, err = w.svc.Install(ctx, w.tenant, w.ann, w.bot, p.ID)
+		w.want("a connector in a bot", err, "VALIDATION")
+	}
+}
+
 func TestAPackageThatIsWrongIsThrownAway(t *testing.T) {
 	w := newWorld(t)
 	p, err := w.upload("{version: 1, name: x, model: y}")

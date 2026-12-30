@@ -14,6 +14,8 @@ type Commands interface {
 	// Append adds the next part. With the last one the package is read: when
 	// something is wrong with it, it is thrown away and the error says what.
 	Append(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.BotPackageID, input Part) (Package, error)
+	// Take brings a connector of the catalog, as if by had uploaded its zip.
+	Take(ctx context.Context, tenant identity.TenantID, by identity.UserID, known string) (Package, error)
 	// Install puts a package of owner in a bot of theirs, in place of the one
 	// it had. What was chosen stays where it still fits.
 	Install(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.ProgramID, id identity.BotPackageID) (Setup, error)

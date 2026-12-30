@@ -1268,6 +1268,27 @@ export function removeServerConnector(id: string): Promise<void> {
   return request('DELETE', connectorPath(id))
 }
 
+/** A connector with code that comes with Ahoy. */
+export interface KnownConnector {
+  id: string
+  name: string
+  about: string
+  /** It is there to be read and changed. */
+  example: boolean
+}
+
+export async function fetchConnectorCatalog(): Promise<KnownConnector[]> {
+  return (await request<{ items: KnownConnector[] }>('GET', '/api/v1/catalog/connectors')).items
+}
+
+const knownPath = (id: string) => `/api/v1/catalog/connectors/${encodeURIComponent(id)}`
+
+/** Where its zip is. */
+export const connectorZipUrl = (id: string) => apiPath(`${knownPath(id)}/content`)
+
+/** Brings it as if the caller had uploaded its zip. */
+export const takeKnownConnector = (id: string): Promise<BotPackage> => request('POST', `${knownPath(id)}/package`)
+
 export async function fetchRecipes(): Promise<Recipe[]> {
   return (await request<{ items: Recipe[] }>('GET', '/api/v1/recipes')).items
 }

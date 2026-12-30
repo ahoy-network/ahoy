@@ -52,6 +52,30 @@ func (s *Service) Start(ctx context.Context, tenant identity.TenantID, by identi
 	})
 }
 
+// Take brings a connector of the catalog.
+func (s *Service) Take(ctx context.Context, tenant identity.TenantID, by identity.UserID, known string) (botpack.Package, error) {
+	k, err := botpack.KnownBy(known)
+	if err != nil {
+		return botpack.Package{}, err
+	}
+	size := int64(len(k.Content))
+	p := botpack.Package{ID: identity.NewBotPackageID(), Tenant: tenant, By: by, Size: size, CreatedAt: s.now()}
+	err = s.tx.Do(ctx, func(ctx context.Context) error {
+		if err := s.repo.DropUnused(ctx, tenant, by); err != nil {
+			return err
+		}
+		if err := s.repo.Create(ctx, p); err != nil {
+			return err
+		}
+		if err := s.repo.AddPart(ctx, tenant, p.ID, botpack.Part{Data: k.Content}); err != nil {
+			return err
+		}
+		p.Received, p.Manifest = size, &k.Manifest
+		return s.repo.Update(ctx, p)
+	})
+	return p, err
+}
+
 // uploaded returns a package that by has not installed yet, and holds it.
 func (s *Service) uploaded(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.BotPackageID) (botpack.Package, error) {
 	p, err := s.repo.Lock(ctx, tenant, id)

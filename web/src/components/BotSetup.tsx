@@ -104,7 +104,7 @@ function Form({ bot, kind, setup, canWrite, onSaved }: { bot: string; kind: Prog
     },
   })
   const changed = Object.keys(values).length + Object.keys(scale).length > 0
-  if (kind === 'connector' && setup.settings.length === 0) return <p className="text-muted-foreground">Its zip declares nothing to configure.</p>
+  if (kind === 'connector' && setup.settings.length === 0) return <p className="text-muted-foreground">There is nothing to configure before it starts.</p>
 
   return (
     <form

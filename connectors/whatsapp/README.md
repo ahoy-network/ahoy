@@ -6,24 +6,27 @@ It is linked as WhatsApp Web is, with a code that you scan. **It is not an offic
 
 ## Run it
 
-1. As an administrator, **Server settings → Connectors → Add a connector → Talks with people**, choose the channel and copy the key. Everyone in the channel will read the conversations.
-2. Where you want it to run:
-
-   ```sh
-   docker build -t ahoy-whatsapp connectors/whatsapp
-   docker run -d --name ahoy-whatsapp --restart unless-stopped \
-     -e AHOY_URL=https://ahoy.example.com -e AHOY_KEY=ahc_... \
-     -v ahoy-whatsapp:/data ahoy-whatsapp
-   ```
-
-3. In the same page, **Settings…** in its menu says which conversations go to the channel. To try it, choose **Only from these numbers** and write one. The list also takes the id of a group, to bring that one and leave out the rest.
+1. As an administrator, **Server settings → Connectors → Add a connector → WhatsApp**, and choose the channel. Everyone in it will read the conversations.
+2. In its page, turn it on.
+3. In the list of connectors, **Settings…** in its menu says which conversations go to the channel. To try it, choose **Only from these numbers** and write one. The list also takes the id of a group, to bring that one and leave out the rest.
 4. **Link a phone…** shows a code. In the phone, **WhatsApp → Settings → Linked devices → Link a device**, and scan it.
 
 For an agent to answer, give it the connector in the **Settings → Connectors** of the channel, with **Give it to an agent**.
 
+### Somewhere else
+
+If your server has no machine for connectors, or you want it in another one, choose **Run it yourself** instead of **WhatsApp**, copy the key, and there:
+
+```sh
+docker build -t ahoy-whatsapp connectors/whatsapp
+docker run -d --name ahoy-whatsapp --restart unless-stopped \
+  -e AHOY_URL=https://ahoy.example.com -e AHOY_TOKEN=ahc_... \
+  -v ahoy-whatsapp:/data ahoy-whatsapp
+```
+
 | | |
 |---|---|
-| `AHOY_URL`, `AHOY_KEY` | The address of your Ahoy, and the key of the connector |
+| `AHOY_URL`, `AHOY_TOKEN` | The address of your Ahoy, and the key of the connector |
 | `WHATSAPP_CHATS` | What those settings have until someone changes them, with commas: `direct` for those with one person, `groups` for all the groups, a number such as `+51999888777`, or the id of a group. With `direct`, numbers and ids are not used. Without it, `direct` |
 | `DATA_DIR` | Where it keeps what it needs. `/data` in the container |
 
