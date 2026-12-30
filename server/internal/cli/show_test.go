@@ -194,14 +194,14 @@ func TestMCPShowsTheSessionWhileItsOwnerLooks(t *testing.T) {
 
 	o.status <- http.StatusBadGateway
 	d.add(said("6", "six"))
-	u = o.until(t, "it all again after a cut", func(u shownUpdate) bool { return u.Reset })
+	u = o.until(t, "it all again after a cut", func(u shownUpdate) bool { return u.Reset && u.Status == "shown" })
 	if u.Entries[len(u.Entries)-1].Text != "six" {
 		t.Fatalf("after a cut: %+v", u)
 	}
 
 	o.status <- http.StatusConflict
 	d.add(said("6b", "again"))
-	o.until(t, "it all again after a refusal", func(u shownUpdate) bool { return u.Reset })
+	o.until(t, "it all again after a refusal", func(u shownUpdate) bool { return u.Reset && u.Status == "shown" })
 
 	o.look <- ""
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
@@ -266,7 +266,7 @@ func TestWhatIsShownOfASession(t *testing.T) {
 	d.says(`{"session":"S1"}`)
 	o.look <- "v1"
 	defer d.open("--rness-session", d.live)()
-	o.until(t, "the start", func(u shownUpdate) bool { return u.Reset })
+	o.until(t, "the start", func(u shownUpdate) bool { return u.Reset && u.Status == "shown" })
 	for len(o.raw) > 0 {
 		<-o.raw
 	}
@@ -335,7 +335,7 @@ func TestALongLogIsReadFromItsEnd(t *testing.T) {
 	d.says(`{"session":"S1"}`)
 	o.look <- "v1"
 	defer d.open("--rness-session", d.live)()
-	u := o.until(t, "the end of it", func(u shownUpdate) bool { return u.Reset })
+	u := o.until(t, "the end of it", func(u shownUpdate) bool { return u.Reset && u.Status == "shown" })
 	if len(u.Entries) != 3 || u.Entries[0].Text != "two" || u.Entries[2].Text != "four" || !u.More {
 		t.Fatalf("it starts with %+v", u)
 	}
