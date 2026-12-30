@@ -9,6 +9,7 @@ import { Composer } from '@/components/conversation/Composer'
 import { Details } from '@/components/conversation/Details'
 import { ExchangePanel } from '@/components/conversation/ExchangePanel'
 import { Header, RoomHeader } from '@/components/conversation/Header'
+import { HoldHint } from '@/components/conversation/MessageActions'
 import { MessageItem } from '@/components/conversation/MessageItem'
 import { DoingLine, NoSession, SessionStart } from '@/components/conversation/SessionItems'
 import { Timeline } from '@/components/conversation/Timeline'
@@ -108,6 +109,7 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
           session={shown ? session : undefined}
           who={shown ? { me: me?.id ?? '', name: myName, agent: titleOf(room), workspace: own.id, busy: isBusy(own.session?.state) } : undefined}
         />
+        {state.messages.length > 0 && <HoldHint />}
         {canPost ? (
           <Composer conversation={conversation} label={`Message ${title}`} hint={
               <>

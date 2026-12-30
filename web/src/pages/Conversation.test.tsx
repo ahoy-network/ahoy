@@ -1,5 +1,5 @@
 import { EditorView } from '@codemirror/view'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import type { Draft, Exchange, Paginated, Room, RoomMember, TeamAgent, Unread } from '@/lib/api'
@@ -291,40 +291,100 @@ describe('conversation', () => {
     talk.say('typo', { actions: ['edit', 'delete'] })
     renderApp('/rooms/r-1')
     await box()
-    expect(within(await shown('from bob')).queryByRole('button')).not.toBeInTheDocument()
+    const does = async (li: HTMLElement) => {
+      await userEvent.click(within(li).getByRole('button', { name: 'More about this message' }))
+      return screen.getAllByRole('menuitem').map((i) => i.textContent)
+    }
+    expect(await does(await shown('from bob'))).toEqual(['Copy text'])
+    await userEvent.keyboard('{Escape}')
 
-    await userEvent.click(within(await shown('typo')).getByRole('button', { name: 'Edit' }))
+    expect(await does(await shown('typo'))).toEqual(['Copy text', 'Edit', 'Delete'])
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Edit' }))
     const input = screen.getByRole('textbox', { name: 'Edit message' })
     await writeIn(input, 'fixed{Enter}', { over: true })
     const fixed = await shown('fixed')
 
-    await userEvent.click(within(fixed).getByRole('button', { name: 'Delete' }))
+    await does(fixed)
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
     expect(talk.messages[1]?.deleted_at).toBeUndefined()
-    await userEvent.click(within(fixed).getByRole('button', { name: 'Delete' }))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
     expect(await shown('This message was deleted.')).toBeInTheDocument()
   })
 
-  it('has the actions of a message in a menu on a phone, where Enter breaks the line', async () => {
-    vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: query.includes('coarse'),
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }))
+  it('copies the text of a message as it was written', async () => {
+    const user = userEvent.setup()
     const { talk } = serve()
-    talk.say('typo', { actions: ['edit', 'delete'] })
+    talk.say('it is **done**')
     renderApp('/rooms/r-1')
-    await userEvent.type(await box(), 'one{Enter}two')
-    expect(writtenIn(await box())).toBe('one\ntwo')
+    await box()
+    await user.click(within(await shown('done')).getByRole('button', { name: 'More about this message' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Copy text' }))
+    expect(await screen.findByText('Copied')).toBeInTheDocument()
+    expect(await navigator.clipboard.readText()).toBe('it is **done**')
+  })
 
-    const typo = await shown('typo')
-    expect(within(typo).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
-    await userEvent.click(within(typo).getByRole('button', { name: 'More about this message' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
-    expect(talk.messages[0]?.deleted_at).toBeUndefined()
-    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
-    expect(await shown('This message was deleted.')).toBeInTheDocument()
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    vi.unstubAllGlobals()
+  describe('on a phone', () => {
+    beforeEach(() => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query.includes('coarse'),
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }))
+    })
+
+    const finger = { pointerId: 1, isPrimary: true, clientX: 50, clientY: 50 }
+    const wait = (ms: number) => act(() => new Promise((done) => setTimeout(done, ms)))
+
+    it('has the actions of a message in a sheet, where Enter breaks the line', async () => {
+      const { talk } = serve()
+      talk.say('typo', { actions: ['edit', 'delete'] })
+      renderApp('/rooms/r-1')
+      await userEvent.type(await box(), 'one{Enter}two')
+      expect(writtenIn(await box())).toBe('one\ntwo')
+
+      const typo = await shown('typo')
+      expect(within(typo).queryByRole('link', { name: 'Reply' })).not.toBeInTheDocument()
+      // Whoever cannot hold it has a button that is not in sight.
+      await userEvent.click(within(typo).getByRole('button', { name: 'More about this message' }))
+      const sheet = screen.getByRole('dialog', { name: 'Bob' })
+      expect(within(sheet).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['Reply', 'Copy text', 'Edit', 'Delete'])
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Delete' }))
+      expect(talk.messages[0]?.deleted_at).toBeUndefined()
+      await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
+      expect(await shown('This message was deleted.')).toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    it('opens them when one holds the message, and says so until one has done it', async () => {
+      const { talk } = serve()
+      talk.say('hold me', { replies: 2 })
+      renderApp('/rooms/r-1')
+      await box()
+      const text = await within(await shown('hold me')).findByText('hold me')
+      expect(screen.getByText('Hold a message to see what you can do with it.')).toBeInTheDocument()
+
+      // To scroll and to tap are not to hold.
+      fireEvent.pointerDown(text, finger)
+      fireEvent.pointerMove(text, { ...finger, clientY: 90 })
+      await wait(500)
+      fireEvent.pointerDown(text, finger)
+      fireEvent.pointerUp(text, finger)
+      await wait(500)
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+      // Holding a link does not follow it.
+      const link = screen.getByRole('link', { name: '2 replies' })
+      fireEvent.pointerDown(link, finger)
+      const sheet = await screen.findByRole('dialog', { name: 'Bob' })
+      fireEvent.pointerUp(link, finger)
+      fireEvent.click(link)
+      expect(screen.queryByRole('region', { name: 'Thread' })).not.toBeInTheDocument()
+      expect(screen.queryByText('Hold a message to see what you can do with it.')).not.toBeInTheDocument()
+
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Reply' }))
+      expect(await screen.findByRole('region', { name: 'Thread' })).toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
   })
 
   it('lets observers read only', async () => {

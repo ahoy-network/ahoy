@@ -1,21 +1,25 @@
 import { useMutation } from '@tanstack/react-query'
+import { Copy, Pencil, Trash2 } from 'lucide-react'
 import { memo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
 import { AgentBadge, Avatar, GuestBadge } from '@/components/Avatar'
-import { ConfirmButton, ConfirmDialog } from '@/components/ConfirmButton'
+import { ConfirmDialog } from '@/components/ConfirmButton'
 import { AskAgent } from '@/components/conversation/AskAgent'
 import { DraftCard } from '@/components/conversation/DraftCard'
+import { ActionBar, ActionSheet, MORE } from '@/components/conversation/MessageActions'
 import { Receipts } from '@/components/conversation/Receipts'
 import { FormError } from '@/components/Field'
 import { FileIcon, Files } from '@/components/Files'
 import { Markdown } from '@/components/Markdown'
 import { TextBox } from '@/components/TextBox'
 import { Button } from '@/components/ui/button'
-import { Menu, type MenuItem } from '@/components/ui/menu'
+import type { MenuItem } from '@/components/ui/menu'
 import { firstName } from '@/lib/agents'
 import { deleteMessage, editMessage, type Draft, type Message } from '@/lib/api'
 import type { Conversation, Outgoing } from '@/lib/conversation'
+import { useCopy } from '@/lib/copy'
+import { learnHold, useHold } from '@/lib/hold'
 import { useTouch } from '@/lib/media'
 import { nameOf } from '@/lib/rooms'
 import { cn } from '@/lib/utils'
@@ -64,9 +68,10 @@ export const MessageItem = memo(function MessageItem({
   ask,
   drafts = [],
 }: Props) {
-  const [asking, setAsking] = useState(false)
+  const [sheet, setSheet] = useState<'actions' | 'agents'>()
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const { copied, copy } = useCopy(true)
   const remove = useMutation({
     mutationFn: () => deleteMessage(message.room_id, message.id),
     onSuccess: () => {
@@ -83,20 +88,33 @@ export const MessageItem = memo(function MessageItem({
   const person = owner ?? author.handle.split('/')[0]
   const notice = author.kind === 'notice'
   const mine = author.user_id === me
-  const more: MenuItem[] = []
-  if (!inThread && canPost) more.push({ label: 'Reply', onSelect: () => void navigate(`${place}?thread=${message.id}`) })
-  if (ask === 'offer') more.push({ label: 'Prepare with an agent', onSelect: () => setAsking(true) })
-  if (actions.includes('edit') && canPost) more.push({ label: 'Edit', onSelect: () => setEditing(true) })
-  if (actions.includes('delete') && canPost)
-    more.push({ label: 'Delete', danger: true, onSelect: () => setDeleting(true) })
+  const name = mine && (!agent || asPerson) ? 'You' : asPerson ? person || 'Unknown' : nameOf(author)
+  const thread = `${place}?thread=${message.id}`
+  const answers = !inThread && canPost
+  const items: MenuItem[] = []
+  if (message.body) items.push({ label: 'Copy text', icon: Copy, onSelect: () => copy(message.body) })
+  if (actions.includes('edit') && canPost) items.push({ label: 'Edit', icon: Pencil, onSelect: () => setEditing(true) })
+  if (actions.includes('delete') && canPost) {
+    items.push({ label: 'Delete', icon: Trash2, danger: true, apart: items.length > 0, onSelect: () => setDeleting(true) })
+  }
+  const acts = !editing && !message.deleted_at && (answers || ask === 'offer' || items.length > 0)
+  const hold = useHold(() => {
+    learnHold()
+    setSheet('actions')
+  })
 
   return (
     <li
       className={cn(
-        'group relative mx-3 flex gap-2.5 rounded-md px-2 py-0.5 hover:bg-hover',
+        'group relative mx-3 rounded-md px-2 py-0.5 hover:bg-hover',
         !follows && 'mt-2.5 pt-1',
+        sheet && 'bg-hover',
       )}
     >
+      <div
+        className={cn('flex gap-2.5', touch && acts && 'select-none [-webkit-touch-callout:none]')}
+        {...(touch && acts ? hold : undefined)}
+      >
       {follows ? (
         <time
           dateTime={message.created_at}
@@ -117,7 +135,7 @@ export const MessageItem = memo(function MessageItem({
         {!follows && (
           <p className="flex flex-wrap items-baseline gap-x-1.5">
             <span title={author.handle ? `@${author.handle}` : undefined} className="truncate font-semibold">
-              {mine && (!agent || asPerson) ? 'You' : asPerson ? person || 'Unknown' : nameOf(author)}
+              {name}
             </span>{' '}
             {author.guest && <GuestBadge />}{' '}
             {asPerson && (
@@ -167,54 +185,62 @@ export const MessageItem = memo(function MessageItem({
           <Body message={message} me={me} />
         )}
         {!message.deleted_at && <Files files={message.files} />}
-        {ask && !message.deleted_at && (ask === 'show' || asking) && (
-          <AskAgent message={message} open={asking} onClose={() => setAsking(false)} />
+        {ask === 'show' && !message.deleted_at && (
+          <AskAgent message={message} onOpen={touch ? () => setSheet('agents') : undefined} />
         )}
-        {drafts.map((d) => (
-          <DraftCard key={d.id} draft={d} />
-        ))}
+        {drafts.length > 0 && (
+          <div data-no-hold className="select-text">
+            {drafts.map((d) => (
+              <DraftCard key={d.id} draft={d} />
+            ))}
+          </div>
+        )}
         {!message.deleted_at && <Delivery message={message} />}
         {receipts && !message.deleted_at && <Receipts message={message} />}
         {!inThread && replies > 0 && (
           <Link
-            to={`${place}?thread=${message.id}`}
+            to={thread}
             className="text-[13px] font-medium text-link underline-offset-4 hover:underline"
           >
             {replies} {replies === 1 ? 'reply' : 'replies'}
           </Link>
         )}
       </div>
-      {!editing && !message.deleted_at && !touch && (
-        <div className="absolute -top-4 right-2 flex items-center gap-0.5 rounded-md border bg-card p-0.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
-          {!inThread && canPost && (
-            <Button asChild variant="ghost" size="sm">
-              <Link to={`${place}?thread=${message.id}`}>Reply</Link>
-            </Button>
-          )}
-          {ask === 'offer' && (
-            <Button variant="ghost" size="sm" onClick={() => setAsking(true)}>
-              Prepare with an agent
-            </Button>
-          )}
-          {actions.includes('edit') && canPost && (
-            <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
-              Edit
-            </Button>
-          )}
-          {actions.includes('delete') && canPost && (
-            <ConfirmButton
-              label="Delete"
-              question="Delete this message?"
-              disabled={remove.isPending}
-              onConfirm={() => remove.mutate()}
-            />
-          )}
-        </div>
+      </div>
+      {acts && !touch && (
+        <ActionBar
+          message={message}
+          thread={answers ? thread : undefined}
+          ask={ask === 'offer'}
+          items={items}
+          follows={follows}
+        />
       )}
-      {!editing && !message.deleted_at && touch && more.length > 0 && (
-        <div className="-my-1.5 -mr-2 shrink-0">
-          <Menu label="More about this message" items={more} />
-        </div>
+      {/* Whoever hears the page instead of seeing it cannot hold a message. */}
+      {acts && touch && (
+        <button type="button" className="sr-only" aria-haspopup="dialog" onClick={() => setSheet('actions')}>
+          {MORE}
+        </button>
+      )}
+      {sheet && (
+        <ActionSheet
+          message={message}
+          name={name}
+          me={me}
+          ask={!!ask}
+          choosing={sheet === 'agents'}
+          items={items}
+          onReply={answers ? () => void navigate(thread) : undefined}
+          onClose={() => setSheet(undefined)}
+        />
+      )}
+      {copied !== undefined && (
+        <p
+          role="status"
+          className="pointer-events-none fixed inset-x-4 bottom-28 z-20 mx-auto w-fit animate-arrive rounded-md bg-primary px-3 py-1.5 text-[13px] text-primary-foreground"
+        >
+          {copied ? 'Copied' : 'The browser did not allow copying it'}
+        </p>
       )}
       {deleting && (
         <ConfirmDialog

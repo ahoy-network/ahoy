@@ -1,5 +1,5 @@
-import { MoreHorizontal } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { MoreHorizontal, type LucideIcon } from 'lucide-react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Popover } from '@/components/ui/popover'
@@ -7,8 +7,11 @@ import { cn } from '@/lib/utils'
 
 export interface MenuItem {
   label: string
+  icon?: LucideIcon
   /** It takes something away. */
   danger?: boolean
+  /** A line sets it apart from the ones before. */
+  apart?: boolean
   onSelect: () => void
 }
 
@@ -65,18 +68,21 @@ function Items({ label, items, onSelect }: { label: string; items: MenuItem[]; o
       }}
     >
       {items.map((item) => (
-        <button
-          key={item.label}
-          type="button"
-          role="menuitem"
-          className={cn(
-            'flex h-8 w-full items-center rounded-md px-2 text-left hover:bg-hover focus-visible:bg-hover focus-visible:outline-none max-md:h-11',
-            item.danger && 'text-destructive',
-          )}
-          onClick={() => onSelect(item)}
-        >
-          {item.label}
-        </button>
+        <Fragment key={item.label}>
+          {item.apart && <hr className="my-1" />}
+          <button
+            type="button"
+            role="menuitem"
+            className={cn(
+              'flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left hover:bg-hover focus-visible:bg-hover focus-visible:outline-none max-md:h-11',
+              item.danger && 'text-destructive',
+            )}
+            onClick={() => onSelect(item)}
+          >
+            {item.icon && <item.icon className={cn('size-4 shrink-0', !item.danger && 'text-muted-foreground')} aria-hidden />}
+            {item.label}
+          </button>
+        </Fragment>
       ))}
     </div>
   )
