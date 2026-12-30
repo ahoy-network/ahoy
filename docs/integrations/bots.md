@@ -124,12 +124,13 @@ size: {memory: 1g, cpu: 0.5}
 | | |
 |---|---|
 | `id`, `name`, `hint` | What identifies it, what is shown, and a help |
-| `type` | `text`, `number`, `select`, `boolean` or `secret` |
+| `type` | `text`, `number`, `select`, `boolean`, `secret` or `list`, which is several values: the bot reads one in each line |
 | `env` or `file` | Where the bot reads it: a variable, or a file of its folder. A file starts with what the package has in it |
 | `default`, `required` | A secret has no default |
 | `multiline` | For a text in a variable |
 | `options` | Of a `select` |
 | `min`, `max` | Of a `number` |
+| `when` | Shows it only while another one, a `select` or a `boolean` that is before it, has a value: `{id: groups, is: true}` |
 
 A secret is stored encrypted and never shown again. The bot reads it, and so can whoever convinces the bot to say it: give it only what it needs, and see [the keys that you give it](#the-keys-that-you-give-it).
 

@@ -91,14 +91,14 @@ func declared(usual chats) []setting {
 		}
 	}
 	return []setting{
-		{ID: settingDirect, Name: "Every conversation with one person", Type: "boolean", Default: strconv.FormatBool(usual.direct),
-			Hint: "Everyone in the channel reads them. Turned off, only the ones below go there."},
-		{ID: settingGroups, Name: "Every group", Type: "boolean", Default: strconv.FormatBool(usual.groups)},
-		{ID: settingHears, Name: "In a group, the agent answers", Type: "select", Default: hearsTagged,
-			Options: []option{{hearsTagged, "Only when it is tagged, or someone replies to it"}, {hearsAll, "Every message"}},
-			Hint:    "Either way everything is shown in the channel, and the agent can read it."},
-		{ID: settingOnly, Name: "Only these", Type: "text", Multiline: true, Default: strings.Join(only, "\n"),
-			Hint: "They go to the channel even with the rest turned off. One in each line: a number with its country, such as +51 999 888 777, or the id of a group."},
+		{ID: settingDirect, Name: "Which chats come to Ahoy?", Type: "select", Default: strconv.FormatBool(usual.direct),
+			Options: []option{{"false", "Only from these numbers"}, {"true", "From anyone"}}},
+		{ID: settingOnly, Name: "Numbers", Type: "list", Default: strings.Join(only, "\n"), When: &when{settingDirect, "false"},
+			Hint: "With the country code, such as +51 999 888 777."},
+		{ID: settingGroups, Name: "Bring in WhatsApp groups?", Type: "select", Default: strconv.FormatBool(usual.groups),
+			Options: []option{{"false", "No"}, {"true", "Yes, all of them"}}},
+		{ID: settingHears, Name: "When does the agent answer in a group?", Type: "select", Default: hearsTagged, When: &when{settingGroups, "true"},
+			Options: []option{{hearsTagged, "When someone tags it or replies to it"}, {hearsAll, "Always"}}},
 	}
 }
 
@@ -133,11 +133,15 @@ func (b *bridge) follow(ctx context.Context, revision int64) error {
 // adopt uses the settings from now on. What cannot be read of them brings
 // nothing, and is said in Ahoy.
 func (b *bridge) adopt(ctx context.Context, s settings) error {
+	direct := s.Values[settingDirect] == "true"
 	only, wrong := parseOnly(s.Values[settingOnly])
-	b.chats.Store(&chats{direct: s.Values[settingDirect] == "true", groups: s.Values[settingGroups] == "true", only: only, hearAll: s.Values[settingHears] == hearsAll})
+	if direct { // the list is not shown, so nothing comes because of it
+		only, wrong = nil, nil
+	}
+	b.chats.Store(&chats{direct: direct, groups: s.Values[settingGroups] == "true", only: only, hearAll: s.Values[settingHears] == hearsAll})
 	problems := map[string]string{}
 	if len(wrong) > 0 {
-		problems[settingOnly] = clip(fmt.Sprintf("%q is not a number with + and its country, nor the id of a group.", wrong[0]), 300)
+		problems[settingOnly] = clip(fmt.Sprintf("%q is not a number with + and its country code.", wrong[0]), 300)
 	}
 	return b.ahoy.complain(ctx, s.Revision, problems)
 }

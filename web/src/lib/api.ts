@@ -485,12 +485,15 @@ export interface DeclaredSetting {
   id: string
   name: string
   hint?: string
-  type: 'text' | 'number' | 'select' | 'boolean' | 'secret'
+  /** The value of a list has one in each line. */
+  type: 'text' | 'number' | 'select' | 'boolean' | 'secret' | 'list'
   multiline?: boolean
   required?: boolean
   options?: { value: string; name: string }[]
   min?: number
   max?: number
+  /** It is shown only while another one has that value. */
+  when?: { id: string; is: string }
   default: string
   /** Always empty in a secret, which is never shown. */
   value: string

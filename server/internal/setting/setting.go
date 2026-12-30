@@ -36,6 +36,7 @@ const (
 	Select  Type = "select"
 	Boolean Type = "boolean"
 	Secret  Type = "secret" // written once, and never shown again
+	List    Type = "list"   // several values, one in each line
 )
 
 // Spec is something that may be configured. Every value is a text.
@@ -51,6 +52,29 @@ type Spec struct {
 	Max       *float64 `yaml:"max" json:"max,omitempty"`
 	// Default is what it has until someone changes it.
 	Default Scalar `yaml:"default" json:"default,omitempty"`
+	// When leaves it out of the form until another one has some value.
+	When *When `yaml:"when" json:"when,omitempty"`
+}
+
+// When is the value that another setting, declared before, has to have.
+type When struct {
+	ID string `yaml:"id" json:"id"`
+	Is Scalar `yaml:"is" json:"is"`
+}
+
+// Hidden returns the settings that are left out of the form, with what each has.
+// They keep their value, and the program still gets it.
+func Hidden(specs []Spec, value func(Spec) string) map[string]bool {
+	hidden, has := map[string]bool{}, map[string]string{}
+	for _, s := range specs {
+		if has[s.ID] = value(s); has[s.ID] == "" && s.Type == Boolean {
+			has[s.ID] = "false"
+		}
+		if s.When != nil && (hidden[s.When.ID] || has[s.When.ID] != string(s.When.Is)) {
+			hidden[s.ID] = true
+		}
+	}
+	return hidden
 }
 
 // Field is a setting with what it has, for the page that shows it.
@@ -96,9 +120,27 @@ func Read(specs []*Spec) error {
 			return fmt.Errorf("setting %s: there are two with that id", s.ID)
 		}
 		ids[s.ID] = true
-		if err := s.read(); err != nil {
+		err := s.read()
+		if err == nil {
+			err = s.readWhen(specs[:i])
+		}
+		if err != nil {
 			return fmt.Errorf("setting %s: %w", s.ID, err)
 		}
+	}
+	return nil
+}
+
+func (s *Spec) readWhen(before []*Spec) error {
+	if s.When == nil {
+		return nil
+	}
+	i := slices.IndexFunc(before, func(b *Spec) bool { return b.ID == s.When.ID })
+	if i < 0 || (before[i].Type != Select && before[i].Type != Boolean) {
+		return errors.New("when needs the id of a select or a boolean that is before it")
+	}
+	if _, err := before[i].Check(string(s.When.Is)); err != nil {
+		return fmt.Errorf("when says a value that %s cannot have", s.When.ID)
 	}
 	return nil
 }
@@ -132,9 +174,9 @@ func (s *Spec) read() error {
 
 func (s *Spec) readType() error {
 	switch s.Type {
-	case Text, Number, Select, Boolean, Secret:
+	case Text, Number, Select, Boolean, Secret, List:
 	default:
-		return errors.New("type must be text, number, select, boolean or secret")
+		return errors.New("type must be text, number, select, boolean, secret or list")
 	}
 	switch {
 	case s.Multiline && s.Type != Text:
@@ -166,11 +208,14 @@ func (s *Spec) readType() error {
 // Take reads what someone wrote for s. chosen is false when they left it to the
 // default: with nil, and with an empty value where that says nothing.
 func (s Spec) Take(given *string) (value string, chosen bool, err error) {
-	if given == nil || (*given == "" && (s.Type != Text || s.Default == "")) {
+	if given == nil || (*given == "" && s.Type != Text && s.Type != List) {
 		return "", false, nil
 	}
-	value, err = s.Check(*given)
-	return value, err == nil, err
+	if value, err = s.Check(*given); err != nil {
+		return "", false, err
+	}
+	// Nothing in place of nothing is what it had.
+	return value, value != "" || s.Default != "", nil
 }
 
 // Check returns value as the program gets it, or why it is not valid for s.
@@ -201,6 +246,20 @@ func (s Spec) Check(value string) (string, error) {
 	case Select:
 		if !slices.ContainsFunc(s.Options, func(o Option) bool { return o.Value == value }) {
 			return wrong("must be one of its options")
+		}
+	case List:
+		var values []string
+		for one := range strings.Lines(value) {
+			if one = strings.TrimSpace(one); one == "" || slices.Contains(values, one) {
+				continue
+			}
+			if !line(one, MaxLineLen) {
+				return wrong("has one that is not a line of at most " + strconv.Itoa(MaxLineLen) + " characters")
+			}
+			values = append(values, one)
+		}
+		if value = strings.Join(values, "\n"); len(value) > MaxTextBytes {
+			return wrong("must be at most " + strconv.Itoa(MaxTextBytes>>10) + " KB")
 		}
 	case Text, Secret:
 		if s.Multiline {

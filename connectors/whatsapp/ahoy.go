@@ -272,14 +272,20 @@ func (a *ahoy) pairingWanted(ctx context.Context) (bool, error) {
 
 // setting is something that an administrator may change in Ahoy.
 type setting struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Hint      string `json:"hint,omitempty"`
-	Type      string `json:"type"`
-	Multiline bool   `json:"multiline,omitempty"`
-	Default   string `json:"default"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Hint    string `json:"hint,omitempty"`
+	Type    string `json:"type"`
+	Default string `json:"default"`
 
 	Options []option `json:"options,omitempty"`
+	When    *when    `json:"when,omitempty"`
+}
+
+// when is what another setting has to have for this one to be shown.
+type when struct {
+	ID string `json:"id"`
+	Is string `json:"is"`
 }
 
 type option struct {

@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input'
 import { ApiError, configureBot, fetchBotManifest, fetchBotSetup, installPackage, type BotNumber, type BotSetup as Setup } from '@/lib/api'
 import { botRunKey, botSetupKey } from '@/lib/bots'
 import { Permission } from '@/lib/permissions'
+import { shownSettings } from '@/lib/settings'
 
 /** What the package of a bot lets the person in charge configure. Ahoy knows nothing else of the bot. */
 export function BotSetup({ bot }: { bot: string }) {
@@ -102,7 +103,7 @@ function Form({ bot, setup, canWrite, onSaved }: { bot: string; setup: Setup; ca
       }}
     >
       <fieldset disabled={!canWrite || save.isPending} className="space-y-4">
-        {setup.settings.map((s) => (
+        {shownSettings(setup.settings, values).map((s) => (
           <SettingField
             key={s.id}
             setting={s}

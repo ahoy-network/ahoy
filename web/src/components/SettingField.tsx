@@ -1,4 +1,5 @@
 import { Field } from '@/components/Field'
+import { ListInput } from '@/components/ListInput'
 import { Switch } from '@/components/Rows'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -26,7 +27,8 @@ export function SettingField({
   const secret = s.type === 'secret'
   const value = draft === undefined ? s.value : (draft ?? s.default)
   const hints = [s.hint, needs, secret && s.chosen && draft === undefined && 'Saved. It is not shown again.']
-  const undo = s.chosen && draft === undefined
+  // What has its answers in sight is changed by choosing another.
+  const undo = s.chosen && draft === undefined && (secret || (s.value !== s.default && s.type !== 'select' && s.type !== 'boolean'))
   const change = (next: string) => onChange(!secret && next === s.value ? undefined : next)
   return (
     <div className="space-y-1.5">
@@ -51,6 +53,7 @@ export function SettingField({
               />
             )
           }
+          if (s.type === 'list') return <ListInput {...p} label={s.name} value={value} onChange={change} />
           if (s.multiline) {
             return <Textarea {...p} rows={Math.min(16, Math.max(5, value.split('\n').length + 1))} value={value} onChange={(e) => change(e.target.value)} />
           }

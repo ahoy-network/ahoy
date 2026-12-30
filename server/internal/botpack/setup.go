@@ -232,11 +232,17 @@ func (s Setup) Value(x Setting) string {
 	return string(x.Default)
 }
 
-// Missing are the settings the bot needs and has no value for.
+// Missing are the settings the bot needs and has no value for. One that is not
+// shown is not needed.
 func (s Setup) Missing() []string {
+	specs := make([]setting.Spec, len(s.Manifest.Settings))
+	for i, x := range s.Manifest.Settings {
+		specs[i] = x.Spec
+	}
+	hidden := setting.Hidden(specs, func(x setting.Spec) string { return s.Value(Setting{Spec: x}) })
 	out := []string{}
 	for _, x := range s.Manifest.Settings {
-		if x.Required && s.Value(x) == "" {
+		if x.Required && s.Value(x) == "" && !hidden[x.ID] {
 			out = append(out, x.ID)
 		}
 	}

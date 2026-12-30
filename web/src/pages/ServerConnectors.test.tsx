@@ -108,8 +108,9 @@ describe('the connectors of the server', () => {
         connected: true,
         settings: [
           setting({ id: 'direct', name: 'Everyone', type: 'boolean', default: 'true', value: 'true' }),
-          setting({ id: 'only', name: 'Only these', type: 'text', multiline: true, ...only }),
+          setting({ id: 'only', name: 'Numbers', type: 'list', ...only }),
           setting({ id: 'token', name: 'Token', type: 'secret', required: true, missing: true }),
+          setting({ id: 'greeting', name: 'Greeting', type: 'text', when: { id: 'direct', is: 'false' } }),
         ],
       })
     let saved = false
@@ -129,15 +130,22 @@ describe('the connectors of the server', () => {
     expect(within(dialog).getByText('The connector needs this to work.')).toBeInTheDocument()
     const save = within(dialog).getByRole('button', { name: 'Save' })
     expect(save).toBeDisabled()
+    expect(within(dialog).getByText('Everything it brings appears in #sales, where everyone in the channel can read it.')).toBeInTheDocument()
+    expect(within(dialog).queryByLabelText('Greeting')).not.toBeInTheDocument()
     await userEvent.click(within(dialog).getByRole('switch', { name: 'Everyone' }))
-    const only = within(dialog).getByRole('textbox', { name: 'Only these' })
-    await userEvent.clear(only)
-    await userEvent.type(only, '+51 1')
+    expect(within(dialog).getByLabelText('Greeting')).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add another: Numbers' }))
+    await userEvent.keyboard('+51 1{Enter}+51 2')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove Ana' }))
+    expect(within(dialog).getByRole('textbox', { name: 'Numbers' })).toHaveValue('+51 1')
+    expect(within(dialog).getByRole('textbox', { name: 'Numbers 2' })).toHaveValue('+51 2')
+    await userEvent.click(within(dialog).getByRole('textbox', { name: 'Numbers 2' }))
+    await userEvent.paste('+51 3\n+51 4\n')
     await userEvent.type(within(dialog).getByLabelText('Token'), 's3cret')
     await userEvent.click(save)
     expect(await within(dialog).findByText(/Waiting for the connector to take them/)).toBeInTheDocument()
-    expect(sent(fetch, 'PATCH')).toEqual([{ values: { direct: 'false', only: '+51 1', token: 's3cret' } }])
-    expect(await within(dialog).findByText('The connector has these settings.', {}, { timeout: 4000 })).toBeInTheDocument()
+    expect(sent(fetch, 'PATCH')).toEqual([{ values: { direct: 'false', only: '+51 1\n+51 2\n+51 3\n+51 4', token: 's3cret' } }])
+    expect(await within(dialog).findByText('The connector is using these settings.', {}, { timeout: 4000 })).toBeInTheDocument()
   }, 15_000)
 
   it('links a phone with the code that the connector gives', async () => {

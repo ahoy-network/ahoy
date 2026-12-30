@@ -43,6 +43,17 @@ func TestTheChatsAreChosenInAhoy(t *testing.T) {
 	}
 }
 
+func TestTheListIsNotUsedWhenAnyoneComes(t *testing.T) {
+	w := newWorld(t, "")
+	w.ok(w.b.adopt(t.Context(), settings{Revision: 1, Values: map[string]string{settingDirect: "true", settingOnly: "Ana\n" + group.String()}}))
+	if c := w.b.chats.Load(); !c.take("51999888777", false) || c.take(group.String(), true) {
+		t.Fatalf("got %+v", c)
+	}
+	if got := w.ahoy.problems; len(got) != 1 || len(got[0]) != 0 {
+		t.Fatalf("a problem of what nobody sees: %v", got)
+	}
+}
+
 func TestWhatCannotBeReadIsSaid(t *testing.T) {
 	for _, wrong := range []string{"Ana", "999888777"} {
 		w := newWorld(t, "")

@@ -267,12 +267,13 @@ Say what may be configured, and Ahoy makes the form: **Settings…** in **Server
 |---|---|
 | `id` | Lowercase letters, digits, `-` or `_`, starting with a letter, up to 40. What was chosen is kept by it |
 | `name`, `hint` | What people read: up to 80 and 300 characters |
-| `type` | `text`, `number`, `select`, `boolean` or `secret`. A secret is kept encrypted, and nobody sees it again in Ahoy |
+| `type` | `text`, `number`, `select`, `boolean`, `secret` or `list`. A secret is kept encrypted, and nobody sees it again in Ahoy. A list is several values, each in a field of its own, and you get them as one text with one in each line |
 | `required` | Until it has a value, Ahoy says that it is missing. The connector decides what it does meanwhile |
 | `default` | What it has until someone changes it. Not for a `secret` |
 | `multiline` | For a `text` of several lines, up to 64 KB |
 | `min`, `max` | For a `number` |
 | `options` | For a `select`: a value, or a `value` with a `name` |
+| `when` | Shows it only while another one, a `select` or a `boolean` declared before, has a value: `{"id": "groups", "is": "true"}`. While it is not shown it is not required, and you still get its value |
 
 These are the types of the [settings of a bot](bots.md). The list takes the place of the one before, up to 50, and an empty one takes them all out. The answer has what was chosen, always as texts, and empty where there is nothing:
 

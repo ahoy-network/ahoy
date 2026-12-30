@@ -153,8 +153,11 @@ func (c Configuration) Values() map[string]string {
 	return out
 }
 
-// Lacks says that the app needs s and it has no value.
-func (c Configuration) Lacks(s setting.Spec) bool { return s.Required && c.Value(s) == "" }
+// Lacks says that the app needs s and it has no value. One that is not shown is
+// not needed.
+func (c Configuration) Lacks(s setting.Spec) bool {
+	return s.Required && c.Value(s) == "" && !setting.Hidden(c.Specs, c.Value)[s.ID]
+}
 
 // Readiness says whether someone has to look at the settings.
 func (c Configuration) Readiness() Readiness {

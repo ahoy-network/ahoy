@@ -96,6 +96,31 @@ func TestAConnectorIsConfiguredFromTheServer(t *testing.T) {
 	}
 }
 
+func TestANewVersionAsksInAnotherWayAndKeepsWhatWasChosen(t *testing.T) {
+	w := newWorld(t)
+	app, text := w.app("WhatsApp"), func(s string) *string { return &s }
+	_, err := w.svc.DeclareSettings(ctx, app, []setting.Spec{
+		{ID: "groups", Name: "Every group", Type: setting.Boolean, Default: "false"},
+		{ID: "only", Name: "Only these", Type: setting.Text, Multiline: true},
+	})
+	w.ok(err)
+	w.configure(app, map[string]*string{"groups": text("true"), "only": text("+51 1\n\n+51 2\n")})
+	next, err := w.svc.DeclareSettings(ctx, app, []setting.Spec{
+		{ID: "groups", Name: "Groups?", Type: setting.Select, Default: "false", Options: []setting.Option{{Value: "false", Name: "No"}, {Value: "true", Name: "Yes"}}},
+		{ID: "only", Name: "Numbers", Type: setting.List, Required: true, When: &setting.When{ID: "groups", Is: "false"}},
+	})
+	w.ok(err)
+	if got := next.Values(); got["groups"] != "true" || got["only"] != "+51 1\n+51 2" {
+		t.Fatalf("got %v", got)
+	}
+	if view := w.configure(app, map[string]*string{"only": text("")}); view.Readiness() != notice.SettingsReady {
+		t.Fatalf("one that is not shown is not needed: %+v", view)
+	}
+	if view := w.configure(app, map[string]*string{"groups": nil}); view.Readiness() != notice.SettingsAttention {
+		t.Fatalf("it is shown again, and has nothing: %+v", view)
+	}
+}
+
 func TestTheSettingsOfAPrivateChannelAreOfItsPeople(t *testing.T) {
 	w := newWorld(t)
 	secret := w.channel(w.ann, "secret", room.VisibilityPrivate)
