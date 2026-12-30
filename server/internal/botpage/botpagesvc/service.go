@@ -12,16 +12,15 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
-	"github.com/ahoy-network/ahoy/server/internal/workspace"
 )
 
 // Service implements them.
 type Service struct {
-	packages   botpack.Queries
-	workspaces workspace.Queries
-	site       botpack.Site
-	box        *secretbox.Box
-	now        func() time.Time
+	packages botpack.Queries
+	programs botpack.Programs
+	site     botpack.Site
+	box      *secretbox.Box
+	now      func() time.Time
 }
 
 var (
@@ -30,8 +29,8 @@ var (
 )
 
 // New builds the service. The box seals passes and visits, and nothing else.
-func New(packages botpack.Queries, workspaces workspace.Queries, site botpack.Site, box *secretbox.Box) *Service {
-	return &Service{packages: packages, workspaces: workspaces, site: site, box: box, now: time.Now}
+func New(packages botpack.Queries, programs botpack.Programs, site botpack.Site, box *secretbox.Box) *Service {
+	return &Service{packages: packages, programs: programs, site: site, box: box, now: time.Now}
 }
 
 // WithClock replaces the clock (tests).
@@ -101,7 +100,7 @@ func (s *Service) Find(ctx context.Context, host string) (botpage.Page, error) {
 	if !ok {
 		return botpage.Page{}, botpage.NotFound()
 	}
-	tenant, err := s.packages.TenantOf(ctx, at.Workspace)
+	tenant, err := s.packages.TenantOf(ctx, at.Program)
 	if err != nil {
 		return botpage.Page{}, hidden(err)
 	}
@@ -109,7 +108,7 @@ func (s *Service) Find(ctx context.Context, host string) (botpage.Page, error) {
 }
 
 func (s *Service) find(ctx context.Context, tenant identity.TenantID, at botpack.PlacePage) (botpage.Page, error) {
-	setup, err := s.packages.Of(ctx, tenant, at.Workspace)
+	setup, err := s.packages.Of(ctx, tenant, at.Program)
 	if err != nil {
 		return botpage.Page{}, hidden(err)
 	}
@@ -117,11 +116,11 @@ func (s *Service) find(ctx context.Context, tenant identity.TenantID, at botpack
 	if _, places := setup.AtOnce(); !ok || !s.site.Has() || !setup.Serves(p) || at.Place < 1 || at.Place > places {
 		return botpage.Page{}, botpage.NotFound()
 	}
-	found, err := s.workspaces.GetMany(ctx, tenant, []identity.WorkspaceID{at.Workspace})
+	known, err := s.programs.Look(ctx, tenant, []identity.ProgramID{at.Program})
 	if err != nil {
 		return botpage.Page{}, err
 	}
-	if len(found) == 0 || found[0].Deleted() || found[0].OwnerAway {
+	if whose := known[at.Program]; whose.Gone || whose.Away {
 		return botpage.Page{}, botpage.NotFound()
 	}
 	return botpage.Page{PlacePage: at, Tenant: tenant, Port: p.Port, Path: p.Path, Public: p.Access == botpack.AccessPublic}, nil
@@ -145,7 +144,7 @@ func (s *Service) Check(ctx context.Context, page botpage.Page, visit string) er
 }
 
 func (s *Service) inCharge(ctx context.Context, page botpage.Page, user identity.UserID) error {
-	_, err := s.workspaces.Get(ctx, page.Tenant, user, page.Workspace)
+	_, err := s.programs.Get(ctx, page.Tenant, user, page.Program)
 	return hidden(err)
 }
 

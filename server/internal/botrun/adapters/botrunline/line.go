@@ -84,7 +84,7 @@ func (l *Lines) Stop() {
 }
 
 // Dial implements botrun.Line.
-func (l *Lines) Dial(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID, place, port int) (net.Conn, error) {
+func (l *Lines) Dial(ctx context.Context, tenant identity.TenantID, workspace identity.ProgramID, place, port int) (net.Conn, error) {
 	runner, err := l.places.PlaceOf(ctx, tenant, workspace)
 	if err != nil {
 		return nil, err

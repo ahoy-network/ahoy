@@ -1,6 +1,6 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 
 import { AddConnector } from '@/components/AddConnector'
 import { ChannelField } from '@/components/ChannelField'
@@ -10,19 +10,23 @@ import { ConnectorState } from '@/components/ConnectorState'
 import { Dialog } from '@/components/Dialog'
 import { FormError } from '@/components/Field'
 import { LinkPhone } from '@/components/LinkPhone'
+import { MoveBot } from '@/components/MoveBot'
 import { PagedList } from '@/components/PagedList'
 import { Section } from '@/components/Section'
 import { Button } from '@/components/ui/button'
 import { Menu } from '@/components/ui/menu'
-import { fetchServerConnectors, moveServerConnector, removeServerConnector, type ServerConnector } from '@/lib/api'
+import { fetchBots, fetchServerConnectors, moveServerConnector, removeServerConnector, type ListedBot, type ServerConnector } from '@/lib/api'
+import { botsKey, stateOf, useRunners } from '@/lib/bots'
 import { unlinked } from '@/lib/connectors'
 import { usePaged } from '@/lib/paged'
+import { cn } from '@/lib/utils'
 
 const queryKey = ['admin', 'connectors']
 
 /** Every connector of the server, for whoever administers it. */
 export function ServerConnectorsPage() {
   const connectors = usePaged(queryKey, fetchServerConnectors)
+  const runs = useQuery({ queryKey: botsKey, queryFn: fetchBots, refetchInterval: 10_000 })
   const [adding, setAdding] = useState(false)
   return (
     <Section
@@ -35,19 +39,25 @@ export function ServerConnectorsPage() {
       }
     >
       <PagedList query={connectors} label="Connectors" empty="There are no connectors yet.">
-        {(c) => <Entry connector={c} />}
+        {(c) => <Entry connector={c} run={runs.data?.find((r) => r.id === c.id)} />}
       </PagedList>
+      <FormError error={runs.error} />
       {adding && <AddConnector queryKey={queryKey} onClose={() => setAdding(false)} />}
     </Section>
   )
 }
 
-function Entry({ connector: c }: { connector: ServerConnector }) {
+/** `run` is of one with code, which Ahoy runs. */
+function Entry({ connector: c, run }: { connector: ServerConnector; run?: ListedBot }) {
   const client = useQueryClient()
-  const [asking, setAsking] = useState<'link' | 'settings' | 'move' | 'remove'>()
+  const navigate = useNavigate()
+  const [asking, setAsking] = useState<'link' | 'settings' | 'move' | 'machine' | 'remove'>()
+  const machines = useRunners().data ?? []
+  const place = run && machines.length > 1 ? (machines.find((m) => m.id === run.runner_id)?.name ?? 'No machine chosen') : undefined
   const close = () => setAsking(undefined)
   const done = () => {
     close()
+    void client.invalidateQueries({ queryKey: ['workspaces', 'team'] })
     return client.invalidateQueries({ queryKey })
   }
   const remove = useMutation({ mutationFn: () => removeServerConnector(c.id), onSuccess: done })
@@ -67,6 +77,7 @@ function Entry({ connector: c }: { connector: ServerConnector }) {
             )}
           </span>
         </p>
+        {run && <p className={cn('text-[13px]', run.on && run.state === 'failed' ? 'text-attention' : 'text-muted-foreground')}>{[stateOf(run, false), place].filter(Boolean).join(' · ')}</p>}
         <ConnectorState source={c} />
         {c.silent && (
           <p className="text-[13px] text-attention">
@@ -89,7 +100,9 @@ function Entry({ connector: c }: { connector: ServerConnector }) {
           label={`More about ${c.name}`}
           items={[
             ...(c.room && c.settings ? [{ label: 'Settings…', onSelect: () => setAsking('settings') }] : []),
+            ...(c.room && c.kind === 'app' ? [{ label: run ? 'Its code' : 'Run it here', onSelect: () => void navigate(`/admin/connectors/${c.id}`) }] : []),
             ...(c.room ? [{ label: 'Move to another channel…', onSelect: () => setAsking('move') }] : []),
+            ...(run && machines.length > 1 ? [{ label: run.runner_id ? 'Move to another machine…' : 'Choose a machine…', onSelect: () => setAsking('machine') }] : []),
             { label: 'Remove…', danger: true, onSelect: () => setAsking('remove') },
           ]}
         />
@@ -97,9 +110,10 @@ function Entry({ connector: c }: { connector: ServerConnector }) {
       {asking === 'link' && <LinkPhone source={c} onClose={() => void done()} />}
       {asking === 'settings' && <ConnectorSettings source={c} onClose={() => void done()} />}
       {asking === 'move' && <Move connector={c} onDone={done} onClose={close} />}
+      {asking === 'machine' && run && <MoveBot run={run} machines={machines} onDone={done} onClose={close} />}
       {asking === 'remove' && (
         <ConfirmDialog title={`Remove ${c.name}?`} action="Remove" danger pending={remove.isPending} error={remove.error} onConfirm={() => remove.mutate()} onClose={close}>
-          Its {c.kind === 'app' ? 'key' : 'address'} stops working{c.waiting > 0 && ', and what waits to be sent never goes'}. What it brought stays. This cannot be
+          Its {c.kind === 'app' ? 'key' : 'address'} stops working{c.waiting > 0 && ', and what waits to be sent never goes'}. {run && 'Its code, its settings and everything it saved are deleted. '}What it brought stays. This cannot be
           undone.
         </ConfirmDialog>
       )}

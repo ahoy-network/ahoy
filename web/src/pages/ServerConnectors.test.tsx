@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import type { Room, ServerConnector } from '@/lib/api'
+import type { BotRun, BotRunner, BotSetup, ListedBot, Room, ServerConnector } from '@/lib/api'
 import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
 const ADMIN = ['ahoy:room:read', 'ahoy:room:write', 'ahoy:admin:access']
@@ -31,12 +31,31 @@ const whatsapp: ServerConnector = {
 }
 const hidden: ServerConnector = { ...whatsapp, id: 'n-2', name: 'Grafana', kind: 'hook', by: 'Bob', pairing: undefined, room: null }
 
+const cellar: BotRunner = { id: 'm-1', name: 'Cellar', state: 'online', hint: 'ab12', memory_mb: 2048, cpus: 2, created_at: '2026-01-02T12:00:00Z' }
+const bookings: ServerConnector = { ...whatsapp, id: 'n-3', name: 'Bookings', pairing: undefined }
+const listed: ListedBot = { id: 'n-3', kind: 'connector', name: 'Bookings', owner_id: 'u-1', on: false, state: '', memory_mb: 256, runner_id: 'm-1' }
+const setup: BotSetup = {
+  name: 'Bookings',
+  about: 'Tables of the restaurant',
+  settings: [{ id: 'key', name: 'Key', type: 'secret', default: '', value: '', chosen: false }],
+  missing: [],
+  conversations: { value: 1, max: 1, chosen: false },
+  environments: { value: 1, max: 1, chosen: false },
+  pages: [],
+  updated_at: '2026-01-02T12:00:00Z',
+}
+const off: BotRun = { on: false, state: '', serving: false, up: 0, environments: 1, current: true, runner: 'online', missing: [] }
+const zip = new File(['abcdef'], 'bookings.zip', { type: 'application/zip' })
+const pack = (more: object) => json({ id: 'p-1', received: 6, ready: true, part_bytes: 10, ...more })
+
 const serve = (more: Parameters<typeof mockFetch>[0] = {}) =>
   mockFetch({
     'GET /api/v1/me': json(makeMe({ permissions: ADMIN })),
     'GET /api/v1/admin/connectors?offset=0': list(whatsapp, hidden),
     'GET /api/v1/rooms?joined=true&limit=200&offset=0': list(sales, help, news),
     'GET /api/v1/recipes': json({ items: [] }),
+    'GET /api/v1/bots/runs': json([]),
+    'GET /api/v1/bots/runners': json([cellar]),
     ...more,
   })
 
@@ -175,4 +194,112 @@ describe('the connectors of the server', () => {
     expect(await screen.findByText('Linked · +51 999')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Link a phone to WhatsApp' })).not.toBeInTheDocument()
   }, 15_000)
+})
+
+describe('a connector with code', () => {
+  const page = {
+    'GET /api/v1/admin/connectors?limit=200&offset=0': list(bookings),
+    'GET /api/v1/admin/connectors/n-3/setup': json(setup),
+    'GET /api/v1/admin/connectors/n-3/run': json(off),
+    'GET /api/v1/bots/runs': json([listed]),
+  }
+  const start = async () => {
+    renderApp('/admin/connectors')
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a connector' }))
+    await choose('What it does', /With code/)
+    await userEvent.upload(await screen.findByLabelText('Choose a zip: file'), zip)
+  }
+
+  it('is added from its zip, and never shows a key', async () => {
+    let failed = false
+    const { calls, fetch } = serve({
+      ...page,
+      'POST /api/v1/bots/packages': pack({ kind: 'connector', name: 'Bookings', about: 'Tables of the restaurant' }),
+      'POST /api/v1/admin/connectors': json({ id: 'n-3', name: 'Bookings', key: 'ahc_1' }, 201),
+      'PUT /api/v1/admin/connectors/n-3/package': () => {
+        if (failed) return json(setup)
+        failed = true
+        return json({ error: { code: 'INTERNAL', message: 'try later' } }, 500)
+      },
+    })
+    await start()
+    const dialog = screen.getByRole('dialog', { name: 'Add a connector with code' })
+    expect(await within(dialog).findByRole('textbox', { name: 'Name' })).toHaveValue('Bookings')
+    const add = within(dialog).getByRole('button', { name: 'Add' })
+    expect(add).toBeDisabled()
+    await choose('Channel', /#help/)
+    await userEvent.click(add)
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument()
+    expect(within(dialog).getByRole('textbox', { name: 'Name' })).toBeDisabled()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add' }))
+    expect(await screen.findByRole('form', { name: 'Configuration' })).toBeInTheDocument()
+    expect(calls.filter((c) => c === 'POST /api/v1/admin/connectors')).toHaveLength(1)
+    expect(sent(fetch, 'POST')).toContainEqual({ name: 'Bookings', kind: 'app', room_id: 'r-2' })
+    expect(screen.queryByText(/ahc_1/)).not.toBeInTheDocument()
+  }, 15_000)
+
+  it('is not installed again when only its machine failed', async () => {
+    let failed = false
+    const { calls } = serve({
+      ...page,
+      'GET /api/v1/bots/runners': json([cellar, { ...cellar, id: 'm-2', name: 'Attic' }]),
+      'POST /api/v1/bots/packages': pack({ kind: 'connector', name: 'Bookings' }),
+      'POST /api/v1/admin/connectors': json({ id: 'n-3', name: 'Bookings', key: 'ahc_1' }, 201),
+      'PUT /api/v1/admin/connectors/n-3/package': json(setup),
+      'PUT /api/v1/bots/runs/n-3/runner': () => {
+        if (failed) return done()
+        failed = true
+        return json({ error: { code: 'NOT_FOUND', message: 'machine not found' } }, 404)
+      },
+    })
+    await start()
+    await choose('Channel', /#help/)
+    await choose('Machine', /Attic/)
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByText('machine not found')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByRole('form', { name: 'Configuration' })).toBeInTheDocument()
+    expect(calls.filter((c) => c === 'PUT /api/v1/admin/connectors/n-3/package')).toHaveLength(1)
+  }, 15_000)
+
+  it('is not made from the zip of a bot', async () => {
+    serve({ 'POST /api/v1/bots/packages': pack({ kind: 'bot', name: 'Browser' }) })
+    await start()
+    expect(await screen.findByText(/This zip is of a bot/)).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'Name' })).not.toBeInTheDocument()
+  })
+
+  it('is configured and turned on in a page of its own', async () => {
+    const { fetch } = serve({
+      ...page,
+      'PATCH /api/v1/admin/connectors/n-3/setup': json({ ...setup, settings: [{ ...setup.settings[0], chosen: true }] }),
+      'POST /api/v1/admin/connectors/n-3/run': json({ ...off, on: true, state: 'running', serving: true, up: 1 }),
+    })
+    renderApp('/admin/connectors/n-3')
+    const form = await screen.findByRole('form', { name: 'Configuration' })
+    expect(within(form).queryByLabelText('Environments')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'See connector.yaml' })).toBeInTheDocument()
+    await userEvent.type(within(form).getByLabelText('Key'), 's3cret')
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(sent(fetch, 'PATCH')).toEqual([{ values: { key: 's3cret' } }]))
+    await userEvent.click(await screen.findByRole('switch', { name: 'On' }))
+    expect(await screen.findByText('It is running, but it is not connected to Ahoy yet.')).toBeInTheDocument()
+    expect(sent(fetch, 'POST')).toEqual([{ action: 'on' }])
+  })
+
+  it('says in the list how it is, and what removing it deletes', async () => {
+    serve({
+      'GET /api/v1/admin/connectors?offset=0': list(bookings, whatsapp),
+      'GET /api/v1/bots/runs': json([{ ...listed, on: true, state: 'failed' }]),
+    })
+    renderApp('/admin/connectors')
+    expect(await screen.findByText('It does not work')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'More about WhatsApp' }))
+    expect(screen.getByRole('menuitem', { name: 'Run it here' })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: 'More about Bookings' }))
+    expect(screen.getByRole('menuitem', { name: 'Its code' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Remove…' }))
+    expect(screen.getByRole('dialog')).toHaveTextContent('Its code, its settings and everything it saved are deleted.')
+  })
 })

@@ -19,7 +19,6 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/live"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
-	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
 )
 
@@ -29,16 +28,15 @@ const (
 	lookEvery = time.Second
 	// logWithin is how long someone waits for a log.
 	logWithin = 15 * time.Second
-	keyName   = "Bot runner"
 )
 
 // Deps are what the service needs.
 type Deps struct {
 	Repository botrun.Repository
-	Workspaces workspace.Queries
+	Programs   botpack.Programs
 	Packages   botpack.Queries
 	Site       botpack.Site // of the pages
-	Keys       workspacekey.Commands
+	Keys       botrun.Keys
 	Notices    live.Commands
 	Tx         txn.Runner
 	Events     event.Publisher
@@ -46,16 +44,16 @@ type Deps struct {
 
 // Service orchestrates the use cases.
 type Service struct {
-	repo       botrun.Repository
-	workspaces workspace.Queries
-	packages   botpack.Queries
-	site       botpack.Site
-	keys       workspacekey.Commands
-	notices    live.Commands
-	tx         txn.Runner
-	events     event.Publisher
-	logs       *logs
-	now        func() time.Time
+	repo     botrun.Repository
+	programs botpack.Programs
+	packages botpack.Queries
+	site     botpack.Site
+	keys     botrun.Keys
+	notices  live.Commands
+	tx       txn.Runner
+	events   event.Publisher
+	logs     *logs
+	now      func() time.Time
 }
 
 var (
@@ -66,7 +64,7 @@ var (
 
 // New builds the service.
 func New(d Deps) *Service {
-	return &Service{repo: d.Repository, workspaces: d.Workspaces, packages: d.Packages, site: d.Site, keys: d.Keys, notices: d.Notices, tx: d.Tx, events: d.Events,
+	return &Service{repo: d.Repository, programs: d.Programs, packages: d.Packages, site: d.Site, keys: d.Keys, notices: d.Notices, tx: d.Tx, events: d.Events,
 		logs: newLogs(), now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }}
 }
 
@@ -76,7 +74,7 @@ func isNotFound(err error) bool {
 }
 
 // Ask changes how a bot has to be.
-func (s *Service) Ask(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID, input botrun.Ask) (botrun.Status, error) {
+func (s *Service) Ask(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.ProgramID, input botrun.Ask) (botrun.Status, error) {
 	if err := input.Validate(); err != nil {
 		return botrun.Status{}, err
 	}
@@ -87,16 +85,16 @@ func (s *Service) Ask(ctx context.Context, tenant identity.TenantID, owner ident
 	}
 	if input.Action == botrun.ActionOn {
 		if missing := setup.Missing(); len(missing) > 0 {
-			return botrun.Status{}, errx.Business("the bot needs some settings before it can be turned on").WithDetail("missing", missing)
+			return botrun.Status{}, errx.Business("it needs some settings before it can be turned on").WithDetail("missing", missing)
 		}
 	}
-	if err := s.change(ctx, tenant, owner, id, input.Action); err != nil {
+	if err := s.change(ctx, tenant, owner, id, setup.Manifest.Kind, input.Action); err != nil {
 		return botrun.Status{}, err
 	}
 	return s.Get(ctx, tenant, owner, id)
 }
 
-func (s *Service) change(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.WorkspaceID, a botrun.Action) error {
+func (s *Service) change(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.ProgramID, kind botpack.Kind, a botrun.Action) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		var runners []botrun.Runner
 		if a == botrun.ActionOn {
@@ -112,9 +110,9 @@ func (s *Service) change(ctx context.Context, tenant identity.TenantID, by ident
 		if a == botrun.ActionOn && r.Runner.IsZero() {
 			switch runner, state := botrun.Of(r, runners, s.now()); state {
 			case botrun.RunnerNone:
-				return errx.Business("this server has nowhere to run bots yet; an administrator has to connect a machine")
+				return errx.Business("this server has nowhere to run it yet; an administrator has to connect a machine")
 			case botrun.RunnerUnchosen:
-				return errx.Business("an administrator has to choose the machine of this bot first")
+				return errx.Business("an administrator has to choose its machine first")
 			default:
 				r = r.MoveTo(runner.ID, s.now())
 			}
@@ -126,47 +124,44 @@ func (s *Service) change(ctx context.Context, tenant identity.TenantID, by ident
 		if err := s.repo.Update(ctx, r); err != nil {
 			return err
 		}
-		return s.events.Publish(ctx, botrun.NewAsked(r, by, a, r.UpdatedAt))
+		return s.events.Publish(ctx, botrun.NewAsked(r, kind, by, a, r.UpdatedAt))
 	})
 }
 
 // TurnOff turns off a bot of anyone.
-func (s *Service) TurnOff(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.WorkspaceID) error {
-	w, err := s.bot(ctx, tenant, id)
+func (s *Service) TurnOff(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.ProgramID) error {
+	w, err := s.program(ctx, tenant, id)
 	if err != nil {
 		return err
 	}
-	if err := s.change(ctx, tenant, by, id, botrun.ActionOff); err != nil {
+	if err := s.change(ctx, tenant, by, id, w.Kind, botrun.ActionOff); err != nil {
 		return err
 	}
 	return s.tell(ctx, w)
 }
 
-// bot is NotFound for anything but a bot that still exists.
-func (s *Service) bot(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID) (workspace.Workspace, error) {
-	found, err := s.workspaces.GetMany(ctx, tenant, []identity.WorkspaceID{id})
-	if err != nil {
-		return workspace.Workspace{}, err
+// program is NotFound for one that is not there any more.
+func (s *Service) program(ctx context.Context, tenant identity.TenantID, id identity.ProgramID) (botpack.Program, error) {
+	known, err := s.programs.Look(ctx, tenant, []identity.ProgramID{id})
+	if err == nil && known[id].Gone {
+		err = botrun.NotFound()
 	}
-	if len(found) == 0 || !found[0].Bot || found[0].DeletedAt != nil {
-		return workspace.Workspace{}, botrun.NotFound()
-	}
-	return found[0], nil
+	return known[id], err
 }
 
 // tell lets the owner of a bot know that something of it changed.
-func (s *Service) tell(ctx context.Context, w workspace.Workspace) error {
+func (s *Service) tell(ctx context.Context, w botpack.Program) error {
 	return s.notices.Announce(ctx, live.Notice{Tenant: w.Tenant, Topic: live.TopicAgents, Users: []identity.UserID{w.Owner}})
 }
 
 // Move has a bot run with another runner.
-func (s *Service) Move(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.WorkspaceID, to identity.BotRunnerID) error {
-	w, err := s.bot(ctx, tenant, id)
+func (s *Service) Move(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.ProgramID, to identity.BotRunnerID) error {
+	w, err := s.program(ctx, tenant, id)
 	if err != nil {
 		return err
 	}
 	if _, err := s.packages.Of(ctx, tenant, id); isNotFound(err) {
-		return errx.Business("this bot has no package, so it does not run on the machines of the server")
+		return errx.Business("it has no package, so it does not run on the machines of the server")
 	} else if err != nil {
 		return err
 	}
@@ -192,7 +187,7 @@ func (s *Service) Move(ctx context.Context, tenant identity.TenantID, by identit
 		if err := s.repo.Update(ctx, r); err != nil {
 			return err
 		}
-		return s.events.Publish(ctx, botrun.NewMoved(r, by, r.UpdatedAt))
+		return s.events.Publish(ctx, botrun.NewMoved(r, w.Kind, by, r.UpdatedAt))
 	})
 	if err != nil {
 		return err
@@ -346,7 +341,7 @@ func (s *Service) RemoveRunner(ctx context.Context, tenant identity.TenantID, by
 		return err
 	}
 	for _, r := range off {
-		if w, ok := named[r.Workspace]; ok {
+		if w := named[r.Program]; !w.Gone {
 			if err := s.revoke(ctx, w, r.Keys); err != nil {
 				return err
 			}
@@ -360,7 +355,7 @@ func (s *Service) RemoveRunner(ctx context.Context, tenant identity.TenantID, by
 		return err
 	}
 	for _, r := range off {
-		if w, ok := named[r.Workspace]; ok {
+		if w := named[r.Program]; !w.Gone {
 			if err := s.tell(ctx, w); err != nil {
 				return err
 			}
@@ -369,7 +364,7 @@ func (s *Service) RemoveRunner(ctx context.Context, tenant identity.TenantID, by
 	return nil
 }
 
-func (s *Service) drop(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.BotRunnerID, named map[identity.WorkspaceID]workspace.Workspace) error {
+func (s *Service) drop(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.BotRunnerID, named map[identity.ProgramID]botpack.Program) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		runner, _, err := s.lockRunner(ctx, tenant, id)
 		if err != nil {
@@ -381,11 +376,11 @@ func (s *Service) drop(ctx context.Context, tenant identity.TenantID, by identit
 		}
 		for _, r := range runs {
 			if r.On && r.Runner == id {
-				return errx.Conflict("a bot of this machine was just turned on; try again")
+				return errx.Conflict("something of this machine was just turned on; try again")
 			}
 			r = r.Without(id)
-			if w, ok := named[r.Workspace]; ok && w.DeletedAt != nil && r.Nowhere() {
-				err = s.repo.Delete(ctx, tenant, r.Workspace)
+			if named[r.Program].Gone && r.Nowhere() {
+				err = s.repo.Delete(ctx, tenant, r.Program)
 			} else {
 				err = s.repo.Update(ctx, r)
 			}
@@ -408,7 +403,7 @@ func (s *Service) lockRunsOf(ctx context.Context, tenant identity.TenantID, id i
 	}
 	var out []botrun.Run
 	for _, r := range all {
-		if r, err = s.repo.Lock(ctx, tenant, r.Workspace); err != nil {
+		if r, err = s.repo.Lock(ctx, tenant, r.Program); err != nil {
 			return nil, err
 		}
 		if r.Runner == id || slices.Contains(r.Left, id) {
@@ -419,7 +414,7 @@ func (s *Service) lockRunsOf(ctx context.Context, tenant identity.TenantID, id i
 }
 
 // Renew deletes the files of a bot and starts it again with another key.
-func (s *Service) Renew(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID, handedOver time.Time) error {
+func (s *Service) Renew(ctx context.Context, tenant identity.TenantID, id identity.ProgramID, handedOver time.Time) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		r, err := s.repo.Lock(ctx, tenant, id)
 		// One without a runner has nothing, and will start without files. Doing it twice would delete
@@ -435,8 +430,31 @@ func (s *Service) Renew(ctx context.Context, tenant identity.TenantID, id identi
 	})
 }
 
+// ForgetGone deletes the runs of which nothing is left.
+func (s *Service) ForgetGone(ctx context.Context, tenant identity.TenantID) error {
+	runs, named, err := s.known(ctx, tenant)
+	if err != nil {
+		return err
+	}
+	for _, r := range runs {
+		if !named[r.Program].Gone || !r.Nowhere() {
+			continue
+		}
+		err := s.tx.Do(ctx, func(ctx context.Context) error {
+			if r, err := s.repo.Lock(ctx, tenant, r.Program); err != nil || !r.Nowhere() {
+				return err
+			}
+			return s.repo.Delete(ctx, tenant, r.Program)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Get returns how a bot of owner is.
-func (s *Service) Get(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (botrun.Status, error) {
+func (s *Service) Get(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.ProgramID) (botrun.Status, error) {
 	setup, err := s.packages.Get(ctx, tenant, owner, id)
 	if err != nil {
 		return botrun.Status{}, err
@@ -465,52 +483,55 @@ func (s *Service) All(ctx context.Context, tenant identity.TenantID) ([]botrun.L
 		return nil, err
 	}
 	for _, r := range runs {
-		delete(packed, r.Workspace)
+		delete(packed, r.Program)
 	}
 	for id := range packed { // never turned on
-		runs = append(runs, botrun.Run{Tenant: tenant, Workspace: id})
+		runs = append(runs, botrun.Run{Tenant: tenant, Program: id})
 	}
-	slices.SortFunc(runs, func(a, b botrun.Run) int { return strings.Compare(a.Workspace.String(), b.Workspace.String()) })
-	runs, named, err := s.name(ctx, tenant, runs)
+	slices.SortFunc(runs, func(a, b botrun.Run) int { return strings.Compare(a.Program.String(), b.Program.String()) })
+	named, err := s.name(ctx, tenant, runs)
 	if err != nil {
 		return nil, err
 	}
 	out := []botrun.Listed{}
 	for _, r := range runs {
-		if w := named[r.Workspace]; w.DeletedAt == nil {
-			out = append(out, botrun.Listed{Run: r, Name: w.Name, Owner: w.Owner})
+		w := named[r.Program]
+		if w.Gone {
+			continue
 		}
+		memory := 0
+		setup, err := s.packages.Of(ctx, tenant, r.Program)
+		if err != nil && !isNotFound(err) {
+			return nil, err
+		}
+		if err == nil {
+			_, environments := setup.AtOnce()
+			memory = setup.Manifest.Size.MemoryMB * environments
+		}
+		out = append(out, botrun.Listed{Run: r, Kind: w.Kind, Name: w.Name, Owner: w.Owner, MemoryMB: memory})
 	}
 	return out, nil
 }
 
-func (s *Service) known(ctx context.Context, tenant identity.TenantID) ([]botrun.Run, map[identity.WorkspaceID]workspace.Workspace, error) {
+func (s *Service) known(ctx context.Context, tenant identity.TenantID) ([]botrun.Run, map[identity.ProgramID]botpack.Program, error) {
 	runs, err := s.repo.List(ctx, tenant)
 	if err != nil {
 		return nil, nil, err
 	}
-	return s.name(ctx, tenant, runs)
+	named, err := s.name(ctx, tenant, runs)
+	return runs, named, err
 }
 
-// name returns the bots of runs, without those that are not there any more.
-func (s *Service) name(ctx context.Context, tenant identity.TenantID, runs []botrun.Run) ([]botrun.Run, map[identity.WorkspaceID]workspace.Workspace, error) {
+// name returns what each run is of.
+func (s *Service) name(ctx context.Context, tenant identity.TenantID, runs []botrun.Run) (map[identity.ProgramID]botpack.Program, error) {
 	if len(runs) == 0 {
-		return nil, nil, nil
+		return nil, nil
 	}
-	ids := make([]identity.WorkspaceID, len(runs))
+	ids := make([]identity.ProgramID, len(runs))
 	for i, r := range runs {
-		ids[i] = r.Workspace
+		ids[i] = r.Program
 	}
-	found, err := s.workspaces.GetMany(ctx, tenant, ids)
-	if err != nil {
-		return nil, nil, err
-	}
-	named := make(map[identity.WorkspaceID]workspace.Workspace, len(found))
-	for _, w := range found {
-		named[w.ID] = w
-	}
-	runs = slices.DeleteFunc(runs, func(r botrun.Run) bool { _, ok := named[r.Workspace]; return !ok })
-	return runs, named, nil
+	return s.programs.Look(ctx, tenant, ids)
 }
 
 // Runners returns the runners of the team.
@@ -519,19 +540,15 @@ func (s *Service) Runners(ctx context.Context, tenant identity.TenantID) ([]botr
 }
 
 // PlaceOf returns the runner of a bot.
-func (s *Service) PlaceOf(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID) (identity.BotRunnerID, error) {
+func (s *Service) PlaceOf(ctx context.Context, tenant identity.TenantID, id identity.ProgramID) (identity.BotRunnerID, error) {
 	r, err := s.repo.Find(ctx, tenant, id)
 	return r.Runner, err
 }
 
 // Log asks the runner for the end of a log.
-func (s *Service) Log(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (string, error) {
-	w, err := s.workspaces.Get(ctx, tenant, owner, id)
-	if err != nil {
+func (s *Service) Log(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.ProgramID) (string, error) {
+	if _, err := s.programs.Get(ctx, tenant, owner, id); err != nil {
 		return "", err
-	}
-	if !w.Bot {
-		return "", botrun.NotFound()
 	}
 	r, err := s.repo.Find(ctx, tenant, id)
 	if err != nil {
@@ -543,13 +560,13 @@ func (s *Service) Log(ctx context.Context, tenant identity.TenantID, owner ident
 	}
 	runner, state := botrun.Of(r, runners, s.now())
 	if state != botrun.RunnerOnline {
-		return "", errx.Business("the machine of the bot does not answer")
+		return "", errx.Business("its machine does not answer")
 	}
 	ctx, cancel := context.WithTimeout(ctx, logWithin)
 	defer cancel()
 	text, ok := s.logs.ask(ctx, runner.ID, id)
 	if !ok {
-		return "", errx.External("the machine of the bot did not send the log")
+		return "", errx.External("its machine did not send the log")
 	}
 	return text, nil
 }
@@ -638,12 +655,12 @@ func (s *Service) work(ctx context.Context, runner botrun.Runner, mark string) (
 		if !here && !slices.Contains(r.Left, runner.ID) {
 			continue
 		}
-		w := named[r.Workspace]
-		revision, packed := revisions[r.Workspace]
-		d := botrun.Desired{Workspace: r.Workspace, Handle: w.Handle, On: r.On && packed && !w.OwnerAway, Restarts: r.Restarts, Wipes: r.Wipes, Wiped: r.Report.Wipes,
-			Gone: !here || w.DeletedAt != nil, Revision: revision}
+		w := named[r.Program]
+		revision, packed := revisions[r.Program]
+		d := botrun.Desired{Program: r.Program, Handle: w.Handle, On: r.On && packed && !w.Away, Restarts: r.Restarts, Wipes: r.Wipes, Wiped: r.Report.Wipes,
+			Gone: !here || w.Gone, Revision: revision}
 		d.On = d.On && !d.Gone
-		_, _ = fmt.Fprintln(sum, d.Workspace, d.On, d.Restarts, d.Wipes, d.Gone, d.Revision)
+		_, _ = fmt.Fprintln(sum, d.Program, d.On, d.Restarts, d.Wipes, d.Gone, d.Revision)
 		bots = append(bots, d)
 	}
 	out := botrun.Work{Mark: hex.EncodeToString(sum.Sum(nil))}
@@ -654,7 +671,7 @@ func (s *Service) work(ctx context.Context, runner botrun.Runner, mark string) (
 		if !d.On {
 			continue
 		}
-		setup, err := s.packages.Of(ctx, tenant, d.Workspace)
+		setup, err := s.packages.Of(ctx, tenant, d.Program)
 		if isNotFound(err) { // deleted since
 			bots[i].On = false
 			continue
@@ -691,7 +708,7 @@ func (s *Service) equip(d botrun.Desired, setup botpack.Setup) botrun.Desired {
 		d.Places[i] = map[string]string{}
 		for _, p := range setup.Manifest.Pages {
 			if p.Env != "" && setup.Serves(p) && s.site.Has() {
-				d.Places[i][p.Env] = s.site.Address(botpack.PlacePage{Workspace: d.Workspace, Page: p.ID, Place: i + 1})
+				d.Places[i][p.Env] = s.site.Address(botpack.PlacePage{Program: d.Program, Page: p.ID, Place: i + 1})
 			}
 		}
 	}
@@ -700,22 +717,22 @@ func (s *Service) equip(d botrun.Desired, setup botpack.Setup) botrun.Desired {
 }
 
 // Report takes how a bot is.
-func (s *Service) Report(ctx context.Context, runner botrun.Runner, id identity.WorkspaceID, input botrun.Report) error {
+func (s *Service) Report(ctx context.Context, runner botrun.Runner, id identity.ProgramID, input botrun.Report) error {
 	if err := input.Validate(); err != nil {
 		return err
 	}
-	found, err := s.workspaces.GetMany(ctx, runner.Tenant, []identity.WorkspaceID{id})
-	if err != nil || len(found) == 0 {
+	known, err := s.programs.Look(ctx, runner.Tenant, []identity.ProgramID{id})
+	if err != nil {
 		return err
 	}
-	w := found[0]
+	w := known[id]
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		r, err := s.repo.Lock(ctx, runner.Tenant, id)
 		if err != nil || r.UpdatedAt.IsZero() { // of no runner
 			return err
 		}
 		here := r.Runner == runner.ID
-		switch deleted := w.DeletedAt != nil; {
+		switch deleted := w.Gone; {
 		case input.Gone && (deleted || !here):
 			if r = r.Without(runner.ID); deleted && r.Nowhere() {
 				return s.repo.Delete(ctx, runner.Tenant, id)
@@ -735,8 +752,8 @@ func (s *Service) Report(ctx context.Context, runner botrun.Runner, id identity.
 }
 
 // Key gives an environment that is about to start the key it works with.
-func (s *Service) Key(ctx context.Context, runner botrun.Runner, id identity.WorkspaceID, place int) (string, error) {
-	w, err := s.bot(ctx, runner.Tenant, id)
+func (s *Service) Key(ctx context.Context, runner botrun.Runner, id identity.ProgramID, place int) (string, error) {
+	w, err := s.program(ctx, runner.Tenant, id)
 	if err != nil {
 		return "", err
 	}
@@ -746,31 +763,40 @@ func (s *Service) Key(ctx context.Context, runner botrun.Runner, id identity.Wor
 	}
 	conversations, environments := setup.AtOnce()
 	if place < 1 || place > environments {
-		return "", errx.Conflict("the bot has no such environment now")
+		return "", errx.Conflict("there is no such environment now")
 	}
 	var share workspacekey.Share
 	if environments > 1 { // one alone shares nothing
 		share = workspacekey.Share{Place: place, Places: environments, AtOnce: conversations}
 	}
-	made, err := s.keys.Create(ctx, runner.Tenant, w.Owner, id, workspacekey.Create{Name: keyName, Share: share})
+	// Asked before too: another key ends the one a connector has, which may be
+	// running in another machine by now.
+	r, err := s.repo.Find(ctx, runner.Tenant, id)
+	if err != nil {
+		return "", err
+	}
+	if !r.On || r.Runner != runner.ID {
+		return "", errx.Conflict("it has to be off")
+	}
+	made, secret, err := s.keys.Issue(ctx, w, share)
 	if err != nil {
 		return "", err
 	}
 	// The keys belong to another domain, so what fails from here on takes the new
 	// one back instead of undoing it.
-	stale := []identity.WorkspaceKeyID{made.Key.ID}
+	stale := []identity.WorkspaceKeyID{made}
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
 		r, err := s.repo.Lock(ctx, runner.Tenant, id)
 		if err != nil {
 			return err
 		}
 		if !r.On || r.Runner != runner.ID {
-			return errx.Conflict("the bot has to be off")
+			return errx.Conflict("it has to be off")
 		}
 		keys := make([]identity.WorkspaceKeyID, environments)
 		former := slices.Clone(r.Keys[copy(keys, r.Keys):])
 		former = append(former, keys[place-1])
-		keys[place-1] = made.Key.ID
+		keys[place-1] = made
 		r.Keys = keys
 		if err := s.repo.Update(ctx, r); err != nil {
 			return err
@@ -784,17 +810,17 @@ func (s *Service) Key(ctx context.Context, runner botrun.Runner, id identity.Wor
 	if err != nil {
 		return "", err
 	}
-	return made.Secret, nil
+	return secret, nil
 }
 
-// revoke stops keys of a bot. Doing it again changes nothing.
-func (s *Service) revoke(ctx context.Context, w workspace.Workspace, keys []identity.WorkspaceKeyID) error {
+// revoke stops keys of a program. Doing it again changes nothing.
+func (s *Service) revoke(ctx context.Context, w botpack.Program, keys []identity.WorkspaceKeyID) error {
 	var failed error
 	for _, key := range keys {
 		if key.IsZero() {
 			continue
 		}
-		if _, err := s.keys.Revoke(ctx, w.Tenant, w.Owner, w.ID, key); err != nil && !isNotFound(err) && failed == nil {
+		if err := s.keys.Revoke(ctx, w, key); err != nil && !isNotFound(err) && failed == nil {
 			failed = err
 		}
 	}
@@ -802,7 +828,7 @@ func (s *Service) revoke(ctx context.Context, w workspace.Workspace, keys []iden
 }
 
 // Package returns what a bot is built from.
-func (s *Service) Package(ctx context.Context, runner botrun.Runner, id identity.WorkspaceID, pack identity.BotPackageID) (io.ReadCloser, error) {
+func (s *Service) Package(ctx context.Context, runner botrun.Runner, id identity.ProgramID, pack identity.BotPackageID) (io.ReadCloser, error) {
 	r, err := s.repo.Find(ctx, runner.Tenant, id)
 	if err != nil {
 		return nil, err
@@ -820,7 +846,7 @@ func (s *Service) Package(ctx context.Context, runner botrun.Runner, id identity
 }
 
 // PassLog gives a log to whoever waits for it.
-func (s *Service) PassLog(_ context.Context, runner botrun.Runner, id identity.WorkspaceID, input botrun.Log) error {
+func (s *Service) PassLog(_ context.Context, runner botrun.Runner, id identity.ProgramID, input botrun.Log) error {
 	if err := input.Validate(); err != nil {
 		return err
 	}

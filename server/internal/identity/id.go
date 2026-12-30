@@ -130,6 +130,7 @@ type (
 	pushNoticeTag      struct{}
 	botPackageTag      struct{}
 	botRunnerTag       struct{}
+	programTag         struct{}
 )
 
 func tagName[T any]() string {
@@ -187,6 +188,8 @@ func tagName[T any]() string {
 		return "runner_id"
 	case draftTag:
 		return "draft_id"
+	case programTag:
+		return "program_id"
 	default:
 		return "id"
 	}
@@ -263,6 +266,22 @@ type BotRunnerID = ID[botRunnerTag]
 
 // BotPackageID identifies an uploaded package of a bot.
 type BotPackageID = ID[botPackageTag]
+
+// ProgramID identifies what runs on the machines of a team: a bot, by the id of
+// its workspace, or a connector, by the one of its source.
+type ProgramID = ID[programTag]
+
+// ProgramOf is the program that a workspace or a source is.
+func ProgramOf[T workspaceTag | noticeSourceTag](id ID[T]) ProgramID { return ProgramID(id) }
+
+// ParseProgramID reads one written by String.
+func ParseProgramID(raw string) (ProgramID, error) { return ParseID[programTag](raw) }
+
+// WorkspaceOf is the workspace of a program that is a bot.
+func WorkspaceOf(id ProgramID) WorkspaceID { return WorkspaceID(id) }
+
+// NoticeSourceOf is the source of a program that is a connector.
+func NoticeSourceOf(id ProgramID) NoticeSourceID { return NoticeSourceID(id) }
 
 // InvitationID identifies an invitation to a room.
 type InvitationID = ID[invitationTag]

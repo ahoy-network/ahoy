@@ -253,6 +253,7 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
   const run = useQuery({ queryKey: botRunKey(w.id), queryFn: () => fetchBotRun(w.id), retry: false, enabled: w.bot })
   const elsewhere = run.isError
   const hosted = !!run.data
+  const online = !!useTeamAgents(member).data?.find((a) => a.id === w.id)?.session?.online
   const name = w.name || w.handle
   const row = { readOnly: !canWrite, disabled: change.isPending }
   // It is no longer yours: nothing of it is left to show.
@@ -284,7 +285,7 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
           )}
         </Rows>
       </Section>
-      {w.bot && <BotRun bot={w} />}
+      {w.bot && <BotRun id={w.id} online={online} />}
       {w.bot && <BotPages bot={w.id} />}
       {w.bot && <BotSetup bot={w.id} />}
       <Section title="Answers">

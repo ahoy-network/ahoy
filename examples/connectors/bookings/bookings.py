@@ -1,6 +1,8 @@
 """An app of its own, whose tools an agent uses: the bookings of a restaurant.
 
-    AHOY_URL=https://ahoy.example.com AHOY_KEY=ahc_... python3 bookings.py
+Upload this folder as a zip, or run it yourself:
+
+    AHOY_URL=https://ahoy.example.com AHOY_TOKEN=ahc_... python3 bookings.py
 
 What it shows is who may touch what. Whoever is outside only reaches their own
 bookings, because the app looks them up by who Ahoy says is asking and never by
@@ -9,6 +11,7 @@ something the agent wrote.
 
 import json
 import os
+import signal
 import sqlite3
 import sys
 import time
@@ -16,7 +19,8 @@ import urllib.error
 import urllib.request
 
 URL = os.environ["AHOY_URL"].rstrip("/") + "/connect/v1"
-KEY = os.environ["AHOY_KEY"]
+KEY = os.environ["AHOY_TOKEN"]
+TABLES = int(os.environ.get("TABLES", "10"))
 
 HOUR = {"type": "object", "properties": {"hour": {"type": "string", "description": "as 20:00"}}, "required": ["hour"]}
 TOOLS = [
@@ -48,6 +52,9 @@ def do(tool, arguments, caller):
     if not isinstance(hour, str) or not hour:
         raise Refused("say the hour, as 20:00")
     if tool == "book":
+        taken = db.execute("SELECT COUNT(*) FROM bookings WHERE hour = ? AND (via, person) <> (?, ?)", (hour, *person)).fetchone()[0]
+        if taken >= TABLES:
+            raise Refused(f"there is no table left at {hour}")
         db.execute("INSERT OR IGNORE INTO bookings VALUES (?, ?, ?, ?)", (*person, who["name"], hour))
         return f"Booked at {hour}."
     if tool == "cancel_my_booking":
@@ -83,6 +90,9 @@ def answer(call):
 
 
 def main():
+    # The first process of a container ignores this signal unless it says so, and
+    # turning it off would take a minute.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())
     declared = False
     while True:
         try:

@@ -40,6 +40,7 @@ type Module struct {
 	Commands notice.Commands
 	Queries  notice.Queries
 	Agent    notice.AgentTools
+	Programs notice.Programs
 	HTTP     *noticehttp.Handler
 }
 
@@ -48,5 +49,5 @@ func New(d Deps) Module {
 	svc := noticesvc.New(noticesvc.Deps{
 		Repository: noticepg.New(d.Pool, d.Box), Rooms: d.Rooms, Messages: d.Messages, Said: d.Said, Files: d.Files, Places: d.Places, Tx: d.Tx, Events: d.Events,
 	})
-	return Module{Commands: svc, Queries: svc, Agent: svc, HTTP: noticehttp.New(svc, svc, svc, svc, d.PublicURL, waitFor)}
+	return Module{Commands: svc, Queries: svc, Agent: svc, Programs: svc, HTTP: noticehttp.New(svc, svc, svc, svc, d.PublicURL, waitFor)}
 }

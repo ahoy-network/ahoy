@@ -217,6 +217,7 @@ Two checks, both required: the team permission from the token (the route's guard
 - A connector that needs an account linked (`notice.Pairing`) gives Ahoy a code only while an administrator looks at it. The code links someone's account: it is sealed in the database, only `WantPairing` returns it, and no list, event or log has it.
 - What people may configure of a bot or of a connector is a `setting.Spec`, and both have the same form (`SettingField`). A connector declares its own (`notice.Configuration`), and waits for changes with the revision that it has, so nothing is started again and the web can say whether it took them. Its secrets are sealed and go only to the connector; one that is declared later as another type is forgotten, never shown. In a private channel, only an administrator who is in it sees or changes them.
 - `examples/connectors` are what people copy: a test runs them against the server.
+- A connector may bring its code (`connector.yaml`), and then it runs as a bot does (see Running them). It gains nothing by it: `/connect/v1` is all it has. Its zip, settings, log and pages are of whoever administers the server and the channel (`notice.Programs.Administered`), not of whoever added it, so `Adopt` gives nothing of them. Its data is of the service, so a change of who is in charge deletes no file and no secret.
 - `connectors/whatsapp` is a Go module of its own, which imports nothing of `server/`: it uses the contract as anyone would. WhatsApp is told that a message arrived only once it is in `/data`, and it leaves there when Ahoy has it. What goes out has an id made from that of the item, so sending it again shows nothing twice. The library is not official: a change is tried with a number that can be lost.
 
 ## Context (`contextdoc`)
@@ -332,6 +333,8 @@ Two checks, both required: the team permission from the token (the route's guard
 
 ### Running them (`botrun`, `ahoy runner`)
 
+- What runs is a bot or a connector with code: a program (`identity.ProgramID`), whose id is the one of its workspace or of its source. `botpack.Programs` says of each its name, who is in charge and whether it still exists, and `botrun.Keys` makes its key. Nothing else here, nor the runner, tells one from the other.
+- The connectors of a deleted channel go without an event of their own, so what is `Gone` is looked for (`ForgetGone`).
 - Ahoy gives no orders, which could be lost: `botrun.Run` keeps how a bot has to be, and a runner asks for it (`POST /runner/work`, a long wait), makes it so and reports. Restarts and wipes are numbers that only grow, so each is done once however many times the runner starts again.
 - The contract names no Docker. All that a place to run bots has to do is `botPlace` (`internal/cli/runner.go`), and `docker.go` is the only one. The server never touches Docker.
 - The runner only makes outgoing connections and remembers nothing: what it needs later is in the labels of the containers and in its last report. The bots go on without it, and without Ahoy.

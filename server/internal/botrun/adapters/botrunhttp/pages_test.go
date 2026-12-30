@@ -37,7 +37,7 @@ func (r runners) Authenticate(_ context.Context, secret string) (botrun.Runner, 
 // places says that every bot is with one runner.
 type places struct{ runner botrun.Runner }
 
-func (p places) PlaceOf(_ context.Context, tenant identity.TenantID, _ identity.WorkspaceID) (identity.BotRunnerID, error) {
+func (p places) PlaceOf(_ context.Context, tenant identity.TenantID, _ identity.ProgramID) (identity.BotRunnerID, error) {
 	if tenant != p.runner.Tenant {
 		return identity.BotRunnerID{}, nil
 	}
@@ -58,7 +58,7 @@ func TestABotIsReachedThroughItsRunner(t *testing.T) {
 	}
 	go func() { _ = app.Listener(ln, fiber.ListenConfig{DisableStartupMessage: true}) }()
 	t.Cleanup(func() { _ = app.Shutdown() })
-	bot := identity.NewWorkspaceID()
+	bot := identity.ProgramOf(identity.NewWorkspaceID())
 
 	open := func(secret string) (*yamux.Session, int) {
 		ws, res, err := websocket.Dial(t.Context(), "ws://"+ln.Addr().String()+"/runner/pages", &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + secret}}})

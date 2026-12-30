@@ -106,6 +106,23 @@ func (r *Repository) FindByHash(_ context.Context, tenant identity.TenantID, has
 	return r.one(tenant, func(s notice.Source) bool { return bytes.Equal(s.Hash, hash) })
 }
 
+// FindMany implements notice.Repository.
+func (r *Repository) FindMany(_ context.Context, tenant identity.TenantID, ids []identity.NoticeSourceID) ([]notice.Source, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.DeleteFunc(slices.Clone(r.sources), func(s notice.Source) bool { return s.Tenant != tenant || !slices.Contains(ids, s.ID) }), nil
+}
+
+// SetKey implements notice.Repository.
+func (r *Repository) SetKey(_ context.Context, s notice.Source) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if i, err := r.find(s.Tenant, func(x notice.Source) bool { return x.ID == s.ID }); err == nil {
+		r.sources[i].Hash, r.sources[i].Hint = s.Hash, s.Hint
+	}
+	return nil
+}
+
 // Use implements notice.Repository.
 func (r *Repository) Use(_ context.Context, tenant identity.TenantID, id identity.NoticeSourceID, at time.Time) (int, error) {
 	r.mu.Lock()

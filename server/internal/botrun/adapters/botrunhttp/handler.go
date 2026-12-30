@@ -33,6 +33,10 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Post("/workspaces/:id/run", guard(permission.WorkspaceWrite), h.ask)
 	r.Get("/workspaces/:id/run/log", guard(permission.WorkspaceRead), h.log)
 
+	r.Get("/admin/connectors/:id/run", guard(permission.AdminAccess), h.get)
+	r.Post("/admin/connectors/:id/run", guard(permission.AdminAccess), h.ask)
+	r.Get("/admin/connectors/:id/run/log", guard(permission.AdminAccess), h.log)
+
 	r.Get("/bots/runs", guard(permission.AdminAccess), h.all)
 	r.Post("/bots/runs/:id/off", guard(permission.AdminAccess), h.turnOff)
 	r.Put("/bots/runs/:id/runner", guard(permission.AdminAccess), h.move)
@@ -79,13 +83,16 @@ type Log struct {
 	Text string `json:"text"`
 }
 
-// Listed is a bot in GET /bots/runs.
+// Listed is a bot, or a connector with code, in GET /bots/runs.
 type Listed struct {
 	ID      string `json:"id"`
+	Kind    string `json:"kind"` // bot or connector
 	Name    string `json:"name"`
 	OwnerID string `json:"owner_id"`
 	On      bool   `json:"on"`
 	State   string `json:"state"`
+	// MemoryMB is the most it may use while it is on.
+	MemoryMB int `json:"memory_mb"`
 	// RunnerID is where it runs, empty while nobody chose.
 	RunnerID string `json:"runner_id,omitempty"`
 }
@@ -123,12 +130,12 @@ type MoveRequest struct {
 func errBody() error { return errx.Validation("request body must be valid JSON") }
 
 // of returns who asks and the bot of the route.
-func of(c fiber.Ctx) (identity.Principal, identity.WorkspaceID, error) {
+func of(c fiber.Ctx) (identity.Principal, identity.ProgramID, error) {
 	p, err := httpx.PrincipalOf(c)
 	if err != nil {
-		return p, identity.WorkspaceID{}, err
+		return p, identity.ProgramID{}, err
 	}
-	id, err := identity.ParseWorkspaceID(c.Params("id"))
+	id, err := identity.ParseProgramID(c.Params("id"))
 	return p, id, err
 }
 
@@ -183,7 +190,7 @@ func (h *Handler) all(c fiber.Ctx) error {
 	}
 	out := make([]Listed, len(found))
 	for i, x := range found {
-		out[i] = Listed{ID: x.Run.Workspace.String(), Name: x.Name, OwnerID: x.Owner.String(), On: x.Run.On, State: string(x.Run.Report.State)}
+		out[i] = Listed{ID: x.Run.Program.String(), Kind: string(x.Kind), Name: x.Name, OwnerID: x.Owner.String(), On: x.Run.On, State: string(x.Run.Report.State), MemoryMB: x.MemoryMB}
 		if !x.Run.Runner.IsZero() {
 			out[i].RunnerID = x.Run.Runner.String()
 		}

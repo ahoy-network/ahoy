@@ -16,7 +16,7 @@ import (
 // Repository implements botrun.Repository.
 type Repository struct {
 	mu      sync.Mutex
-	runs    map[identity.WorkspaceID]botrun.Run
+	runs    map[identity.ProgramID]botrun.Run
 	runners map[identity.BotRunnerID]botrun.Runner
 }
 
@@ -24,34 +24,34 @@ var _ botrun.Repository = (*Repository)(nil)
 
 // New returns an empty Repository.
 func New() *Repository {
-	return &Repository{runs: map[identity.WorkspaceID]botrun.Run{}, runners: map[identity.BotRunnerID]botrun.Runner{}}
+	return &Repository{runs: map[identity.ProgramID]botrun.Run{}, runners: map[identity.BotRunnerID]botrun.Runner{}}
 }
 
 // Lock implements botrun.Repository, without holding anything.
-func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) (botrun.Run, error) {
+func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, workspace identity.ProgramID) (botrun.Run, error) {
 	return r.Find(ctx, tenant, workspace)
 }
 
 // Find implements botrun.Repository.
-func (r *Repository) Find(_ context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) (botrun.Run, error) {
+func (r *Repository) Find(_ context.Context, tenant identity.TenantID, workspace identity.ProgramID) (botrun.Run, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if x, ok := r.runs[workspace]; ok && x.Tenant == tenant {
 		return x, nil
 	}
-	return botrun.Run{Tenant: tenant, Workspace: workspace}, nil
+	return botrun.Run{Tenant: tenant, Program: workspace}, nil
 }
 
 // Update implements botrun.Repository.
 func (r *Repository) Update(_ context.Context, x botrun.Run) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.runs[x.Workspace] = x
+	r.runs[x.Program] = x
 	return nil
 }
 
 // Delete implements botrun.Repository.
-func (r *Repository) Delete(_ context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) error {
+func (r *Repository) Delete(_ context.Context, tenant identity.TenantID, workspace identity.ProgramID) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.runs[workspace].Tenant == tenant {
@@ -71,7 +71,7 @@ func (r *Repository) List(_ context.Context, tenant identity.TenantID) ([]botrun
 		}
 	}
 	slices.SortFunc(out, func(a, b botrun.Run) int {
-		return bytes.Compare([]byte(a.Workspace.String()), []byte(b.Workspace.String()))
+		return bytes.Compare([]byte(a.Program.String()), []byte(b.Program.String()))
 	})
 	return out, nil
 }

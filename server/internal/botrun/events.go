@@ -19,14 +19,14 @@ const (
 
 // Asked v1. Add fields freely; renaming or removing one means v2.
 type Asked struct {
-	Workspace identity.WorkspaceID `json:"workspace"`
-	By        identity.UserID      `json:"by"`
-	Action    Action               `json:"action"`
+	Workspace identity.ProgramID `json:"workspace"`
+	By        identity.UserID    `json:"by"`
+	Action    Action             `json:"action"`
 }
 
 // Moved v1. Add fields freely; renaming or removing one means v2.
 type Moved struct {
-	Workspace identity.WorkspaceID `json:"workspace"`
+	Workspace identity.ProgramID   `json:"workspace"`
 	By        identity.UserID      `json:"by"`
 	To        identity.BotRunnerID `json:"to"`
 }
@@ -38,24 +38,24 @@ type RunnerChanged struct {
 }
 
 var said = map[Action]string{
-	ActionOn:      "Turned on a bot",
-	ActionOff:     "Turned off a bot",
-	ActionRestart: "Restarted a bot",
-	ActionWipe:    "Deleted the files of a bot",
+	ActionOn:      "Turned on ",
+	ActionOff:     "Turned off ",
+	ActionRestart: "Restarted ",
+	ActionWipe:    "Deleted the files of ",
 }
 
 // NewAsked is published when someone changes how a bot has to be.
-func NewAsked(r Run, by identity.UserID, a Action, at time.Time) event.Event {
+func NewAsked(r Run, kind identity.ProgramKind, by identity.UserID, a Action, at time.Time) event.Event {
 	return event.New(EventAsked, 1, r.Tenant, event.Actor{Tenant: r.Tenant, User: by},
-		event.Subject{Kind: "workspace", ID: r.Workspace.String()}, said[a], at,
-		Asked{Workspace: r.Workspace, By: by, Action: a})
+		event.Subject{Kind: kind.Subject(), ID: r.Program.String()}, said[a]+kind.Noun(), at,
+		Asked{Workspace: r.Program, By: by, Action: a})
 }
 
 // NewMoved is published when a bot is to run with another runner.
-func NewMoved(r Run, by identity.UserID, at time.Time) event.Event {
+func NewMoved(r Run, kind identity.ProgramKind, by identity.UserID, at time.Time) event.Event {
 	return event.New(EventMoved, 1, r.Tenant, event.Actor{Tenant: r.Tenant, User: by},
-		event.Subject{Kind: "workspace", ID: r.Workspace.String()}, "Chose the machine of a bot", at,
-		Moved{Workspace: r.Workspace, By: by, To: r.Runner})
+		event.Subject{Kind: kind.Subject(), ID: r.Program.String()}, "Chose the machine of "+kind.Noun(), at,
+		Moved{Workspace: r.Program, By: by, To: r.Runner})
 }
 
 // NewRunnerAdded is published when a runner is let in.

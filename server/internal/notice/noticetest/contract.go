@@ -58,6 +58,24 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, rooms Rooms)
 	}
 	_, err = repo.FindByHash(ctx, other, sentry.Hash)
 	missing(err)
+	rekeyed := sentry
+	rekeyed.Name, rekeyed.Hash, rekeyed.Hint = "not stored", notice.HashOf("another"), "wxyz"
+	ok(repo.SetKey(ctx, rekeyed))
+	_, err = repo.FindByHash(ctx, tenant, sentry.Hash)
+	missing(err)
+	got, err = repo.FindByHash(ctx, tenant, rekeyed.Hash)
+	ok(err)
+	if got.ID != sentry.ID || got.Hint != "wxyz" || got.Name != "Sentry" {
+		t.Errorf("with another key: %+v", got)
+	}
+	ok(repo.SetKey(ctx, sentry))
+	for of, want := range map[identity.TenantID]int{tenant: 2, other: 0} {
+		found, err := repo.FindMany(ctx, of, []identity.NoticeSourceID{sentry.ID, elsewhere.ID, identity.NewNoticeSourceID()})
+		ok(err)
+		if len(found) != want {
+			t.Errorf("found %d, want %d", len(found), want)
+		}
+	}
 	_, err = repo.FindByHash(ctx, tenant, notice.HashOf("nobody"))
 	missing(err)
 	_, err = repo.Lock(ctx, tenant, second, sentry.ID)

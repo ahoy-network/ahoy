@@ -21,6 +21,7 @@ func New(commands botpage.Commands) *Handler { return &Handler{commands: command
 // Register mounts the routes on an authenticated router (e.g. /api/v1).
 func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Post("/workspaces/:id/pages/:page/:place/open", guard(permission.WorkspaceRead), h.open)
+	r.Post("/admin/connectors/:id/pages/:page/:place/open", guard(permission.AdminAccess), h.open)
 }
 
 // Opened says where to send the pass, in a form.
@@ -34,7 +35,7 @@ func (h *Handler) open(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	id, err := identity.ParseWorkspaceID(c.Params("id"))
+	id, err := identity.ParseProgramID(c.Params("id"))
 	if err != nil {
 		return err
 	}
@@ -42,7 +43,7 @@ func (h *Handler) open(c fiber.Ctx) error {
 	if err != nil {
 		return botpage.NotFound()
 	}
-	address, pass, err := h.commands.Open(c.Context(), p.Tenant, p.User, botpack.PlacePage{Workspace: id, Page: c.Params("page"), Place: place})
+	address, pass, err := h.commands.Open(c.Context(), p.Tenant, p.User, botpack.PlacePage{Program: id, Page: c.Params("page"), Place: place})
 	if err != nil {
 		return err
 	}

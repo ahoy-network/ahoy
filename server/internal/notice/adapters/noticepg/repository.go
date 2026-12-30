@@ -104,6 +104,21 @@ func (r *Repository) FindByHash(ctx context.Context, tenant identity.TenantID, h
 	return r.one(ctx, selectSource+` AND secret_hash = $2`, tenant, hash)
 }
 
+// FindMany implements notice.Repository.
+func (r *Repository) FindMany(ctx context.Context, tenant identity.TenantID, ids []identity.NoticeSourceID) ([]notice.Source, error) {
+	rows, err := database.Q(ctx, r.pool).Query(ctx, selectSource+` AND id = ANY($2::uuid[])`, tenant, identity.Strings(ids))
+	if err != nil {
+		return nil, errx.Wrap(err, "find notice sources", errx.TypeInternal)
+	}
+	out, err := pgx.CollectRows(rows, r.scan)
+	return out, errx.Wrap(err, "find notice sources", errx.TypeInternal)
+}
+
+// SetKey implements notice.Repository.
+func (r *Repository) SetKey(ctx context.Context, s notice.Source) error {
+	return r.exec(ctx, "set key of notice source", `UPDATE notice_sources SET secret_hash = $3, hint = $4 WHERE tenant_id = $1 AND id = $2`, s.Tenant, s.ID, s.Hash, s.Hint)
+}
+
 // Use implements notice.Repository.
 func (r *Repository) Use(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, at time.Time) (int, error) {
 	var used int

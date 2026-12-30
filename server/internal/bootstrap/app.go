@@ -22,8 +22,10 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authiamkit"
 	"github.com/ahoy-network/ahoy/server/internal/auth/authmodule"
 	"github.com/ahoy-network/ahoy/server/internal/botpack"
+	"github.com/ahoy-network/ahoy/server/internal/botpack/adapters/botpackprograms"
 	"github.com/ahoy-network/ahoy/server/internal/botpack/botpackmodule"
 	"github.com/ahoy-network/ahoy/server/internal/botpage/botpagemodule"
+	"github.com/ahoy-network/ahoy/server/internal/botrun/adapters/botrunkeys"
 	"github.com/ahoy-network/ahoy/server/internal/botrun/botrunmodule"
 	"github.com/ahoy-network/ahoy/server/internal/config"
 	"github.com/ahoy-network/ahoy/server/internal/connectedapp/adapters/connectedappiamkit"
@@ -425,7 +427,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries, Messages: messageMod.Commands, Said: messageMod.Queries, Files: fileMod.Commands, Places: teamMod.Places, PublicURL: cfg.PublicURL,
 		Box: signKeys,
 	})
-	packMod := botpackmodule.New(botpackmodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries, Site: site, Box: botSecrets})
+	programs := botpackprograms.New(wsMod.Queries, noticeMod.Programs)
+	packMod := botpackmodule.New(botpackmodule.Deps{Pool: pool, Tx: tx, Events: events, Programs: programs, Site: site, Box: botSecrets})
 	scheduleMod := schedulemodule.New(schedulemodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries, Messages: messageMod.Commands, Places: teamMod.Places, Log: log,
 	})
@@ -462,9 +465,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	sessionMod := agentsessionmodule.New(agentsessionmodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries})
 	liveMod := livemodule.New(livemodule.Deps{Pool: pool, Rooms: roomMod.Queries, Guests: teamMod.Guests, Log: log})
 	runMod := botrunmodule.New(botrunmodule.Deps{
-		Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries, Packages: packMod.Queries, Site: site, Keys: keyMod.Commands, Notices: liveMod.Commands,
+		Pool: pool, Tx: tx, Events: events, Programs: programs, Packages: packMod.Queries, Site: site, Keys: botrunkeys.New(keyMod.Commands, noticeMod.Programs), Notices: liveMod.Commands,
 	})
-	pageMod := botpagemodule.New(botpagemodule.Deps{Packages: packMod.Queries, Workspaces: wsMod.Queries, Line: runMod.Line, Site: site, Home: cfg.PublicURL, Box: pagePasses, Log: log})
+	pageMod := botpagemodule.New(botpagemodule.Deps{Packages: packMod.Queries, Programs: programs, Line: runMod.Line, Site: site, Home: cfg.PublicURL, Box: pagePasses, Log: log})
 	viewMod := sessionviewmodule.New(sessionviewmodule.Deps{Workspaces: wsMod.Queries})
 	gatewayMod := gatewaymodule.New(gatewaymodule.Deps{
 		Places: teamMod.Places, Sessions: sessionMod.Commands, Presence: sessionMod.Queries, Keys: keyMod.Commands, Machines: machineMod.Commands, Limits: machineMod.Queries, Apps: appMod.Commands, SignIn: signIn, Workspaces: wsMod.Queries, Creating: wsMod.Commands, People: personMod.Queries, Rooms: roomMod.Queries,

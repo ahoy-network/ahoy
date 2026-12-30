@@ -8,45 +8,55 @@ import { FormError } from '@/components/Field'
 import { Row, Rows, SwitchRow } from '@/components/Rows'
 import { Section } from '@/components/Section'
 import { Button } from '@/components/ui/button'
-import { useTeamAgents } from '@/lib/agents'
-import { askBot, fetchBotLog, fetchBotRun, type BotAction, type Workspace } from '@/lib/api'
-import { botRunKey, sayRun } from '@/lib/bots'
+import { askBot, fetchBotLog, fetchBotRun, fetchBots, fetchRunners, type BotAction, type ProgramKind } from '@/lib/api'
+import { botRunKey, botsKey, crowded, runnersKey, sayRun } from '@/lib/bots'
 import { Permission } from '@/lib/permissions'
 
-/** Turns on and off a bot that Ahoy runs. It shows nothing for one that runs somewhere else. */
-export function BotRun({ bot }: { bot: Workspace }) {
+/**
+ * Turns on and off a bot, or a connector, that Ahoy runs. It shows nothing for one that runs somewhere else.
+ * `online` is that it is connected to Ahoy.
+ */
+export function BotRun({ id, kind = 'bot', online }: { id: string; kind?: ProgramKind; online: boolean }) {
   const { can } = useAuth()
   const client = useQueryClient()
-  const key = botRunKey(bot.id)
+  const key = botRunKey(id)
   const [reading, setReading] = useState(false)
-  const run = useQuery({ queryKey: key, queryFn: () => fetchBotRun(bot.id), refetchInterval: 30_000, retry: false })
-  const online = !!useTeamAgents(can(Permission.TeamRead)).data?.find((a) => a.id === bot.id)?.session?.online
-  const ask = useMutation({ mutationFn: (action: BotAction) => askBot(bot.id, action), onSuccess: (now) => client.setQueryData(key, now) })
+  const run = useQuery({ queryKey: key, queryFn: () => fetchBotRun(id, kind), refetchInterval: 30_000, retry: false })
+  const ask = useMutation({
+    mutationFn: (action: BotAction) => askBot(id, action, kind),
+    onSuccess: (now) => {
+      client.setQueryData(key, now)
+      return client.invalidateQueries({ queryKey: botsKey })
+    },
+  })
   const now = run.data
   if (!now) return null
 
-  const canWrite = can(Permission.WorkspaceWrite)
+  const canWrite = kind === 'connector' || can(Permission.WorkspaceWrite)
   const blocked = !now.on && (now.missing.length > 0 || now.runner === 'none' || now.runner === 'unchosen')
   const why =
     now.runner === 'none'
-      ? 'This server has no machine for its bots yet. An administrator adds it in Server settings, under Bots.'
+      ? 'This server has no machine yet. An administrator adds it in Server settings, under Bots.'
       : now.runner === 'unchosen'
-        ? 'It has no machine to run on yet. An administrator chooses it in Server settings, under Bots.'
+        ? `It has no machine to run on yet. An administrator chooses it in Server settings, under ${kind === 'bot' ? 'Bots' : 'Connectors'}.`
         : 'Fill in the settings it needs, below, to turn it on.'
   return (
     <Section title="Running">
       <Rows label="Running">
         <SwitchRow
           title="On"
-          hint={blocked ? why : sayRun(now, online)}
+          hint={blocked ? why : sayRun(now, online, kind)}
           readOnly={!canWrite}
           disabled={ask.isPending || blocked}
           checked={now.on}
           onChange={(on) => ask.mutate(on ? 'on' : 'off')}
         />
         {canWrite && now.on && (
-          <Row title="Restart" hint="It finishes what it is answering and starts again, with the same files.">
-            <Button variant="outline" size="sm" aria-label="Restart the bot" disabled={ask.isPending} onClick={() => ask.mutate('restart')}>
+          <Row
+            title="Restart"
+            hint={kind === 'bot' ? 'It finishes what it is answering and starts again, with the same files.' : 'It starts again, with the same files.'}
+          >
+            <Button variant="outline" size="sm" aria-label={`Restart the ${kind}`} disabled={ask.isPending} onClick={() => ask.mutate('restart')}>
               Restart
             </Button>
           </Row>
@@ -59,7 +69,10 @@ export function BotRun({ bot }: { bot: Workspace }) {
           </Row>
         )}
         {canWrite && (now.on || now.state !== '') && (
-          <Row title="Its files" hint="What it saved, such as where it is signed in and what it remembers.">
+          <Row
+            title="Its files"
+            hint={kind === 'bot' ? 'What it saved, such as where it is signed in and what it remembers.' : 'What it saved, such as its data and the account it is linked to.'}
+          >
             <ConfirmButton
               danger
               label="Delete its files"
@@ -70,19 +83,28 @@ export function BotRun({ bot }: { bot: Workspace }) {
           </Row>
         )}
       </Rows>
+      {!now.on && !blocked && can(Permission.AdminAccess) && <Memory id={id} />}
       {now.on && now.state === 'failed' && now.detail && (
         <pre role="alert" className="max-h-60 overflow-auto rounded-lg border border-destructive/40 p-3 text-xs whitespace-pre-wrap">
           {now.detail}
         </pre>
       )}
       <FormError error={ask.error} />
-      {reading && <Log bot={bot.id} onClose={() => setReading(false)} />}
+      {reading && <Log id={id} kind={kind} onClose={() => setReading(false)} />}
     </Section>
   )
 }
 
-function Log({ bot, onClose }: { bot: string; onClose: () => void }) {
-  const log = useQuery({ queryKey: ['bot-log', bot], queryFn: () => fetchBotLog(bot), gcTime: 0, retry: false })
+/** Says, before turning it on, that its machine may run out of memory. */
+function Memory({ id }: { id: string }) {
+  const programs = useQuery({ queryKey: botsKey, queryFn: fetchBots, retry: false })
+  const machines = useQuery({ queryKey: runnersKey, queryFn: fetchRunners, retry: false })
+  const text = crowded(id, programs.data ?? [], machines.data ?? [])
+  return text ? <p className="text-[13px] text-attention">{text}</p> : null
+}
+
+function Log({ id, kind, onClose }: { id: string; kind: ProgramKind; onClose: () => void }) {
+  const log = useQuery({ queryKey: ['bot-log', id], queryFn: () => fetchBotLog(id, kind), gcTime: 0, retry: false })
   return (
     <Dialog
       title="Log"

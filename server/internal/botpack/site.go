@@ -55,14 +55,14 @@ func (s Site) HostOf(name string) string {
 
 // PlacePage names a page of an environment of a bot.
 type PlacePage struct {
-	Workspace identity.WorkspaceID
-	Page      string
-	Place     int // from 1
+	Program identity.ProgramID
+	Page    string
+	Place   int // from 1
 }
 
 // Address is where a page is, without the slash at its end.
 func (s Site) Address(p PlacePage) string {
-	return s.scheme + "://" + p.Page + "-" + strconv.Itoa(p.Place) + "-" + strings.ReplaceAll(p.Workspace.String(), "-", "") + s.host
+	return s.scheme + "://" + p.Page + "-" + strconv.Itoa(p.Place) + "-" + strings.ReplaceAll(p.Program.String(), "-", "") + s.host
 }
 
 // Read returns the page that a host names. It says false for a host that names
@@ -81,12 +81,12 @@ func (s Site) Read(host string) (PlacePage, bool) {
 	if err != nil || len(raw) != len(uuid.UUID{}) {
 		return PlacePage{}, false
 	}
-	id, err := identity.ParseWorkspaceID(uuid.UUID(raw).String())
+	id, err := identity.ParseProgramID(uuid.UUID(raw).String())
 	place, wrong := strconv.Atoi(parts[last-1])
 	if err != nil || wrong != nil || place < 1 || strconv.Itoa(place) != parts[last-1] {
 		return PlacePage{}, false
 	}
-	return PlacePage{Workspace: id, Page: strings.Join(parts[:last-1], "-"), Place: place}, true
+	return PlacePage{Program: id, Page: strings.Join(parts[:last-1], "-"), Place: place}, true
 }
 
 // Page returns one of the package by its id.

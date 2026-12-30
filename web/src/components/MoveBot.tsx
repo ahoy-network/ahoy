@@ -8,7 +8,7 @@ import { Select } from '@/components/ui/select'
 import { moveBot, type BotRunner, type ListedBot } from '@/lib/api'
 import { machineOption } from '@/lib/bots'
 
-/** Chooses the machine where a bot runs, which deletes what it saved in the one it had. */
+/** Chooses the machine where a bot or a connector runs, which deletes what it saved in the one it had. */
 export function MoveBot({ run, machines, onDone, onClose }: { run: ListedBot; machines: BotRunner[]; onDone: () => unknown; onClose: () => void }) {
   const [to, setTo] = useState<string>()
   const move = useMutation({ mutationFn: (id: string) => moveBot(run.id, id), onSuccess: onDone })
@@ -35,8 +35,8 @@ export function MoveBot({ run, machines, onDone, onClose }: { run: ListedBot; ma
       </Field>
       {from && (
         <p>
-          Its files are not copied. What it saved in {from.name}, such as where it is signed in and what it remembers, is deleted, and this cannot be undone. Its
-          settings stay.
+          Its files are not copied. What it saved in {from.name}, such as {run.kind === 'connector' ? 'its data and the account it is linked to' : 'where it is signed in and what it remembers'}, is
+          deleted, and this cannot be undone. Its settings stay.{run.kind === 'connector' && ' If it is linked to a phone, link it again.'}
         </p>
       )}
       {from?.state === 'silent' && <p>{from.name} does not answer, so its files are deleted there when it connects again.</p>}

@@ -1,6 +1,6 @@
 # Connectors
 
-A connector joins a channel of Ahoy with something outside of it: a messaging service, a shop, an app of yours. It is a program that you write and run wherever you want, in any language. All it needs is to make HTTPS requests and read JSON.
+A connector joins a channel of Ahoy with something outside of it: a messaging service, a shop, an app of yours. It is a program that you write, in any language. All it needs is to make HTTPS requests and read JSON. You run it wherever you want, or [upload it](#with-code) and Ahoy runs it.
 
 Take only the part you need. Each one works without the ones after it:
 
@@ -15,7 +15,7 @@ If you only send notices, you may not need a program at all: choose **Sends noti
 
 For WhatsApp there is one that is ready: [`connectors/whatsapp`](../../connectors/whatsapp/README.md).
 
-There are two examples, in Python and without libraries: [`chat.py`](../../examples/connectors/chat.py) has parts 2 and 3, and [`bookings.py`](../../examples/connectors/bookings.py) has part 4.
+There are two examples, in Python and without libraries: [`chat.py`](../../examples/connectors/chat.py) has parts 2 and 3, and [`bookings`](../../examples/connectors/bookings) has part 4, in a folder that can be uploaded.
 
 ## Get a key
 
@@ -32,6 +32,51 @@ curl https://ahoy.example.com/connect/v1 -H 'Authorization: Bearer ahc_...'
 The connector always calls Ahoy, and Ahoy never calls it. It can run behind any network, without an open port.
 
 Keep the key as a password: with it, one writes in the channel as the connector and reads what is sent outside. It works in one channel only. An administrator may move the connector to another, and it keeps the key: what was said stays where it is, and each conversation goes on in a new thread there. **Remove** ends it.
+
+## With code
+
+Instead of running the program yourself, put it in a folder with a `Dockerfile` and a `connector.yaml`, and upload the zip. Ahoy builds it, turns it on and off, and shows its settings and its log. The contract is the same: what follows in this guide changes nothing.
+
+1. The server needs [a machine](bots.md#where-bots-run). It is the same one for bots and connectors.
+2. Zip the folder: `cd bookings && zip -r ../bookings.zip .`
+3. An administrator opens **Server settings → Connectors → Add a connector**, chooses **With code**, the zip and a channel.
+4. In its page, fill in its settings and turn it on.
+
+```yaml
+version: 1
+name: Bookings
+about: Books tables, and tells the team who comes today
+
+settings:
+  - id: tables
+    name: Tables
+    hint: How many can be booked for the same hour.
+    type: number
+    min: 1
+    default: 10
+    env: TABLES
+
+size: {memory: 128m, cpu: 0.2}
+```
+
+It declares `settings`, `web` and `size` as a [`bot.yaml`](bots.md#botyaml) does. There is no `scale`, because a connector runs once, and without `size` it may use 256 MB.
+
+The container gets:
+
+| | |
+|---|---|
+| `AHOY_URL`, `AHOY_TOKEN` | The address of Ahoy, and the key of the connector |
+| The settings | In the variable or the file that each one names |
+| `/data` | The only folder that is kept. It has to be of the user that runs the program |
+
+- **The key is another one each time it starts**, and the one before stops working. Nobody sees it, so read it from the environment and do not store it.
+- **Attend to `SIGTERM`.** The first process of a container ignores it unless the program says otherwise, and then turning it off takes a minute.
+- **It reaches the internet and no private network**, as [bots do](bots.md#where-bots-run).
+- A setting changed in Ahoy starts it again. For one that changes without a restart, use [part 6](#6-be-configured-from-ahoy).
+
+A new version is uploaded in the same page, and keeps the settings and `/data`. In the list of connectors, **Move to another machine…** deletes `/data`: an account that was linked has to be linked again. **Remove** deletes everything, and so does deleting its channel.
+
+One that you already run yourself can move here: **Run it here**, in its menu, takes its zip. When you turn it on its key changes, and where it ran stops working. Its files are not brought.
 
 ## 1. Send notices
 
@@ -213,7 +258,7 @@ A model can be talked into anything by whoever writes to it. So your app decides
 | `caller.from.id` | The `from.id` that it gave |
 | `caller.from.name` | To show it. Allow nothing by it |
 
-**`customer` is for what each person may do with what is theirs.** Look for their things by `via` **and** `id`, because the same `id` in another service may be somebody else. Never look by something in `arguments`: if a tool takes the number of an order, check that the order is theirs. `cancel_my_booking` in [the example](../../examples/connectors/bookings.py) does it.
+**`customer` is for what each person may do with what is theirs.** Look for their things by `via` **and** `id`, because the same `id` in another service may be somebody else. Never look by something in `arguments`: if a tool takes the number of an order, check that the order is theirs. `cancel_my_booking` in [the example](../../examples/connectors/bookings/bookings.py) does it.
 
 **`team` is for the rest.** An agent does not have such a tool while it attends to someone outside, whatever they write. When in doubt, leave it so.
 

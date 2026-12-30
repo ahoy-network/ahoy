@@ -311,6 +311,15 @@ func HashOf(secret string) []byte {
 	return sum[:]
 }
 
+// KeyOf names a secret by its hash, to tell it from the next one.
+func KeyOf(hash []byte) (identity.WorkspaceKeyID, error) {
+	var id identity.WorkspaceKeyID
+	if len(hash) < 16 {
+		return id, errx.Internal("a hash is too short")
+	}
+	return id, id.Scan([16]byte(hash[:16]))
+}
+
 // HintOf is the part of a secret shown to recognise it.
 func HintOf(secret string) string { return secret[max(0, len(secret)-4):] }
 

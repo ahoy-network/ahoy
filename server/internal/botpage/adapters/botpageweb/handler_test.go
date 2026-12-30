@@ -20,7 +20,6 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
-	"github.com/ahoy-network/ahoy/server/internal/workspace"
 	"github.com/coder/websocket"
 )
 
@@ -28,7 +27,7 @@ import (
 type town struct {
 	botpack.Queries
 	tenant identity.TenantID
-	bot    identity.WorkspaceID
+	bot    identity.ProgramID
 	owner  atomic.Pointer[identity.UserID]
 	public atomic.Bool
 	server *httptest.Server
@@ -37,39 +36,36 @@ type town struct {
 
 var missing = errx.NotFound("not here")
 
-func (w *town) TenantOf(_ context.Context, id identity.WorkspaceID) (identity.TenantID, error) {
+func (w *town) TenantOf(_ context.Context, id identity.ProgramID) (identity.TenantID, error) {
 	if id != w.bot {
 		return identity.TenantID{}, missing
 	}
 	return w.tenant, nil
 }
 
-func (w *town) Of(_ context.Context, tenant identity.TenantID, id identity.WorkspaceID) (botpack.Setup, error) {
+func (w *town) Of(_ context.Context, tenant identity.TenantID, id identity.ProgramID) (botpack.Setup, error) {
 	if id != w.bot || tenant != w.tenant {
 		return botpack.Setup{}, missing
 	}
-	return botpack.Setup{Tenant: w.tenant, Workspace: w.bot, Environments: 2, Published: map[string]bool{"links": w.public.Load()}, Manifest: botpack.Manifest{Pages: []botpack.Page{
+	return botpack.Setup{Tenant: w.tenant, Program: w.bot, Environments: 2, Published: map[string]bool{"links": w.public.Load()}, Manifest: botpack.Manifest{Pages: []botpack.Page{
 		{ID: "chrome", Port: 6080, Path: "/vnc.html?resize=scale", Access: botpack.AccessOwner}, {ID: "links", Port: 8000, Path: "/", Access: botpack.AccessPublic},
 	}}}, nil
 }
 
-type spaces struct {
-	workspace.Queries
-	w *town
-}
+type programs struct{ w *town }
 
-func (s spaces) Get(_ context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) (workspace.Workspace, error) {
+func (s programs) Get(_ context.Context, tenant identity.TenantID, owner identity.UserID, id identity.ProgramID) (botpack.Program, error) {
 	if tenant != s.w.tenant || id != s.w.bot || owner != *s.w.owner.Load() {
-		return workspace.Workspace{}, missing
+		return botpack.Program{}, missing
 	}
-	return workspace.Workspace{ID: id}, nil
+	return botpack.Program{ID: id}, nil
 }
 
-func (s spaces) GetMany(_ context.Context, _ identity.TenantID, ids []identity.WorkspaceID) ([]workspace.Workspace, error) {
-	return []workspace.Workspace{{ID: ids[0]}}, nil
+func (s programs) Look(_ context.Context, _ identity.TenantID, ids []identity.ProgramID) (map[identity.ProgramID]botpack.Program, error) {
+	return map[identity.ProgramID]botpack.Program{ids[0]: {ID: ids[0]}}, nil
 }
 
-func (w *town) Dial(ctx context.Context, _ identity.TenantID, id identity.WorkspaceID, place, port int) (net.Conn, error) {
+func (w *town) Dial(ctx context.Context, _ identity.TenantID, id identity.ProgramID, place, port int) (net.Conn, error) {
 	to := fmt.Sprintf("%s %d %d", id, place, port)
 	w.dialed.Store(&to)
 	return (&net.Dialer{}).DialContext(ctx, "tcp", w.server.Listener.Addr().String())
@@ -94,7 +90,7 @@ func newRig(t *testing.T) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &town{tenant: identity.NewTenantID(), bot: identity.NewWorkspaceID()}
+	w := &town{tenant: identity.NewTenantID(), bot: identity.ProgramOf(identity.NewWorkspaceID())}
 	r := &rig{town: w, t: t, site: site, ann: identity.NewUserID()}
 	w.owner.Store(&r.ann)
 	// The bot says what it got, or talks over a WebSocket.
@@ -116,7 +112,7 @@ func newRig(t *testing.T) *rig {
 		_ = json.NewEncoder(out).Encode(map[string]string{"host": in.Host, "cookie": in.Header.Get("Cookie"), "path": in.URL.RequestURI(), "proto": in.Header.Get("X-Forwarded-Proto")})
 	}))
 	t.Cleanup(w.server.Close)
-	r.svc = botpagesvc.New(w, spaces{w: w}, site, box)
+	r.svc = botpagesvc.New(w, programs{w: w}, site, box)
 	h := New(r.svc, r.svc, w, site, "https://ahoy.test", slog.New(slog.DiscardHandler))
 	h.every = 20 * time.Millisecond
 	r.web = httptest.NewServer(h)
@@ -125,7 +121,7 @@ func newRig(t *testing.T) *rig {
 }
 
 func (r *rig) at(page string, place int) botpack.PlacePage {
-	return botpack.PlacePage{Workspace: r.bot, Page: page, Place: place}
+	return botpack.PlacePage{Program: r.bot, Page: page, Place: place}
 }
 
 func (r *rig) host(page string, place int) string {

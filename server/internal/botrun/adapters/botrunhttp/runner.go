@@ -87,12 +87,12 @@ func (h *Handler) caller(c fiber.Ctx) (botrun.Runner, error) {
 	return h.service.Authenticate(c.Context(), secret)
 }
 
-func (h *Handler) about(c fiber.Ctx) (botrun.Runner, identity.WorkspaceID, error) {
+func (h *Handler) about(c fiber.Ctx) (botrun.Runner, identity.ProgramID, error) {
 	r, err := h.caller(c)
 	if err != nil {
-		return r, identity.WorkspaceID{}, err
+		return r, identity.ProgramID{}, err
 	}
-	id, err := identity.ParseWorkspaceID(c.Params("id"))
+	id, err := identity.ParseProgramID(c.Params("id"))
 	return r, id, err
 }
 
@@ -111,7 +111,7 @@ func (h *Handler) work(c fiber.Ctx) error {
 	}
 	out := Work{Mark: w.Mark, Pages: w.Pages, Logs: []string{}}
 	for _, d := range w.Bots {
-		b := Bot{ID: d.Workspace.String(), Handle: d.Handle, On: d.On, Gone: d.Gone, Restarts: d.Restarts, Wipes: d.Wipes, Wiped: d.Wiped, Revision: d.Revision,
+		b := Bot{ID: d.Program.String(), Handle: d.Handle, On: d.On, Gone: d.Gone, Restarts: d.Restarts, Wipes: d.Wipes, Wiped: d.Wiped, Revision: d.Revision,
 			Env: d.Env, Files: d.Files, Environments: d.Environments, Conversations: d.Conversations, Places: d.Places, MemoryMB: d.MemoryMB, CPU: d.CPU}
 		if d.On {
 			b.Package = d.Package.String()

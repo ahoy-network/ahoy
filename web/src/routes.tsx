@@ -21,6 +21,7 @@ import { NotFoundPage } from '@/pages/NotFoundPage'
 import { RoomContextPage, RoomPage, RoomSettingsPage } from '@/pages/RoomPage'
 import { RoomsPage } from '@/pages/RoomsPage'
 import { NewBotPage, ServerBotsPage } from '@/pages/ServerBotsPage'
+import { ServerConnectorPage } from '@/pages/ServerConnectorPage'
 import { ServerConnectorsPage } from '@/pages/ServerConnectorsPage'
 import { ServerInvitationsPage } from '@/pages/ServerInvitationsPage'
 import { ServerMembersPage } from '@/pages/ServerMembersPage'
@@ -88,6 +89,7 @@ export function AppRoutes() {
               <Route path="admin/members" element={<ServerMembersPage />} />
               <Route path="admin/bots" element={<ServerBotsPage />} />
               <Route path="admin/connectors" element={<ServerConnectorsPage />} />
+              <Route path="admin/connectors/:id" element={<ServerConnectorPage />} />
             </Route>
             <Route path="admin/bots/new" element={<NewBotPage />} />
           </Route>

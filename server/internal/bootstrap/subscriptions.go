@@ -382,13 +382,26 @@ func subscribe(bus *event.Bus, r reactors) {
 		return inboxes.Follow(ctx, e.Tenant, p.Room, p.Workspace)
 	})
 	event.Subscribe(bus, workspace.EventDeleted, 1, "botpack.workspace_deleted", func(ctx context.Context, e event.Event, p workspace.Deleted) error {
-		return r.packs.ForgetBot(ctx, e.Tenant, p.Workspace)
+		return r.packs.ForgetBot(ctx, e.Tenant, identity.ProgramOf(p.Workspace))
+	})
+	// The connectors of a deleted room go with it, and no event names them.
+	forgetGone := func(ctx context.Context, tenant identity.TenantID) error {
+		if err := r.packs.ForgetGone(ctx, tenant); err != nil {
+			return err
+		}
+		return r.runs.ForgetGone(ctx, tenant)
+	}
+	event.Subscribe(bus, notice.EventSourceRemoved, 1, "botpack.source_removed", func(ctx context.Context, e event.Event, _ notice.SourceRemoved) error {
+		return forgetGone(ctx, e.Tenant)
+	})
+	event.Subscribe(bus, room.EventDeleted, 1, "botpack.room_deleted", func(ctx context.Context, e event.Event, _ room.Deleted) error {
+		return forgetGone(ctx, e.Tenant)
 	})
 	event.Subscribe(bus, workspace.EventHandedOver, 1, "botpack.workspace_handed_over", func(ctx context.Context, e event.Event, p workspace.HandedOver) error {
-		return r.packs.ForgetSecrets(ctx, e.Tenant, p.From, p.Workspace)
+		return r.packs.ForgetSecrets(ctx, e.Tenant, p.From, identity.ProgramOf(p.Workspace))
 	})
 	event.Subscribe(bus, workspace.EventHandedOver, 1, "botrun.workspace_handed_over", func(ctx context.Context, e event.Event, p workspace.HandedOver) error {
-		return r.runs.Renew(ctx, e.Tenant, p.Workspace, e.OccurredAt)
+		return r.runs.Renew(ctx, e.Tenant, identity.ProgramOf(p.Workspace), e.OccurredAt)
 	})
 	// What was made for the workspace while it was being deleted is undone as
 	// soon as it is told.
@@ -408,11 +421,8 @@ func subscribe(bus *event.Bus, r reactors) {
 		}
 		return sessions.EndWorkspace(ctx, e.Tenant, p.Owner, p.Workspace)
 	})
-	event.Subscribe(bus, botpack.EventInstalled, 1, "botpack.installed_in_deleted", func(ctx context.Context, e event.Event, p botpack.Installed) error {
-		if deleted, err := gone(ctx, e.Tenant, p.Workspace); err != nil || !deleted {
-			return err
-		}
-		return r.packs.ForgetBot(ctx, e.Tenant, p.Workspace)
+	event.Subscribe(bus, botpack.EventInstalled, 1, "botpack.installed_in_deleted", func(ctx context.Context, e event.Event, _ botpack.Installed) error {
+		return r.packs.ForgetGone(ctx, e.Tenant)
 	})
 	event.Subscribe(bus, draft.EventAsked, 1, "draft.asked_of_deleted", func(ctx context.Context, e event.Event, p draft.Moved) error {
 		if deleted, err := gone(ctx, e.Tenant, p.Workspace); err != nil || !deleted {

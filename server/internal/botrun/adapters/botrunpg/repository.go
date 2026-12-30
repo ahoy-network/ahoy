@@ -33,7 +33,7 @@ const selectRun = `SELECT workspace_id, is_on, restarts, wipes, key_ids, updated
 func scan(row pgx.Row, tenant identity.TenantID) (botrun.Run, error) {
 	r := botrun.Run{Tenant: tenant}
 	var at, handedOver *time.Time
-	err := row.Scan(&r.Workspace, &r.On, &r.Restarts, &r.Wipes, &r.Keys, &r.UpdatedAt, &r.Report.State, &r.Report.Detail, &r.Report.Serving, &r.Report.Up,
+	err := row.Scan(&r.Program, &r.On, &r.Restarts, &r.Wipes, &r.Keys, &r.UpdatedAt, &r.Report.State, &r.Report.Detail, &r.Report.Serving, &r.Report.Up,
 		&r.Report.Revision, &r.Report.Restarts, &r.Report.Wipes, &at, &handedOver, &r.Runner, &r.Left)
 	if len(r.Keys) == 0 {
 		r.Keys = nil
@@ -52,7 +52,7 @@ func scan(row pgx.Row, tenant identity.TenantID) (botrun.Run, error) {
 }
 
 // Lock implements botrun.Repository. It holds the bot also when it has no row.
-func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) (botrun.Run, error) {
+func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, workspace identity.ProgramID) (botrun.Run, error) {
 	if err := r.exec(ctx, "lock bot run", `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "botrun:"+workspace.String()); err != nil {
 		return botrun.Run{}, err
 	}
@@ -60,10 +60,10 @@ func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, workspa
 }
 
 // Find implements botrun.Repository.
-func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) (botrun.Run, error) {
+func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, workspace identity.ProgramID) (botrun.Run, error) {
 	found, err := scan(database.Q(ctx, r.pool).QueryRow(ctx, selectRun+` AND workspace_id = $2`, tenant, workspace), tenant)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return botrun.Run{Tenant: tenant, Workspace: workspace}, nil
+		return botrun.Run{Tenant: tenant, Program: workspace}, nil
 	}
 	return found, errx.Wrap(err, "find bot run", errx.TypeInternal)
 }
@@ -86,12 +86,12 @@ func (r *Repository) Update(ctx context.Context, x botrun.Run) error {
 			reported_serving = EXCLUDED.reported_serving, reported_up = EXCLUDED.reported_up, reported_revision = EXCLUDED.reported_revision,
 			reported_restarts = EXCLUDED.reported_restarts, reported_wipes = EXCLUDED.reported_wipes, reported_at = EXCLUDED.reported_at,
 			handed_over_at = EXCLUDED.handed_over_at, runner_id = EXCLUDED.runner_id, left_ids = EXCLUDED.left_ids`,
-		x.Workspace, x.Tenant, x.On, x.Restarts, x.Wipes, identity.Strings(x.Keys), x.UpdatedAt,
+		x.Program, x.Tenant, x.On, x.Restarts, x.Wipes, identity.Strings(x.Keys), x.UpdatedAt,
 		x.Report.State, x.Report.Detail, x.Report.Serving, x.Report.Up, x.Report.Revision, x.Report.Restarts, x.Report.Wipes, at, handedOver, x.Runner, identity.Strings(x.Left))
 }
 
 // Delete implements botrun.Repository.
-func (r *Repository) Delete(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) error {
+func (r *Repository) Delete(ctx context.Context, tenant identity.TenantID, workspace identity.ProgramID) error {
 	return r.exec(ctx, "delete bot run", `DELETE FROM bot_runs WHERE tenant_id = $1 AND workspace_id = $2`, tenant, workspace)
 }
 

@@ -13,8 +13,6 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/live"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
-	"github.com/ahoy-network/ahoy/server/internal/workspace"
-	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -23,14 +21,14 @@ const waitFor = 20 * time.Second
 
 // Deps are the module's dependencies.
 type Deps struct {
-	Pool       *pgxpool.Pool
-	Tx         txn.Runner
-	Events     event.Publisher
-	Workspaces workspace.Queries
-	Packages   botpack.Queries
-	Site       botpack.Site
-	Keys       workspacekey.Commands
-	Notices    live.Commands
+	Pool     *pgxpool.Pool
+	Tx       txn.Runner
+	Events   event.Publisher
+	Programs botpack.Programs
+	Packages botpack.Queries
+	Site     botpack.Site
+	Keys     botrun.Keys
+	Notices  live.Commands
 }
 
 // Module is the assembled domain.
@@ -43,7 +41,7 @@ type Module struct {
 
 // New wires the module.
 func New(d Deps) Module {
-	svc := botrunsvc.New(botrunsvc.Deps{Repository: botrunpg.New(d.Pool), Workspaces: d.Workspaces, Packages: d.Packages, Site: d.Site, Keys: d.Keys,
+	svc := botrunsvc.New(botrunsvc.Deps{Repository: botrunpg.New(d.Pool), Programs: d.Programs, Packages: d.Packages, Site: d.Site, Keys: d.Keys,
 		Notices: d.Notices, Tx: d.Tx, Events: d.Events})
 	lines := botrunline.New(svc)
 	return Module{Commands: svc, Queries: svc, HTTP: botrunhttp.New(svc, svc, svc, lines, waitFor), Line: lines}

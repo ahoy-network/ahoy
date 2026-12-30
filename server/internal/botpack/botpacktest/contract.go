@@ -13,11 +13,8 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/setting"
 )
 
-// Bots are the workspaces a repository needs to exist, and their tenants.
-type Bots map[identity.WorkspaceID]identity.TenantID
-
 // RunRepositoryContract runs the suite. open returns an empty repository.
-func RunRepositoryContract(t *testing.T, open func(t *testing.T, bots Bots) botpack.Store) {
+func RunRepositoryContract(t *testing.T, open func(t *testing.T) botpack.Store) {
 	t.Helper()
 	ctx := context.Background()
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -54,8 +51,8 @@ func RunRepositoryContract(t *testing.T, open func(t *testing.T, bots Bots) botp
 	}
 
 	t.Run("a package", func(t *testing.T) {
-		bot := identity.NewWorkspaceID()
-		repo := open(t, Bots{bot: tenant})
+		bot := identity.ProgramOf(identity.NewWorkspaceID())
+		repo := open(t)
 		p, unused, its := pack(ann), pack(ann), pack(bob)
 		for _, x := range []botpack.Package{p, unused, its} {
 			ok(t, repo.Create(ctx, x))
@@ -75,7 +72,7 @@ func RunRepositoryContract(t *testing.T, open func(t *testing.T, bots Bots) botp
 			t.Errorf("another tenant reads %q, %v", content, err)
 		}
 
-		p.Received, p.Manifest, p.Workspace = 5, &manifest, bot
+		p.Received, p.Manifest, p.Program = 5, &manifest, bot
 		ok(t, repo.Update(ctx, p))
 		got, err = repo.Lock(ctx, tenant, p.ID)
 		ok(t, err)
@@ -100,19 +97,19 @@ func RunRepositoryContract(t *testing.T, open func(t *testing.T, bots Bots) botp
 	})
 
 	t.Run("a setup", func(t *testing.T) {
-		bot, empty := identity.NewWorkspaceID(), identity.NewWorkspaceID()
-		repo := open(t, Bots{bot: tenant, empty: tenant})
+		bot, empty := identity.ProgramOf(identity.NewNoticeSourceID()), identity.ProgramOf(identity.NewWorkspaceID())
+		repo := open(t)
 		install := func() botpack.Package {
 			t.Helper()
 			p := pack(ann)
-			p.Received, p.Manifest, p.Workspace = 5, &manifest, bot
+			p.Received, p.Manifest, p.Program = 5, &manifest, bot
 			ok(t, repo.Create(ctx, p))
 			ok(t, repo.Update(ctx, p))
 			return p
 		}
 		first := install()
 		s := botpack.Setup{
-			Tenant: tenant, Workspace: bot, Package: first.ID, Manifest: manifest, Values: map[string]string{"tone": "a"},
+			Tenant: tenant, Program: bot, Package: first.ID, Manifest: manifest, Values: map[string]string{"tone": "a"},
 			Secrets:       map[string]botpack.Secret{"key": {Value: "s3cret", By: ann}, "its": {Value: "another", By: bob}},
 			Conversations: 3, Published: map[string]bool{"links": true}, Revision: 1, UpdatedAt: at,
 		}

@@ -59,7 +59,7 @@ func New(commands botpage.Commands, queries botpage.Queries, line botrun.Line, s
 		Rewrite: func(r *httputil.ProxyRequest) {
 			p := pageOf(r.In.Context())
 			// The name only tells apart the connections that may be used again.
-			r.Out.URL.Scheme, r.Out.URL.Host = "http", fmt.Sprintf("%s-%d-%d", p.Workspace, p.Place, p.Port)
+			r.Out.URL.Scheme, r.Out.URL.Host = "http", fmt.Sprintf("%s-%d-%d", p.Program, p.Place, p.Port)
 			r.Out.Header["X-Forwarded-For"] = r.In.Header["X-Forwarded-For"]
 			r.SetXForwarded()
 			r.Out.Host = r.In.Host
@@ -69,7 +69,7 @@ func New(commands botpage.Commands, queries botpage.Queries, line botrun.Line, s
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				p := pageOf(ctx)
-				return line.Dial(ctx, p.Tenant, p.Workspace, p.Place, p.Port)
+				return line.Dial(ctx, p.Tenant, p.Program, p.Place, p.Port)
 			},
 			DisableCompression: true, MaxConnsPerHost: atOnce, MaxIdleConnsPerHost: 8, IdleConnTimeout: 30 * time.Second,
 		},

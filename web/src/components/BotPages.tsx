@@ -7,43 +7,45 @@ import { FormError } from '@/components/Field'
 import { Row, Rows, SwitchRow } from '@/components/Rows'
 import { Section } from '@/components/Section'
 import { Button } from '@/components/ui/button'
-import { configureBot, fetchBotRun, fetchBotSetup, openBotPage, type BotPage } from '@/lib/api'
+import { configureBot, fetchBotRun, fetchBotSetup, openBotPage, type BotPage, type ProgramKind } from '@/lib/api'
 import { botRunKey, botSetupKey } from '@/lib/bots'
 import { Permission } from '@/lib/permissions'
 
-/** The pages that a bot has on the web. It shows nothing for one without any. */
-export function BotPages({ bot }: { bot: string }) {
+/** The pages that a bot, or a connector, has on the web. It shows nothing for one without any. */
+export function BotPages({ bot, kind = 'bot' }: { bot: string; kind?: ProgramKind }) {
   const { can } = useAuth()
   const client = useQueryClient()
   const [asking, setAsking] = useState<BotPage>()
-  const setup = useQuery({ queryKey: botSetupKey(bot), queryFn: () => fetchBotSetup(bot), retry: false })
-  const run = useQuery({ queryKey: botRunKey(bot), queryFn: () => fetchBotRun(bot), retry: false })
+  const setup = useQuery({ queryKey: botSetupKey(bot), queryFn: () => fetchBotSetup(bot, kind), retry: false })
+  const run = useQuery({ queryKey: botRunKey(bot), queryFn: () => fetchBotRun(bot, kind), retry: false })
   const publish = useMutation({
-    mutationFn: ({ id, on }: { id: string; on: boolean }) => configureBot(bot, { published: { [id]: on } }),
+    mutationFn: ({ id, on }: { id: string; on: boolean }) => configureBot(bot, { published: { [id]: on } }, kind),
     onSuccess: (now) => {
       client.setQueryData(botSetupKey(bot), now)
       void client.invalidateQueries({ queryKey: botRunKey(bot) })
     },
   })
-  const open = useMutation({ mutationFn: ({ page, place }: { page: string; place: number }) => enter(bot, page, place) })
+  const open = useMutation({ mutationFn: ({ page, place }: { page: string; place: number }) => enter(bot, page, place, kind) })
   const pages = setup.data?.pages ?? []
   if (pages.length === 0) return null
 
+  // Whoever administers the server is in charge of its connectors.
+  const only = kind === 'bot' ? 'Only you can open it' : 'Only administrators can open it'
   const up = !!run.data?.on && run.data.serving
   return (
     <Section title="Pages">
       <Rows label="Pages">
         {pages.map((p) => {
           if (p.addresses.length === 0) {
-            return <Row key={p.id} title={p.name} hint="This server has no web address for the pages of bots yet. Whoever installed it adds one." />
+            return <Row key={p.id} title={p.name} hint="This server has no web address for these pages yet. Whoever installed it adds one." />
           }
           if (p.access === 'public') {
             return (
               <SwitchRow
                 key={p.id}
                 title={p.name}
-                hint={p.on ? <Addresses of={p.addresses} /> : 'Nobody can open it. Turned on, anyone with its address can, and the bot decides what they see.'}
-                readOnly={!can(Permission.WorkspaceWrite)}
+                hint={p.on ? <Addresses of={p.addresses} /> : `Nobody can open it. Turned on, anyone with its address can, and the ${kind} decides what they see.`}
+                readOnly={kind === 'bot' && !can(Permission.WorkspaceWrite)}
                 disabled={publish.isPending}
                 checked={p.on}
                 onChange={(on) => (on ? setAsking(p) : publish.mutate({ id: p.id, on }))}
@@ -51,7 +53,7 @@ export function BotPages({ bot }: { bot: string }) {
             )
           }
           return (
-            <Row key={p.id} title={p.name} hint={up ? 'Only you can open it.' : 'Only you can open it, while the bot is on.'}>
+            <Row key={p.id} title={p.name} hint={up ? `${only}.` : `${only}, while the ${kind} is on.`}>
               <div className="flex flex-wrap gap-2">
                 {p.addresses.map((_, i) => (
                   <Button
@@ -80,7 +82,7 @@ export function BotPages({ bot }: { bot: string }) {
           onClose={() => setAsking(undefined)}
           onConfirm={() => publish.mutate({ id: asking.id, on: true }, { onSuccess: () => setAsking(undefined) })}
         >
-          Anyone on the internet with its address can open it, and the bot decides what they see. The bot restarts.
+          Anyone on the internet with its address can open it, and the {kind} decides what they see. The {kind} restarts.
         </ConfirmDialog>
       )}
     </Section>
@@ -101,13 +103,13 @@ function Addresses({ of }: { of: string[] }) {
 }
 
 /** Opens a page in a tab. Its pass goes in a form, so no address has it. */
-async function enter(bot: string, page: string, place: number) {
+async function enter(bot: string, page: string, place: number, kind: ProgramKind) {
   // The tab opens with the click: later, the browser would block it.
   const name = `ahoy-page-${bot}-${page}-${place}`
   const tab = window.open('', name)
   if (!tab) throw new Error('The browser did not let the page open. Allow this site to open tabs.')
   try {
-    const { address, pass } = await openBotPage(bot, page, place)
+    const { address, pass } = await openBotPage(bot, page, place, kind)
     const form = document.createElement('form')
     form.method = 'post'
     form.action = address

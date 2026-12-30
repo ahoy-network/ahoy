@@ -14,7 +14,9 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/botpack"
 	"github.com/ahoy-network/ahoy/server/internal/botpack/adapters/botpackmem"
+	"github.com/ahoy-network/ahoy/server/internal/botpack/adapters/botpackprograms"
 	"github.com/ahoy-network/ahoy/server/internal/botpack/botpacksvc"
+	"github.com/ahoy-network/ahoy/server/internal/botpack/botpacktest"
 	"github.com/ahoy-network/ahoy/server/internal/botrun"
 	"github.com/ahoy-network/ahoy/server/internal/botrun/adapters/botrunmem"
 	"github.com/ahoy-network/ahoy/server/internal/botrun/botrunsvc"
@@ -44,50 +46,53 @@ func (n *notices) Announce(_ context.Context, x live.Notice) error {
 
 // keys makes the keys of the bots, and remembers which ones work.
 type keys struct {
-	workspacekey.Commands
-	good map[identity.WorkspaceKeyID]workspacekey.Share
-	fail error // of revoking
+	good   map[identity.WorkspaceKeyID]workspacekey.Share
+	issued int
+	fail   error // of revoking
 }
 
-func (k *keys) Create(_ context.Context, _ identity.TenantID, _ identity.UserID, _ identity.WorkspaceID, input workspacekey.Create) (workspacekey.Issued, error) {
+func (k *keys) Issue(_ context.Context, _ botpack.Program, share workspacekey.Share) (identity.WorkspaceKeyID, string, error) {
+	k.issued++
 	id := identity.NewWorkspaceKeyID()
-	k.good[id] = input.Share
-	return workspacekey.Issued{Key: workspacekey.Key{ID: id}, Secret: "ahk_" + id.String()}, nil
+	k.good[id] = share
+	return id, "ahk_" + id.String(), nil
 }
 
-func (k *keys) Revoke(_ context.Context, _ identity.TenantID, _ identity.UserID, _ identity.WorkspaceID, id identity.WorkspaceKeyID) (workspacekey.Key, error) {
+func (k *keys) Revoke(_ context.Context, _ botpack.Program, id identity.WorkspaceKeyID) error {
 	if k.fail != nil {
-		return workspacekey.Key{}, k.fail
+		return k.fail
 	}
 	delete(k.good, id)
-	return workspacekey.Key{}, nil
+	return nil
 }
 
 type world struct {
-	t        *testing.T
-	ctx      context.Context
-	svc      *botrunsvc.Service
-	packs    *botpacksvc.Service
-	bots     *workspacesvc.Service
-	keys     *keys
-	heard    *notices
-	tenant   identity.TenantID
-	ann, bob identity.UserID
-	bot      identity.WorkspaceID
-	pack     identity.BotPackageID
-	runner   botrun.Runner
+	t          *testing.T
+	ctx        context.Context
+	svc        *botrunsvc.Service
+	packs      *botpacksvc.Service
+	bots       *workspacesvc.Service
+	connectors *botpacktest.Connectors
+	keys       *keys
+	heard      *notices
+	tenant     identity.TenantID
+	ann, bob   identity.UserID
+	bot        identity.ProgramID
+	pack       identity.BotPackageID
+	runner     botrun.Runner
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	quiet := &eventtest.Recorder{}
-	w := &world{t: t, ctx: t.Context(), keys: &keys{good: map[identity.WorkspaceKeyID]workspacekey.Share{}}, heard: &notices{}, tenant: identity.NewTenantID(), ann: identity.NewUserID(), bob: identity.NewUserID()}
+	w := &world{t: t, ctx: t.Context(), connectors: &botpacktest.Connectors{}, keys: &keys{good: map[identity.WorkspaceKeyID]workspacekey.Share{}}, heard: &notices{}, tenant: identity.NewTenantID(), ann: identity.NewUserID(), bob: identity.NewUserID()}
 	w.bots = workspacesvc.New(workspacemem.New(), platformoss.UnlimitedPlans{}, txn.Inline{}, &eventtest.Recorder{})
-	w.packs = botpacksvc.New(botpackmem.New(), w.bots, txn.Inline{}, quiet)
-	w.svc = botrunsvc.New(botrunsvc.Deps{Repository: botrunmem.New(), Workspaces: w.bots, Packages: w.packs, Keys: w.keys, Notices: w.heard, Tx: txn.Inline{}, Events: quiet})
+	programs := botpackprograms.New(w.bots, w.connectors)
+	w.packs = botpacksvc.New(botpackmem.New(), programs, txn.Inline{}, quiet)
+	w.svc = botrunsvc.New(botrunsvc.Deps{Repository: botrunmem.New(), Programs: programs, Packages: w.packs, Keys: w.keys, Notices: w.heard, Tx: txn.Inline{}, Events: quiet})
 	made, err := w.bots.Create(w.ctx, w.tenant, w.ann, workspace.Create{Handle: "browser", Name: "Browser", Visibility: workspace.VisibilityTeam, Bot: true})
 	w.ok(err)
-	w.bot = made.ID
+	w.bot = identity.ProgramOf(made.ID)
 	w.install()
 	issued, err := w.svc.AddRunner(w.ctx, w.tenant, w.bob, botrun.Name{Name: " Machine "})
 	w.ok(err)
@@ -173,7 +178,7 @@ func TestABotIsTurnedOnByWhoeverIsInCharge(t *testing.T) {
 		t.Errorf("got %+v", s)
 	}
 	got := w.work(before.Mark)
-	want := []botrun.Desired{{Workspace: w.bot, Handle: "browser", On: true, Package: w.pack, Revision: 2, Environments: 1, Conversations: 2, Places: []map[string]string{{}}, MemoryMB: 512, CPU: 0.5,
+	want := []botrun.Desired{{Program: w.bot, Handle: "browser", On: true, Package: w.pack, Revision: 2, Environments: 1, Conversations: 2, Places: []map[string]string{{}}, MemoryMB: 512, CPU: 0.5,
 		Env: map[string]string{"API_KEY": "s3cret"}, Files: map[string]string{"AGENTS.md": "Be brief"}}}
 	if !reflect.DeepEqual(got.Bots, want) {
 		t.Errorf("\n got %+v\nwant %+v", got.Bots, want)
@@ -382,7 +387,7 @@ func TestADeletedBotIsForgottenOnceNoMachineHasIt(t *testing.T) {
 	w.ask(botrun.ActionOn)
 	other := w.another("Other")
 	w.ok(w.svc.Move(w.ctx, w.tenant, w.bob, w.bot, other.ID))
-	w.ok(w.bots.Delete(w.ctx, w.tenant, w.ann, w.bot))
+	w.ok(w.bots.Delete(w.ctx, w.tenant, w.ann, identity.WorkspaceOf(w.bot)))
 	gone := botrun.Report{State: botrun.StateStopped, Gone: true}
 	w.ok(w.svc.Report(w.ctx, other, w.bot, gone))
 	if got := w.workOf(w.runner); len(got) != 1 || !got[0].Gone {
@@ -466,7 +471,7 @@ func TestAReportIsSeenByItsOwner(t *testing.T) {
 		t.Errorf("got %+v, told %v", s, w.heard.to)
 	}
 	w.refused("nonsense", w.svc.Report(w.ctx, w.runner, w.bot, botrun.Report{State: "odd"}), errx.TypeValidation)
-	w.ok(w.svc.Report(w.ctx, w.runner, identity.NewWorkspaceID(), botrun.Report{State: botrun.StateStopped}))
+	w.ok(w.svc.Report(w.ctx, w.runner, identity.ProgramOf(identity.NewWorkspaceID()), botrun.Report{State: botrun.StateStopped}))
 	if w.ask(botrun.ActionRestart).Current {
 		t.Error("it has to restart first")
 	}
@@ -567,7 +572,7 @@ func TestNothingIsLeftOfADeletedBot(t *testing.T) {
 	w := newWorld(t)
 	w.set("key", "x")
 	w.ask(botrun.ActionOn)
-	w.ok(w.bots.Delete(w.ctx, w.tenant, w.ann, w.bot))
+	w.ok(w.bots.Delete(w.ctx, w.tenant, w.ann, identity.WorkspaceOf(w.bot)))
 	got := w.work("")
 	if len(got.Bots) != 1 || !got.Bots[0].Gone || got.Bots[0].On {
 		t.Fatalf("got %+v", got.Bots)

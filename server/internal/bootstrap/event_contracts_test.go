@@ -119,7 +119,7 @@ func eventSamples() []event.Event {
 	}
 	runner := botrun.Runner{ID: must(identity.ParseBotRunnerID("91919191-9191-4191-8191-919191919191")), Tenant: tenant, By: user, CreatedAt: at}
 	packed := botpack.Setup{
-		Tenant: tenant, Workspace: ws, Package: must(identity.ParseBotPackageID("90909090-9090-4090-8090-909090909090")), UpdatedAt: at,
+		Tenant: tenant, Program: identity.ProgramOf(ws), Package: must(identity.ParseBotPackageID("90909090-9090-4090-8090-909090909090")), UpdatedAt: at,
 	}
 	standup := schedule.Schedule{
 		ID:     must(identity.ParseScheduleID("78787878-7878-4878-8878-787878787878")),
@@ -213,8 +213,8 @@ func eventSamples() []event.Event {
 		schedule.NewCreated(standup),
 		botpack.NewInstalled(packed, user),
 		botpack.NewConfigured(packed, user, []string{"tone", "conversations"}),
-		botrun.NewAsked(botrun.Run{Tenant: tenant, Workspace: ws}, user, botrun.ActionOn, at),
-		botrun.NewMoved(botrun.Run{Tenant: tenant, Workspace: ws, Runner: runner.ID}, user, at),
+		botrun.NewAsked(botrun.Run{Tenant: tenant, Program: identity.ProgramOf(ws)}, botpack.KindBot, user, botrun.ActionOn, at),
+		botrun.NewMoved(botrun.Run{Tenant: tenant, Program: identity.ProgramOf(ws), Runner: runner.ID}, botpack.KindBot, user, at),
 		botrun.NewRunnerAdded(runner),
 		botrun.NewRunnerRenamed(runner, user, at),
 		botrun.NewRunnerKeyChanged(runner, user, at),

@@ -14,7 +14,7 @@ What it does is all in its container: its program, its model, its tools. Ahoy bu
 
 ## Where bots run
 
-On a Linux machine with Docker. In **Server settings → Bots → Add a machine**, an administrator names it and gets its key, once. Then:
+On a Linux machine with Docker, which also runs the [connectors with code](connectors.md#with-code). In **Server settings → Bots → Add a machine**, an administrator names it and gets its key, once. Then:
 
 **Where Ahoy itself runs, with its Docker Compose.** Put the key in `deploy/.env` and run `make up`:
 

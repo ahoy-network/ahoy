@@ -43,5 +43,5 @@ func NotFound() error { return errx.NotFound("page not found") }
 
 // ErrClosed is the answer to whoever is not in charge of the bot now.
 func ErrClosed() error {
-	return errx.Forbidden("this page opens from Ahoy, for who is in charge of the bot")
+	return errx.Forbidden("this page opens from Ahoy, for who is in charge of it")
 }

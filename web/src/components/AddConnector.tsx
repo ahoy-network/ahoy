@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 
+import { AddCodedConnector } from '@/components/AddCodedConnector'
 import { ChannelField } from '@/components/ChannelField'
 import { CopyLink } from '@/components/CopyLink'
 import { Dialog } from '@/components/Dialog'
@@ -13,15 +14,16 @@ import { Select, type Option } from '@/components/ui/select'
 import { createNoticeSource, createServerConnector, fetchRecipes, tryRecipe, type Recipe, type Room } from '@/lib/api'
 
 /** Besides these, a recipe of Ahoy goes by its id. */
-type What = 'hook' | 'app' | 'own' | `recipe:${string}`
+type What = 'hook' | 'app' | 'code' | 'own' | `recipe:${string}`
 
 const KINDS: Option<What>[] = [
   { value: 'hook', label: 'Sends notices', hint: 'A monitor or a form writes here, in the words it chooses. It gets an address.' },
   {
     value: 'app',
     label: 'Talks with people',
-    hint: 'A program brings what people outside write, and takes them your answers. It gets a key.',
+    hint: 'A program brings what people outside write, and takes them your answers. You run it, and it gets a key.',
   },
+  { value: 'code', label: 'With code', hint: 'The same, from a zip that runs on a machine of this server.' },
   { value: 'own', label: 'With a recipe of yours', hint: 'For a service that sends JSON in a form of its own.' },
 ]
 
@@ -46,7 +48,7 @@ export function AddConnector({ room, queryKey, onClose }: { room?: Room; queryKe
   const chosen = picked ?? recipe?.events.filter((e) => e.usual).map((e) => e.id) ?? []
   const options: Option<What>[] = [
     ...(recipes.data ?? []).map((r) => ({ value: `recipe:${r.id}` as const, label: r.name, hint: `${r.about}.` })),
-    ...KINDS.filter((k) => !room || k.value !== 'app'),
+    ...KINDS.filter((k) => !room || (k.value !== 'app' && k.value !== 'code')),
   ]
   const change = (next: What) => {
     const other = recipes.data?.find((r) => next === `recipe:${r.id}`)
@@ -69,6 +71,7 @@ export function AddConnector({ room, queryKey, onClose }: { room?: Room; queryKe
     onSuccess: () => client.invalidateQueries({ queryKey }),
   })
   const made = create.data
+  if (what === 'code') return <AddCodedConnector onBack={() => change('app')} onClose={onClose} />
   if (made?.key) {
     return (
       <Dialog title={`Key for ${made.name}`} onClose={onClose} actions={<Button onClick={onClose}>Done</Button>}>

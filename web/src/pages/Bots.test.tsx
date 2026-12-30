@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import type { BotRunner, ListedBot, Room, ServerBot, TeamAgent } from '@/lib/api'
-import { stateOf } from '@/lib/bots'
+import { crowded, stateOf } from '@/lib/bots'
 import { FakeRoom } from '@/test/room'
 import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
@@ -28,7 +28,15 @@ const people = json({
   ],
   page: { total: 2, limit: 200, offset: 0 },
 })
-const listed = (over: Partial<ListedBot> & Pick<ListedBot, 'id' | 'name'>): ListedBot => ({ owner_id: 'u-1', on: true, state: 'running', runner_id: 'm-1', ...over })
+const listed = (over: Partial<ListedBot> & Pick<ListedBot, 'id' | 'name'>): ListedBot => ({
+  kind: 'bot',
+  owner_id: 'u-1',
+  on: true,
+  state: 'running',
+  memory_mb: 1024,
+  runner_id: 'm-1',
+  ...over,
+})
 const of = (a: TeamAgent, ownerless = false): ServerBot => ({ id: a.id, owner_id: a.owner_id, handle: a.handle, name: a.name, ownerless })
 const cellar: BotRunner = { id: 'm-1', name: 'Cellar', state: 'online', hint: 'ab12', memory_mb: 7755, cpus: 4, created_at: '2026-01-02T12:00:00Z' }
 const attic: BotRunner = { ...cellar, id: 'm-2', name: 'Attic', state: 'silent', memory_mb: undefined, cpus: undefined }
@@ -174,7 +182,7 @@ describe('the bots of the server', () => {
   it('say to an administrator that they have nowhere to run', async () => {
     serve(ADMIN, { 'GET /api/v1/bots/runners': json([]) })
     renderApp('/admin/bots')
-    expect(await screen.findByText('Without one, no bot can be turned on.')).toBeInTheDocument()
+    expect(await screen.findByText('Without one, no bot can be turned on, nor any connector with code.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add a machine' })).toBeEnabled()
   })
 
@@ -197,12 +205,24 @@ describe('the machines of the bots', () => {
     await userEvent.click(await screen.findByRole('menuitem', { name: item }))
   }
 
-  it('say how they are and how many bots they have', async () => {
-    serve(ADMIN, { ...two, 'GET /api/v1/bots/runs': json([listed({ id: 'w-2', name: 'Helper' })]) })
+  it('say when what is on could use more memory than there is', () => {
+    const on = listed({ id: 'a', name: 'A', memory_mb: 6000 })
+    const next = listed({ id: 'b', name: 'B', memory_mb: 2048, on: false })
+    expect(crowded('b', [on, next], [cellar])).toBe(
+      'Cellar has 7.6 GB of memory. This may use up to 2.0 GB, and what is on there up to 5.9 GB. If they need it all at once, some of them stop.',
+    )
+    expect(crowded('b', [{ ...on, on: false }, next], [cellar])).toBeUndefined()
+    expect(crowded('b', [{ ...on, runner_id: 'm-2' }, next], [cellar, attic])).toBeUndefined()
+    expect(crowded('b', [on, { ...next, runner_id: undefined }], [cellar])).toMatch(/^Cellar has/)
+  })
+
+  it('say how they are and what they have', async () => {
+    const connector = listed({ id: 'n-1', name: 'Bookings', kind: 'connector' })
+    serve(ADMIN, { ...two, 'GET /api/v1/bots/runs': json([listed({ id: 'w-2', name: 'Helper' }), connector]) })
     renderApp('/admin/bots')
     const machines = await screen.findByRole('list', { name: 'Machines' })
-    expect(await within(machines).findByText('Connected · 7.6 GB of memory · 4 CPUs · 1 bot')).toBeInTheDocument()
-    expect(within(machines).getByText('Waiting for it to connect · No bots')).toBeInTheDocument()
+    expect(await within(machines).findByText('Connected · 7.6 GB of memory · 4 CPUs · 1 bot, 1 connector')).toBeInTheDocument()
+    expect(within(machines).getByText('Waiting for it to connect · Nothing on it')).toBeInTheDocument()
   })
 
   it('are added with a name, and show their key once', async () => {

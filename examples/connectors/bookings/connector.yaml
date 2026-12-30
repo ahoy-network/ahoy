@@ -1,0 +1,14 @@
+version: 1
+name: Bookings
+about: Books tables, and tells the team who comes today
+
+settings:
+  - id: tables
+    name: Tables
+    hint: How many can be booked for the same hour.
+    type: number
+    min: 1
+    default: 10
+    env: TABLES
+
+size: {memory: 128m, cpu: 0.2}

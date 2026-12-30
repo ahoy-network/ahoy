@@ -59,7 +59,7 @@ export function ServerBotsPage() {
         )}
         <FormError error={bots.error ?? runs.error} />
       </Section>
-      <BotMachines bots={bots.data && runs.data?.filter((r) => bots.data.some((b) => b.id === r.id))} />
+      <BotMachines bots={bots.data && runs.data?.filter((r) => r.kind === 'connector' || bots.data.some((b) => b.id === r.id))} />
     </div>
   )
 }

@@ -474,8 +474,9 @@ export interface Upload {
   part_bytes: number
 }
 
-/** The zip of a bot on its way. What it says of itself comes once it is complete. */
+/** The zip of a bot or a connector on its way. What it says of itself comes once it is complete. */
 export interface BotPackage extends Upload {
+  kind?: ProgramKind
   name?: string
   about?: string
 }
@@ -551,13 +552,16 @@ export interface BotRun {
 
 export type BotAction = 'on' | 'off' | 'restart' | 'wipe'
 
-/** A bot as an administrator sees it. */
+/** A bot, or a connector with code, as an administrator sees it. */
 export interface ListedBot {
   id: string
+  kind: ProgramKind
   name: string
   owner_id: string
   on: boolean
   state: BotRun['state']
+  /** The most it may use while it is on. */
+  memory_mb: number
   /** The machine where it runs, missing while it has none. */
   runner_id?: string
 }
@@ -1247,6 +1251,9 @@ export function fetchServerConnectors(offset = 0): Promise<Paginated<ServerConne
   return request('GET', `/api/v1/admin/connectors?offset=${offset}`)
 }
 
+/** All of them at once, to find one. */
+export const fetchEveryConnector = () => all<ServerConnector>('/api/v1/admin/connectors')
+
 /** Any connector, by an administrator who manages that channel. */
 export function createServerConnector(room: string, source: NewNoticeSource): Promise<IssuedNoticeSource> {
   return request('POST', '/api/v1/admin/connectors', { ...source, room_id: room })
@@ -1496,32 +1503,33 @@ export const startPackage = (size: number): Promise<BotPackage> => request('POST
 export const sendPackagePart = (id: string, offset: number, part: Blob): Promise<BotPackage> =>
   request('PUT', `/api/v1/bots/packages/${encodeURIComponent(id)}/content?offset=${offset}`, part)
 
-export const installPackage = (bot: string, pack: string): Promise<BotSetup> =>
-  request('PUT', `/api/v1/workspaces/${encodeURIComponent(bot)}/package`, {
-    package_id: pack,
-  })
+/** What runs on the machines of the server: a bot, by its id, or a connector, by its own. */
+export type ProgramKind = 'bot' | 'connector'
 
-export const fetchBotSetup = (bot: string): Promise<BotSetup> => request('GET', `/api/v1/workspaces/${encodeURIComponent(bot)}/setup`)
+const programPath = (id: string, kind: ProgramKind) => (kind === 'connector' ? connectorPath(id) : `/api/v1/workspaces/${encodeURIComponent(id)}`)
 
-/** The bot.yaml that a bot was uploaded with. */
-export const fetchBotManifest = (bot: string): Promise<{ text: string }> => request('GET', `/api/v1/workspaces/${encodeURIComponent(bot)}/setup/manifest`)
+export const installPackage = (id: string, pack: string, kind: ProgramKind = 'bot'): Promise<BotSetup> =>
+  request('PUT', `${programPath(id, kind)}/package`, { package_id: pack })
 
-export const configureBot = (bot: string, changes: BotChanges): Promise<BotSetup> =>
-  request('PATCH', `/api/v1/workspaces/${encodeURIComponent(bot)}/setup`, changes)
+export const fetchBotSetup = (id: string, kind: ProgramKind = 'bot'): Promise<BotSetup> => request('GET', `${programPath(id, kind)}/setup`)
 
-/** Lets the caller into a page of their bot: the pass is sent to the address in a form, within a minute. */
-export const openBotPage = (bot: string, page: string, place: number): Promise<{ address: string; pass: string }> =>
-  request('POST', `/api/v1/workspaces/${encodeURIComponent(bot)}/pages/${encodeURIComponent(page)}/${place}/open`)
+/** The bot.yaml, or the connector.yaml, that it was uploaded with. */
+export const fetchBotManifest = (id: string, kind: ProgramKind = 'bot'): Promise<{ text: string }> => request('GET', `${programPath(id, kind)}/setup/manifest`)
 
-export const fetchBotRun = (bot: string): Promise<BotRun> => request('GET', `/api/v1/workspaces/${encodeURIComponent(bot)}/run`)
+export const configureBot = (id: string, changes: BotChanges, kind: ProgramKind = 'bot'): Promise<BotSetup> =>
+  request('PATCH', `${programPath(id, kind)}/setup`, changes)
 
-export const askBot = (bot: string, action: BotAction): Promise<BotRun> =>
-  request('POST', `/api/v1/workspaces/${encodeURIComponent(bot)}/run`, {
-    action,
-  })
+/** Lets the caller into a page of what they are in charge of: the pass is sent to the address in a form, within a minute. */
+export const openBotPage = (id: string, page: string, place: number, kind: ProgramKind = 'bot'): Promise<{ address: string; pass: string }> =>
+  request('POST', `${programPath(id, kind)}/pages/${encodeURIComponent(page)}/${place}/open`)
 
-export const fetchBotLog = (bot: string): Promise<{ text: string }> => request('GET', `/api/v1/workspaces/${encodeURIComponent(bot)}/run/log`)
+export const fetchBotRun = (id: string, kind: ProgramKind = 'bot'): Promise<BotRun> => request('GET', `${programPath(id, kind)}/run`)
 
+export const askBot = (id: string, action: BotAction, kind: ProgramKind = 'bot'): Promise<BotRun> => request('POST', `${programPath(id, kind)}/run`, { action })
+
+export const fetchBotLog = (id: string, kind: ProgramKind = 'bot'): Promise<{ text: string }> => request('GET', `${programPath(id, kind)}/run/log`)
+
+/** Every bot and connector that Ahoy runs. */
 export const fetchBots = (): Promise<ListedBot[]> => request('GET', '/api/v1/bots/runs')
 
 export const turnOffBot = (bot: string): Promise<void> => request('POST', `/api/v1/bots/runs/${encodeURIComponent(bot)}/off`)

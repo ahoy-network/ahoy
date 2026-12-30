@@ -19,6 +19,8 @@ import (
 const (
 	ManifestFile = "bot.yaml"
 	DockerFile   = "Dockerfile"
+	// ConnectorFile takes the place of ManifestFile in the package of a connector.
+	ConnectorFile = "connector.yaml"
 )
 
 // Limits of a package.
@@ -84,7 +86,7 @@ func Entries(content []byte) (map[string]*zip.File, error) {
 // rooted takes away the one folder that has everything, if that is where the
 // package is.
 func rooted(files map[string]*zip.File) map[string]*zip.File {
-	if files[ManifestFile] != nil {
+	if files[ManifestFile] != nil || files[ConnectorFile] != nil {
 		return files
 	}
 	folder := ""
@@ -151,13 +153,16 @@ func Unpack(content []byte, to io.Writer) error {
 	return out.Close()
 }
 
-// ManifestOf returns the bot.yaml of a package as it was written.
+// ManifestOf returns the manifest of a package as it was written.
 func ManifestOf(content []byte) (string, error) {
 	files, err := Entries(content)
 	if err != nil {
 		return "", err
 	}
 	f := files[ManifestFile]
+	if f == nil {
+		f = files[ConnectorFile]
+	}
 	if f == nil {
 		return "", NotFound()
 	}
@@ -171,8 +176,17 @@ func Read(content []byte) (Manifest, error) {
 	if err != nil {
 		return Manifest{}, err
 	}
+	kind := KindBot
+	switch bot, connector := files[ManifestFile] != nil, files[ConnectorFile] != nil; {
+	case bot && connector:
+		return Manifest{}, refused("the package has a " + ManifestFile + " and a " + ConnectorFile + ": leave the one of what it is")
+	case connector:
+		kind = KindConnector
+	case !bot:
+		return Manifest{}, refused("the package needs a " + ManifestFile + " in its folder, or a " + ConnectorFile + " if it is a connector")
+	}
 	control := map[string][]byte{}
-	for _, name := range []string{ManifestFile, DockerFile} {
+	for _, name := range []string{fileOf(kind), DockerFile} {
 		f := files[name]
 		if f == nil {
 			return Manifest{}, refused("the package needs a " + name + " in its folder")
@@ -186,7 +200,7 @@ func Read(content []byte) (Manifest, error) {
 		}
 		control[name] = raw
 	}
-	return parseManifest(control[ManifestFile], func(name string) (string, bool, error) {
+	return parseManifest(kind, control[fileOf(kind)], func(name string) (string, bool, error) {
 		f := files[name]
 		if f == nil {
 			return "", false, nil

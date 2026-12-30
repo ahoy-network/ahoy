@@ -10,7 +10,9 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/botpack"
 	"github.com/ahoy-network/ahoy/server/internal/botpack/adapters/botpackmem"
+	"github.com/ahoy-network/ahoy/server/internal/botpack/adapters/botpackprograms"
 	"github.com/ahoy-network/ahoy/server/internal/botpack/botpacksvc"
+	"github.com/ahoy-network/ahoy/server/internal/botpack/botpacktest"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
@@ -37,21 +39,22 @@ type world struct {
 	svc        *botpacksvc.Service
 	repo       *botpackmem.Repository
 	events     *eventtest.Recorder
+	connectors *botpacktest.Connectors
 	tenant     identity.TenantID
 	ann, bob   identity.UserID
-	bot, agent identity.WorkspaceID
+	bot, agent identity.ProgramID
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{t: t, repo: botpackmem.New(), events: &eventtest.Recorder{}, tenant: identity.NewTenantID(), ann: identity.NewUserID(), bob: identity.NewUserID()}
+	w := &world{t: t, connectors: &botpacktest.Connectors{}, repo: botpackmem.New(), events: &eventtest.Recorder{}, tenant: identity.NewTenantID(), ann: identity.NewUserID(), bob: identity.NewUserID()}
 	workspaces := workspacesvc.New(workspacemem.New(), platformoss.UnlimitedPlans{}, txn.Inline{}, &eventtest.Recorder{})
-	for handle, id := range map[string]*identity.WorkspaceID{"robot": &w.bot, "laptop": &w.agent} {
+	for handle, id := range map[string]*identity.ProgramID{"robot": &w.bot, "laptop": &w.agent} {
 		x, err := workspaces.Create(ctx, w.tenant, w.ann, workspace.Create{Handle: handle, Name: handle, Bot: handle == "robot"})
 		w.ok(err)
-		*id = x.ID
+		*id = identity.ProgramOf(x.ID)
 	}
-	w.svc = botpacksvc.New(w.repo, workspaces, txn.Inline{}, w.events)
+	w.svc = botpacksvc.New(w.repo, botpackprograms.New(workspaces, w.connectors), txn.Inline{}, w.events)
 	return w
 }
 

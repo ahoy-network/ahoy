@@ -21,8 +21,8 @@ type Package struct {
 	By        identity.UserID
 	Size      int64
 	Received  int64
-	Manifest  *Manifest            // once it is complete
-	Workspace identity.WorkspaceID // the bot it was installed in; zero before
+	Manifest  *Manifest          // once it is complete
+	Program   identity.ProgramID // the bot it was installed in; zero before
 	CreatedAt time.Time
 }
 
@@ -82,7 +82,7 @@ type Secret struct {
 // did not choose follows the package, also when another version comes.
 type Setup struct {
 	Tenant        identity.TenantID
-	Workspace     identity.WorkspaceID
+	Program       identity.ProgramID
 	Package       identity.BotPackageID
 	Manifest      Manifest
 	Values        map[string]string // by setting
@@ -156,7 +156,7 @@ func (s Setup) Configure(by identity.UserID, c Configure, at time.Time) (Setup, 
 	for _, id := range slices.Sorted(maps.Keys(c.Values)) {
 		x, ok := s.Manifest.Setting(id)
 		if !ok {
-			return s, nil, errx.Validation("this bot has no setting "+strconv.Quote(id)).WithDetail("field", id)
+			return s, nil, errx.Validation("there is no setting "+strconv.Quote(id)).WithDetail("field", id)
 		}
 		v, chosen, err := x.Take(c.Values[id])
 		if err != nil {
@@ -205,7 +205,7 @@ func (s Setup) Configure(by identity.UserID, c Configure, at time.Time) (Setup, 
 	}
 	for _, id := range slices.Sorted(maps.Keys(c.Published)) {
 		if p, ok := s.Manifest.Page(id); !ok || p.Access != AccessPublic {
-			return s, nil, errx.Validation("this bot has no public page "+strconv.Quote(id)).WithDetail("field", id)
+			return s, nil, errx.Validation("there is no public page "+strconv.Quote(id)).WithDetail("field", id)
 		}
 		if published[id] == c.Published[id] {
 			continue

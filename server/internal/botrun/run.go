@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ahoy-network/ahoy/server/internal/botpack"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 )
@@ -17,8 +18,8 @@ const MaxDetailBytes = 4 << 10
 // grows with every request, so asking twice while the runner is away is one
 // thing to do and none is lost.
 type Run struct {
-	Tenant    identity.TenantID
-	Workspace identity.WorkspaceID
+	Tenant  identity.TenantID
+	Program identity.ProgramID
 	// Runner is the one it runs with, zero while it has none. Left are those it
 	// ran with before and that have not said yet that nothing of it is there.
 	Runner   identity.BotRunnerID
@@ -158,7 +159,7 @@ func (r Run) Do(a Action, at time.Time) (Run, bool, error) {
 		r.On = a == ActionOn
 	case ActionRestart:
 		if !r.On {
-			return r, false, errx.Business("the bot is off; turn it on instead")
+			return r, false, errx.Business("it is off; turn it on instead")
 		}
 		r.Restarts++
 	case ActionWipe:
@@ -185,12 +186,12 @@ func (r Run) Current(revision int64) bool {
 
 // Desired is what a runner has to make true of a bot.
 type Desired struct {
-	Workspace identity.WorkspaceID
-	Handle    string
-	On        bool
-	Restarts  int64
-	Wipes     int64
-	Wiped     int64 // the wipes already done
+	Program  identity.ProgramID
+	Handle   string
+	On       bool
+	Restarts int64
+	Wipes    int64
+	Wiped    int64 // the wipes already done
 	// Gone is a bot that was deleted or moved, of which nothing has to be left
 	// there. What follows is empty for it.
 	Gone          bool
@@ -212,17 +213,20 @@ type Desired struct {
 type Work struct {
 	Mark string
 	Bots []Desired
-	Logs []identity.WorkspaceID // the bots whose log someone is looking at
+	Logs []identity.ProgramID // the bots whose log someone is looking at
 	// Pages is that this server shows the pages of bots, which it reaches through
 	// the runner.
 	Pages bool
 }
 
-// Listed is a bot as whoever administers the team sees it.
+// Listed is a program as whoever administers the team sees it.
 type Listed struct {
 	Run   Run
+	Kind  botpack.Kind
 	Name  string
 	Owner identity.UserID
+	// MemoryMB is the most that all of its environments may use.
+	MemoryMB int
 }
 
 // Status is what the person in charge sees.

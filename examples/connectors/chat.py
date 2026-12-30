@@ -1,7 +1,7 @@
 """A connector whose service is this terminal: what you type arrives in the
 channel as someone outside, and what the team sends them is printed here.
 
-    AHOY_URL=https://ahoy.example.com AHOY_KEY=ahc_... python3 chat.py 519 Ana
+    AHOY_URL=https://ahoy.example.com AHOY_TOKEN=ahc_... python3 chat.py 519 Ana
 
 Put your service where this reads the terminal and where it prints.
 """
@@ -16,7 +16,7 @@ import urllib.request
 import uuid
 
 URL = os.environ["AHOY_URL"].rstrip("/") + "/connect/v1"
-KEY = os.environ["AHOY_KEY"]
+KEY = os.environ["AHOY_TOKEN"]
 
 
 def call(method, path, body=None):

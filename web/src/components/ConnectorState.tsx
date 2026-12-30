@@ -1,12 +1,9 @@
 import { useState } from 'react'
 
 import type { NoticeSource } from '@/lib/api'
-import { unlinked } from '@/lib/connectors'
+import { connected, unlinked } from '@/lib/connectors'
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-
-/** An app asks every few seconds, so after this it is not running. */
-const GONE = 2 * 60_000
 
 /** How a connector is: who added it, whether it is linked and whether it works. */
 export function ConnectorState({ source }: { source: NoticeSource }) {
@@ -37,7 +34,7 @@ export function ConnectorState({ source }: { source: NoticeSource }) {
 function Sending({ source }: { source: NoticeSource }) {
   const [now] = useState(() => Date.now())
   const seen = source.seen_at ? Date.parse(source.seen_at) : undefined
-  const there = seen !== undefined && now - seen < GONE
+  const there = connected(source, now)
   const waiting = `${source.waiting} ${source.waiting === 1 ? 'message waits' : 'messages wait'} to be sent`
   if (there && source.waiting === 0) return <p className="text-[13px] text-muted-foreground">Connected</p>
   if (there) return <p className="text-[13px] text-muted-foreground">Connected · {waiting}</p>

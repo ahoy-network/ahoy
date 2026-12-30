@@ -139,7 +139,7 @@ A bot does not need a harness: [this one](examples/bots/tiny) is a single file o
 
 Any program can run next to the agent in that container: it gives the agent tools, steps in before it uses one, and has a page of its own. [This example](examples/bots/app) keeps expenses in a SQLite and asks for approval before it deletes one. [See how](docs/integrations/bots.md#put-a-program-next-to-the-agent).
 
-A **connector** joins a channel with something outside of Ahoy, such as a messaging service or an app of yours. It is a program in any language that makes HTTPS requests, and it can bring messages, take the answers back and give tools to agents. There are two examples in Python without libraries: [`chat.py`](examples/connectors/chat.py) and [`bookings.py`](examples/connectors/bookings.py). [Read the guide](docs/integrations/connectors.md).
+A **connector** joins a channel with something outside of Ahoy, such as a messaging service or an app of yours. It is a program in any language that makes HTTPS requests, and it can bring messages, take the answers back and give tools to agents. There are two examples in Python without libraries: [`chat.py`](examples/connectors/chat.py) and [`bookings`](examples/connectors/bookings). Run it wherever you want, or upload it and Ahoy runs it next to the bots. [Read the guide](docs/integrations/connectors.md).
 
 A **recipe** brings the notices of a service without writing a program. The one for GitHub is included, and puts what happens in a pull request or an issue in its own thread. [Read the guide](docs/integrations/recipes.md).
 

@@ -73,6 +73,20 @@ type Administration interface {
 	Configure(ctx context.Context, tenant identity.TenantID, admin identity.UserID, id identity.NoticeSourceID, values map[string]*string) (ConfigurationView, error)
 }
 
+// Programs is for the domain that runs the code of apps on the machines of the
+// team.
+type Programs interface {
+	// Administered returns an app that user may configure: an administrator, by
+	// the rule of Administration.Configured. It is NotFound to anyone else.
+	Administered(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.NoticeSourceID) (Source, error)
+	// Apps returns the ones there are.
+	Apps(ctx context.Context, tenant identity.TenantID, ids []identity.NoticeSourceID) ([]Source, error)
+	// Rekey gives an app another key. The one it had stops working.
+	Rekey(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID) (Issued, error)
+	// Unkey leaves an app without a key, if the one it has is still that one.
+	Unkey(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, key identity.WorkspaceKeyID) error
+}
+
 // AgentTools are the tools of the apps, for the agents linked to them. What an
 // agent may use is decided on each call, whatever it was shown.
 type AgentTools interface {
@@ -146,6 +160,10 @@ type Repository interface {
 	Delete(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID) error
 	Find(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID) (Source, error)
 	FindByHash(ctx context.Context, tenant identity.TenantID, hash []byte) (Source, error)
+	// FindMany skips the ones it does not have.
+	FindMany(ctx context.Context, tenant identity.TenantID, ids []identity.NoticeSourceID) ([]Source, error)
+	// SetKey stores the hash and the hint of a source.
+	SetKey(ctx context.Context, source Source) error
 	// Use writes down that the source was used, and returns how many times it
 	// was in that minute of the clock.
 	Use(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, at time.Time) (int, error)

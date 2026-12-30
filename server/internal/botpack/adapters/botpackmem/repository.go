@@ -17,7 +17,7 @@ type Repository struct {
 	mu       sync.Mutex
 	packages map[identity.BotPackageID]botpack.Package
 	parts    map[identity.BotPackageID][]botpack.Part
-	setups   map[identity.WorkspaceID]botpack.Setup
+	setups   map[identity.ProgramID]botpack.Setup
 }
 
 var _ botpack.Store = (*Repository)(nil)
@@ -26,7 +26,7 @@ var _ botpack.Store = (*Repository)(nil)
 func New() *Repository {
 	return &Repository{
 		packages: map[identity.BotPackageID]botpack.Package{}, parts: map[identity.BotPackageID][]botpack.Part{},
-		setups: map[identity.WorkspaceID]botpack.Setup{},
+		setups: map[identity.ProgramID]botpack.Setup{},
 	}
 }
 
@@ -90,7 +90,7 @@ func (r *Repository) drop(match func(botpack.Package) bool) {
 		}
 		delete(r.packages, id)
 		delete(r.parts, id)
-		maps.DeleteFunc(r.setups, func(_ identity.WorkspaceID, s botpack.Setup) bool { return s.Package == id })
+		maps.DeleteFunc(r.setups, func(_ identity.ProgramID, s botpack.Setup) bool { return s.Package == id })
 	}
 }
 
@@ -106,12 +106,12 @@ func (r *Repository) Delete(_ context.Context, tenant identity.TenantID, id iden
 func (r *Repository) DropUnused(_ context.Context, tenant identity.TenantID, by identity.UserID) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.drop(func(p botpack.Package) bool { return p.Tenant == tenant && p.By == by && p.Workspace.IsZero() })
+	r.drop(func(p botpack.Package) bool { return p.Tenant == tenant && p.By == by && p.Program.IsZero() })
 	return nil
 }
 
 // Setup implements botpack.Repository.
-func (r *Repository) Setup(_ context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) (botpack.Setup, error) {
+func (r *Repository) Setup(_ context.Context, tenant identity.TenantID, workspace identity.ProgramID) (botpack.Setup, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	s, ok := r.setups[workspace]
@@ -123,7 +123,7 @@ func (r *Repository) Setup(_ context.Context, tenant identity.TenantID, workspac
 }
 
 // LockSetup implements botpack.Repository, without holding anything.
-func (r *Repository) LockSetup(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) (botpack.Setup, error) {
+func (r *Repository) LockSetup(ctx context.Context, tenant identity.TenantID, workspace identity.ProgramID) (botpack.Setup, error) {
 	return r.Setup(ctx, tenant, workspace)
 }
 
@@ -132,12 +132,12 @@ func (r *Repository) SaveSetup(_ context.Context, s botpack.Setup) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	s.Values, s.Secrets, s.Published = maps.Clone(s.Values), maps.Clone(s.Secrets), maps.Clone(s.Published)
-	r.setups[s.Workspace] = s
+	r.setups[s.Program] = s
 	return nil
 }
 
 // FindTenant implements botpack.Finder.
-func (r *Repository) FindTenant(_ context.Context, workspace identity.WorkspaceID) (identity.TenantID, error) {
+func (r *Repository) FindTenant(_ context.Context, workspace identity.ProgramID) (identity.TenantID, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if s, ok := r.setups[workspace]; ok {
@@ -147,10 +147,10 @@ func (r *Repository) FindTenant(_ context.Context, workspace identity.WorkspaceI
 }
 
 // Revisions implements botpack.Repository.
-func (r *Repository) Revisions(_ context.Context, tenant identity.TenantID) (map[identity.WorkspaceID]int64, error) {
+func (r *Repository) Revisions(_ context.Context, tenant identity.TenantID) (map[identity.ProgramID]int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := map[identity.WorkspaceID]int64{}
+	out := map[identity.ProgramID]int64{}
 	for id, s := range r.setups {
 		if s.Tenant == tenant {
 			out[id] = s.Revision
@@ -160,9 +160,9 @@ func (r *Repository) Revisions(_ context.Context, tenant identity.TenantID) (map
 }
 
 // ForgetSetup implements botpack.Repository.
-func (r *Repository) ForgetSetup(_ context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) error {
+func (r *Repository) ForgetSetup(_ context.Context, tenant identity.TenantID, workspace identity.ProgramID) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.drop(func(p botpack.Package) bool { return p.Tenant == tenant && p.Workspace == workspace })
+	r.drop(func(p botpack.Package) bool { return p.Tenant == tenant && p.Program == workspace })
 	return nil
 }

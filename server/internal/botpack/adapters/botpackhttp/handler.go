@@ -36,6 +36,11 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Get("/workspaces/:id/setup", guard(permission.WorkspaceRead), h.get)
 	r.Get("/workspaces/:id/setup/manifest", guard(permission.WorkspaceRead), h.manifest)
 	r.Patch("/workspaces/:id/setup", guard(permission.WorkspaceWrite), h.configure)
+
+	r.Put("/admin/connectors/:id/package", guard(permission.AdminAccess), h.install)
+	r.Get("/admin/connectors/:id/setup", guard(permission.AdminAccess), h.get)
+	r.Get("/admin/connectors/:id/setup/manifest", guard(permission.AdminAccess), h.manifest)
+	r.Patch("/admin/connectors/:id/setup", guard(permission.AdminAccess), h.configure)
 }
 
 // UploadRequest is the body of POST /bots/packages.
@@ -43,12 +48,14 @@ type UploadRequest struct {
 	Size int64 `json:"size"`
 }
 
-// Package is an upload on its way. Name and About come once it is complete.
+// Package is an upload on its way. Kind, Name and About come once it is
+// complete.
 type Package struct {
 	ID        string `json:"id"`
 	Received  int64  `json:"received"`
 	Ready     bool   `json:"ready"`
-	PartBytes int    `json:"part_bytes"` // the most to send at once
+	PartBytes int    `json:"part_bytes"`     // the most to send at once
+	Kind      string `json:"kind,omitempty"` // bot or connector
 	Name      string `json:"name,omitempty"`
 	About     string `json:"about,omitempty"`
 }
@@ -56,7 +63,7 @@ type Package struct {
 func packageToWire(p botpack.Package) Package {
 	out := Package{ID: p.ID.String(), Received: p.Received, Ready: p.Manifest != nil, PartBytes: botpack.PartBytes}
 	if p.Manifest != nil {
-		out.Name, out.About = p.Manifest.Name, p.Manifest.About
+		out.Kind, out.Name, out.About = string(p.Manifest.Kind), p.Manifest.Name, p.Manifest.About
 	}
 	return out
 }
@@ -116,7 +123,7 @@ func (h *Handler) setupToWire(s botpack.Setup) Setup {
 	for i, p := range s.Manifest.Pages {
 		w := Page{ID: p.ID, Name: p.Name, Access: string(p.Access), On: s.Serves(p), Addresses: []string{}}
 		for n := 1; n <= environments && h.site.Has(); n++ {
-			address := h.site.Address(botpack.PlacePage{Workspace: s.Workspace, Page: p.ID, Place: n})
+			address := h.site.Address(botpack.PlacePage{Program: s.Program, Page: p.ID, Place: n})
 			w.Addresses = append(w.Addresses, address+p.Path)
 		}
 		out.Pages[i] = w
@@ -168,12 +175,12 @@ func (h *Handler) append(c fiber.Ctx) error {
 }
 
 // of returns who asks and the bot of the route.
-func of(c fiber.Ctx) (identity.Principal, identity.WorkspaceID, error) {
+func of(c fiber.Ctx) (identity.Principal, identity.ProgramID, error) {
 	p, err := httpx.PrincipalOf(c)
 	if err != nil {
-		return p, identity.WorkspaceID{}, err
+		return p, identity.ProgramID{}, err
 	}
-	id, err := identity.ParseWorkspaceID(c.Params("id"))
+	id, err := identity.ParseProgramID(c.Params("id"))
 	return p, id, err
 }
 

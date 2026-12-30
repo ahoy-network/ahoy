@@ -11,11 +11,8 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 )
 
-// Bots are the workspaces a repository needs to exist, and their tenants.
-type Bots map[identity.WorkspaceID]identity.TenantID
-
 // RunRepositoryContract runs the suite. open returns an empty repository.
-func RunRepositoryContract(t *testing.T, open func(t *testing.T, bots Bots) botrun.Repository) {
+func RunRepositoryContract(t *testing.T, open func(t *testing.T) botrun.Repository) {
 	t.Helper()
 	ctx := context.Background()
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -33,13 +30,14 @@ func RunRepositoryContract(t *testing.T, open func(t *testing.T, bots Bots) botr
 	}
 
 	t.Run("a run", func(t *testing.T) {
-		tenant, other, bot, its := identity.NewTenantID(), identity.NewTenantID(), identity.NewWorkspaceID(), identity.NewWorkspaceID()
-		repo := open(t, Bots{bot: tenant, its: other})
+		tenant, other := identity.NewTenantID(), identity.NewTenantID()
+		bot, its := identity.ProgramOf(identity.NewWorkspaceID()), identity.ProgramOf(identity.NewNoticeSourceID())
+		repo := open(t)
 		off, err := repo.Lock(ctx, tenant, bot)
 		ok(t, err)
-		same(t, "one never turned on", off, botrun.Run{Tenant: tenant, Workspace: bot})
+		same(t, "one never turned on", off, botrun.Run{Tenant: tenant, Program: bot})
 
-		r := botrun.Run{Tenant: tenant, Workspace: bot, On: true, Restarts: 2, Wipes: 1, UpdatedAt: at, HandedOverAt: at}
+		r := botrun.Run{Tenant: tenant, Program: bot, On: true, Restarts: 2, Wipes: 1, UpdatedAt: at, HandedOverAt: at}
 		ok(t, repo.Update(ctx, r))
 		got, err := repo.Find(ctx, tenant, bot)
 		ok(t, err)
@@ -53,9 +51,9 @@ func RunRepositoryContract(t *testing.T, open func(t *testing.T, bots Bots) botr
 		same(t, "after it", got, r)
 		got, err = repo.Find(ctx, other, bot)
 		ok(t, err)
-		same(t, "of another tenant", got, botrun.Run{Tenant: other, Workspace: bot})
+		same(t, "of another tenant", got, botrun.Run{Tenant: other, Program: bot})
 
-		ok(t, repo.Update(ctx, botrun.Run{Tenant: other, Workspace: its, UpdatedAt: at}))
+		ok(t, repo.Update(ctx, botrun.Run{Tenant: other, Program: its, UpdatedAt: at}))
 		all, err := repo.List(ctx, tenant)
 		ok(t, err)
 		same(t, "listed", all, []botrun.Run{r})
@@ -71,7 +69,7 @@ func RunRepositoryContract(t *testing.T, open func(t *testing.T, bots Bots) botr
 
 	t.Run("the runners", func(t *testing.T) {
 		tenant, other := identity.NewTenantID(), identity.NewTenantID()
-		repo := open(t, nil)
+		repo := open(t)
 		are := func(what string, want ...botrun.Runner) {
 			t.Helper()
 			for _, read := range []func(context.Context, identity.TenantID) ([]botrun.Runner, error){repo.Runners, repo.LockRunners} {

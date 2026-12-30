@@ -1,10 +1,12 @@
 // Package botpack is the Bot packages domain: the zip a bot comes in, what it
 // lets the person in charge configure, and what they chose. A bot is closed:
 // what it does is code of its own, in its container. Ahoy only reads what it
-// declares in bot.yaml, and shows it.
+// declares in bot.yaml, and shows it. A connector with code comes and runs the
+// same way, with a connector.yaml.
 package botpack
 
 import (
+	"errors"
 	"fmt"
 	"path"
 	"regexp"
@@ -13,7 +15,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/plainyaml"
 	"github.com/ahoy-network/ahoy/server/internal/setting"
 )
@@ -29,6 +30,7 @@ const (
 	MaxMemoryMB    = 64 << 10
 	MaxCPU         = 64
 	defaultMemory  = 1 << 10
+	smallMemory    = 256 // of a connector
 	currentVersion = 1
 )
 
@@ -41,8 +43,11 @@ const (
 	AccessPublic Access = "public" // anyone with the address; the bot decides
 )
 
-// Manifest is what bot.yaml declares.
+// Manifest is what bot.yaml or connector.yaml declares.
 type Manifest struct {
+	// Kind is what the name of the file says; empty in one stored before there
+	// were connectors, which is of a bot.
+	Kind     Kind      `yaml:"-" json:"kind,omitempty"`
 	Version  int       `yaml:"version" json:"version"`
 	Name     string    `yaml:"name" json:"name"`
 	About    string    `yaml:"about" json:"about"`
@@ -103,14 +108,38 @@ var (
 	notForSettings = []string{"PATH", "HOME", "USER", "SHELL", "PWD", "HOSTNAME", "TMPDIR"}
 )
 
-func invalid(format string, args ...any) error {
-	return errx.Validation(ManifestFile+": "+fmt.Sprintf(format, args...)).WithDetail("field", "package")
+// problem is something wrong in a manifest.
+type problem string
+
+func (p problem) Error() string { return string(p) }
+
+func invalid(format string, args ...any) error { return problem(fmt.Sprintf(format, args...)) }
+
+// For refuses a package in a program that is something else.
+func (m Manifest) For(kind Kind) error {
+	switch {
+	case (m.Kind == KindConnector) == (kind == KindConnector):
+		return nil
+	case kind == KindConnector:
+		return refused("this is the package of a bot: that of a connector has a " + ConnectorFile)
+	default:
+		return refused("this is the package of a connector: that of a bot has a " + ManifestFile)
+	}
 }
 
-// parseManifest reads bot.yaml. fileOf returns a text file of the package, and
-// false when there is none.
-func parseManifest(raw []byte, fileOf func(name string) (string, bool, error)) (Manifest, error) {
-	var m Manifest
+// parseManifest reads the manifest of a package. textOf returns a text file of
+// it, and false when there is none.
+func parseManifest(kind Kind, raw []byte, textOf func(name string) (string, bool, error)) (Manifest, error) {
+	m, err := readManifest(kind, raw, textOf)
+	var what problem
+	if errors.As(err, &what) {
+		err = refused(fileOf(kind) + ": " + string(what))
+	}
+	return m, err
+}
+
+func readManifest(kind Kind, raw []byte, textOf func(name string) (string, bool, error)) (Manifest, error) {
+	m := Manifest{Kind: kind}
 	if err := plainyaml.Decode(raw, &m, "setting.Type", "botpack.Access"); err != nil {
 		return m, invalid("%s", err)
 	}
@@ -125,18 +154,25 @@ func parseManifest(raw []byte, fileOf func(name string) (string, bool, error)) (
 		return m, invalid("about has at most %d characters", MaxAboutLen)
 	}
 	taken := map[string]bool{}
-	if err := m.readSettings(taken, fileOf); err != nil {
+	if err := m.readSettings(taken, textOf); err != nil {
 		return m, err
 	}
 	if err := m.readPages(taken); err != nil {
 		return m, err
+	}
+	if kind == KindConnector && m.Scale != (Scale{}) {
+		return m, invalid("scale is for bots: a connector runs once")
 	}
 	for name, r := range map[string]*Range{"conversations": &m.Scale.Conversations, "environments": &m.Scale.Environments} {
 		if err := r.read(name); err != nil {
 			return m, err
 		}
 	}
-	return m, m.Size.read()
+	usual := defaultMemory
+	if kind == KindConnector {
+		usual = smallMemory
+	}
+	return m, m.Size.read(usual)
 }
 
 func label(field, text string, most int) error {
@@ -160,7 +196,7 @@ func variable(where, name string, taken map[string]bool) error {
 	return nil
 }
 
-func (m *Manifest) readSettings(taken map[string]bool, fileOf func(string) (string, bool, error)) error {
+func (m *Manifest) readSettings(taken map[string]bool, textOf func(string) (string, bool, error)) error {
 	specs := make([]*setting.Spec, len(m.Settings))
 	for i := range m.Settings {
 		specs[i] = &m.Settings[i].Spec
@@ -173,9 +209,9 @@ func (m *Manifest) readSettings(taken map[string]bool, fileOf func(string) (stri
 		var err error
 		switch where := "setting " + s.ID; {
 		case (s.Env == "") == (s.File == ""):
-			err = invalid("%s: say where the bot reads it, with env or with file", where)
+			err = invalid("%s: say where it is read, with env or with file", where)
 		case s.File != "":
-			err = s.readFile(where, taken, fileOf)
+			err = s.readFile(where, taken, textOf)
 		default:
 			err = variable(where, s.Env, taken)
 		}
@@ -186,21 +222,21 @@ func (m *Manifest) readSettings(taken map[string]bool, fileOf func(string) (stri
 	return nil
 }
 
-func (s *Setting) readFile(where string, taken map[string]bool, fileOf func(string) (string, bool, error)) error {
+func (s *Setting) readFile(where string, taken map[string]bool, textOf func(string) (string, bool, error)) error {
 	clean := path.Clean(s.File)
 	switch {
 	case s.Type != setting.Text:
 		return invalid("%s: only a text can go to a file", where)
 	case s.Default != "":
 		return invalid("%s: its default is the file of the package, not default", where)
-	case !insideOf(clean) || clean == ManifestFile || clean == DockerFile:
-		return invalid("%s: file must be a file of the package, other than %s and %s", where, ManifestFile, DockerFile)
+	case !insideOf(clean) || clean == ManifestFile || clean == ConnectorFile || clean == DockerFile:
+		return invalid("%s: file must be a file of the package, other than its manifest and the %s", where, DockerFile)
 	case taken["file "+clean]:
 		return invalid("%s: another one already uses %s", where, clean)
 	}
 	taken["file "+clean] = true
 	s.File, s.Multiline = clean, true
-	text, there, err := fileOf(clean)
+	text, there, err := textOf(clean)
 	if err != nil || !there {
 		return err
 	}
@@ -266,8 +302,8 @@ func (r *Range) read(name string) error {
 	return nil
 }
 
-func (s *Size) read() error {
-	s.MemoryMB = defaultMemory
+func (s *Size) read(usual int) error {
+	s.MemoryMB = usual
 	if s.Memory != "" {
 		parts := memoryPattern.FindStringSubmatch(strings.ToLower(s.Memory))
 		if parts == nil {

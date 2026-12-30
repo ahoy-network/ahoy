@@ -12,7 +12,7 @@ import { Menu } from '@/components/ui/menu'
 import { addRunner, changeRunnerKey, removeRunner, renameRunner, type BotRunner, type ListedBot } from '@/lib/api'
 import { sayMachine, useRunners } from '@/lib/bots'
 
-/** Where the bots of the server run. `bots` are those that Ahoy runs, once they are known. */
+/** Where the bots of the server, and its connectors with code, run. `bots` are those that Ahoy runs, once they are known. */
 export function BotMachines({ bots }: { bots?: ListedBot[] }) {
   const machines = useRunners()
   const [adding, setAdding] = useState(false)
@@ -24,15 +24,15 @@ export function BotMachines({ bots }: { bots?: ListedBot[] }) {
   )
   return (
     <Section
-      title="Where bots run"
-      about="Computers with Linux and Docker. Each bot runs on one of them. A bot is code that someone uploaded, so use computers with nothing else of value."
+      title="Where bots and connectors run"
+      about="Computers with Linux and Docker, for the bots and for the connectors with code. Each runs on one of them. It is code that someone uploaded, so use computers with nothing else of value."
       actions={machines.data?.length ? add : undefined}
     >
       {issued?.secret && <Command key={issued.secret} name={issued.name} secret={issued.secret} />}
       {machines.data && (
         <Rows label="Machines">
           {machines.data.length === 0 && (
-            <Row title="No machine yet" hint="Without one, no bot can be turned on.">
+            <Row title="No machine yet" hint="Without one, no bot can be turned on, nor any connector with code.">
               {add}
             </Row>
           )}
@@ -89,7 +89,7 @@ function Machine({ machine: m, bots, onKey, onRemoved }: { machine: BotRunner; b
     remove.reset()
     setAsking(what)
   }
-  const some = bots && (bots.length === 0 ? 'No bots' : bots.length === 1 ? '1 bot' : `${bots.length} bots`)
+  const some = bots && count(bots)
   return (
     <Row title={m.name} hint={[m.state === 'online' && 'Connected', sayMachine(m), some].filter(Boolean).join(' · ')}>
       <Menu
@@ -104,19 +104,28 @@ function Machine({ machine: m, bots, onKey, onRemoved }: { machine: BotRunner; b
       {asking === 'name' && <Naming title={`Rename ${m.name}`} action="Rename" first={m.name} save={(name) => renameRunner(m.id, name)} onClose={close} />}
       {asking === 'key' && (
         <ConfirmDialog title={`Change the key of ${m.name}?`} action="Change its key" danger pending={key.isPending} error={key.error} onConfirm={() => key.mutate()} onClose={close}>
-          The key it has stops working at once. The bots that are on go on, but nobody can turn them on, off or change them until you put the new key in the machine.
+          The key it has stops working at once. The bots and connectors that are on go on, but nobody can turn them on, off or change them until you put the new key in the machine.
         </ConfirmDialog>
       )}
       {asking === 'remove' && (
         <ConfirmDialog title={`Remove ${m.name}?`} action="Remove" danger pending={remove.isPending} error={remove.error} onConfirm={() => remove.mutate()} onClose={close}>
           {bots?.length
-            ? `These bots are turned off and answer nobody: ${bots.map((b) => b.name).join(', ')}. When they are turned on again they start without their files, also if you add this machine again. `
+            ? `These are turned off and answer nobody: ${bots.map((b) => b.name).join(', ')}. When they are turned on again they start without their files, also if you add this machine again. `
             : ''}
-          Stop the runner and its containers in the machine yourself: Ahoy cannot do it from here, and what bots saved stays there.
+          Stop the runner and its containers in the machine yourself: Ahoy cannot do it from here, and what they saved stays there.
         </ConfirmDialog>
       )}
     </Row>
   )
+}
+
+/** How many of each there are, such as "2 bots, 1 connector". */
+function count(programs: ListedBot[]): string {
+  const some = (['bot', 'connector'] as const).flatMap((kind) => {
+    const n = programs.filter((p) => p.kind === kind).length
+    return n === 0 ? [] : [`${n} ${kind}${n === 1 ? '' : 's'}`]
+  })
+  return some.join(', ') || 'Nothing on it'
 }
 
 function Naming({

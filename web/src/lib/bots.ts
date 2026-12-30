@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 
-import { ApiError, fetchRunners, sendPackagePart, startPackage, type BotPackage, type BotRun, type BotRunner, type ListedBot } from '@/lib/api'
+import { ApiError, fetchRunners, sendPackagePart, startPackage, type BotPackage, type BotRun, type BotRunner, type ListedBot, type ProgramKind } from '@/lib/api'
 
 // Under the keys of the agents, so that a notice about them asks again.
 export const botSetupKey = (bot: string) => ['workspaces', 'setup', bot] as const
@@ -55,12 +55,25 @@ export function stateOf(run: ListedBot | undefined, online: boolean): string {
   }
 }
 
-/** What a bot is doing, in the words of its person in charge. `online` is that it is connected to Ahoy. */
-export function sayRun(run: BotRun, online: boolean): string {
-  if (run.on && run.runner === 'none') return 'This server has no machine for its bots.'
+const gigabytes = (mb: number) => `${(mb / 1024).toFixed(1)} GB`
+
+/** What to know before turning one on: that what is on in its machine could use more memory than there is. */
+export function crowded(id: string, programs: ListedBot[], machines: BotRunner[]): string | undefined {
+  const it = programs.find((p) => p.id === id)
+  const machine = it?.runner_id ? machines.find((m) => m.id === it.runner_id) : machines.length === 1 ? machines[0] : undefined
+  if (!it || !machine?.memory_mb) return undefined
+  const used = programs.filter((p) => p.on && p.id !== id && p.runner_id === machine.id).reduce((sum, p) => sum + p.memory_mb, 0)
+  if (used + it.memory_mb <= machine.memory_mb) return undefined
+  return `${machine.name} has ${gigabytes(machine.memory_mb)} of memory. This may use up to ${gigabytes(it.memory_mb)}, and what is on there up to ${gigabytes(used)}. If they need it all at once, some of them stop.`
+}
+
+/** What a bot or a connector is doing, in the words of its person in charge. `online` is that it is connected to Ahoy. */
+export function sayRun(run: BotRun, online: boolean, kind: ProgramKind = 'bot'): string {
+  const waits = kind === 'bot' ? 'Messages wait in its inbox' : 'What is written for outside waits'
+  if (run.on && run.runner === 'none') return 'This server has no machine to run it.'
   if (run.runner === 'silent' && (run.on || run.state !== '')) return 'The machine where it runs does not answer. This was true the last time it did.'
-  if (!run.on && run.state === '') return 'It is off. Messages wait in its inbox.'
-  if (!run.on) return run.current ? 'It is off. Messages wait in its inbox, and it keeps its files.' : 'Turning off. It finishes what it is answering.'
+  if (!run.on && run.state === '') return `It is off. ${waits}.`
+  if (!run.on) return run.current ? `It is off. ${waits}, and it keeps its files.` : kind === 'bot' ? 'Turning off. It finishes what it is answering.' : 'Turning off.'
   if (run.missing.length > 0) return 'It is off until you fill in the settings it needs.'
   if (!run.current) return 'Waiting for the machine where it runs.'
   const some = run.environments > 1 && run.up > 0 ? ` ${run.up} of ${run.environments} environments answer.` : ''

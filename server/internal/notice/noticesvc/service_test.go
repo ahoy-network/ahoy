@@ -37,12 +37,17 @@ var ctx = context.Background()
 // places answers for the team: who is away may do nothing.
 type places struct {
 	team.Places
-	away map[identity.UserID]bool
-	err  error
+	away  map[identity.UserID]bool
+	admin identity.UserID
+	err   error
 }
 
 func (p *places) Recent(_ context.Context, _ identity.TenantID, user identity.UserID) (team.Standing, error) {
-	return team.Standing{Active: !p.away[user], Permissions: []permission.Permission{permission.MessageSend}}, p.err
+	may := []permission.Permission{permission.MessageSend}
+	if user == p.admin {
+		may = append(may, permission.AdminAccess)
+	}
+	return team.Standing{Active: !p.away[user], Permissions: may}, p.err
 }
 
 func code(err error) string {

@@ -36,7 +36,7 @@ func (r rig) run(url string, of outside, script string, args ...string) program 
 	r.ok(err)
 	cmd := exec.CommandContext(r.t.Context(), python, append([]string{path}, args...)...)
 	cmd.Dir, cmd.Stderr = r.t.TempDir(), os.Stderr
-	cmd.Env = append(os.Environ(), "AHOY_URL="+url, "AHOY_KEY="+of.key)
+	cmd.Env = append(os.Environ(), "AHOY_URL="+url, "AHOY_TOKEN="+of.key)
 	in, err := cmd.StdinPipe()
 	r.ok(err)
 	out, err := cmd.StdoutPipe()
@@ -103,7 +103,7 @@ func TestTheExamplesOfConnectors(t *testing.T) {
 	chatKey.want(200, "POST", "/messages", `{"id":"l1","thread":"600","from":{"id":"600","name":"Luis"},"text":"cancel the one at 20:00"}`)
 	his := first("Luis")
 
-	r.run(url, shopKey, "bookings.py").says("Connected")
+	r.run(url, shopKey, "bookings/bookings.py").says("Connected")
 	free := notice.Grants{}
 	for _, name := range []string{"book", "my_bookings", "cancel_my_booking", "all_bookings"} {
 		free[name] = notice.GrantFree

@@ -16,8 +16,8 @@ type logs struct {
 
 type asking struct {
 	wake  chan struct{}
-	bots  map[identity.WorkspaceID][]chan string
-	fresh map[identity.WorkspaceID]bool // not told to the runner yet
+	bots  map[identity.ProgramID][]chan string
+	fresh map[identity.ProgramID]bool // not told to the runner yet
 }
 
 func newLogs() *logs { return &logs{runners: map[identity.BotRunnerID]*asking{}} }
@@ -26,7 +26,7 @@ func newLogs() *logs { return &logs{runners: map[identity.BotRunnerID]*asking{}}
 func (l *logs) of(id identity.BotRunnerID) *asking {
 	a := l.runners[id]
 	if a == nil {
-		a = &asking{wake: make(chan struct{}, 1), bots: map[identity.WorkspaceID][]chan string{}, fresh: map[identity.WorkspaceID]bool{}}
+		a = &asking{wake: make(chan struct{}, 1), bots: map[identity.ProgramID][]chan string{}, fresh: map[identity.ProgramID]bool{}}
 		l.runners[id] = a
 	}
 	return a
@@ -39,7 +39,7 @@ func (l *logs) ready(id identity.BotRunnerID) <-chan struct{} {
 }
 
 // ask waits for the log of a bot, and says false when it does not come.
-func (l *logs) ask(ctx context.Context, runner identity.BotRunnerID, bot identity.WorkspaceID) (string, bool) {
+func (l *logs) ask(ctx context.Context, runner identity.BotRunnerID, bot identity.ProgramID) (string, bool) {
 	mine := make(chan string, 1)
 	l.mu.Lock()
 	a := l.of(runner)
@@ -70,10 +70,10 @@ func (l *logs) ask(ctx context.Context, runner identity.BotRunnerID, bot identit
 }
 
 // asked returns the bots whose log is wanted, each once.
-func (l *logs) asked(runner identity.BotRunnerID) []identity.WorkspaceID {
+func (l *logs) asked(runner identity.BotRunnerID) []identity.ProgramID {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	out := []identity.WorkspaceID{}
+	out := []identity.ProgramID{}
 	a := l.of(runner)
 	for id := range a.fresh {
 		out = append(out, id)
@@ -82,7 +82,7 @@ func (l *logs) asked(runner identity.BotRunnerID) []identity.WorkspaceID {
 	return out
 }
 
-func (l *logs) give(runner identity.BotRunnerID, bot identity.WorkspaceID, text string) {
+func (l *logs) give(runner identity.BotRunnerID, bot identity.ProgramID, text string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	a := l.of(runner)

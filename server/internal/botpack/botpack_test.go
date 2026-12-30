@@ -95,7 +95,7 @@ size: {memory: 2g, cpu: 0.5}
 func TestWhatAPackageDeclares(t *testing.T) {
 	one, ten := 1.0, 10.0
 	want := botpack.Manifest{
-		Version: 1, Name: "Browser", About: "Reads the web",
+		Kind: botpack.KindBot, Version: 1, Name: "Browser", About: "Reads the web",
 		Settings: []botpack.Setting{
 			{Spec: setting.Spec{ID: "prompt", Name: "Instructions", Type: "text", Multiline: true, Default: "Be brief.\n"}, File: "AGENTS.md"},
 			{Spec: setting.Spec{ID: "tone", Name: "Tone", Type: "select", Options: []setting.Option{{Value: "Formal", Name: "Formal"}, {Value: "close", Name: "Friendly"}}, Default: "close"}, Env: "TONE"},
@@ -202,6 +202,35 @@ func TestAManifestThatIsNotRight(t *testing.T) {
 	}
 }
 
+func TestAConnectorComesTheSameWay(t *testing.T) {
+	docker := entry{name: "Dockerfile", body: "FROM scratch"}
+	with := func(manifest string) entry { return entry{name: "app/connector.yaml", body: manifest} }
+	const small = "{version: 1, name: Bookings, settings: [{id: key, name: Key, type: secret, env: API_KEY}]}"
+	content := packed(t, with(small), entry{name: "app/Dockerfile", body: "FROM scratch"})
+	m, err := botpack.Read(content)
+	if err != nil || m.Kind != botpack.KindConnector || m.Size.MemoryMB != 256 || m.Scale.Environments.Max != 1 || len(m.Settings) != 1 {
+		t.Fatalf("got %+v, %v", m, err)
+	}
+	if text, err := botpack.ManifestOf(content); err != nil || text != small {
+		t.Errorf("as it was written: %q, %v", text, err)
+	}
+	if m.For(botpack.KindConnector) != nil || m.For(botpack.KindBot) == nil || (botpack.Manifest{}).For(botpack.KindBot) != nil || (botpack.Manifest{}).For(botpack.KindConnector) == nil {
+		t.Error("a package is only for what it says")
+	}
+	for name, c := range map[string]struct {
+		content []byte
+		want    string
+	}{
+		"both":     {packed(t, docker, entry{name: "bot.yaml", body: small}, entry{name: "connector.yaml", body: small}), "a bot.yaml and a connector.yaml"},
+		"scale":    {packed(t, docker, entry{name: "connector.yaml", body: "{version: 1, name: x, scale: {environments: {default: 2, max: 2}}}"}), "connector.yaml: scale is for bots"},
+		"its name": {packed(t, docker, entry{name: "connector.yaml", body: "{version: 1}"}), "connector.yaml: name must have"},
+	} {
+		if _, err := botpack.Read(c.content); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got %v, want %q", name, err, c.want)
+		}
+	}
+}
+
 func TestATextLargerThanAValueIsNoDefault(t *testing.T) {
 	manifest := "{version: 1, name: x, settings: [{id: a, name: a, type: text, file: a.md}]}"
 	if _, err := botpack.Read(bot(t, manifest, entry{name: "a.md", body: strings.Repeat("a", setting.MaxTextBytes)})); err != nil {
@@ -222,7 +251,7 @@ func TestAPageHasAnAddressOfItsOwn(t *testing.T) {
 	if err != nil || !site.Has() || !site.Secure() {
 		t.Fatalf("%+v %v", site, err)
 	}
-	at := botpack.PlacePage{Workspace: identity.NewWorkspaceID(), Page: "one-time-links", Place: 12}
+	at := botpack.PlacePage{Program: identity.ProgramOf(identity.NewWorkspaceID()), Page: "one-time-links", Place: 12}
 	address := site.Address(at)
 	host, _ := strings.CutPrefix(address, "https://")
 	if label, _, _ := strings.Cut(host, "."); len(label) > 63 {
@@ -237,9 +266,9 @@ func TestAPageHasAnAddressOfItsOwn(t *testing.T) {
 	if site.HostOf(name) != host || !site.Holds(host) || !site.Holds("www.bots.example.com:8443") || site.Holds("127.0.0.1:8090") {
 		t.Errorf("%s is not told apart", name)
 	}
-	id := strings.ReplaceAll(at.Workspace.String(), "-", "")
+	id := strings.ReplaceAll(at.Program.String(), "-", "")
 	for _, bad := range []string{"", ".bots.example.com:8443", "bots.example.com:8443", "chrome-1-" + id + ".elsewhere.com", "chrome-1-" + id + ".bots.example.com", "1-" + id + ".bots.example.com:8443",
-		"chrome-01-" + id + ".bots.example.com:8443", "chrome-0-" + id + ".bots.example.com:8443", "chrome-1-" + id[1:] + ".bots.example.com:8443", "chrome-1-" + at.Workspace.String() + ".bots.example.com:8443"} {
+		"chrome-01-" + id + ".bots.example.com:8443", "chrome-0-" + id + ".bots.example.com:8443", "chrome-1-" + id[1:] + ".bots.example.com:8443", "chrome-1-" + at.Program.String() + ".bots.example.com:8443"} {
 		if got, ok := site.Read(bad); ok {
 			t.Errorf("%q is %+v", bad, got)
 		}
@@ -284,7 +313,7 @@ func TestTheExamplesAreRight(t *testing.T) {
 	if err != nil || len(folders) == 0 {
 		t.Fatal("there are none", err)
 	}
-	for _, folder := range folders {
+	for _, folder := range append(folders, "../../../examples/connectors/bookings") {
 		var b bytes.Buffer
 		z := zip.NewWriter(&b)
 		if err := errors.Join(z.AddFS(os.DirFS(folder)), z.Close()); err != nil {
