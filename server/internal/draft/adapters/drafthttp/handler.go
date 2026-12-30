@@ -82,6 +82,8 @@ type Draft struct {
 	ThreadID  string      `json:"thread_id,omitempty"` // where it goes
 	Message   *Message    `json:"message,omitempty"`   // missing when it answers nothing
 	To        []Author    `json:"to,omitempty"`        // of files for a direct message: the others who will have them
+	ToOutside bool        `json:"to_outside,omitempty"`
+	Outside   string      `json:"outside,omitempty"` // who is outside in the thread it goes to
 	CreatedAt time.Time   `json:"created_at"`
 	UpdatedAt time.Time   `json:"updated_at"`
 }
@@ -91,6 +93,7 @@ func toWire(v draft.View) Draft {
 		ID: v.ID.String(), Origin: string(v.Origin), State: string(v.State), Body: v.Body, Files: v.Files,
 		Agent:     Agent{WorkspaceID: v.Workspace.String(), Handle: v.Agent.Handle, Name: v.Agent.Name},
 		Room:      Room{ID: v.Room.ID.String(), Kind: string(v.Room.Kind), Slug: v.Room.Slug, Name: v.Room.Name, Between: string(v.Room.Between())},
+		ToOutside: v.ToOutside, Outside: v.Said.Outside,
 		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt,
 	}
 	if !v.Thread.IsZero() {
@@ -185,7 +188,8 @@ func (h *Handler) ask(c fiber.Ctx) error {
 
 // SendRequest is the body of POST /drafts/:id/send.
 type SendRequest struct {
-	Body string `json:"body"` // the text the caller read, or rewrote
+	Body    string `json:"body"`    // the text the caller read, or rewrote
+	Outside bool   `json:"outside"` // of one the caller asked for: send it outside too
 }
 
 // Sent is the answer to it.
@@ -207,7 +211,7 @@ func (h *Handler) send(c fiber.Ctx) error {
 	if err := c.Bind().JSON(&body); err != nil {
 		return errx.Validation("request body must be valid JSON")
 	}
-	d, err := h.commands.Send(c.Context(), p.Tenant, p.User, id, draft.Send{Body: body.Body})
+	d, err := h.commands.Send(c.Context(), p.Tenant, p.User, id, draft.Send(body))
 	if err != nil {
 		return err
 	}

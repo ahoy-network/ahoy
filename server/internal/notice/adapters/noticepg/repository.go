@@ -23,13 +23,15 @@ var _ notice.Repository = (*Repository)(nil)
 // New returns a Repository over pool.
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
-const selectSource = `SELECT id, tenant_id, room_id, name, hint, secret_hash, created_by, created_at, last_used_at FROM notice_sources WHERE tenant_id = $1`
+const selectSource = `SELECT id, tenant_id, room_id, kind, name, hint, secret_hash, created_by, created_at, last_used_at, seen_at, tools FROM notice_sources WHERE tenant_id = $1`
 
 func scan(row pgx.CollectableRow) (notice.Source, error) {
 	var s notice.Source
-	err := row.Scan(&s.ID, &s.Tenant, &s.Room, &s.Name, &s.Hint, &s.Hash, &s.CreatedBy, &s.CreatedAt, &s.LastUsedAt)
+	err := row.Scan(&s.ID, &s.Tenant, &s.Room, &s.Kind, &s.Name, &s.Hint, &s.Hash, &s.CreatedBy, &s.CreatedAt, &s.LastUsedAt, &s.SeenAt, &s.Tools)
 	return s, err
 }
+
+func toolsOf(s notice.Source) notice.Tools { return append(notice.Tools{}, s.Tools...) }
 
 func notFound() error { return errx.NotFound("notices not found") }
 
@@ -48,8 +50,8 @@ func (r *Repository) one(ctx context.Context, sql string, args ...any) (notice.S
 // Create implements notice.Repository.
 func (r *Repository) Create(ctx context.Context, s notice.Source) error {
 	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO notice_sources
-		(id, tenant_id, room_id, name, hint, secret_hash, created_by, created_at, last_used_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		s.ID, s.Tenant, s.Room, s.Name, s.Hint, s.Hash, s.CreatedBy, s.CreatedAt, s.LastUsedAt)
+		(id, tenant_id, room_id, kind, name, hint, secret_hash, created_by, created_at, last_used_at, seen_at, tools) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		s.ID, s.Tenant, s.Room, string(s.Kind), s.Name, s.Hint, s.Hash, s.CreatedBy, s.CreatedAt, s.LastUsedAt, s.SeenAt, toolsOf(s))
 	return errx.Wrap(err, "insert notice source", errx.TypeInternal)
 }
 
@@ -62,6 +64,11 @@ func (r *Repository) Lock(ctx context.Context, tenant identity.TenantID, in iden
 func (r *Repository) Delete(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID) error {
 	_, err := database.Q(ctx, r.pool).Exec(ctx, `DELETE FROM notice_sources WHERE tenant_id = $1 AND id = $2`, tenant, id)
 	return errx.Wrap(err, "delete notice source", errx.TypeInternal)
+}
+
+// Find implements notice.Repository.
+func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID) (notice.Source, error) {
+	return r.one(ctx, selectSource+` AND id = $2`, tenant, id)
 }
 
 // FindByHash implements notice.Repository.
@@ -95,4 +102,119 @@ func (r *Repository) List(ctx context.Context, tenant identity.TenantID, in iden
 	}
 	out.Items, err = pgx.CollectRows(rows, scan)
 	return out, errx.Wrap(err, "list notice sources", errx.TypeInternal)
+}
+
+// Reserve implements notice.Repository.
+func (r *Repository) Reserve(ctx context.Context, t notice.Thread) (notice.Thread, error) {
+	q := database.Q(ctx, r.pool)
+	if _, err := q.Exec(ctx, `INSERT INTO notice_threads (tenant_id, source_id, name, opener, created_at)
+		SELECT tenant_id, id, $3, $4, $5 FROM notice_sources WHERE tenant_id = $1 AND id = $2 ON CONFLICT DO NOTHING`,
+		t.Tenant, t.Source, t.Name, t.Opener, t.CreatedAt); err != nil {
+		return t, errx.Wrap(err, "reserve thread", errx.TypeInternal)
+	}
+	err := q.QueryRow(ctx, `SELECT opener, message_id, created_at FROM notice_threads WHERE tenant_id = $1 AND source_id = $2 AND name = $3`,
+		t.Tenant, t.Source, t.Name).Scan(&t.Opener, &t.Message, &t.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return t, notFound()
+	}
+	return t, errx.Wrap(err, "find thread", errx.TypeInternal)
+}
+
+func (r *Repository) exec(ctx context.Context, what, sql string, args ...any) error {
+	_, err := database.Q(ctx, r.pool).Exec(ctx, sql, args...)
+	return errx.Wrap(err, what, errx.TypeInternal)
+}
+
+// Reopen implements notice.Repository.
+func (r *Repository) Reopen(ctx context.Context, t notice.Thread, was string) error {
+	return r.exec(ctx, "reopen thread", `UPDATE notice_threads SET opener = $4, created_at = $5
+		WHERE tenant_id = $1 AND source_id = $2 AND name = $3 AND opener = $6 AND message_id IS NULL`,
+		t.Tenant, t.Source, t.Name, t.Opener, t.CreatedAt, was)
+}
+
+// Began implements notice.Repository.
+func (r *Repository) Began(ctx context.Context, t notice.Thread) error {
+	return r.exec(ctx, "begin thread", `UPDATE notice_threads SET message_id = $5
+		WHERE tenant_id = $1 AND source_id = $2 AND name = $3 AND opener = $4 AND message_id IS NULL`,
+		t.Tenant, t.Source, t.Name, t.Opener, t.Message)
+}
+
+// ForgetThread implements notice.Repository.
+func (r *Repository) ForgetThread(ctx context.Context, tenant identity.TenantID, message identity.MessageID) error {
+	return r.exec(ctx, "forget thread", `DELETE FROM notice_threads WHERE tenant_id = $1 AND message_id = $2`, tenant, message)
+}
+
+// FindThread implements notice.Repository.
+func (r *Repository) FindThread(ctx context.Context, tenant identity.TenantID, message identity.MessageID) (notice.Thread, error) {
+	t := notice.Thread{Tenant: tenant, Message: message}
+	err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT source_id, name, opener, created_at FROM notice_threads WHERE tenant_id = $1 AND message_id = $2`,
+		tenant, message).Scan(&t.Source, &t.Name, &t.Opener, &t.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return t, notFound()
+	}
+	return t, errx.Wrap(err, "find thread", errx.TypeInternal)
+}
+
+// UseThread implements notice.Repository.
+func (r *Repository) UseThread(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, name string, at time.Time) (int, error) {
+	var used int
+	err := database.Q(ctx, r.pool).QueryRow(ctx, `UPDATE notice_threads SET last_used_at = $4,
+		used = CASE WHEN date_trunc('minute', last_used_at) = date_trunc('minute', $4::timestamptz) THEN used + 1 ELSE 1 END
+		WHERE tenant_id = $1 AND source_id = $2 AND name = $3 RETURNING used`, tenant, id, name, at).Scan(&used)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	return used, errx.Wrap(err, "use thread", errx.TypeInternal)
+}
+
+// Update implements notice.Repository.
+func (r *Repository) Update(ctx context.Context, s notice.Source) error {
+	return r.exec(ctx, "update notice source", `UPDATE notice_sources SET created_by = $3, tools = $4 WHERE tenant_id = $1 AND id = $2`, s.Tenant, s.ID, s.CreatedBy, toolsOf(s))
+}
+
+// Seen implements notice.Repository.
+func (r *Repository) Seen(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, at time.Time) error {
+	return r.exec(ctx, "see notice source", `UPDATE notice_sources SET seen_at = $3 WHERE tenant_id = $1 AND id = $2`, tenant, id, at)
+}
+
+// Queue implements notice.Repository.
+func (r *Repository) Queue(ctx context.Context, x notice.Outbound) error {
+	return r.exec(ctx, "queue message", `INSERT INTO notice_outbox (message_id, tenant_id, source_id, thread, position)
+		VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, x.Message, x.Tenant, x.Source, x.Thread, x.Position)
+}
+
+func (r *Repository) outbound(ctx context.Context, what, sql string, args ...any) ([]notice.Outbound, error) {
+	rows, err := database.Q(ctx, r.pool).Query(ctx, sql, args...)
+	if err != nil {
+		return nil, errx.Wrap(err, what, errx.TypeInternal)
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (notice.Outbound, error) {
+		var x notice.Outbound
+		err := row.Scan(&x.Tenant, &x.Source, &x.Message, &x.Thread, &x.Position)
+		return x, err
+	})
+	return out, errx.Wrap(err, what, errx.TypeInternal)
+}
+
+// Take implements notice.Repository.
+func (r *Repository) Take(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, at, until time.Time, limit int) ([]notice.Outbound, error) {
+	return r.outbound(ctx, "take messages", `WITH taken AS (
+			UPDATE notice_outbox SET taken_until = $4 WHERE (taken_until IS NULL OR taken_until <= $3) AND message_id IN (
+				SELECT message_id FROM (
+					SELECT DISTINCT ON (thread) message_id, position, taken_until FROM notice_outbox
+					WHERE tenant_id = $1 AND source_id = $2 ORDER BY thread, position) first
+				WHERE taken_until IS NULL OR taken_until <= $3 ORDER BY position LIMIT $5)
+			RETURNING tenant_id, source_id, message_id, thread, position)
+		SELECT * FROM taken ORDER BY position`, tenant, id, at, until, limit)
+}
+
+// Waiting implements notice.Repository.
+func (r *Repository) Waiting(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID) ([]notice.Outbound, error) {
+	return r.outbound(ctx, "list waiting messages", `SELECT tenant_id, source_id, message_id, thread, position FROM notice_outbox
+		WHERE tenant_id = $1 AND source_id = $2 ORDER BY position`, tenant, id)
+}
+
+// Settle implements notice.Repository.
+func (r *Repository) Settle(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, message identity.MessageID) error {
+	return r.exec(ctx, "settle message", `DELETE FROM notice_outbox WHERE tenant_id = $1 AND source_id = $2 AND message_id = $3`, tenant, id, message)
 }

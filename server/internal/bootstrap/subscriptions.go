@@ -19,6 +19,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/live"
 	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/notice"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/picture"
 	"github.com/ahoy-network/ahoy/server/internal/push"
@@ -53,6 +54,7 @@ type reactors struct {
 	pushes     push.Commands
 	packs      botpack.Commands
 	runs       botrun.Commands
+	sources    notice.Commands
 	// erase deletes what the tables have of a deleted team.
 	erase func(ctx context.Context, tenant identity.TenantID) error
 }
@@ -271,6 +273,25 @@ func subscribe(bus *event.Bus, r reactors) {
 		return drafts.ForgetRoom(ctx, e.Tenant, p.Room)
 	})
 
+	event.Subscribe(bus, message.EventDeleted, 1, "notice.message_deleted", func(ctx context.Context, e event.Event, p message.Deleted) error {
+		return r.sources.ForgetThread(ctx, e.Tenant, p.Message)
+	})
+	event.Subscribe(bus, message.EventPosted, 1, "notice.message_posted", func(ctx context.Context, e event.Event, p message.Posted) error {
+		return r.sources.Queue(ctx, e.Tenant, p.Message)
+	})
+	event.Subscribe(bus, room.EventMemberRemoved, 1, "notice.member_removed", func(ctx context.Context, e event.Event, p room.MemberRemoved) error {
+		if p.Workspace.IsZero() {
+			return nil
+		}
+		return r.sources.AgentLeft(ctx, e.Tenant, p.Room, p.Workspace)
+	})
+	event.Subscribe(bus, workspace.EventHandedOver, 1, "notice.agent_handed_over", func(ctx context.Context, e event.Event, p workspace.HandedOver) error {
+		return r.sources.AgentHandedOver(ctx, e.Tenant, p.From, p.Workspace)
+	})
+	event.Subscribe(bus, notice.EventCallRequested, 1, "push.connector_call", func(ctx context.Context, e event.Event, p notice.CallRequested) error {
+		return r.pushes.Left(ctx, e.Tenant, push.Waits{Kind: push.KindCall, User: p.Owner, Room: p.Room, Subject: p.Call.String(), At: e.OccurredAt})
+	})
+
 	event.Subscribe(bus, message.EventPosted, 1, "file.message_posted", func(ctx context.Context, e event.Event, p message.Posted) error {
 		return files.KeepSent(ctx, e.Tenant, p.Message, p.Files)
 	})
@@ -450,6 +471,12 @@ func subscribe(bus *event.Bus, r reactors) {
 	arrived := func(ctx context.Context, e event.Event, owner identity.UserID) error {
 		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicInbox, Users: []identity.UserID{owner}})
 	}
+	event.Subscribe(bus, notice.EventCallRequested, 1, "live.connector_call", func(ctx context.Context, e event.Event, p notice.CallRequested) error {
+		return arrived(ctx, e, p.Owner)
+	})
+	event.Subscribe(bus, notice.EventCallDecided, 1, "live.connector_call_decided", func(ctx context.Context, e event.Event, p notice.CallDecided) error {
+		return arrived(ctx, e, p.Owner)
+	})
 	event.Subscribe(bus, draft.EventAsked, 1, "live.draft_asked", func(ctx context.Context, e event.Event, p draft.Moved) error {
 		return arrived(ctx, e, p.Owner)
 	})
@@ -495,6 +522,9 @@ func subscribe(bus *event.Bus, r reactors) {
 		return said(ctx, e, p.Room, p.Rev)
 	})
 	event.Subscribe(bus, message.EventDeleted, 1, "live.message_deleted", func(ctx context.Context, e event.Event, p message.Deleted) error {
+		return said(ctx, e, p.Room, p.Rev)
+	})
+	event.Subscribe(bus, message.EventDelivered, 1, "live.message_delivered", func(ctx context.Context, e event.Event, p message.DeliveredOutside) error {
 		return said(ctx, e, p.Room, p.Rev)
 	})
 

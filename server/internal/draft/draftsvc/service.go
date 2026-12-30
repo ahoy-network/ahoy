@@ -208,6 +208,9 @@ func (s *Service) Send(ctx context.Context, tenant identity.TenantID, user ident
 					return false, err
 				}
 			}
+			if d.Origin == draft.OriginAsked {
+				d.ToOutside = input.Outside
+			}
 			d.State, d.Body, d.UpdatedAt = draft.StateSending, message.Clean(input.Body), s.now()
 			return true, nil
 		case draft.StateSending:
@@ -366,7 +369,7 @@ func (s *Service) fileRule(ctx context.Context, tenant identity.TenantID, agent 
 }
 
 // Hold keeps what agent wants to post when its owner has to see it first.
-func (s *Service) Hold(ctx context.Context, tenant identity.TenantID, agent room.Participant, in identity.RoomID, input message.Post) (draft.Draft, bool, error) {
+func (s *Service) Hold(ctx context.Context, tenant identity.TenantID, agent room.Participant, in identity.RoomID, input message.Post, ask bool) (draft.Draft, bool, error) {
 	if err := input.Validate(); err != nil {
 		return draft.Draft{}, false, err
 	}
@@ -379,14 +382,15 @@ func (s *Service) Hold(ctx context.Context, tenant identity.TenantID, agent room
 	if err != nil {
 		return draft.Draft{}, false, err
 	}
-	approve := false
+	files := false
 	if len(input.Files) > 0 {
 		rule, err := s.fileRule(ctx, tenant, agent)
 		if err != nil {
 			return draft.Draft{}, false, err
 		}
-		approve = rule == file.AgentsAsk
+		files = rule == file.AgentsAsk
 	}
+	approve := files || ask
 	if !approve && !w.ReviewAnswers {
 		return draft.Draft{}, false, nil
 	}
@@ -394,13 +398,16 @@ func (s *Service) Hold(ctx context.Context, tenant identity.TenantID, agent room
 	if err != nil || !found && !approve {
 		return draft.Draft{}, false, err
 	}
+	if input.ToOutside && answer.To.Outside == "" {
+		return draft.Draft{}, false, message.NobodyOutside()
+	}
 	at := s.now()
 	d := draft.Draft{
 		ID: identity.NewDraftID(), Tenant: tenant, Owner: agent.User, Workspace: agent.Workspace, Room: in, Message: answer.To.ID, Thread: answer.Thread,
 		Origin: draft.OriginReview, State: draft.StateReady, Body: message.Clean(input.Body), Tool: input.Tool, ClientKey: input.ClientKey,
-		CreatedAt: at, UpdatedAt: at,
+		CreatedAt: at, UpdatedAt: at, ToOutside: input.ToOutside,
 	}
-	if approve {
+	if files {
 		d.Origin = draft.OriginFile
 	}
 	if len(input.Files) > 0 {

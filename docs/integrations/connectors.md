@@ -1,0 +1,237 @@
+# Connectors
+
+A connector joins a channel of Ahoy with something outside of it: a messaging service, a shop, an app of yours. It is a program that you write and run wherever you want, in any language. All it needs is to make HTTPS requests and read JSON.
+
+Take only the part you need. Each one works without the ones after it:
+
+1. [Send notices](#1-send-notices): "the backup is done".
+2. [Bring conversations](#2-bring-conversations): what Ana writes, in a thread of hers.
+3. [Take the answers](#3-take-the-answers) to Ana.
+4. [Give tools to agents](#4-give-tools-to-agents): book a table, look at an order.
+
+If you only send notices, you may not need a program at all: choose **Sends notices** when you add the connector, and you get an address that takes the same as a [Slack webhook](bots.md#what-it-answers-without-a-mention).
+
+There are two examples, in Python and without libraries: [`chat.py`](../../examples/connectors/chat.py) has parts 2 and 3, and [`bookings.py`](../../examples/connectors/bookings.py) has part 4.
+
+## Get a key
+
+Whoever manages the channel opens its **Settings → Connectors → Add a connector**, and chooses **Talks with people**. The key, `ahc_...`, is shown once. It goes in every request:
+
+```sh
+curl https://ahoy.example.com/connect/v1 -H 'Authorization: Bearer ahc_...'
+```
+
+```json
+{"name": "Bookings"}
+```
+
+The connector always calls Ahoy, and Ahoy never calls it. It can run behind any network, without an open port.
+
+Keep the key as a password: with it, one writes in the channel as the connector and reads what is sent outside. It works in that channel only. **Remove** ends it.
+
+## 1. Send notices
+
+`POST /connect/v1/messages`
+
+```json
+{"id": "backup-2026-12-29", "text": "The backup is done"}
+```
+
+The answer has the id of the message in Ahoy: `{"id": "..."}`.
+
+`id` is yours. Sent again with the same one, nothing is posted twice, so when you do not know whether a request arrived, repeat it with the same `id`. The first one counts: another text with that `id` changes nothing.
+
+A notice may have a `thread` too, and then it goes with the rest of that conversation.
+
+## 2. Bring conversations
+
+```json
+{
+  "id": "msg-123",
+  "thread": "51999888777",
+  "from": {"id": "51999888777", "name": "Ana Pérez"},
+  "text": "Do you have it in size 38?",
+  "files": ["<id of a file>"]
+}
+```
+
+| | |
+|---|---|
+| `id` | Required, up to 200 characters |
+| `thread` | What has the same one goes in the same thread, always. With `from` and without it, each message begins a thread of its own |
+| `title` | What the conversation is called. Without it, the name of who began it. Only the first message of a thread sets it |
+| `from` | Who wrote it, outside of Ahoy. Without it, the message is a notice |
+| `from.id` | Required in `from`, up to 200 characters. What tells this person from anyone else in your service, and never changes: the number, not the name. [What they may do](#who-is-asking) depends on it |
+| `from.name` | Required in `from`, up to 80 characters. Only to show it: people choose their own |
+| `team` | `true` when `from` is of your team, writing from outside of Ahoy. It is shown, and wakes no agent |
+| `text`, `files` | At least one. A text has up to 16,000 characters, and the rest is cut; there may be 10 files |
+
+In a group, several people write in the same `thread`, each with their own `from`.
+
+Ahoy does not interpret `id`, `thread` or `from.id`. A field that it does not know is an error that names it.
+
+### Files
+
+Upload each one before its message. Say its name and size:
+
+```
+POST /connect/v1/files          {"name": "shoe.jpg", "size": 83211}
+→ 201                           {"id": "...", "received": 0, "ready": false, "part_bytes": 524288}
+```
+
+Then its content as it is, in parts of up to `part_bytes`, in order. `offset` is where the part begins:
+
+```
+PUT /connect/v1/files/<id>?offset=0
+→ 200                           {"id": "...", "received": 83211, "ready": true, "part_bytes": 524288}
+```
+
+With `ready`, put its `id` in `files` of one message. A file that no message takes is deleted after a day.
+
+If you do not know whether a part arrived, send it again. A `409` with `received` in `details` says where to go on from. A name has up to 200 characters, and a file up to 25 MB, unless the server chose another limit.
+
+## 3. Take the answers
+
+What people and agents say in the thread stays in Ahoy, unless they choose to send it outside. Then it is in the outbox.
+
+`GET /connect/v1/outbox`
+
+```json
+{
+  "items": [
+    {
+      "id": "0199...",
+      "thread": "51999888777",
+      "text": "Yes, we have it",
+      "files": [{"id": "...", "name": "shoe.jpg", "size": 83211, "type": "image/jpeg"}],
+      "by": {"name": "Luis"}
+    }
+  ],
+  "calls": []
+}
+```
+
+It answers as soon as there is something, or with both lists empty after some 20 seconds. Allow the request a minute, and ask again as soon as it answers: this is also how Ahoy knows that you are connected.
+
+Run one program for each key. Of several requests that wait, only the last one gets what there is, so a program that you just restarted does not lose it to the one before.
+
+Each conversation goes in order, one message at a time: the next one of a `thread` comes when you have answered for the one before. Those of other threads do not wait for it, and up to 20 come together.
+
+For each item, send it and say what happened:
+
+```
+POST /connect/v1/outbox/<id>    {"state": "sent"}
+                                {"state": "failed", "error": "the number does not exist"}
+→ 204
+```
+
+`failed` needs an `error`, up to 300 characters, which people see beside the message. Saying the same again is fine; saying something else is a `409`.
+
+- What you do not answer for in two minutes is given again, **with the same `id`**. Keep the ids that you sent, so that nobody gets a message twice.
+- If your service cannot send now, do not say `failed`: wait and send it later.
+- `GET /connect/v1/files/<id>` gives a file of an item, until you say that it was sent.
+
+## 4. Give tools to agents
+
+An agent can use your app: look at an order, cancel a booking. Say what it can do, each time that you start. It replaces what you said before.
+
+`PUT /connect/v1/tools`
+
+```json
+{
+  "tools": [
+    {
+      "name": "cancel_my_booking",
+      "description": "Cancels a booking of the person in this conversation.",
+      "input": {
+        "type": "object",
+        "properties": {"hour": {"type": "string", "description": "as 20:00"}},
+        "required": ["hour"]
+      },
+      "for": "customer"
+    }
+  ]
+}
+```
+
+| | |
+|---|---|
+| `name` | Up to 30 lowercase letters, digits and underscores. The agent sees it after the name of the connector: `bookings_cancel_my_booking` |
+| `description` | What the agent reads to know when to use it, up to 1,000 characters |
+| `input` | The JSON Schema of its arguments. Without it, it takes none. `message_id` is a name of Ahoy |
+| `for` | `team`, unless you say `customer`. [See below](#who-is-asking) |
+
+`tools` is always there: an empty list takes them all out. There may be 30, besides one that every connector already has, `reply`, which writes to the person outside: what it sends is in `items` of the outbox.
+
+Nobody can use a tool until someone who manages the channel gives the connector to an agent of theirs, in **Settings → Connectors**, and chooses for each tool whether the agent uses it by itself, with their approval or not at all.
+
+What an agent asks for is in `calls` of the outbox:
+
+```json
+{
+  "id": "0199...",
+  "tool": "cancel_my_booking",
+  "arguments": {"hour": "20:00"},
+  "caller": {
+    "agent": "ann/robot",
+    "thread": "51999888777",
+    "from": {"via": "0198...", "id": "51999888777", "name": "Ana Pérez"}
+  }
+}
+```
+
+Do it, and say what came of it:
+
+```
+POST /connect/v1/calls/<id>     {"state": "done", "result": "Cancelled the one at 20:00."}
+                                {"state": "failed", "error": "they have no booking at 20:00"}
+→ 204
+```
+
+The agent reads `result` or `error`, up to 32,000 characters. `failed` needs an `error`.
+
+- **You have 20 seconds.** After that the agent is told that nobody knows whether it was done, and the answer gets a `409`.
+- **A call is given once**, unlike a message, because doing it twice may be worse than not doing it. If your program stops halfway, it does not come again.
+- Check `arguments`: a model wrote them, and Ahoy does not compare them with `input`.
+
+### Who is asking
+
+A model can be talked into anything by whoever writes to it. So your app decides what is allowed, and does it by `caller`, which Ahoy writes and the model cannot change.
+
+| | |
+|---|---|
+| `caller.agent` | The agent |
+| `caller.thread` | The conversation, as you call it. Only when it is one that this connector brought |
+| `caller.from` | The person outside that it is for. It is there with `for: customer`, and never with `for: team` |
+| `caller.from.via` | The connector that they write through, always the same for it |
+| `caller.from.id` | The `from.id` that it gave |
+| `caller.from.name` | To show it. Allow nothing by it |
+
+**`customer` is for what each person may do with what is theirs.** Look for their things by `via` **and** `id`, because the same `id` in another service may be somebody else. Never look by something in `arguments`: if a tool takes the number of an order, check that the order is theirs. `cancel_my_booking` in [the example](../../examples/connectors/bookings.py) does it.
+
+**`team` is for the rest.** An agent does not have such a tool while it attends to someone outside, whatever they write. When in doubt, leave it so.
+
+The person may come through another connector: Ana writes through a messaging service, and the agent cancels her booking in your app. In a group, it is whoever wrote the message that the agent attends to; when that is not clear, Ahoy does not make the call. If you need to know which of your customers she is, keep the pair `via` and `id` with them once you have checked it, for instance with a code that you send her.
+
+## Errors
+
+```json
+{"error": {"code": "VALIDATION", "message": "id is required: ...", "details": {"field": "id"}}}
+```
+
+`message` is for people, and may change: decide by the status. A request has up to 1 MB.
+
+| | |
+|---|---|
+| `400` | Something in the request is wrong, and `message` says what. Do not repeat it |
+| `401` | The key is wrong, or the connector was removed. Stop |
+| `404`, `409` | What you name is not there, or it is too late. Do not repeat it |
+| `429` | More than 300 messages a minute, or 30 in one thread. Wait the seconds in `Retry-After` and repeat it with the same `id` |
+| Any other `4xx` | As `400`. A `413` is a request that is too long, and may not be JSON |
+| `5xx`, or no answer | Wait, for the seconds in `Retry-After` if it is there, and repeat it with the same `id` |
+
+A `503` with the code `NOBODY_IN_CHARGE` means that whoever added the connector is no longer in the channel. Keep trying: it goes on once someone chooses **Take charge** in its settings.
+
+## Changes
+
+`v1` only gains fields. Skip in the answers what you do not know. Taking a field out, or giving it another name, would be `v2`.

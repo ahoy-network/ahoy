@@ -281,7 +281,8 @@ function Thread({
   canPost: boolean
   apart: boolean
 }) {
-  const me = useAuth().me?.user.id ?? ''
+  const { me: account, can } = useAuth()
+  const me = account?.user.id ?? ''
   const root = state.messages.find((m) => m.id === id)
   const members = useQuery({
     queryKey: roomKeys.everyMember(conversation.room),
@@ -289,6 +290,8 @@ function Thread({
   })
   const owner = members.data?.find((m) => m.kind === 'person' && m.user_id === root?.author.user_id)
   const ownerName = owner && nameOf(owner)
+  // The server refuses a guest who writes outside.
+  const outside = can(Permission.TeamRead) ? root?.outside : undefined
   const drafts = useDrafts().data?.filter((d) => d.message?.id === id)
   // Only once the room is followed: what is said from then on is not missed.
   const open = state.status === 'ready' && !state.threads[id]
@@ -300,7 +303,7 @@ function Thread({
   return (
     <section aria-label="Thread" className="flex w-full min-w-0 flex-col border-l lg:w-96 lg:shrink-0">
       <header className="flex h-12 shrink-0 items-center justify-between border-b pr-2 pl-5">
-        <h2 className="font-semibold">Thread</h2>
+        <h2 className="min-w-0 truncate font-semibold">{root?.outside ? `Thread with ${root.outside}` : 'Thread'}</h2>
         <Button asChild variant="ghost" size="icon">
           <Link to="?" aria-label="Close thread">
             <X aria-hidden />
@@ -332,7 +335,7 @@ function Thread({
           </ul>
         )}
       </Timeline>
-      {canPost && root && <Composer conversation={conversation} thread={id} label="Reply in thread" />}
+      {canPost && root && <Composer conversation={conversation} thread={id} label={outside ? 'Write to your team' : 'Reply in thread'} outside={outside} />}
     </section>
   )
 }

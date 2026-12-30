@@ -53,6 +53,8 @@ type Draft struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	DeliveredAt *time.Time // when the agent heard that it was asked
+	// ToOutside says that it goes to whoever is outside in its thread.
+	ToOutside bool
 }
 
 // Agent is who wrote it, or is to.
@@ -64,7 +66,7 @@ func (d Draft) Agent() room.Participant {
 // asked for help, or the agent that answered. Its key makes sending it twice
 // harmless.
 func (d Draft) Post() (room.Participant, message.Post) {
-	p := message.Post{Body: d.Body, Thread: d.Thread, ClientKey: "draft-" + d.ID.String()}
+	p := message.Post{Body: d.Body, Thread: d.Thread, ClientKey: "draft-" + d.ID.String(), ToOutside: d.ToOutside}
 	if len(d.Files) > 0 {
 		p.Files, p.Draft = file.IDs(d.Files), d.ID
 	}
@@ -111,7 +113,12 @@ func (w Written) Validate() error { return message.Post{Body: w.Body, Files: w.F
 
 // Send is the input to send a draft: the text its owner read, or rewrote. Its
 // files go as they are.
-type Send struct{ Body string }
+type Send struct {
+	Body string
+	// Outside sends an answer they asked for to whoever is outside in the thread.
+	// One of the agent goes where the agent said.
+	Outside bool
+}
 
 // Validate checks the input.
 func (s Send) Validate() error { return message.ValidateBody(s.Body) }

@@ -290,11 +290,13 @@ export interface RoomMember {
 /** Besides what the channel says: the notices and what is said about them, or also everything that people say. */
 export type Hears = 'notices' | 'all'
 
-/** Another system that sends notices to a channel. */
+/** What brings messages from outside to a channel. */
 export interface NoticeSource {
   id: string
   name: string
-  /** The end of its address. */
+  /** A hook has an address where anything is posted. An app has a key, says who writes and takes the answers. */
+  kind: 'hook' | 'app'
+  /** The end of its address or key. */
   hint: string
   /** The name of who set it up. */
   by: string
@@ -302,6 +304,50 @@ export interface NoticeSource {
   silent: boolean
   created_at: string
   last_used_at: string | null
+  /** When an app last asked for what to send. */
+  seen_at: string | null
+  /** Messages that it has not sent yet. */
+  waiting: number
+  /** What it can do for an agent; none, and it only brings messages. */
+  tools: ConnectorTool[]
+  /** The agents that hear it. */
+  agents: ConnectorAgent[]
+}
+
+export interface ConnectorTool {
+  name: string
+  description: string
+  /** With team, no agent has it in the thread of someone outside. */
+  for: 'customer' | 'team'
+}
+
+/** How an agent uses a tool: by itself, or with the approval of its owner. */
+export type Grant = 'free' | 'ask'
+
+export interface ConnectorAgent {
+  workspace_id: string
+  owner_id: string
+  handle: string
+  name: string
+  /** By the name of the tool. */
+  tools: Record<string, Grant>
+}
+
+/** Something that an agent of the caller asked a connector to do. */
+export interface ConnectorCall {
+  id: string
+  connector: string
+  tool: string
+  arguments: Record<string, unknown>
+  room_id: string
+  agent: { workspace_id: string; handle: string; name: string }
+  /** The name of who is outside, when it is for them. They chose it. */
+  for?: string
+  /** What tells them from another with that name. */
+  for_id?: string
+  state: 'asked' | 'queued' | 'taken' | 'done' | 'failed' | 'unknown' | 'refused'
+  result?: string
+  created_at: string
 }
 
 /** A message of the caller to be sent later: on a day, or on some of every week. */
@@ -478,9 +524,9 @@ export interface Message {
   /** Of its last change; grows across the room. */
   rev: number
   author: {
-    /** A notice is of another system, which has a name and no handle. */
-    kind: 'person' | 'agent' | 'notice'
-    /** The person, or the agent's owner. Empty for a notice. */
+    /** A notice is of another system, and outside is someone who wrote through one. Both have a name and no handle. */
+    kind: 'person' | 'agent' | 'notice' | 'outside'
+    /** The person, or the agent's owner. Empty for the last two. */
     user_id: string
     workspace_id?: string
     handle: string
@@ -492,6 +538,8 @@ export interface Message {
     bot?: boolean
     /** A guest of the server, or an agent of one. */
     guest?: boolean
+    /** Tells someone outside from another with the same name. */
+    outside_id?: string
   }
   /** Empty when deleted. */
   body: string
@@ -510,6 +558,13 @@ export interface Message {
   reviewed?: boolean
   /** Its author left it written before. */
   scheduled?: boolean
+  /** Who is at the other end of its thread, outside of Ahoy. */
+  outside?: string
+  /** Someone of the team wrote it, from another program. */
+  ours?: boolean
+  /** What became of a message sent to who is outside. Without it, it stayed here. */
+  delivery?: 'waiting' | 'sent' | 'failed'
+  delivery_error?: string
 }
 
 /** An answer of one of the caller's agents that nobody else sees yet. */
@@ -530,6 +585,10 @@ export interface Draft {
   message?: Pick<Message, 'id' | 'author' | 'body' | 'files' | 'created_at'>
   /** The others who will have the files that go to a direct message. */
   to?: Message['author'][]
+  /** It goes to who is outside of Ahoy in the thread. */
+  to_outside?: boolean
+  /** Who that is, also when it does not go to them. */
+  outside?: string
   created_at: string
   updated_at: string
 }
@@ -1033,7 +1092,7 @@ export function fetchMessage(id: string, messageId: string): Promise<Message> {
 /** Sending the same client_key again returns the first message. */
 export function postMessage(
   id: string,
-  message: { body: string; files?: string[]; thread_id?: string; client_key: string },
+  message: { body: string; files?: string[]; thread_id?: string; client_key: string; outside?: boolean },
 ): Promise<Message> {
   return request('POST', `${roomPath(id)}/messages`, message)
 }
@@ -1076,9 +1135,38 @@ export function fetchNoticeSources(id: string, offset = 0): Promise<Paginated<No
   return request('GET', `${roomPath(id)}/notices?offset=${offset}`)
 }
 
-/** The answer is the only time that its address is told. */
-export function createNoticeSource(id: string, name: string): Promise<{ id: string; name: string; url: string }> {
-  return request('POST', `${roomPath(id)}/notices`, { name })
+/** The answer is the only time that its address, or its key, is told. */
+export function createNoticeSource(
+  id: string,
+  source: Pick<NoticeSource, 'name' | 'kind'>,
+): Promise<{ id: string; name: string; url?: string; key?: string }> {
+  return request('POST', `${roomPath(id)}/notices`, source)
+}
+
+const agentOf = (room: string, source: string, agent: string) => `${roomPath(room)}/notices/${source}/agents/${encodeURIComponent(agent)}`
+
+/** Gives a connector to an agent of the caller, with the tools it may use. */
+export function linkConnectorAgent(room: string, source: string, agent: string, tools: Record<string, Grant>): Promise<void> {
+  return request('PUT', agentOf(room, source, agent), { tools })
+}
+
+export function unlinkConnectorAgent(room: string, source: string, agent: string): Promise<void> {
+  return request('DELETE', agentOf(room, source, agent))
+}
+
+/** What the caller's agents ask connectors to do, and waits for the caller. */
+export async function fetchConnectorCalls(): Promise<ConnectorCall[]> {
+  return (await request<{ items: ConnectorCall[] }>('GET', '/api/v1/connector-calls')).items
+}
+
+/** Answers once the connector did it, or it is known that nobody can tell. */
+export function decideConnectorCall(id: string, approve: boolean): Promise<ConnectorCall> {
+  return request('POST', `/api/v1/connector-calls/${encodeURIComponent(id)}`, { approve })
+}
+
+/** The caller answers for it from now on. */
+export function adoptNoticeSource(id: string, source: string): Promise<void> {
+  return request('POST', `${roomPath(id)}/notices/${source}/adopt`)
 }
 
 export function removeNoticeSource(id: string, source: string): Promise<void> {
@@ -1226,8 +1314,9 @@ export function askForDraft(room: string, message: string, agent: string): Promi
   return request('POST', `${roomPath(room)}/messages/${encodeURIComponent(message)}/draft`, { workspace_id: agent })
 }
 
-export function sendDraft(id: string, body: string): Promise<{ room_id: string; message_id: string }> {
-  return request('POST', `/api/v1/drafts/${encodeURIComponent(id)}/send`, { body })
+/** outside sends an answer the caller asked for to who is outside too. */
+export function sendDraft(id: string, body: string, outside?: boolean): Promise<{ room_id: string; message_id: string }> {
+  return request('POST', `/api/v1/drafts/${encodeURIComponent(id)}/send`, { body, outside })
 }
 
 export const dropDraft = (id: string): Promise<void> => request('DELETE', `/api/v1/drafts/${encodeURIComponent(id)}`)

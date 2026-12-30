@@ -37,6 +37,8 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/machine/machinesvc"
 	"github.com/ahoy-network/ahoy/server/internal/message/adapters/messagemem"
 	"github.com/ahoy-network/ahoy/server/internal/message/messagesvc"
+	"github.com/ahoy-network/ahoy/server/internal/notice/adapters/noticemem"
+	"github.com/ahoy-network/ahoy/server/internal/notice/noticesvc"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/person/adapters/personmem"
@@ -119,6 +121,7 @@ func onlyServer(t *testing.T, me map[string]any) map[string]any {
 
 type rig struct {
 	drafts     *draftsvc.Service
+	notices    *noticesvc.Service
 	files      *filesvc.Service
 	workspaces *workspacesvc.Service
 	t          *testing.T
@@ -182,9 +185,12 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	r.messages, r.inbox, r.live, r.rooms = messages, items, livesvc.New(nil, rooms, teamfake.Guests{}, log), rooms
 	r.workspaces, r.views = workspaces, sessionviewsvc.New(workspaces)
 	machines := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
+	r.notices = noticesvc.New(noticesvc.Deps{
+		Repository: noticemem.New(), Rooms: rooms, Messages: messages, Said: messages, Files: r.files, Places: r.team, Tx: txn.Inline{}, Events: quiet,
+	})
 	svc := gatewaysvc.New(gatewaysvc.Deps{
 		Places: r.team, Machines: machines, Sessions: r.sessions, Presence: r.sessions, Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
-		Inbox: items, InboxCommands: items, Drafts: r.drafts, Drafting: r.drafts, Uploading: r.files, Contexts: docs, Writing: docs, Live: r.live, Notices: silent{}, Watching: r.views, Showing: r.views,
+		Inbox: items, InboxCommands: items, Drafts: r.drafts, Drafting: r.drafts, Uploading: r.files, Connectors: r.notices, Contexts: docs, Writing: docs, Live: r.live, Notices: silent{}, Watching: r.views, Showing: r.views,
 	})
 	r.machines = machines
 	r.apps = &fakeApps{access: connectedapp.Access{App: identity.NewConnectedAppID(), Name: "Claude", Tenant: r.tenant, User: r.owner}}

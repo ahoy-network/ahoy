@@ -34,6 +34,7 @@ func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 const tenantMessages = `SELECT m.id, m.tenant_id, m.room_id, m.seq, m.rev, m.thread_root_id,
 	m.author_tenant_id, m.author_user_id, m.author_workspace_id, m.author_tool, m.body, coalesce(m.client_key, ''),
 	m.replies, m.last_reply_at, m.created_at, m.edited_at, m.deleted_at, m.prepared_with, m.reviewed, m.source, m.scheduled,
+	m.outsider, m.outsider_id, m.source_id, m.ours, m.outside, m.delivery, m.delivery_error,
 	(SELECT json_agg(json_build_object('user', x.user_id, 'workspace', coalesce(x.workspace_id::text, ''), 'handle', x.handle) ORDER BY x.position)
 		FROM message_mentions x WHERE x.message_id = m.id),
 	(SELECT json_agg(json_build_object('id', f.file_id, 'name', f.name, 'size', f.size, 'type', f.type, 'width', f.width, 'height', f.height) ORDER BY f.position)
@@ -47,7 +48,8 @@ func scanMessage(row pgx.CollectableRow) (message.Message, error) {
 	var mentions, files []byte
 	if err := row.Scan(&m.ID, &m.Tenant, &m.Room, &m.Seq, &m.Rev, &m.Thread,
 		&m.Author.Tenant, &m.Author.User, &m.Author.Workspace, &m.Author.Tool, &m.Body, &m.ClientKey,
-		&m.Replies, &m.LastReplyAt, &m.CreatedAt, &m.EditedAt, &m.DeletedAt, &m.PreparedWith, &m.Reviewed, &m.Source, &m.Scheduled, &mentions, &files); err != nil {
+		&m.Replies, &m.LastReplyAt, &m.CreatedAt, &m.EditedAt, &m.DeletedAt, &m.PreparedWith, &m.Reviewed, &m.Source, &m.Scheduled,
+		&m.Outsider, &m.OutsiderID, &m.Via, &m.Ours, &m.Outside, &m.Delivery, &m.DeliveryError, &mentions, &files); err != nil {
 		return m, err
 	}
 	if files != nil {
@@ -149,10 +151,12 @@ func (r *Repository) UpdateStream(ctx context.Context, s message.Stream) error {
 func (r *Repository) Add(ctx context.Context, m message.Message) error {
 	if err := r.exec(ctx, "insert message", `INSERT INTO messages
 		(id, tenant_id, room_id, seq, rev, thread_root_id, author_tenant_id, author_user_id, author_workspace_id, author_tool,
-		 body, client_key, replies, last_reply_at, created_at, edited_at, deleted_at, prepared_with, reviewed, source, scheduled)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,nullif($12, ''),$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+		 body, client_key, replies, last_reply_at, created_at, edited_at, deleted_at, prepared_with, reviewed, source, scheduled,
+		 outsider, ours, outside, delivery, delivery_error, outsider_id, source_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,nullif($12, ''),$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)`,
 		m.ID, m.Tenant, m.Room, m.Seq, m.Rev, m.Thread, m.Author.Tenant, m.Author.User, m.Author.Workspace, m.Author.Tool,
-		m.Body, m.ClientKey, m.Replies, m.LastReplyAt, m.CreatedAt, m.EditedAt, m.DeletedAt, m.PreparedWith, m.Reviewed, m.Source, m.Scheduled); err != nil {
+		m.Body, m.ClientKey, m.Replies, m.LastReplyAt, m.CreatedAt, m.EditedAt, m.DeletedAt, m.PreparedWith, m.Reviewed, m.Source, m.Scheduled,
+		m.Outsider, m.Ours, m.Outside, string(m.Delivery), m.DeliveryError, m.OutsiderID, m.Via); err != nil {
 		return err
 	}
 	for i, f := range m.Files {
@@ -173,9 +177,9 @@ func (r *Repository) Add(ctx context.Context, m message.Message) error {
 // Update implements message.Repository.
 func (r *Repository) Update(ctx context.Context, m message.Message) error {
 	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE messages
-		SET body = $4, rev = $5, replies = $6, last_reply_at = $7, edited_at = $8, deleted_at = $9
+		SET body = $4, rev = $5, replies = $6, last_reply_at = $7, edited_at = $8, deleted_at = $9, delivery = $10, delivery_error = $11
 		WHERE tenant_id = $1 AND room_id = $2 AND id = $3`,
-		m.Tenant, m.Room, m.ID, m.Body, m.Rev, m.Replies, m.LastReplyAt, m.EditedAt, m.DeletedAt)
+		m.Tenant, m.Room, m.ID, m.Body, m.Rev, m.Replies, m.LastReplyAt, m.EditedAt, m.DeletedAt, string(m.Delivery), m.DeliveryError)
 	if err != nil {
 		return errx.Wrap(err, "update message", errx.TypeInternal)
 	}
@@ -252,6 +256,18 @@ func (r *Repository) TookPart(ctx context.Context, m message.Message, agents []i
 	}
 	out, err := pgx.CollectRows(rows, pgx.RowTo[identity.WorkspaceID])
 	return out, errx.Wrap(err, "find who is in a thread", errx.TypeInternal)
+}
+
+// Outsiders implements message.Repository.
+func (r *Repository) Outsiders(ctx context.Context, tenant identity.TenantID, thread identity.MessageID) ([]message.Outsider, error) {
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT source_id, outsider_id, (array_agg(outsider ORDER BY seq DESC))[1] FROM messages
+		WHERE tenant_id = $1 AND (id = $2 OR thread_root_id = $2) AND outsider <> '' AND NOT ours
+		GROUP BY source_id, outsider_id ORDER BY min(seq)`, tenant, thread)
+	if err != nil {
+		return nil, errx.Wrap(err, "find who is outside", errx.TypeInternal)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[message.Outsider])
+	return out, errx.Wrap(err, "find who is outside", errx.TypeInternal)
 }
 
 // Changes implements message.Repository.

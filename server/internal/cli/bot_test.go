@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -122,7 +123,7 @@ func pretendProgram(how string) {
 }
 
 var (
-	messages = regexp.MustCompile(`Message from [^\n]*:\n\n(.*)`)
+	messages = regexp.MustCompile(`Message from [^\n]*[:.]\n\n(.*)`)
 	words    = regexp.MustCompile(`say (\S+)`)
 )
 
@@ -159,6 +160,16 @@ func obey(at tools, session, text string, ask func() string) {
 	case strings.Contains(text, "stuck"):
 		_ = os.WriteFile("stuck", nil, 0o600)
 		time.Sleep(time.Hour)
+	case strings.Contains(text, "answer"):
+		call(at, "whatsapp_reply", map[string]any{"text": "hello Ana"})
+	case strings.Contains(text, "outside"):
+		call(at, "whatsapp_reply", map[string]any{"text": "hello Ana"})
+		call(at, "shop_cancel", map[string]any{"hour": "20:00"})
+		call(at, "read_thread", map[string]any{"room_id": "secret", "message_id": "secret"})
+		reply(strings.Join([]string{
+			refusal(at, "send_message", map[string]any{"to": "ann", "body": "hi"}), refusal(at, "get_context", nil), refusal(at, "github_comment", nil),
+			refusal(at, "download_file", map[string]any{"file_id": "of-another", "folder": "/tmp"}),
+		}, "|"))
 	case strings.Contains(text, "list"):
 		reply(call(at, "", nil))
 	case strings.Contains(text, "session"):
@@ -206,8 +217,11 @@ type office struct {
 	pending []map[string]any
 	asked   []map[string]any
 	closed  []string
-	away    bool // the workspace has another session
-	busy    int  // how many messages it cannot take
+	read    []map[string]any
+	brings  []string         // the tools of its connectors
+	used    []map[string]any // what was asked of them, with the messages
+	away    bool             // the workspace has another session
+	busy    int              // how many messages it cannot take
 	sent    chan map[string]any
 }
 
@@ -249,7 +263,32 @@ func newOffice(t *testing.T) *office {
 		return nil, map[string]any{"id": "m"}, nil
 	})
 	add("prepare_reply", func(in map[string]any) any { o.asked = nil; o.sent <- in; return map[string]any{"id": in["id"]} })
-	add("read_thread", func(map[string]any) any { return map[string]any{} })
+	add("read_thread", func(in map[string]any) any { o.read = append(o.read, in); return map[string]any{} })
+	s.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			o.mu.Lock()
+			brings := slices.Clone(o.brings)
+			o.mu.Unlock()
+			if c, ok := req.(*mcp.CallToolRequest); ok && slices.Contains(brings, c.Params.Name) {
+				in := map[string]any{"tool": c.Params.Name, "messages": fmt.Sprint(c.Params.Meta["ahoy/messages"]), "with": string(c.Params.Arguments), "key": c.Params.Meta["ahoy/call"]}
+				o.mu.Lock()
+				defer o.mu.Unlock()
+				if o.busy > 0 {
+					o.busy--
+					return &mcp.CallToolResult{IsError: true, Meta: mcp.Meta{"ahoy/retry": true}, Content: []mcp.Content{&mcp.TextContent{Text: "later"}}}, nil
+				}
+				o.used = append(o.used, in)
+				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "ok"}}}, nil
+			}
+			res, err := next(ctx, method, req)
+			if list, ok := res.(*mcp.ListToolsResult); ok {
+				for _, name := range brings {
+					list.Tools = append(list.Tools, &mcp.Tool{Name: name, InputSchema: map[string]any{"type": "object"}, Meta: mcp.Meta{"ahoy/connector": "x", "ahoy/replies": strings.HasSuffix(name, "_reply")}})
+				}
+			}
+			return res, err
+		}
+	})
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, nil)
 	o.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+secret {
@@ -549,5 +588,76 @@ func TestBotNeedsAProgramWithHTTPTools(t *testing.T) {
 	m.Err = log
 	if code := m.Run(t.Context(), []string{"bot", "--bot", t.TempDir(), "--data", t.TempDir(), "--", os.Args[0]}); code != 1 || !strings.Contains(log.String(), "MCP servers over HTTP") {
 		t.Errorf("ended with %d: %s", code, log)
+	}
+}
+
+// refusal calls a tool and returns why it was refused.
+func refusal(at tools, tool string, arguments map[string]any) string {
+	raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": arguments}})
+	req, _ := http.NewRequest(http.MethodPost, at.url, bytes.NewReader(raw))
+	req.Header.Set("Authorization", at.secret)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err.Error()
+	}
+	defer func() { _ = res.Body.Close() }()
+	body, _ := io.ReadAll(res.Body)
+	if bytes.Contains(body, []byte(`"isError":true`)) || bytes.Contains(body, []byte(`"error"`)) {
+		return "no"
+	}
+	return "yes: " + string(body)
+}
+
+func TestBotOnlyHasTheThreadOfSomeoneOutside(t *testing.T) {
+	outside := func(text string) map[string]any {
+		return map[string]any{"message": map[string]any{
+			"id": "msg", "thread_id": "ana", "body": text, "outside": "Ana", "by": map[string]any{"name": "Ana · WhatsApp", "outside": true},
+		}}
+	}
+	o := newOffice(t)
+	o.brings = []string{"whatsapp_reply", "shop_cancel"}
+	o.say("1", "room", "sales", "", "", outside("list"))
+	startBot(t, o, t.TempDir())
+	if in := o.next(t); in["body"] != "whatsapp_reply,shop_cancel,reply,read_thread,upload_file,download_file" {
+		t.Errorf("tools %v", in)
+	}
+	o.say("2", "room", "sales", "", "", outside("outside"))
+	if in := o.next(t); in["body"] != "no|no|no|no" || in["thread_id"] != "ana" || in["room_id"] != "sales" {
+		t.Errorf("said %v", in)
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if len(o.used) != 2 || o.used[0]["tool"] != "whatsapp_reply" || o.used[0]["messages"] != "[msg]" || o.used[0]["with"] != `{"text":"hello Ana"}` || o.used[0]["key"] == nil ||
+		o.used[1]["tool"] != "shop_cancel" || o.used[1]["messages"] != "[msg]" {
+		t.Errorf("used %v", o.used)
+	}
+	if len(o.read) != 1 || o.read[0]["room_id"] != "sales" || o.read[0]["message_id"] != "ana" {
+		t.Errorf("read %v", o.read)
+	}
+}
+
+func TestBotThatOnlyHearsTellsItsTeam(t *testing.T) {
+	o := newOffice(t)
+	o.say("1", "room", "sales", "", "", map[string]any{"message": map[string]any{
+		"id": "msg", "thread_id": "ana", "body": "list", "outside": "Ana", "by": map[string]any{"name": "Ana · WhatsApp", "outside": true},
+	}})
+	startBot(t, o, t.TempDir())
+	if in := o.next(t); in["body"] != "reply,read_thread,upload_file,download_file" {
+		t.Errorf("tools %v", in)
+	}
+}
+
+func TestBotSendsAnAnswerOutsideOnceTheServerCan(t *testing.T) {
+	o := newOffice(t)
+	o.brings, o.busy = []string{"whatsapp_reply"}, 2
+	o.say("1", "room", "sales", "", "", map[string]any{"message": map[string]any{
+		"id": "msg", "thread_id": "ana", "body": "answer", "outside": "Ana", "by": map[string]any{"name": "Ana · WhatsApp", "outside": true},
+	}})
+	startBot(t, o, t.TempDir())
+	o.waitClosed(t, "1")
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if len(o.used) != 1 || o.used[0]["with"] != `{"text":"hello Ana"}` {
+		t.Errorf("used %v", o.used)
 	}
 }

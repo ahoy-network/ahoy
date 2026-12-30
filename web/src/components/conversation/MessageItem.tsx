@@ -143,6 +143,16 @@ export const MessageItem = memo(function MessageItem({
                 notice
               </span>
             )}
+            {author.kind === 'outside' && (
+              <span
+                title={message.ours ? 'Someone of your team, from another program' : 'Not in this server. They read only what you send them'}
+                className="max-w-48 truncate text-xs text-faint"
+              >
+                {message.ours ? 'your team' : 'outside'}
+                {/* People choose their name, and this tells them apart. */}
+                {author.outside_id && ` · ${author.outside_id}`}
+              </span>
+            )}
             {message.scheduled && (
               <span title="Written before, to be sent at this time" className="shrink-0 text-xs text-faint">
                 scheduled
@@ -163,6 +173,7 @@ export const MessageItem = memo(function MessageItem({
         {drafts.map((d) => (
           <DraftCard key={d.id} draft={d} />
         ))}
+        {!message.deleted_at && <Delivery message={message} />}
         {receipts && !message.deleted_at && <Receipts message={message} />}
         {!inThread && replies > 0 && (
           <Link
@@ -222,6 +233,20 @@ export const MessageItem = memo(function MessageItem({
     </li>
   )
 })
+
+/** What became of what was sent to someone outside. */
+function Delivery({ message: { delivery, delivery_error, outside } }: { message: Message }) {
+  if (!delivery) return null
+  const who = outside || 'them'
+  if (delivery === 'failed') {
+    return (
+      <p role="alert" className="text-[13px] text-destructive">
+        {who} did not get it{delivery_error ? `: ${delivery_error}` : '.'}
+      </p>
+    )
+  }
+  return <p className="text-xs text-faint">{delivery === 'sent' ? `Sent to ${who}` : `Sending to ${who}…`}</p>
+}
 
 function Body({ message, me }: { message: Message; me: string }) {
   if (message.deleted_at) return <p className="text-sm text-muted-foreground italic">This message was deleted.</p>

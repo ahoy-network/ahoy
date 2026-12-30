@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -24,12 +25,13 @@ import (
 const (
 	MaxNameLen = 80
 	MaxKeyLen  = 200
+	MaxWordLen = 200 // an id, or the name or title of a thread
 	// PerMinute is how many notices one source may send.
 	PerMinute = 60
 )
 
 const (
-	// SecretPrefix starts the secret of every source.
+	// SecretPrefix starts the secret of a hook.
 	SecretPrefix = "ahn_"
 	secretBytes  = 32
 )
@@ -40,12 +42,15 @@ type Source struct {
 	ID         identity.NoticeSourceID
 	Tenant     identity.TenantID
 	Room       identity.RoomID
+	Kind       Kind
 	Name       string
 	Hint       string // the last characters of the secret, to recognise it
 	Hash       []byte
-	CreatedBy  identity.UserID
+	CreatedBy  identity.UserID // who answers for it
 	CreatedAt  time.Time
 	LastUsedAt *time.Time
+	SeenAt     *time.Time // when an app last asked for what to send
+	Tools      Tools      // of an app, as it says; see Offers
 }
 
 // View is a source as who manages the room sees it.
@@ -55,16 +60,26 @@ type View struct {
 	// Silent says that who let it in is no longer in the room, so what it sends
 	// is refused.
 	Silent bool
+	// Waiting is how many messages it has not sent yet.
+	Waiting int
+	// Agents are the ones that hear it, in the room now.
+	Agents []LinkView
 }
 
 // Create is the input to let a system in.
-type Create struct{ Name string }
+type Create struct {
+	Name string
+	Kind Kind // empty means a hook
+}
 
 // Validate checks the input.
 func (c Create) Validate() error {
 	name := strings.TrimSpace(c.Name)
 	if name == "" || len([]rune(name)) > MaxNameLen || strings.ContainsFunc(name, func(r rune) bool { return r < ' ' || r == 0x7f }) {
 		return errx.Validation("name is required and at most 80 characters").WithDetail("field", "name")
+	}
+	if c.Kind != "" && c.Kind != KindHook && c.Kind != KindApp {
+		return errx.Validation("kind must be hook or app").WithDetail("field", "kind")
 	}
 	return nil
 }
@@ -86,6 +101,12 @@ type Send struct {
 func (s Send) Validate() error {
 	if len(s.Key) > MaxKeyLen {
 		return errx.Validation("Idempotency-Key must have at most 200 characters")
+	}
+	said := s.Said()
+	for field, value := range map[string]string{"id": said.ID, "thread": said.Thread, "title": said.Title} {
+		if len([]rune(value)) > MaxWordLen {
+			return errx.Validation(field+" must have at most 200 characters").WithDetail("field", field)
+		}
 	}
 	if s.Text() == "" {
 		return errx.Validation(`send {"text": "..."}, any other JSON, or plain text`)
@@ -115,12 +136,61 @@ func (s Send) Text() string {
 		text = string(s.Body)
 	}
 	text = message.Clean(strings.ReplaceAll(text, "\x00", ""))
-	room := message.MaxBodyLen - len(open) - len(end)
-	if r := []rune(text); len(r) > room {
-		text = string(r[:room-1]) + "…"
-	}
-	return open + text + end
+	return open + cut(text, message.MaxBodyLen-len(open)-len(end)) + end
 }
+
+// Said is what a JSON with a text says about itself. In any other, a field with
+// one of these names is of its sender, and means nothing here.
+type Said struct {
+	ID     string // the one of the sender: with the same one again, nothing new is posted
+	Thread string // the name of the thread it goes in
+	Title  string // what the thread is about, for the message that begins it
+}
+
+// Said returns it, empty for what is not a JSON with a text.
+func (s Send) Said() Said {
+	var in struct {
+		Text   string `json:"text"`
+		ID     any    `json:"id"`
+		Thread any    `json:"thread"`
+		Title  any    `json:"title"`
+	}
+	from := json.NewDecoder(bytes.NewReader(s.Body))
+	from.UseNumber()
+	if from.Decode(&in) != nil || message.Clean(in.Text) == "" {
+		return Said{}
+	}
+	return Said{ID: word(in.ID), Thread: word(in.Thread), Title: word(in.Title)}
+}
+
+// word is a text or a number in one line.
+func word(v any) string {
+	switch v := v.(type) {
+	case string:
+		return strings.Join(strings.Fields(strings.ReplaceAll(v, "\x00", "")), " ")
+	case json.Number:
+		return v.String()
+	}
+	return ""
+}
+
+// Titled is the text of the message that begins a thread with that title.
+func Titled(title, text string) string {
+	if title == "" {
+		return text
+	}
+	return cut("**"+strings.ReplaceAll(title, "*", "")+"**\n"+text, message.MaxBodyLen)
+}
+
+func cut(text string, most int) string {
+	if r := []rune(text); len(r) > most {
+		return string(r[:most-1]) + "…"
+	}
+	return text
+}
+
+// NewClientKey is the client key of what came without a key of its sender.
+func NewClientKey() string { return "notice-" + identity.NewMessageID().String() }
 
 // ClientKeyFor is the client key of the message of a notice sent with that key
 // by a source; empty without one.
@@ -132,19 +202,19 @@ func ClientKeyFor(id identity.NoticeSourceID, key string) string {
 	return "notice-" + hex.EncodeToString(sum[:16])
 }
 
-// NewSecret returns a secret for the tenant: ahn_<tenant>_<random>. The tenant
-// only says where to look; the stored source says whose it is.
-func NewSecret(tenant identity.TenantID) (string, error) {
+// NewSecret returns a secret for the tenant: ahn_<tenant>_<random>, or ahc_ for
+// an app. The tenant only says where to look; the stored source says whose it is.
+func NewSecret(kind Kind, tenant identity.TenantID) (string, error) {
 	raw := make([]byte, secretBytes)
 	if _, err := rand.Read(raw); err != nil {
 		return "", errx.Wrap(err, "generate notice secret", errx.TypeInternal)
 	}
-	return SecretPrefix + tenant.String() + "_" + base64.RawURLEncoding.EncodeToString(raw), nil
+	return kind.prefix() + tenant.String() + "_" + base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
 // ParseSecret returns the tenant a secret says it is from, and its hash.
-func ParseSecret(secret string) (identity.TenantID, []byte, error) {
-	rest, ok := strings.CutPrefix(secret, SecretPrefix)
+func ParseSecret(kind Kind, secret string) (identity.TenantID, []byte, error) {
+	rest, ok := strings.CutPrefix(secret, kind.prefix())
 	raw, random, both := strings.Cut(rest, "_")
 	if !ok || !both || len(random) != base64.RawURLEncoding.EncodedLen(secretBytes) {
 		return identity.TenantID{}, nil, ErrUnknown()
@@ -170,9 +240,9 @@ func HintOf(secret string) string { return secret[max(0, len(secret)-4):] }
 // whichever it is.
 func ErrUnknown() error { return errx.NotFound("nothing receives notices at this address") }
 
-// ErrTooMany is the answer to a source that sends more than PerMinute.
-func ErrTooMany() error {
-	err := errx.Business("too many notices: at most 60 a minute")
+// ErrTooMany is the answer to a source that sends more than most in a minute.
+func ErrTooMany(most int) error {
+	err := errx.Business(fmt.Sprintf("too many messages: at most %d a minute", most))
 	err.Code, err.HTTPStatus = "RATE_LIMITED", 429
 	return err
 }

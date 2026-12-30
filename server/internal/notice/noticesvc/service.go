@@ -2,6 +2,7 @@
 package noticesvc
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/event"
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/notice"
@@ -25,6 +27,8 @@ type Deps struct {
 	Repository notice.Repository
 	Rooms      room.Queries
 	Messages   message.Commands
+	Said       message.Queries
+	Files      file.Commands
 	Places     team.Places
 	Tx         txn.Runner
 	Events     event.Publisher
@@ -35,23 +39,37 @@ type Service struct {
 	repo     notice.Repository
 	rooms    room.Queries
 	messages message.Commands
+	said     message.Queries
+	files    file.Commands
 	places   team.Places
 	tx       txn.Runner
 	events   event.Publisher
 	now      func() time.Time
+	// answerIn is how long an app has to answer a call, and callEvery how often
+	// it is looked whether it did.
+	answerIn, callEvery time.Duration
 }
 
 var (
-	_ notice.Commands = (*Service)(nil)
-	_ notice.Queries  = (*Service)(nil)
+	_ notice.Commands   = (*Service)(nil)
+	_ notice.Connector  = (*Service)(nil)
+	_ notice.AgentTools = (*Service)(nil)
+	_ notice.Queries    = (*Service)(nil)
 )
 
 // New builds the service.
 func New(d Deps) *Service {
 	return &Service{
-		repo: d.Repository, rooms: d.Rooms, messages: d.Messages, places: d.Places, tx: d.Tx, events: d.Events,
-		now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
+		repo: d.Repository, rooms: d.Rooms, messages: d.Messages, said: d.Said, files: d.Files, places: d.Places, tx: d.Tx, events: d.Events,
+		now:      func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
+		answerIn: notice.AnswerIn, callEvery: 200 * time.Millisecond,
 	}
+}
+
+// WithPatience changes how long the answer to a call is waited for (tests).
+func (s *Service) WithPatience(answerIn, callEvery time.Duration) *Service {
+	s.answerIn, s.callEvery = answerIn, callEvery
+	return s
 }
 
 // WithClock replaces the clock (tests).
@@ -76,12 +94,13 @@ func (s *Service) Create(ctx context.Context, tenant identity.TenantID, user ide
 	if err := s.manages(ctx, tenant, user, in); err != nil {
 		return notice.Issued{}, err
 	}
-	secret, err := notice.NewSecret(tenant)
+	kind := cmp.Or(input.Kind, notice.KindHook)
+	secret, err := notice.NewSecret(kind, tenant)
 	if err != nil {
 		return notice.Issued{}, err
 	}
 	source := notice.Source{
-		ID: identity.NewNoticeSourceID(), Tenant: tenant, Room: in, Name: strings.TrimSpace(input.Name),
+		ID: identity.NewNoticeSourceID(), Tenant: tenant, Room: in, Kind: kind, Name: strings.TrimSpace(input.Name),
 		Hint: notice.HintOf(secret), Hash: notice.HashOf(secret), CreatedBy: user, CreatedAt: s.now(),
 	}
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
@@ -101,6 +120,16 @@ func (s *Service) Remove(ctx context.Context, tenant identity.TenantID, user ide
 	if err := s.manages(ctx, tenant, user, in); err != nil {
 		return err
 	}
+	// What it has not sent will never go.
+	waiting, err := s.repo.Waiting(ctx, tenant, id)
+	if err != nil {
+		return err
+	}
+	for _, x := range waiting {
+		if err := s.messages.Delivered(ctx, tenant, in, x.Message, message.Delivered{State: message.DeliveryFailed, Error: unconnected}); err != nil {
+			return err
+		}
+	}
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		source, err := s.repo.Lock(ctx, tenant, in, id)
 		if err != nil {
@@ -115,37 +144,32 @@ func (s *Service) Remove(ctx context.Context, tenant identity.TenantID, user ide
 
 // Receive posts a notice.
 func (s *Service) Receive(ctx context.Context, secret string, input notice.Send) error {
-	tenant, hash, err := notice.ParseSecret(secret)
+	source, err := s.find(ctx, notice.KindHook, secret)
 	if err != nil {
 		return err
 	}
-	source, err := s.repo.FindByHash(ctx, tenant, hash)
-	if isType(err, errx.TypeNotFound) {
-		return notice.ErrUnknown()
-	}
-	if err != nil {
-		return err
-	}
-	used, err := s.repo.Use(ctx, tenant, source.ID, s.now())
+	used, err := s.repo.Use(ctx, source.Tenant, source.ID, s.now())
 	if err != nil {
 		return err
 	}
 	if used > notice.PerMinute {
-		return notice.ErrTooMany()
+		return notice.ErrTooMany(notice.PerMinute)
 	}
 	if err := input.Validate(); err != nil {
 		return err
 	}
-	standing, err := s.places.Recent(ctx, tenant, source.CreatedBy)
+	standing, err := s.places.Recent(ctx, source.Tenant, source.CreatedBy)
 	if err != nil {
 		return err
 	}
 	if !standing.Has(permission.MessageSend) {
 		return silent()
 	}
-	_, err = s.messages.Post(ctx, tenant, room.Participant{User: source.CreatedBy}, source.Room, message.Post{
-		Body: input.Text(), Source: source.Name, ClientKey: notice.ClientKeyFor(source.ID, input.Key),
-	})
+	said, key := input.Said(), input.Key
+	if key == "" {
+		key = said.ID
+	}
+	_, err = s.post(ctx, source, said, message.Post{Body: input.Text(), Source: source.Name, ClientKey: notice.ClientKeyFor(source.ID, key)})
 	if isType(err, errx.TypeNotFound) || isType(err, errx.TypeAuthorization) {
 		return silent()
 	}
@@ -185,7 +209,36 @@ func (s *Service) List(ctx context.Context, tenant identity.TenantID, user ident
 		return out, err
 	}
 	for i, x := range found.Items {
-		out.Items = append(out.Items, notice.View{Source: x, By: names[who[i]], Silent: !slices.Contains(here, x.CreatedBy)})
+		waiting, err := s.repo.Waiting(ctx, tenant, x.ID)
+		if err != nil {
+			return out, err
+		}
+		agents, err := s.linkedTo(ctx, x)
+		if err != nil {
+			return out, err
+		}
+		out.Items = append(out.Items, notice.View{Source: x, By: names[who[i]], Silent: !slices.Contains(here, x.CreatedBy), Waiting: len(waiting), Agents: agents})
+	}
+	return out, nil
+}
+
+// linkedTo returns the agents of a source, with their names.
+func (s *Service) linkedTo(ctx context.Context, source notice.Source) ([]notice.LinkView, error) {
+	links, err := s.repo.Links(ctx, source.Tenant, source.ID)
+	if err != nil || len(links) == 0 {
+		return nil, err
+	}
+	who := make([]room.Participant, len(links))
+	for i, x := range links {
+		who[i] = room.Participant{User: x.Owner, Workspace: x.Workspace}
+	}
+	names, err := s.rooms.Names(ctx, source.Tenant, who)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]notice.LinkView, len(links))
+	for i, x := range links {
+		out[i] = notice.LinkView{Link: x, Agent: names[who[i]]}
 	}
 	return out, nil
 }

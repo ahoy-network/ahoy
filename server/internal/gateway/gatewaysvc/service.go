@@ -19,6 +19,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/live"
 	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/notice"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/query"
@@ -46,6 +47,7 @@ type Deps struct {
 	Drafts        draft.AgentQueries
 	Drafting      draft.AgentCommands
 	Uploading     file.Commands
+	Connectors    notice.AgentTools
 	Contexts      contextdoc.Queries
 	Writing       contextdoc.Commands
 	Live          live.Queries
@@ -72,6 +74,7 @@ type Service struct {
 	drafts        draft.AgentQueries
 	drafting      draft.AgentCommands
 	uploading     file.Commands
+	connectors    notice.AgentTools
 	contexts      contextdoc.Queries
 	writing       contextdoc.Commands
 	live          live.Queries
@@ -90,7 +93,7 @@ var (
 func New(d Deps) *Service {
 	return &Service{
 		places: d.Places, machines: d.Machines, sessions: d.Sessions, presence: d.Presence, workspaces: d.Workspaces, creating: d.Creating, people: d.People, rooms: d.Rooms, dms: d.DMs, messages: d.Messages,
-		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, drafts: d.Drafts, drafting: d.Drafting, uploading: d.Uploading, contexts: d.Contexts, writing: d.Writing, live: d.Live, notices: d.Notices, watching: d.Watching, showing: d.Showing,
+		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, drafts: d.Drafts, drafting: d.Drafting, uploading: d.Uploading, connectors: d.Connectors, contexts: d.Contexts, writing: d.Writing, live: d.Live, notices: d.Notices, watching: d.Watching, showing: d.Showing,
 		downloads: downloads{until: map[download]time.Time{}},
 	}
 }
@@ -377,7 +380,12 @@ func (s *Service) Send(ctx context.Context, a gateway.Agent, input gateway.Send)
 		}
 		in = dm.ID
 	}
-	kept, held, err := s.drafting.Hold(ctx, a.Tenant, a.Participant(), in, post)
+	return s.post(ctx, a, in, post, false)
+}
+
+// post says something, unless its owner has to send it; ask says that they do.
+func (s *Service) post(ctx context.Context, a gateway.Agent, in identity.RoomID, post message.Post, ask bool) (gateway.Sent, error) {
+	kept, held, err := s.drafting.Hold(ctx, a.Tenant, a.Participant(), in, post, ask)
 	switch {
 	case err != nil:
 		return gateway.Sent{}, err

@@ -2,6 +2,7 @@ package gatewaysvc_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"sync"
@@ -30,6 +31,9 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/message/adapters/messagemem"
 	"github.com/ahoy-network/ahoy/server/internal/message/messagesvc"
+	"github.com/ahoy-network/ahoy/server/internal/notice"
+	"github.com/ahoy-network/ahoy/server/internal/notice/adapters/noticemem"
+	"github.com/ahoy-network/ahoy/server/internal/notice/noticesvc"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/person/adapters/personmem"
@@ -151,6 +155,7 @@ var all = []permission.Permission{
 // laptop (in it) and spare (not in it); bob has the agent server, also in it.
 type world struct {
 	drafts     *draftsvc.Service
+	notices    *noticesvc.Service
 	files      *filesvc.Service
 	workspaces *workspacesvc.Service
 	t          *testing.T
@@ -235,10 +240,13 @@ func newWorld(t *testing.T) *world {
 	w.live, w.told = newLive(w.rooms), &notices{}
 	sessions := agentsessionsvc.New(agentsessionsvc.Deps{Repository: agentsessionmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	views := sessionviewsvc.New(workspaces)
+	w.notices = noticesvc.New(noticesvc.Deps{
+		Repository: noticemem.New(), Rooms: w.rooms, Messages: w.messages, Said: w.messages, Files: w.files, Places: w.team, Tx: txn.Inline{}, Events: quiet,
+	})
 	w.svc = gatewaysvc.New(gatewaysvc.Deps{
 		Places: w.team, Machines: limits{w}, Sessions: sessions, Presence: sessions,
 		Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: w.rooms, DMs: w.rooms, Messages: w.messages, Posting: w.messages,
-		Inbox: w.inbox, InboxCommands: w.inbox, Drafts: w.drafts, Drafting: w.drafts, Uploading: w.files, Contexts: docs, Writing: docs, Live: w.live, Notices: w.told, Watching: views, Showing: views,
+		Inbox: w.inbox, InboxCommands: w.inbox, Drafts: w.drafts, Drafting: w.drafts, Uploading: w.files, Connectors: w.notices, Contexts: docs, Writing: docs, Live: w.live, Notices: w.told, Watching: views, Showing: views,
 	})
 	return w
 }
@@ -875,5 +883,55 @@ func TestAnAgentPreparesAnAnswerForItsOwner(t *testing.T) {
 	w.ok(w.drafts.ForgetAgent(ctx, w.tenant, laptop.Workspace))
 	if open, err = w.drafts.List(ctx, w.tenant, ann.User, query.Pagination{}); err != nil || len(open.Items) != 0 {
 		t.Fatalf("nothing is open: %v %+v", err, open.Items)
+	}
+}
+
+func TestAnAgentAnswersWhoIsOutsideOnlyWithTheirConnector(t *testing.T) {
+	w := newWorld(t)
+	laptop := w.agents["laptop"]
+	ann := room.Participant{User: laptop.Owner}
+	made, err := w.notices.Create(ctx, w.tenant, ann.User, w.room, notice.Create{Name: "WhatsApp", Kind: notice.KindApp})
+	w.ok(err)
+	ana, err := w.notices.Say(ctx, made.Source, notice.Incoming{ID: "1", Thread: "519", From: "Ana", FromID: "519", Text: "hi"})
+	w.ok(err)
+	reply := func(a gateway.Agent, key, text string) (gateway.Acted, error) {
+		raw, err := json.Marshal(map[string]string{"text": text})
+		w.ok(err)
+		return w.svc.UseTool(ctx, a, notice.Ask{Name: "whatsapp_reply", Messages: []identity.MessageID{ana}, ClientKey: key, Arguments: raw})
+	}
+	give := func(grants notice.Grants) {
+		w.ok(w.notices.LinkAgent(ctx, w.tenant, ann.User, w.room, made.Source.ID, laptop.Workspace, grants))
+	}
+	inside, err := w.svc.Send(ctx, laptop, gateway.Send{Room: w.room, Thread: ana, Body: "she is a good client"})
+	w.ok(err)
+	if inside.Held != nil || inside.Delivery != "" {
+		t.Fatalf("what the team reads does not wait, nor go: %+v", inside)
+	}
+	give(nil)
+	for name, a := range map[string]gateway.Agent{"it only hears": laptop, "nobody gave it to this one": w.agents["server"]} {
+		if _, err := reply(a, name, "hello"); code(err) != "NOT_FOUND" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+
+	give(notice.Grants{"reply": notice.GrantAsk})
+	kept, err := reply(laptop, "1", "hello Ana")
+	w.ok(err)
+	if kept.Sent == nil || kept.Sent.Held == nil || !kept.Sent.Held.ToOutside {
+		t.Fatalf("its owner sends it: %+v", kept)
+	}
+	sent, err := w.drafts.Send(ctx, w.tenant, laptop.Owner, kept.Sent.Held.ID, draft.Send{Body: "hello, Ana"})
+	w.ok(err)
+	if m, err := w.messages.Get(ctx, w.tenant, ann, w.room, sent.Sent); err != nil || m.Delivery != message.DeliveryWaiting || m.Body != "hello, Ana" || m.Thread != ana {
+		t.Fatalf("got %+v %v", m, err)
+	}
+	give(notice.Grants{"reply": notice.GrantFree})
+	for range 2 {
+		if by, err := reply(laptop, "2", "size 38"); err != nil || by.Sent == nil || by.Sent.Held != nil || by.Sent.Delivery != message.DeliveryWaiting {
+			t.Fatalf("got %+v %v", by, err)
+		}
+	}
+	if page, err := w.messages.List(ctx, w.tenant, ann, w.room, message.Range{Thread: ana}); err != nil || len(page.Items) != 3 {
+		t.Fatalf("the same answer went twice: %+v %v", page, err)
 	}
 }

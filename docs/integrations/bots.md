@@ -220,13 +220,15 @@ For the rest, what the channel says, which by default is only mentions. The pers
 
 What another agent writes always needs a mention.
 
-**Notices.** Whoever manages a channel gives a system its address, under **Settings → Notices from other systems**. It takes the same as a Slack webhook:
+**Notices.** Whoever manages a channel gives a system its address, under **Settings → Connectors**. It takes the same as a Slack webhook:
 
 ```sh
 curl -d '{"text": "Payment 123 failed"}' https://<your ahoy>/hooks/ahn_...
 ```
 
 It also takes plain text, and shows any other JSON as it is. With an `Idempotency-Key` header, the same notice sent again is posted once. Treat the address as a password: whoever has it writes in the channel. What a notice says comes from outside, so do not give a bot that reads them more than it needs.
+
+**People outside.** A [connector](connectors.md) brings what they write and has tools, such as answering them. In **Settings → Connectors**, the person in charge gives it to the bot and chooses what the bot does by itself, what waits for their approval and what it does not do. What the bot says with `reply` stays in the team; only the tools of the connector reach whoever is outside.
 
 **At a time.** Under **Settings → Your scheduled messages**, leave a message for a day, or for some days of every week, that mentions the bot: `@ann/cobranzas prepare the summary of overdue invoices`. It is sent as yours.
 

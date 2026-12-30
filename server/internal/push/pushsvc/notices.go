@@ -184,6 +184,8 @@ func (s *Service) write(ctx context.Context, n push.Notice) (push.Text, bool, er
 		title, err = s.aboutDraft(ctx, n)
 	case push.KindApproval:
 		title, err = s.aboutApproval(ctx, n)
+	case push.KindCall:
+		title, err = s.aboutCall(ctx, n)
 	case push.KindProposal:
 		title, err = s.aboutProposal(ctx, n, r)
 	}
@@ -276,6 +278,19 @@ func (s *Service) aboutApproval(ctx context.Context, n push.Notice) (string, err
 		return "", err
 	}
 	return "A message for " + called(found.Items[0].Agent) + " needs your approval", nil
+}
+
+func (s *Service) aboutCall(ctx context.Context, n push.Notice) (string, error) {
+	found, err := s.Calls.Asked(ctx, n.Tenant, n.User)
+	if err != nil {
+		return "", err
+	}
+	for _, c := range found {
+		if c.ID.String() == n.Subject {
+			return called(c.Agent) + " asks to use " + c.Source, nil
+		}
+	}
+	return "", nil
 }
 
 func (s *Service) aboutProposal(ctx context.Context, n push.Notice, r room.Room) (string, error) {

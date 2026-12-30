@@ -181,6 +181,25 @@ func (r *Repository) TookPart(_ context.Context, m message.Message, agents []ide
 	}), nil
 }
 
+// Outsiders implements message.Repository.
+func (r *Repository) Outsiders(_ context.Context, tenant identity.TenantID, thread identity.MessageID) ([]message.Outsider, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []message.Outsider{}
+	for _, m := range r.messages {
+		if m.Tenant != tenant || m.ID != thread && m.Thread != thread || m.Outsider == "" || m.Ours {
+			continue
+		}
+		who := message.Outsider{Via: m.Via, ID: m.OutsiderID, Name: m.Outsider}
+		if i := slices.IndexFunc(out, func(x message.Outsider) bool { return x.Via == who.Via && x.ID == who.ID }); i >= 0 {
+			out[i] = who
+		} else {
+			out = append(out, who)
+		}
+	}
+	return out, nil
+}
+
 // Changes implements message.Repository.
 func (r *Repository) Changes(_ context.Context, tenant identity.TenantID, in identity.RoomID, after int64, limit int) ([]message.Message, bool, error) {
 	found := r.filter(tenant, in, func(m message.Message) bool { return m.Rev > after })

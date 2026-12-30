@@ -112,6 +112,11 @@ func eventSamples() []event.Event {
 		ID:     must(identity.ParseNoticeSourceID("56565656-5656-4656-8656-565656565656")),
 		Tenant: tenant, Room: launch.ID, Name: "Sentry", CreatedBy: user, CreatedAt: at,
 	}
+	linked := notice.Link{Tenant: tenant, Source: sentry.ID, Workspace: ws, Owner: user, Grants: notice.Grants{"reply": notice.GrantAsk}, CreatedAt: at}
+	asked := notice.Call{
+		ID:     must(identity.ParseConnectorCallID("57575757-5757-4757-8757-575757575757")),
+		Tenant: tenant, Source: sentry.ID, Room: launch.ID, Workspace: ws, Owner: user, Tool: "cancel", CreatedAt: at, UpdatedAt: at,
+	}
 	runner := botrun.Runner{ID: must(identity.ParseBotRunnerID("91919191-9191-4191-8191-919191919191")), Tenant: tenant, By: user, CreatedAt: at}
 	packed := botpack.Setup{
 		Tenant: tenant, Workspace: ws, Package: must(identity.ParseBotPackageID("90909090-9090-4090-8090-909090909090")), UpdatedAt: at,
@@ -157,6 +162,7 @@ func eventSamples() []event.Event {
 		message.NewPosted(said, launch.Label(), 9),
 		message.NewEdited(said, launch.Label(), 10, at),
 		message.NewDeleted(said, files, launch.Label(), 11, event.Actor{Tenant: tenant, User: bob}, at),
+		message.NewDelivered(said, 12, at),
 		auth.NewSignedIn(session), team.NewCreated(acme, user), team.NewRenamed(acme, user, at), team.NewRoleChanged(tenant, user, bob, permission.RoleAdmin, at),
 		team.NewLeft(tenant, user, bob, at), team.NewReturned(tenant, bob, at), team.NewDeleted(acme, user, at),
 		team.NewEntered(acme, team.Visitor{User: user, Name: "Ann", Email: "ann@acme.test"}, at),
@@ -195,6 +201,12 @@ func eventSamples() []event.Event {
 		room.NewMemberRoleChanged(launch, agent, room.RoleObserver, bob, at),
 		notice.NewSourceCreated(sentry),
 		notice.NewSourceRemoved(sentry, bob, at),
+		notice.NewSourceAdopted(sentry, bob, at),
+		notice.NewToolsChanged(sentry, at),
+		notice.NewAgentLinked(sentry, linked, at),
+		notice.NewAgentUnlinked(sentry, linked, bob, at),
+		notice.NewCallRequested(sentry, asked),
+		notice.NewCallDecided(sentry, asked, true),
 		schedule.NewCreated(standup),
 		botpack.NewInstalled(packed, user),
 		botpack.NewConfigured(packed, user, []string{"tone", "conversations"}),

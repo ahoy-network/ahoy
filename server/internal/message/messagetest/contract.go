@@ -104,6 +104,8 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		m.Thread, m.ClientKey, m.Author.Tool, m.Author.Tenant = root.ID, "k1", "claude-code", other
 		m.PreparedWith, m.Reviewed = identity.NewWorkspaceID(), true
 		m.Source, m.Scheduled = "Sentry", true
+		m.OutsiderID, m.Via = "519", identity.NewNoticeSourceID()
+		m.Outsider, m.Ours, m.Outside, m.Delivery = "Ana", true, "Ana Pérez", message.DeliveryWaiting
 		m.Files = []file.Info{{ID: identity.NewFileID(), Name: "b.png", Size: 9, Type: "image/png", Width: 2, Height: 3}, {ID: identity.NewFileID(), Name: "a.pdf", Size: 7}}
 		m.Mentions = []message.Mention{{Participant: bot, Handle: "ann/laptop"}, {Participant: ann, Handle: "ann"}}
 		ok(t, repo.Add(ctx, m))
@@ -122,6 +124,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		check(m)
 		later := at.Add(time.Hour)
 		m.Body, m.Rev, m.EditedAt, m.Mentions = "bye @bob", 3, &later, []message.Mention{{Participant: bob, Handle: "bob"}}
+		m.Delivery, m.DeliveryError = message.DeliveryFailed, "blocked"
 		ok(t, repo.Update(ctx, m))
 		check(m)
 		root.Replies, root.LastReplyAt, root.Rev = 1, &later, 4
@@ -201,6 +204,28 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		same(t, "another thread", took(elsewhere, bot.Workspace, called), map[identity.WorkspaceID]bool{})
 		m.Tenant = other
 		same(t, "another tenant", took(m, bot.Workspace, called), map[identity.WorkspaceID]bool{})
+	})
+
+	t.Run("who is outside in a thread", func(t *testing.T) {
+		repo, in := open(t)
+		via, another := identity.NewNoticeSourceID(), identity.NewNoticeSourceID()
+		root := say(in, 1, ann, "hi")
+		root.Outsider, root.OutsiderID, root.Via = "Ana", "1", via
+		ok(t, repo.Add(ctx, root))
+		for i, x := range []message.Outsider{{Via: via, ID: "1", Name: "Ana P."}, {Via: via, ID: "2", Name: "Ana"}, {Via: another, ID: "1", Name: "Leo"}, {}} {
+			m := say(in, int64(i+2), ann, "more")
+			m.Thread, m.Via, m.OutsiderID, m.Outsider = root.ID, x.Via, x.ID, x.Name
+			ok(t, repo.Add(ctx, m))
+		}
+		ours := say(in, 9, ann, "from my phone")
+		ours.Thread, ours.Via, ours.OutsiderID, ours.Outsider, ours.Ours = root.ID, via, "3", "Luis", true
+		ok(t, repo.Add(ctx, ours))
+		got, err := repo.Outsiders(ctx, tenant, root.ID)
+		ok(t, err)
+		same(t, "outsiders", got, []message.Outsider{{Via: via, ID: "1", Name: "Ana P."}, {Via: via, ID: "2", Name: "Ana"}, {Via: another, ID: "1", Name: "Leo"}})
+		got, err = repo.Outsiders(ctx, other, root.ID)
+		ok(t, err)
+		same(t, "another tenant", len(got), 0)
 	})
 
 	t.Run("client keys belong to their author", func(t *testing.T) {

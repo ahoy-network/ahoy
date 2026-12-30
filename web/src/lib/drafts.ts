@@ -42,13 +42,14 @@ export function useDraft(draft: Draft) {
   return {
     text: conversation.drafts.get(place) ?? draft.body,
     keep: (text: string) => void conversation.drafts.set(place, text),
-    send: useMutation({ mutationFn: (body: string) => sendDraft(draft.id, body), onSuccess: done, onError: settle }),
+    send: useMutation({ mutationFn: ({ body, outside }: { body: string; outside?: boolean }) => sendDraft(draft.id, body, outside), onSuccess: done, onError: settle }),
     drop: useMutation({ mutationFn: () => dropDraft(draft.id), onSuccess: done, onError: settle }),
   }
 }
 
 /** Who will have what the agent sends. */
-export function goesTo({ room, to }: Draft): string {
+export function goesTo({ room, to, to_outside, outside }: Draft): string {
+  if (to_outside && outside) return outside
   if (room.kind !== 'dm') return `#${room.slug}`
   return new Intl.ListFormat('en').format((to ?? []).map(nameOf)) || 'a direct message'
 }

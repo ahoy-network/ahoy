@@ -73,6 +73,7 @@ type Handler struct {
 	passes   *secretbox.Box
 	chats    *chats
 	http     http.Handler
+	own      map[string]bool // the names that no connector takes
 
 	introduction time.Duration
 }
@@ -80,7 +81,7 @@ type Handler struct {
 // New builds the endpoint with its tools.
 func New(d Deps) *Handler {
 	h := &Handler{keys: d.Keys, machines: d.Machines, apps: d.Apps, scope: d.SignIn.Scope, commands: d.Commands, queries: d.Queries, log: d.Log, waitFor: cmp.Or(d.WaitFor, defaultWait),
-		passes: d.Passes, chats: newChats(), introduction: cmp.Or(d.Introduction, introduction)}
+		passes: d.Passes, chats: newChats(), own: map[string]bool{"upload_file": true, "download_file": true}, introduction: cmp.Or(d.Introduction, introduction)}
 	server := mcp.NewServer(&mcp.Implementation{Name: "ahoy", Version: "1"}, &mcp.ServerOptions{
 		Instructions: instructions, Logger: d.Log,
 		GetSessionID: func() string { return identity.NewAgentSessionID().String() },

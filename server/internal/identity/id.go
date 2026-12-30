@@ -124,6 +124,7 @@ type (
 	draftTag           struct{}
 	fileTag            struct{}
 	noticeSourceTag    struct{}
+	connectorCallTag   struct{}
 	scheduleTag        struct{}
 	pushDeviceTag      struct{}
 	pushNoticeTag      struct{}
@@ -170,6 +171,8 @@ func tagName[T any]() string {
 		return "context_proposal_id"
 	case fileTag:
 		return "file_id"
+	case connectorCallTag:
+		return "connector_call_id"
 	case noticeSourceTag:
 		return "notice_source_id"
 	case pushDeviceTag:
@@ -243,6 +246,9 @@ type FileID = ID[fileTag]
 // NoticeSourceID identifies a system that sends notices to a room.
 type NoticeSourceID = ID[noticeSourceTag]
 
+// ConnectorCallID identifies something that an agent asked a connector to do.
+type ConnectorCallID = ID[connectorCallTag]
+
 // ScheduleID identifies a message left written for later.
 type ScheduleID = ID[scheduleTag]
 
@@ -272,55 +278,57 @@ func ParseContextProposalID(raw string) (ContextProposalID, error) {
 	return ParseID[contextProposalTag](raw)
 }
 
-func NewTenantID() TenantID                                  { return NewID[tenantTag]() }
-func ParseTenantID(raw string) (TenantID, error)             { return ParseID[tenantTag](raw) }
-func MustParseTenantID(raw string) TenantID                  { return MustParseID[tenantTag](raw) }
-func NewUserID() UserID                                      { return NewID[userTag]() }
-func ParseUserID(raw string) (UserID, error)                 { return ParseID[userTag](raw) }
-func MustParseUserID(raw string) UserID                      { return MustParseID[userTag](raw) }
-func NewOrganizationID() OrganizationID                      { return NewID[organizationTag]() }
-func ParseOrganizationID(raw string) (OrganizationID, error) { return ParseID[organizationTag](raw) }
-func MustParseOrganizationID(raw string) OrganizationID      { return MustParseID[organizationTag](raw) }
-func NewWorkspaceID() WorkspaceID                            { return NewID[workspaceTag]() }
-func ParseWorkspaceID(raw string) (WorkspaceID, error)       { return ParseID[workspaceTag](raw) }
-func MustParseWorkspaceID(raw string) WorkspaceID            { return MustParseID[workspaceTag](raw) }
-func NewSessionID() SessionID                                { return NewID[sessionTag]() }
-func ParseSessionID(raw string) (SessionID, error)           { return ParseID[sessionTag](raw) }
-func NewEventID() EventID                                    { return NewID[eventTag]() }
-func NewRoomID() RoomID                                      { return NewID[roomTag]() }
-func ParseRoomID(raw string) (RoomID, error)                 { return ParseID[roomTag](raw) }
-func NewMemberID() MemberID                                  { return NewID[memberTag]() }
-func ParseMemberID(raw string) (MemberID, error)             { return ParseID[memberTag](raw) }
-func NewMessageID() MessageID                                { return NewID[messageTag]() }
-func ParseMessageID(raw string) (MessageID, error)           { return ParseID[messageTag](raw) }
-func NewWorkspaceKeyID() WorkspaceKeyID                      { return NewID[workspaceKeyTag]() }
-func ParseWorkspaceKeyID(raw string) (WorkspaceKeyID, error) { return ParseID[workspaceKeyTag](raw) }
-func NewConnectedAppID() ConnectedAppID                      { return NewID[connectedAppTag]() }
-func ParseConnectedAppID(raw string) (ConnectedAppID, error) { return ParseID[connectedAppTag](raw) }
-func NewMachineID() MachineID                                { return NewID[machineTag]() }
-func ParseMachineID(raw string) (MachineID, error)           { return ParseID[machineTag](raw) }
-func NewAgentSessionID() AgentSessionID                      { return NewID[agentSessionTag]() }
-func ParseAgentSessionID(raw string) (AgentSessionID, error) { return ParseID[agentSessionTag](raw) }
-func NewSessionViewID() SessionViewID                        { return NewID[sessionViewTag]() }
-func ParseSessionViewID(raw string) (SessionViewID, error)   { return ParseID[sessionViewTag](raw) }
-func NewInboxItemID() InboxItemID                            { return NewID[inboxItemTag]() }
-func ParseInboxItemID(raw string) (InboxItemID, error)       { return ParseID[inboxItemTag](raw) }
-func NewFileID() FileID                                      { return NewID[fileTag]() }
-func ParseFileID(raw string) (FileID, error)                 { return ParseID[fileTag](raw) }
-func NewDraftID() DraftID                                    { return NewID[draftTag]() }
-func ParseDraftID(raw string) (DraftID, error)               { return ParseID[draftTag](raw) }
-func NewNoticeSourceID() NoticeSourceID                      { return NewID[noticeSourceTag]() }
-func ParseNoticeSourceID(raw string) (NoticeSourceID, error) { return ParseID[noticeSourceTag](raw) }
-func NewPushDeviceID() PushDeviceID                          { return NewID[pushDeviceTag]() }
-func ParsePushDeviceID(raw string) (PushDeviceID, error)     { return ParseID[pushDeviceTag](raw) }
-func NewPushNoticeID() PushNoticeID                          { return NewID[pushNoticeTag]() }
-func NewScheduleID() ScheduleID                              { return NewID[scheduleTag]() }
-func ParseScheduleID(raw string) (ScheduleID, error)         { return ParseID[scheduleTag](raw) }
-func NewBotRunnerID() BotRunnerID                            { return NewID[botRunnerTag]() }
-func NewBotPackageID() BotPackageID                          { return NewID[botPackageTag]() }
-func ParseBotPackageID(raw string) (BotPackageID, error)     { return ParseID[botPackageTag](raw) }
-func NewInvitationID() InvitationID                          { return NewID[invitationTag]() }
-func ParseInvitationID(raw string) (InvitationID, error)     { return ParseID[invitationTag](raw) }
+func NewTenantID() TenantID                                    { return NewID[tenantTag]() }
+func ParseTenantID(raw string) (TenantID, error)               { return ParseID[tenantTag](raw) }
+func MustParseTenantID(raw string) TenantID                    { return MustParseID[tenantTag](raw) }
+func NewUserID() UserID                                        { return NewID[userTag]() }
+func ParseUserID(raw string) (UserID, error)                   { return ParseID[userTag](raw) }
+func MustParseUserID(raw string) UserID                        { return MustParseID[userTag](raw) }
+func NewOrganizationID() OrganizationID                        { return NewID[organizationTag]() }
+func ParseOrganizationID(raw string) (OrganizationID, error)   { return ParseID[organizationTag](raw) }
+func MustParseOrganizationID(raw string) OrganizationID        { return MustParseID[organizationTag](raw) }
+func NewWorkspaceID() WorkspaceID                              { return NewID[workspaceTag]() }
+func ParseWorkspaceID(raw string) (WorkspaceID, error)         { return ParseID[workspaceTag](raw) }
+func MustParseWorkspaceID(raw string) WorkspaceID              { return MustParseID[workspaceTag](raw) }
+func NewSessionID() SessionID                                  { return NewID[sessionTag]() }
+func ParseSessionID(raw string) (SessionID, error)             { return ParseID[sessionTag](raw) }
+func NewEventID() EventID                                      { return NewID[eventTag]() }
+func NewRoomID() RoomID                                        { return NewID[roomTag]() }
+func ParseRoomID(raw string) (RoomID, error)                   { return ParseID[roomTag](raw) }
+func NewMemberID() MemberID                                    { return NewID[memberTag]() }
+func ParseMemberID(raw string) (MemberID, error)               { return ParseID[memberTag](raw) }
+func NewMessageID() MessageID                                  { return NewID[messageTag]() }
+func ParseMessageID(raw string) (MessageID, error)             { return ParseID[messageTag](raw) }
+func NewWorkspaceKeyID() WorkspaceKeyID                        { return NewID[workspaceKeyTag]() }
+func ParseWorkspaceKeyID(raw string) (WorkspaceKeyID, error)   { return ParseID[workspaceKeyTag](raw) }
+func NewConnectedAppID() ConnectedAppID                        { return NewID[connectedAppTag]() }
+func ParseConnectedAppID(raw string) (ConnectedAppID, error)   { return ParseID[connectedAppTag](raw) }
+func NewMachineID() MachineID                                  { return NewID[machineTag]() }
+func ParseMachineID(raw string) (MachineID, error)             { return ParseID[machineTag](raw) }
+func NewAgentSessionID() AgentSessionID                        { return NewID[agentSessionTag]() }
+func ParseAgentSessionID(raw string) (AgentSessionID, error)   { return ParseID[agentSessionTag](raw) }
+func NewSessionViewID() SessionViewID                          { return NewID[sessionViewTag]() }
+func ParseSessionViewID(raw string) (SessionViewID, error)     { return ParseID[sessionViewTag](raw) }
+func NewInboxItemID() InboxItemID                              { return NewID[inboxItemTag]() }
+func ParseInboxItemID(raw string) (InboxItemID, error)         { return ParseID[inboxItemTag](raw) }
+func NewFileID() FileID                                        { return NewID[fileTag]() }
+func ParseFileID(raw string) (FileID, error)                   { return ParseID[fileTag](raw) }
+func NewDraftID() DraftID                                      { return NewID[draftTag]() }
+func ParseDraftID(raw string) (DraftID, error)                 { return ParseID[draftTag](raw) }
+func NewNoticeSourceID() NoticeSourceID                        { return NewID[noticeSourceTag]() }
+func ParseNoticeSourceID(raw string) (NoticeSourceID, error)   { return ParseID[noticeSourceTag](raw) }
+func NewConnectorCallID() ConnectorCallID                      { return NewID[connectorCallTag]() }
+func ParseConnectorCallID(raw string) (ConnectorCallID, error) { return ParseID[connectorCallTag](raw) }
+func NewPushDeviceID() PushDeviceID                            { return NewID[pushDeviceTag]() }
+func ParsePushDeviceID(raw string) (PushDeviceID, error)       { return ParseID[pushDeviceTag](raw) }
+func NewPushNoticeID() PushNoticeID                            { return NewID[pushNoticeTag]() }
+func NewScheduleID() ScheduleID                                { return NewID[scheduleTag]() }
+func ParseScheduleID(raw string) (ScheduleID, error)           { return ParseID[scheduleTag](raw) }
+func NewBotRunnerID() BotRunnerID                              { return NewID[botRunnerTag]() }
+func NewBotPackageID() BotPackageID                            { return NewID[botPackageTag]() }
+func ParseBotPackageID(raw string) (BotPackageID, error)       { return ParseID[botPackageTag](raw) }
+func NewInvitationID() InvitationID                            { return NewID[invitationTag]() }
+func ParseInvitationID(raw string) (InvitationID, error)       { return ParseID[invitationTag](raw) }
 
 // ParseBotRunnerID reads one written by String.
 func ParseBotRunnerID(raw string) (BotRunnerID, error) { return ParseID[botRunnerTag](raw) }

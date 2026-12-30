@@ -20,12 +20,18 @@ type Commands interface {
 	Delete(ctx context.Context, tenant identity.TenantID, who room.Participant, in identity.RoomID, id identity.MessageID) error
 	// MarkRead records that user has read up to a position. It never goes back.
 	MarkRead(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, seq int64) error
+	// Delivered is for the domain that takes messages outside: what became of
+	// one. Only the first time counts, and a message that is gone is ignored.
+	Delivered(ctx context.Context, tenant identity.TenantID, in identity.RoomID, id identity.MessageID, input Delivered) error
 }
 
 // Queries read conversations. Only members do: seeing a room of the team is
 // not reading it.
 type Queries interface {
 	Get(ctx context.Context, tenant identity.TenantID, who room.Participant, in identity.RoomID, id identity.MessageID) (View, error)
+	// Sent returns who's message with that client key, for another domain. It is
+	// NotFound if they posted none.
+	Sent(ctx context.Context, tenant identity.TenantID, who room.Participant, in identity.RoomID, key string) (Message, error)
 	// List returns messages from the oldest; More tells there are older ones.
 	List(ctx context.Context, tenant identity.TenantID, who room.Participant, in identity.RoomID, r Range) (Page, error)
 	// Changes returns the messages, in threads or not, added or changed after
@@ -51,6 +57,8 @@ type Queries interface {
 	// GetMany is for other domains, which answer for who may see the result.
 	// It skips the ones it does not have.
 	GetMany(ctx context.Context, tenant identity.TenantID, ids []identity.MessageID) ([]Message, error)
+	// Outsiders is for other domains too; see Repository.
+	Outsiders(ctx context.Context, tenant identity.TenantID, thread identity.MessageID) ([]Outsider, error)
 	// TookPart is for other domains too; see Repository.
 	TookPart(ctx context.Context, m Message, agents []identity.WorkspaceID) ([]identity.WorkspaceID, error)
 }
@@ -84,6 +92,9 @@ type Repository interface {
 	// or were mentioned there. The message that started it counts; a deleted one
 	// does not.
 	TookPart(ctx context.Context, m Message, agents []identity.WorkspaceID) ([]identity.WorkspaceID, error)
+	// Outsiders returns, once each, who wrote in a thread from outside of Ahoy
+	// and is not of the team. What they said may be deleted.
+	Outsiders(ctx context.Context, tenant identity.TenantID, thread identity.MessageID) ([]Outsider, error)
 	// Changes returns up to limit messages by revision, and whether there are
 	// more.
 	Changes(ctx context.Context, tenant identity.TenantID, in identity.RoomID, after int64, limit int) ([]Message, bool, error)

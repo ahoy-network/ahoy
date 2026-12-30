@@ -17,6 +17,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/message/adapters/messagemem"
 	"github.com/ahoy-network/ahoy/server/internal/message/messagesvc"
+	"github.com/ahoy-network/ahoy/server/internal/notice"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/person/adapters/personmem"
 	"github.com/ahoy-network/ahoy/server/internal/person/personsvc"
@@ -37,6 +38,9 @@ var ctx = context.Background()
 // world is a room owned by ann, with bob in it. laptop is ann's agent and
 // server is bob's, both in the room.
 type world struct {
+	notice.Queries
+	links map[identity.NoticeSourceID][]notice.Link
+
 	t          *testing.T
 	svc        *inboxsvc.Service
 	messages   *messagesvc.Service
@@ -77,9 +81,14 @@ func newWorld(t *testing.T) *world {
 	w.agent("bob", "server")
 	w.messages = messagesvc.New(messagesvc.Deps{Repository: messagemem.New(), Rooms: w.rooms, Tx: txn.Inline{}, Events: quiet})
 	w.svc = inboxsvc.New(inboxsvc.Deps{
-		Repository: inboxmem.New(), Messages: w.messages, Rooms: w.rooms, Workspaces: w.workspaces, Tx: txn.Inline{}, Events: w.events,
+		Repository: inboxmem.New(), Messages: w.messages, Rooms: w.rooms, Workspaces: w.workspaces, Notices: w, Tx: txn.Inline{}, Events: w.events,
 	})
 	return w
+}
+
+// Listening implements notice.Queries, of which nothing else is used.
+func (w *world) Listening(_ context.Context, _ identity.TenantID, id identity.NoticeSourceID) ([]notice.Link, error) {
+	return w.links[id], nil
 }
 
 func (w *world) ok(err error) {
@@ -300,6 +309,28 @@ func TestARoomThatSendsEverythingLeavesTheNoticesToTheOwners(t *testing.T) {
 	if _, err := w.svc.Receipts(ctx, w.tenant, w.who["ann"].User, w.room, m.ID); err == nil {
 		t.Error("nobody wrote a notice, so nobody follows it")
 	}
+}
+
+func TestAConnectorReachesTheAgentsItWasGivenTo(t *testing.T) {
+	w := newWorld(t)
+	via, laptop := identity.NewNoticeSourceID(), w.who["laptop"]
+	w.links = map[identity.NoticeSourceID][]notice.Link{via: {
+		{Source: via, Workspace: laptop.Workspace, Owner: laptop.User}, {Source: via, Workspace: w.who["server"].Workspace, Owner: laptop.User}, // of another owner now
+	}}
+	say := func(who string, p message.Post) message.View {
+		t.Helper()
+		m, err := w.messages.Post(ctx, w.tenant, w.who[who], w.room, p)
+		w.ok(err)
+		w.ok(w.svc.Receive(ctx, w.tenant, m.ID))
+		return m
+	}
+	ana := say("ann", message.Post{Body: "hi", Source: "WhatsApp", Via: via, Outsider: "Ana", OutsiderID: "1", Outside: "Ana"})
+	say("ann", message.Post{Body: "from my phone", Thread: ana.ID, Source: "WhatsApp", Via: via, Outsider: "Luis", OutsiderID: "2", Ours: true})
+	say("bob", message.Post{Body: "attend to her", Thread: ana.ID})
+	say("server", message.Post{Body: "I am a bot", Thread: ana.ID})
+	say("ann", message.Post{Body: "of another", Source: "CI", Via: identity.NewNoticeSourceID()})
+	w.expect("ann", "ann/laptop notice pending/: attend to her", "ann/laptop notice pending/: hi")
+	w.expect("bob")
 }
 
 func TestADirectMessageReachesItsAgent(t *testing.T) {

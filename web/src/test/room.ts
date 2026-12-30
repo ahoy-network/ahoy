@@ -22,6 +22,7 @@ interface Posted {
   files?: string[]
   thread_id?: string
   client_key: string
+  outside?: boolean
 }
 
 /** The messages of a room, r-1 unless said, as the server keeps them, answering fetch. */
@@ -40,6 +41,8 @@ export class FakeRoom {
   /** What became of each message in the agents' inboxes, by message id. */
   receipts: Record<string, Receipt[]> = {}
   readonly requests: string[] = []
+  /** The messages as they were sent, also those sent again. */
+  readonly posted: Posted[] = []
 
   constructor(id = 'r-1') {
     this.id = id
@@ -70,7 +73,10 @@ export class FakeRoom {
       this.read = (body as { seq: number }).seq
       return new Response(null, { status: 204 })
     }
-    if (method === 'POST') return this.post(body as Posted)
+    if (method === 'POST') {
+      this.posted.push(body as Posted)
+      return this.post(body as Posted)
+    }
     const [, id, more] = rest.split('/')
     if (more === 'receipts') return json({ items: this.receipts[id!] ?? [] })
     if (method === 'PATCH') {

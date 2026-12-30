@@ -5,6 +5,7 @@ export const inboxKeys = {
   list: (state: InboxState, agent: string) => ['inbox', 'list', { state, agent }] as const,
   waiting: ['inbox', 'waiting'] as const,
   drafts: ['inbox', 'drafts'] as const,
+  calls: ['inbox', 'connector-calls'] as const,
 }
 
 /** Why an item does not wake its agent. */

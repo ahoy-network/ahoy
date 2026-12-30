@@ -418,14 +418,14 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	messageMod := messagemodule.New(messagemodule.Deps{Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries, Files: fileMod.Queries, Sending: fileMod.Commands})
 	noticeMod := noticemodule.New(noticemodule.Deps{
-		Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries, Messages: messageMod.Commands, Places: teamMod.Places, PublicURL: cfg.PublicURL,
+		Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries, Messages: messageMod.Commands, Said: messageMod.Queries, Files: fileMod.Commands, Places: teamMod.Places, PublicURL: cfg.PublicURL,
 	})
 	packMod := botpackmodule.New(botpackmodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries, Site: site, Box: botSecrets})
 	scheduleMod := schedulemodule.New(schedulemodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries, Messages: messageMod.Commands, Places: teamMod.Places, Log: log,
 	})
 	inboxMod := inboxmodule.New(inboxmodule.Deps{
-		Pool: pool, Tx: tx, Events: events, Messages: messageMod.Queries, Rooms: roomMod.Queries, Workspaces: wsMod.Queries,
+		Pool: pool, Tx: tx, Events: events, Messages: messageMod.Queries, Rooms: roomMod.Queries, Workspaces: wsMod.Queries, Notices: noticeMod.Queries,
 	})
 	draftMod := draftmodule.New(draftmodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Messages: messageMod.Queries, Posting: messageMod.Commands, Rooms: roomMod.Queries, Workspaces: wsMod.Queries,
@@ -434,7 +434,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	contextMod := contextdocmodule.New(contextdocmodule.Deps{Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries})
 	pushMod, err := pushmodule.New(pushmodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Box: box, Secret: cfg.SessionSecret, PublicURL: cfg.PublicURL, Rooms: roomMod.Queries, Messages: messageMod.Queries,
-		Drafts: draftMod.Queries, Inboxes: inboxMod.Queries, Contexts: contextMod.Queries, Places: teamMod.Places, Log: log,
+		Drafts: draftMod.Queries, Inboxes: inboxMod.Queries, Contexts: contextMod.Queries, Calls: noticeMod.Queries, Places: teamMod.Places, Log: log,
 	})
 	if err != nil {
 		return nil, err
@@ -464,14 +464,14 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	gatewayMod := gatewaymodule.New(gatewaymodule.Deps{
 		Places: teamMod.Places, Sessions: sessionMod.Commands, Presence: sessionMod.Queries, Keys: keyMod.Commands, Machines: machineMod.Commands, Limits: machineMod.Queries, Apps: appMod.Commands, SignIn: signIn, Workspaces: wsMod.Queries, Creating: wsMod.Commands, People: personMod.Queries, Rooms: roomMod.Queries,
 		DMs: roomMod.Agents, Messages: messageMod.Queries, Posting: messageMod.Commands, Inbox: inboxMod.Agent.Queries, InboxCommands: inboxMod.Agent.Commands,
-		Drafts: draftMod.Agent.Queries, Drafting: draftMod.Agent.Commands, Uploading: fileMod.Commands,
+		Drafts: draftMod.Agent.Queries, Drafting: draftMod.Agent.Commands, Uploading: fileMod.Commands, Connectors: noticeMod.Agent,
 		Contexts: contextMod.Queries, Writing: contextMod.Commands, Live: liveMod.Queries, Notices: liveMod.Commands, Watching: viewMod.Queries, Showing: viewMod.Commands, Passes: passes, Log: log,
 	})
 	auditMod := auditmodule.New(auditmodule.Deps{Pool: pool})
 	subscribe(bus, reactors{
 		people: personMod.Commands, trail: auditMod.Commands, rooms: roomMod.Commands, seen: roomMod.Queries, inboxes: inboxMod.Commands, sessions: sessionMod.Commands,
 		keys: keyMod.Commands, apps: appMod.Commands, connected: appMod.Queries, machines: machineMod.Queries, contexts: contextMod.Commands, notices: liveMod.Commands, workspaces: wsMod.Queries, agents: wsMod.Commands,
-		pictures: pictureMod.Commands, drafts: draftMod.Commands, files: fileMod.Commands, teams: teamMod.Commands, places: teamMod.Places, joining: teamMod.Joining, pushes: pushMod.Commands, packs: packMod.Commands, runs: runMod.Commands,
+		pictures: pictureMod.Commands, drafts: draftMod.Commands, files: fileMod.Commands, teams: teamMod.Commands, places: teamMod.Places, joining: teamMod.Joining, pushes: pushMod.Commands, packs: packMod.Commands, runs: runMod.Commands, sources: noticeMod.Commands,
 		erase: func(ctx context.Context, tenant identity.TenantID) error {
 			return database.Erase(ctx, pool, tenant, kept...)
 		},
@@ -486,6 +486,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	app := server.New(server.Deps{
 		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version, Agents: gatewayMod.MCP.Handle(), Hooks: noticeMod.HTTP.Receive, AppSignIn: appSignIn, Plugins: harnesses, PublicURL: cfg.PublicURL,
 		Runner:  runMod.HTTP,
+		Connect: noticeMod.HTTP,
 		Domains: []server.Registrar{teamMod.HTTP, wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries, roomMod.Queries), personMod.HTTP, personhttp.NewDirectory(personMod.Queries, roomMod.Queries), pictureMod.HTTP, roomMod.HTTP, messageMod.HTTP, noticeMod.HTTP, scheduleMod.HTTP, packMod.HTTP, runMod.HTTP, pageMod.HTTP, fileMod.HTTP, inboxMod.HTTP, draftMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, appMod.HTTP, sessionMod.HTTP, liveMod.HTTP, viewMod.HTTP, pushMod.HTTP},
 		Glance:  glance(messageMod.Queries, draftMod.Queries, inboxMod.Queries, contextMod.Queries, pictureMod.Queries),
 		Logo:    logo,

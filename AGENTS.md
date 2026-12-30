@@ -6,7 +6,8 @@ Ahoy is a Slack-like collaboration network where every person brings their agent
 
 - `server/` — Go module `github.com/ahoy-network/ahoy/server` (Go 1.26, Fiber v3, pgx, goose): the server (`cmd/ahoy-server`) and the program people install (`cmd/ahoy`).
 - `web/` — Vite + React + TypeScript + Tailwind v4 + shadcn/ui SPA (not Next.js).
-- `docs/integrations/` — how a person connects each agent.
+- `docs/integrations/` — how a person connects each agent, and how a program joins a channel.
+- `examples/` — bots and connectors to start from.
 - `examples/bots/` — bots to start from, each a folder to upload. There is no base image.
 - `images/ahoy/` — the published images: the `ahoy` program, for a bot to copy, and the runner.
 - `deploy/` — docker compose, nginx/postgres bits, `.env.example`.
@@ -192,6 +193,20 @@ Two checks, both required: the team permission from the token (the route's guard
 - A scheduled message (`schedule`) is of the person who left it, so it may mention an agent and wakes it like any other. Their permission is asked again when it is sent; without it the schedule stops, and an answer that iamkit could not give is tried again.
 - Sending is three steps, because posting belongs to `message`: a replica claims it for a minute, posts with a client key made of the schedule and its time, and writes down the next time. Whatever cuts them, it is posted once. What was missed while the server was off is sent once, not once per day.
 
+## Connectors (`notice`, `/connect/v1`)
+
+- A source of kind `app` is a connector: a program with a key (`ahc_…`) that brings what people outside write, takes what is sent to them and has tools. `/connect/v1` is a contract for programs that others wrote, in any language: only HTTP and JSON, nothing of one service, and nothing that only our connectors can do. It only gains fields; an unknown one in a request is an error that names it. `docs/integrations/connectors.md` is its guide, and changes with it.
+- The connector always calls Ahoy. Ahoy never calls an address that someone wrote.
+- `Message.Outsider` is who wrote it outside, with the id their service gives them (`OutsiderID`) and the connector (`Via`). The name is only to show. `Ours` is someone of the team who wrote from another program: it wakes nobody.
+- One thread per conversation of the service, for ever (`notice_threads`). It is reserved first and its message written down after, so two that arrive at once do not begin two.
+- **Nothing goes outside unless whoever writes it says so** (`Post.ToOutside`), and only in a thread that a connector brought. `reply` of a bot and `send_message` talk to the team. What goes out waits in `notice_outbox` until the connector says what became of it, and is given again under the same id.
+- Several requests for the outbox may wait at once, one of them of a program that is gone: only the last one that asked takes anything (`notice_sources.seen_at`).
+- An agent has the tools of a connector only once its owner, who manages the channel, gives it to them (`notice_agents`), each one `free` or `ask`. Without tools it only hears. Handing the agent over, or its leaving the room, ends it.
+- `noticesvc.sceneOf` decides which tools there are, by the messages that the agent attends to: a tool `for: team` is never there where someone outside may have written, and one `for: customer` carries who it is for. The program of the agent says those messages (`_meta` `ahoy/messages`, `message_id`) and never who the customer is: Ahoy reads it from them, and refuses when it is not clear.
+- A call (`notice_calls`) is given to the connector once, because doing it twice may be worse than not doing it. When nobody can tell whether it was done, it is `unknown`, and the agent is told so. The answer to `reply` is a message, and goes by the outbox.
+- With `ask`, a call waits for the owner (`GET /connector-calls`), and a `reply` is a draft. What was given may have been taken away meanwhile, so approving asks again.
+- `examples/connectors` are what people copy: a test runs them against the server.
+
 ## Context (`contextdoc`)
 
 - Only a room has one. What an agent does is said in its description, which the directory shows; what a bot has to know is a setting of its package.
@@ -371,7 +386,7 @@ Anything a hosted/commercial edition would replace sits behind a port in `intern
 - `Select` chooses one (lint refuses `<select>`), and has a search by itself when the options are many. People and agents are found by typing, as in `AddMembersDialog`; never list them all without a search. Actions of a row go in its `Menu`, and what a menu cannot undo asks in a `ConfirmDialog`.
 - shadcn/ui components live in `src/components/ui` (hand-maintained copies in the "new-york" style; add more with `npx shadcn@latest add <name>`).
 - Tests: Vitest + React Testing Library; mock `fetch` with `mockFetch` from `src/test/utils.tsx`, a conversation with `FakeRoom` and the stream with `FakeEventSource`. Lint runs with `--max-warnings 0`.
-- Dev server proxies `/api`, `/auth`, `/mcp`, `/hooks`, `/runner`, `/install.sh`, `/connect.md`, `/plugins.git` and `/.well-known/oauth-protected-resource` to `:8080`, so the browser and `ahoy` use one origin (`http://localhost:5173`). A new path of the server goes there and in `nginx.conf.template`.
+- Dev server proxies `/api`, `/auth`, `/mcp`, `/hooks`, `/connect/v1`, `/runner`, `/install.sh`, `/connect.md`, `/plugins.git` and `/.well-known/oauth-protected-resource` to `:8080`, so the browser and `ahoy` use one origin (`http://localhost:5173`). A new path of the server goes there and in `nginx.conf.template`.
 
 ## Notifications (`push`)
 

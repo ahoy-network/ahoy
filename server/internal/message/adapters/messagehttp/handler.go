@@ -44,8 +44,8 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 
 // Author is the wire representation of who wrote a message.
 type Author struct {
-	Kind        string `json:"kind"`    // person, agent or notice
-	UserID      string `json:"user_id"` // the person, or the agent's owner; empty for a notice
+	Kind        string `json:"kind"`    // person, agent, notice or outside
+	UserID      string `json:"user_id"` // the person, or the agent's owner; empty for the last two
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	Handle      string `json:"handle"`
 	Name        string `json:"name"`
@@ -53,6 +53,8 @@ type Author struct {
 	Deleted     bool   `json:"deleted,omitempty"` // an agent whose workspace was deleted
 	Bot         bool   `json:"bot,omitempty"`     // an agent that speaks for itself, not for its owner
 	Guest       bool   `json:"guest,omitempty"`   // of the server, or an agent of one
+	// OutsideID tells someone outside from another with the same name.
+	OutsideID string `json:"outside_id,omitempty"`
 }
 
 // Mention is the wire representation of someone called in a message.
@@ -84,6 +86,12 @@ type Message struct {
 	PreparedWith *Helper `json:"prepared_with,omitempty"`
 	Reviewed     bool    `json:"reviewed,omitempty"`  // the agent's owner sent it
 	Scheduled    bool    `json:"scheduled,omitempty"` // its author left it written before
+	// Outside is who is at the other end of its thread, outside of Ahoy.
+	Outside string `json:"outside,omitempty"`
+	Ours    bool   `json:"ours,omitempty"` // of someone outside who is of the team
+	// Delivery is of a message sent to them: waiting, sent or failed.
+	Delivery      string `json:"delivery,omitempty"`
+	DeliveryError string `json:"delivery_error,omitempty"`
 }
 
 // Helper is the wire representation of an agent that helped a person write.
@@ -120,6 +128,7 @@ type PostRequest struct {
 	Files     []identity.FileID  `json:"files"` // uploaded before
 	ThreadID  identity.MessageID `json:"thread_id"`
 	ClientKey string             `json:"client_key"`
+	Outside   bool               `json:"outside"` // send it to who is outside in the thread too
 }
 
 // EditRequest is the body of PATCH /rooms/:id/messages/:message.
@@ -135,9 +144,10 @@ type ReadRequest struct {
 func toWire(v message.View) Message {
 	out := Message{
 		ID: v.ID.String(), RoomID: v.Room.String(), Seq: v.Seq, Rev: v.Rev, Body: v.Body, Files: v.Files, Mentions: []Mention{}, ClientKey: v.ClientKey,
-		Author:  Author{Kind: v.AuthorKind(), UserID: v.Writer(), Handle: v.By.Handle, Name: v.By.Name, Tool: v.Author.Tool, Deleted: v.By.Deleted, Bot: v.By.Bot, Guest: v.By.Guest},
+		Author:  Author{Kind: v.AuthorKind(), UserID: v.Writer(), Handle: v.By.Handle, Name: v.By.Name, Tool: v.Author.Tool, Deleted: v.By.Deleted, Bot: v.By.Bot, Guest: v.By.Guest, OutsideID: v.OutsiderID},
 		Replies: v.Replies, LastReplyAt: v.LastReplyAt, Actions: v.Actions,
 		CreatedAt: v.CreatedAt, EditedAt: v.EditedAt, DeletedAt: v.DeletedAt, Reviewed: v.Reviewed, Scheduled: v.Scheduled,
+		Outside: v.Outside, Ours: v.Ours, Delivery: string(v.Delivery), DeliveryError: v.DeliveryError,
 	}
 	if !v.PreparedWith.IsZero() {
 		out.PreparedWith = &Helper{WorkspaceID: v.PreparedWith.String(), Handle: v.With.Handle, Name: v.With.Name, Deleted: v.With.Deleted}
@@ -285,7 +295,7 @@ func (h *Handler) post(c fiber.Ctx) error {
 		return err
 	}
 	v, err := h.commands.Post(c.Context(), at.tenant, at.who, at.room,
-		message.Post{Body: body.Body, Files: body.Files, Thread: body.ThreadID, ClientKey: body.ClientKey})
+		message.Post{Body: body.Body, Files: body.Files, Thread: body.ThreadID, ClientKey: body.ClientKey, ToOutside: body.Outside})
 	if err != nil {
 		return err
 	}

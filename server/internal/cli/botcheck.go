@@ -61,7 +61,7 @@ func (c *CLI) botCheck(ctx context.Context, args []string) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	k.tools = &toolbox{
-		list: func(context.Context) ([]json.RawMessage, error) { return nil, nil },
+		list: func(context.Context, []string) ([]json.RawMessage, error) { return nil, nil },
 		run:  k.hear, of: k.of,
 	}
 	if err := k.tools.serve(ctx); err != nil {
@@ -146,15 +146,15 @@ func (k *checking) of(secret string) (*conversation, bool) {
 }
 
 // hear takes what the program says, in place of the server.
-func (k *checking) hear(_ context.Context, tool string, arguments json.RawMessage) (json.RawMessage, error) {
-	if tool != "send_message" {
-		return nil, errors.New("there is no tool " + tool)
+func (k *checking) hear(_ context.Context, u use) (json.RawMessage, error) {
+	if u.tool != "send_message" {
+		return nil, errors.New("there is no tool " + u.tool)
 	}
 	var in struct {
 		Room string `json:"room_id"`
 		Body string `json:"body"`
 	}
-	if err := json.Unmarshal(arguments, &in); err != nil {
+	if err := json.Unmarshal(u.with, &in); err != nil {
 		return nil, err
 	}
 	k.mu.Lock()

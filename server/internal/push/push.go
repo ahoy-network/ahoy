@@ -131,6 +131,7 @@ const (
 	KindDraft    Kind = "draft"    // an agent left something to send
 	KindApproval Kind = "approval" // a message to an agent waits
 	KindProposal Kind = "proposal" // a change to a context waits
+	KindCall     Kind = "call"     // an agent asked to use a connector
 )
 
 // Wants reports whether the person is told of that.
@@ -140,7 +141,7 @@ func (p Preferences) Wants(k Kind) bool {
 		return p.Direct
 	case KindMention, KindReply:
 		return p.Mentions
-	case KindDraft, KindApproval, KindProposal:
+	case KindDraft, KindApproval, KindProposal, KindCall:
 		return p.Waiting
 	}
 	return false
@@ -155,7 +156,7 @@ type Notice struct {
 	User      identity.UserID
 	Kind      Kind
 	Room      identity.RoomID
-	Subject   string // the id of the message, draft, inbox item or proposal
+	Subject   string // the id of the message, draft, inbox item, proposal or call
 	CreatedAt time.Time
 	DueAt     time.Time
 	Attempts  int

@@ -15,6 +15,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/notice"
 	"github.com/ahoy-network/ahoy/server/internal/push"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/team"
@@ -36,6 +37,7 @@ type Deps struct {
 	Drafts     draft.Queries
 	Inboxes    inbox.Queries
 	Contexts   contextdoc.Queries
+	Calls      notice.Queries
 	Places     team.Places
 	Tx         txn.Runner
 	Events     event.Publisher

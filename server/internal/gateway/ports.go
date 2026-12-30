@@ -12,6 +12,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/notice"
 	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/sessionview"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
@@ -63,6 +64,9 @@ type Commands interface {
 	// Send opens the direct message with who it is for when there is none. An
 	// answer of an agent whose owner reviews them waits for the owner.
 	Send(ctx context.Context, agent Agent, input Send) (Sent, error)
+	// UseTool uses a tool of a connector. It is NotFound for one that the agent
+	// does not have in that conversation.
+	UseTool(ctx context.Context, agent Agent, input notice.Ask) (Acted, error)
 	// Prepare leaves the owner the answer they asked the agent for.
 	Prepare(ctx context.Context, agent Agent, id identity.DraftID, body string, files []identity.FileID) error
 	// StartFile announces a file the agent will send, and AppendFile adds the
@@ -84,6 +88,9 @@ type Queries interface {
 	// Account returns the person behind a session and the workspaces it may take.
 	Account(ctx context.Context, c Connection, page query.Pagination) ([]Server, error)
 	Contacts(ctx context.Context, agent Agent, page query.Pagination) (Contacts, error)
+	// Tools returns the ones of connectors that the agent has in the conversation
+	// of those messages; all of them without any.
+	Tools(ctx context.Context, agent Agent, messages []identity.MessageID) ([]notice.Offered, error)
 	// Inbox returns what was sent to the agent, from the newest. State is
 	// pending, the default, or acked.
 	Inbox(ctx context.Context, agent Agent, state inbox.State, page query.Pagination) (query.Paginated[inbox.View], error)

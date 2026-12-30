@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { useAuth } from '@/auth/context'
 import { presenceOf, useTeamAgents } from '@/lib/agents'
-import { countWaiting, countWaitingProposals, type TeamAgent } from '@/lib/api'
+import { countWaiting, countWaitingProposals, fetchConnectorCalls, type TeamAgent } from '@/lib/api'
 import { contextKeys } from '@/lib/context'
 import { isReady, useDrafts } from '@/lib/drafts'
 import { useProposed } from '@/lib/invitations'
@@ -21,7 +21,13 @@ export function useNeedy(): { needy: TeamAgent[]; settled: boolean; error: Error
   }
 }
 
-/** How many things wait for the caller: answers to send, messages to their agents, proposals for a context, people proposed for the server and agents that stopped. */
+/** What the caller's agents ask connectors to do. */
+export function useConnectorCalls() {
+  const { can } = useAuth()
+  return useQuery({ queryKey: inboxKeys.calls, queryFn: fetchConnectorCalls, enabled: can(Permission.RoomRead) })
+}
+
+/** How many things wait for the caller: answers to send, what agents ask connectors to do, messages to their agents, proposals for a context, people proposed for the server and agents that stopped. */
 export function useWaitingCount(): number {
   const { can } = useAuth()
   const messages = useQuery({
@@ -31,5 +37,6 @@ export function useWaitingCount(): number {
   })
   const proposals = useQuery({ queryKey: contextKeys.waitingCount, queryFn: countWaitingProposals })
   const drafts = useDrafts().data?.filter(isReady).length ?? 0
-  return drafts + (messages.data ?? 0) + (proposals.data ?? 0) + useNeedy().needy.length + useProposed().data.length
+  const calls = useConnectorCalls().data?.length ?? 0
+  return drafts + calls + (messages.data ?? 0) + (proposals.data ?? 0) + useNeedy().needy.length + useProposed().data.length
 }

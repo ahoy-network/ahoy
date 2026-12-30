@@ -3,6 +3,8 @@
 package noticehttp
 
 import (
+	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
@@ -18,12 +20,14 @@ import (
 type Handler struct {
 	commands  notice.Commands
 	queries   notice.Queries
+	connector notice.Connector
 	publicURL string
+	waitFor   time.Duration
 }
 
 // New builds the handler.
-func New(commands notice.Commands, queries notice.Queries, publicURL string) *Handler {
-	return &Handler{commands: commands, queries: queries, publicURL: publicURL}
+func New(commands notice.Commands, queries notice.Queries, connector notice.Connector, publicURL string, waitFor time.Duration) *Handler {
+	return &Handler{commands: commands, queries: queries, connector: connector, publicURL: publicURL, waitFor: waitFor}
 }
 
 // Register mounts the routes on an authenticated router (e.g. /api/v1).
@@ -31,29 +35,90 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Get("/rooms/:id/notices", guard(permission.RoomRead), h.list)
 	r.Post("/rooms/:id/notices", guard(permission.RoomWrite), h.create)
 	r.Delete("/rooms/:id/notices/:source", guard(permission.RoomWrite), h.remove)
+	r.Post("/rooms/:id/notices/:source/adopt", guard(permission.RoomWrite), h.adopt)
+	r.Put("/rooms/:id/notices/:source/agents/:workspace", guard(permission.RoomWrite), h.link)
+	r.Delete("/rooms/:id/notices/:source/agents/:workspace", guard(permission.RoomRead), h.unlink)
+	r.Get("/connector-calls", guard(permission.RoomRead), h.calls)
+	r.Post("/connector-calls/:id", guard(permission.MessageSend), h.decide)
 }
 
 // Source is the wire representation, without its address.
 type Source struct {
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
-	Hint       string     `json:"hint"` // the last characters of its address
+	Kind       string     `json:"kind"` // hook, with an address, or app, with a key
+	Hint       string     `json:"hint"` // the last characters of its address or key
 	By         string     `json:"by"`   // the name of who set it up
 	Silent     bool       `json:"silent"`
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`
+	SeenAt     *time.Time `json:"seen_at"` // when an app last asked for what to send
+	Waiting    int        `json:"waiting"` // messages that it has not sent yet
+	Tools      []Tool     `json:"tools"`   // what it can do for an agent
+	Agents     []Linked   `json:"agents"`  // the ones that hear it
 }
 
-// Issued is the answer to creating one: the only time its address is shown.
+// Tool is something an app can do.
+type Tool struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	For         string `json:"for"` // customer, or team: not there with someone outside
+}
+
+// Linked is an agent that hears a source, and the tools it may use.
+type Linked struct {
+	WorkspaceID string        `json:"workspace_id"`
+	OwnerID     string        `json:"owner_id"`
+	Handle      string        `json:"handle"`
+	Name        string        `json:"name"`
+	Tools       notice.Grants `json:"tools"` // free or ask, by name
+}
+
+// LinkRequest is the body of PUT /rooms/:id/notices/:source/agents/:workspace.
+type LinkRequest struct {
+	Tools notice.Grants `json:"tools"`
+}
+
+// AskedCall is a request of an agent of the caller to a connector.
+type AskedCall struct {
+	ID        string          `json:"id"`
+	Connector string          `json:"connector"`
+	Tool      string          `json:"tool"`
+	Arguments json.RawMessage `json:"arguments"`
+	RoomID    string          `json:"room_id"`
+	Agent     CallAgent       `json:"agent"`
+	For       string          `json:"for,omitempty"`    // the name of who is outside, when it is for them
+	ForID     string          `json:"for_id,omitempty"` // and what tells them from another with that name
+	State     string          `json:"state"`
+	Result    string          `json:"result,omitempty"`
+	CreatedAt time.Time       `json:"created_at"`
+}
+
+// CallAgent is who asks.
+type CallAgent struct {
+	WorkspaceID string `json:"workspace_id"`
+	Handle      string `json:"handle"`
+	Name        string `json:"name"`
+}
+
+// Decision is the body of POST /connector-calls/:id.
+type Decision struct {
+	Approve *bool `json:"approve"`
+}
+
+// Issued is the answer to creating one: the only time its address, or its key,
+// is shown.
 type Issued struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	URL  string `json:"url"`
+	URL  string `json:"url,omitempty"`
+	Key  string `json:"key,omitempty"`
 }
 
 // CreateRequest is the body of POST /rooms/:id/notices.
 type CreateRequest struct {
 	Name string `json:"name"`
+	Kind string `json:"kind"`
 }
 
 func target(c fiber.Ctx) (identity.Principal, identity.RoomID, error) {
@@ -87,7 +152,13 @@ func (h *Handler) list(c fiber.Ctx) error {
 		if by == "" {
 			by = v.By.Handle
 		}
-		out.Items[i] = Source{ID: v.ID.String(), Name: v.Name, Hint: v.Hint, By: by, Silent: v.Silent, CreatedAt: v.CreatedAt, LastUsedAt: v.LastUsedAt}
+		out.Items[i] = Source{ID: v.ID.String(), Name: v.Name, Kind: string(v.Kind), Hint: v.Hint, By: by, Silent: v.Silent, CreatedAt: v.CreatedAt, LastUsedAt: v.LastUsedAt, SeenAt: v.SeenAt, Waiting: v.Waiting, Tools: []Tool{}, Agents: []Linked{}}
+		for _, t := range v.Offers() {
+			out.Items[i].Tools = append(out.Items[i].Tools, Tool{Name: t.Name, Description: t.Description, For: string(t.For)})
+		}
+		for _, a := range v.Agents {
+			out.Items[i].Agents = append(out.Items[i].Agents, Linked{WorkspaceID: a.Workspace.String(), OwnerID: a.Owner.String(), Handle: a.Agent.Handle, Name: a.Agent.Name, Tools: a.Grants})
+		}
 	}
 	return c.JSON(out)
 }
@@ -101,15 +172,25 @@ func (h *Handler) create(c fiber.Ctx) error {
 	if err := c.Bind().JSON(&body); err != nil {
 		return errx.Validation("request body must be valid JSON")
 	}
-	issued, err := h.commands.Create(c.Context(), p.Tenant, p.User, in, notice.Create{Name: body.Name})
+	issued, err := h.commands.Create(c.Context(), p.Tenant, p.User, in, notice.Create{Name: body.Name, Kind: notice.Kind(body.Kind)})
 	if err != nil {
 		return err
 	}
 	c.Set(fiber.HeaderCacheControl, "no-store")
-	return c.Status(fiber.StatusCreated).JSON(Issued{ID: issued.Source.ID.String(), Name: issued.Source.Name, URL: h.publicURL + httpx.Hooks + issued.Secret})
+	out := Issued{ID: issued.Source.ID.String(), Name: issued.Source.Name}
+	if issued.Source.Kind == notice.KindApp {
+		out.Key = issued.Secret
+	} else {
+		out.URL = h.publicURL + httpx.Hooks + issued.Secret
+	}
+	return c.Status(fiber.StatusCreated).JSON(out)
 }
 
-func (h *Handler) remove(c fiber.Ctx) error {
+func (h *Handler) remove(c fiber.Ctx) error { return h.change(c, h.commands.Remove) }
+
+func (h *Handler) adopt(c fiber.Ctx) error { return h.change(c, h.commands.Adopt) }
+
+func (h *Handler) change(c fiber.Ctx, do func(context.Context, identity.TenantID, identity.UserID, identity.RoomID, identity.NoticeSourceID) error) error {
 	p, in, err := target(c)
 	if err != nil {
 		return err
@@ -118,7 +199,7 @@ func (h *Handler) remove(c fiber.Ctx) error {
 	if err != nil {
 		return errx.NotFound("notices not found")
 	}
-	if err := h.commands.Remove(c.Context(), p.Tenant, p.User, in, id); err != nil {
+	if err := do(c.Context(), p.Tenant, p.User, in, id); err != nil {
 		return err
 	}
 	return c.SendStatus(fiber.StatusNoContent)
@@ -128,7 +209,75 @@ func (h *Handler) remove(c fiber.Ctx) error {
 // addresses of Slack do.
 func (h *Handler) Receive(c fiber.Ctx) error {
 	if err := h.commands.Receive(c.Context(), c.Params("secret"), notice.Send{Body: c.Body(), Key: c.Get("Idempotency-Key")}); err != nil {
-		return err
+		return later(c, err)
 	}
 	return c.SendString("ok")
+}
+
+func (h *Handler) link(c fiber.Ctx) error {
+	agent, err := identity.ParseWorkspaceID(c.Params("workspace"))
+	if err != nil {
+		return errx.NotFound("agent not found")
+	}
+	var body LinkRequest
+	if err := c.Bind().JSON(&body); err != nil {
+		return errx.Validation("request body must be valid JSON")
+	}
+	return h.change(c, func(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, id identity.NoticeSourceID) error {
+		return h.commands.LinkAgent(ctx, tenant, user, in, id, agent, body.Tools)
+	})
+}
+
+func (h *Handler) unlink(c fiber.Ctx) error {
+	agent, err := identity.ParseWorkspaceID(c.Params("workspace"))
+	if err != nil {
+		return errx.NotFound("agent not found")
+	}
+	return h.change(c, func(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, id identity.NoticeSourceID) error {
+		return h.commands.UnlinkAgent(ctx, tenant, user, in, id, agent)
+	})
+}
+
+func askedOf(v notice.CallView) AskedCall {
+	return AskedCall{
+		ID: v.ID.String(), Connector: v.Source, Tool: v.Tool, Arguments: v.Arguments, RoomID: v.Room.String(), For: v.Customer.Name, ForID: v.Customer.ID,
+		Agent: CallAgent{WorkspaceID: v.Workspace.String(), Handle: v.Agent.Handle, Name: v.Agent.Name},
+		State: string(v.State), Result: v.Result, CreatedAt: v.CreatedAt,
+	}
+}
+
+func (h *Handler) calls(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	found, err := h.queries.Asked(c.Context(), p.Tenant, p.User)
+	if err != nil {
+		return err
+	}
+	out := make([]AskedCall, len(found))
+	for i, v := range found {
+		out[i] = askedOf(v)
+	}
+	return c.JSON(fiber.Map{"items": out})
+}
+
+func (h *Handler) decide(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	id, err := identity.ParseConnectorCallID(c.Params("id"))
+	if err != nil {
+		return notice.ErrNoCall()
+	}
+	var body Decision
+	if err := c.Bind().JSON(&body); err != nil || body.Approve == nil {
+		return errx.Validation("approve is required").WithDetail("field", "approve")
+	}
+	v, err := h.commands.Decide(c.Context(), p.Tenant, p.User, id, *body.Approve)
+	if err != nil {
+		return err
+	}
+	return c.JSON(askedOf(v))
 }

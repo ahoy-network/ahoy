@@ -8,6 +8,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/inbox/adapters/inboxpg"
 	"github.com/ahoy-network/ahoy/server/internal/inbox/inboxsvc"
 	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/notice"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
@@ -22,6 +23,7 @@ type Deps struct {
 	Messages   message.Queries
 	Rooms      room.Queries
 	Workspaces workspace.Queries
+	Notices    notice.Queries
 }
 
 // Agent is what an agent does with its own inbox.
@@ -41,7 +43,7 @@ type Module struct {
 // New wires the module.
 func New(d Deps) Module {
 	svc := inboxsvc.New(inboxsvc.Deps{
-		Repository: inboxpg.New(d.Pool), Messages: d.Messages, Rooms: d.Rooms, Workspaces: d.Workspaces, Tx: d.Tx, Events: d.Events,
+		Repository: inboxpg.New(d.Pool), Messages: d.Messages, Rooms: d.Rooms, Workspaces: d.Workspaces, Notices: d.Notices, Tx: d.Tx, Events: d.Events,
 	})
 	return Module{Commands: svc, Queries: svc, Agent: Agent{Commands: svc, Queries: svc}, HTTP: inboxhttp.New(svc, svc)}
 }

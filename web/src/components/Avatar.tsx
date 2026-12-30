@@ -21,7 +21,7 @@ interface Props {
   name: string
   /** The agent's workspace, for its picture. */
   agent?: string
-  kind?: 'person' | 'agent' | 'room' | 'notice'
+  kind?: 'person' | 'agent' | 'room' | 'notice' | 'outside'
   size?: number
   presence?: Presence
   className?: string
@@ -40,7 +40,7 @@ export function Avatar({ user, name, agent, kind = 'person', size = 32, presence
       aria-hidden
       className={cn(
         'relative grid shrink-0 place-items-center leading-none font-semibold select-none',
-        kind === 'person' ? 'who rounded-full' : 'rounded-[22%] text-muted-foreground',
+        kind === 'person' ? 'who rounded-full' : kind === 'outside' ? 'rounded-full border border-dashed border-faint text-muted-foreground' : 'rounded-[22%] text-muted-foreground',
         (kind === 'agent' || kind === 'notice') && 'border bg-raised',
         kind === 'room' && 'bg-hover font-medium',
         className,
@@ -48,7 +48,7 @@ export function Avatar({ user, name, agent, kind = 'person', size = 32, presence
       style={{
         width: size,
         height: size,
-        fontSize: size * (kind === 'person' ? 0.38 : 0.46),
+        fontSize: size * (kind === 'person' || kind === 'outside' ? 0.38 : 0.46),
         ['--who' as string]: hueOf(user),
       }}
     >

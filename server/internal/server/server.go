@@ -41,6 +41,12 @@ type RunnerRegistrar interface {
 	RegisterRunner(r fiber.Router)
 }
 
+// ConnectRegistrar mounts the routes of the apps that bring messages from
+// outside.
+type ConnectRegistrar interface {
+	RegisterConnect(r fiber.Router)
+}
+
 // Deps are what the app needs.
 type Deps struct {
 	Log     *slog.Logger
@@ -58,6 +64,8 @@ type Deps struct {
 	// Runner serves what the runner of the bots calls, under /runner. It checks
 	// its own credential.
 	Runner RunnerRegistrar
+	// Connect serves what connectors call, under /connect/v1. Each shows its key.
+	Connect ConnectRegistrar
 	// AppSignIn serves the document that tells an app where to sign in to use
 	// /mcp. Nil says that none may.
 	AppSignIn fiber.Handler
@@ -134,6 +142,9 @@ func New(d Deps) *fiber.App {
 		app.All("/mcp/files/:id", d.Agents)
 	}
 
+	if d.Connect != nil {
+		d.Connect.RegisterConnect(app.Group("/connect/v1"))
+	}
 	if d.Runner != nil {
 		d.Runner.RegisterRunner(app.Group("/runner"))
 	}

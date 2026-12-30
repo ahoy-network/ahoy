@@ -8,6 +8,7 @@ import { ConfirmButton } from '@/components/ConfirmButton'
 import { Diff } from '@/components/context/Diff'
 import { useDecide } from '@/components/context/hooks'
 import { DraftCard } from '@/components/conversation/DraftCard'
+import { ConnectorAsk } from '@/components/ConnectorCalls'
 import { CopyLink } from '@/components/CopyLink'
 import { FormError } from '@/components/Field'
 import { Files } from '@/components/Files'
@@ -34,7 +35,7 @@ import { usePaged } from '@/lib/paged'
 import { Permission } from '@/lib/permissions'
 import { nameOf } from '@/lib/rooms'
 import { useMembers } from '@/lib/servers'
-import { useNeedy } from '@/lib/waiting'
+import { useConnectorCalls, useNeedy } from '@/lib/waiting'
 
 /** What needs the caller: agents that stopped, messages to them, and what agents propose for a context. */
 export function WaitingPage() {
@@ -50,14 +51,15 @@ export function WaitingPage() {
   const proposals = usePaged(contextKeys.waiting, fetchWaitingProposals)
   const total = (q: typeof messages | typeof proposals) => q.data?.pages.at(-1)?.page.total ?? 0
   const drafts = useDrafts()
+  const calls = useConnectorCalls()
   const ready = drafts.data?.filter(isReady) ?? []
   const answers = ready.filter((d) => d.origin !== 'file')
   const files = ready.filter((d) => d.origin === 'file')
-  const settled = (!asks || messages.isSuccess) && proposals.isSuccess && drafts.isSuccess
+  const settled = (!asks || messages.isSuccess) && proposals.isSuccess && drafts.isSuccess && calls.isSuccess
   const { needy, settled: looked, error } = useNeedy()
   const invited = useProposed()
   const [approved, setApproved] = useState<IssuedServerInvitation[]>([])
-  const none = settled && looked && invited.settled && invited.data.length === 0 && needy.length === 0 && ready.length === 0 && (!asks || total(messages) === 0) && total(proposals) === 0
+  const none = settled && looked && invited.settled && invited.data.length === 0 && needy.length === 0 && ready.length === 0 && calls.data?.length === 0 && (!asks || total(messages) === 0) && total(proposals) === 0
 
   return (
     <Page title="Waiting for you" about="What needs your decision to go on.">
@@ -115,6 +117,19 @@ export function WaitingPage() {
               {answers.map((d) => (
                 <li key={d.id} className="px-4 py-3">
                   <Answer draft={d} onDecided={note} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <FormError error={calls.error} />
+        {!!calls.data?.length && (
+          <section aria-label="Connectors" className="space-y-3">
+            <h2 className="font-semibold">What your agents want to do</h2>
+            <ul className="divide-y rounded-lg border">
+              {calls.data.map((c) => (
+                <li key={c.id} className="px-4 py-3">
+                  <ConnectorAsk call={c} onDecided={note} />
                 </li>
               ))}
             </ul>

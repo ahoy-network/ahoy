@@ -12,6 +12,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/notice"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/query"
@@ -104,6 +105,13 @@ func (s Send) Validate() error {
 		return errx.Validation("say where the message goes: either room_id or to")
 	}
 	return nil
+}
+
+// Acted is what became of a tool of a connector: what it says goes as a message,
+// and anything else is a call.
+type Acted struct {
+	Sent *Sent
+	Call notice.Call
 }
 
 // Failure is an item that could not be closed, and why.

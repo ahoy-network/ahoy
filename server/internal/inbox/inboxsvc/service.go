@@ -11,6 +11,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/notice"
 	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
@@ -23,6 +24,7 @@ type Deps struct {
 	Messages   message.Queries
 	Rooms      room.Queries
 	Workspaces workspace.Queries
+	Notices    notice.Queries // who hears each source
 	Tx         txn.Runner
 	Events     event.Publisher
 }
@@ -33,6 +35,7 @@ type Service struct {
 	messages   message.Queries
 	rooms      room.Queries
 	workspaces workspace.Queries
+	notices    notice.Queries
 	tx         txn.Runner
 	events     event.Publisher
 	now        func() time.Time
@@ -48,7 +51,7 @@ var (
 // New builds the service.
 func New(d Deps) *Service {
 	return &Service{
-		repo: d.Repository, messages: d.Messages, rooms: d.Rooms, workspaces: d.Workspaces, tx: d.Tx, events: d.Events,
+		repo: d.Repository, messages: d.Messages, rooms: d.Rooms, workspaces: d.Workspaces, notices: d.Notices, tx: d.Tx, events: d.Events,
 		now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
 	}
 }
@@ -98,9 +101,14 @@ func (s *Service) receive(ctx context.Context, tenant identity.TenantID, id iden
 		if err != nil {
 			return err
 		}
+		linked, err := s.linked(ctx, m, root)
+		if err != nil {
+			return err
+		}
 		reasons, ids := map[identity.WorkspaceID]inbox.Reason{}, []identity.WorkspaceID{}
 		for _, a := range members {
-			if reason := reasonFor(a.Member, r, m, root, slices.Contains(going, a.Workspace), mentionsOnly); reason != "" {
+			t := takes{going: slices.Contains(going, a.Workspace), linked: linked[a.Participant()]}
+			if reason := reasonFor(a.Member, r, m, root, t, mentionsOnly); reason != "" {
 				reasons[a.Workspace] = reason
 				ids = append(ids, a.Workspace)
 			}
@@ -202,9 +210,37 @@ func (s *Service) goingOn(ctx context.Context, r room.Room, m message.Message, m
 	return s.messages.TookPart(ctx, m, bots)
 }
 
+// linked returns the agents that were given the source of a thread, or of m.
+// They hear what it brings and what people say about it.
+func (s *Service) linked(ctx context.Context, m, root message.Message) (map[room.Participant]bool, error) {
+	source := m.Via
+	if source.IsZero() {
+		source = root.Via
+	}
+	if source.IsZero() || m.Ours || !m.Author.Workspace.IsZero() {
+		return nil, nil
+	}
+	links, err := s.notices.Listening(ctx, m.Tenant, source)
+	if err != nil {
+		return nil, err
+	}
+	out := map[room.Participant]bool{}
+	for _, x := range links {
+		out[room.Participant{User: x.Owner, Workspace: x.Workspace}] = true
+	}
+	return out, nil
+}
+
+// takes is what an agent has to do with a message, besides the rule of its owner
+// for the room.
+type takes struct {
+	going  bool // it is one of goingOn
+	linked bool // it was given what brings it
+}
+
 // reasonFor is why m, which replies to root, is for a member of r; empty when
-// it is not. going says that a is one of goingOn.
-func reasonFor(a room.Member, r room.Room, m, root message.Message, going, mentionsOnly bool) inbox.Reason {
+// it is not.
+func reasonFor(a room.Member, r room.Room, m, root message.Message, t takes, mentionsOnly bool) inbox.Reason {
 	if a.Kind != room.KindAgent || a.Participant() == m.Author.Participant {
 		return ""
 	}
@@ -221,10 +257,10 @@ func reasonFor(a room.Member, r room.Room, m, root message.Message, going, menti
 	if a.Participant() == root.Author.Participant {
 		return inbox.ReasonReply
 	}
-	if m.Reaches(a, root) && (m.Notice() || root.Notice()) {
+	if t.linked || m.Reaches(a, root) && (m.Notice() || root.Notice()) {
 		return inbox.ReasonNotice
 	}
-	if going {
+	if t.going {
 		return inbox.ReasonThread
 	}
 	if m.Reaches(a, root) || r.WakeMode == room.WakeAlways && !m.Notice() {

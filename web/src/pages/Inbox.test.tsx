@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import type { Draft, InboxItem } from '@/lib/api'
+import type { ConnectorCall, Draft, InboxItem } from '@/lib/api'
 import { FakeEventSource } from '@/test/eventSource'
 import { choose, json, makeMe, mockFetch, renderApp, writeIn } from '@/test/utils'
 
@@ -30,7 +30,7 @@ const page = (items: unknown[]) => json({ items, page: { total: items.length, li
 
 /** The inbox as the server keeps it. */
 function serve(items: InboxItem[], me = writer, agents = page([]), drafts: () => Draft[] = () => []) {
-  const inbox = { items }
+  const inbox = { items, calls: [] as ConnectorCall[] }
   const of = (state: string) => () => page(inbox.items.filter((i) => i.state === state))
   const mock = mockFetch({
     'GET /api/v1/me': json(me),
@@ -40,6 +40,12 @@ function serve(items: InboxItem[], me = writer, agents = page([]), drafts: () =>
     'GET /api/v1/inbox?state=pending&offset=0': of('pending'),
     'GET /api/v1/team/agents?limit=200&offset=0': agents,
     'GET /api/v1/drafts?limit=200&offset=0': () => page(drafts()),
+    'GET /api/v1/connector-calls': () => json({ items: inbox.calls }),
+    'POST /api/v1/connector-calls/c-1': () => {
+      const [call] = inbox.calls
+      inbox.calls = []
+      return json({ ...call, state: 'done', result: 'Cancelled.' })
+    },
     'POST /api/v1/drafts/d-1/send': () => json({ room_id: 'r-1', message_id: 'msg-9' }),
     'GET /api/v1/context/proposals?limit=1': page([]),
     'GET /api/v1/context/proposals?offset=0': page([]),
@@ -122,6 +128,26 @@ describe('inbox page', () => {
     expect(await screen.findByText('All caught up')).toBeInTheDocument()
     const sent = fetch.mock.calls.find(([path]) => path === '/api/v1/drafts/d-1/send')
     expect(JSON.parse(sent?.[1]?.body as string)).toEqual({ body: 'On Friday.' })
+  })
+
+  it('asks before an agent uses a connector, and says what came of it', async () => {
+    const { inbox, fetch } = serve([])
+    inbox.calls = [
+      {
+        id: 'c-1', connector: 'Bookings', tool: 'cancel_mine', arguments: { hour: '20:00' }, room_id: 'r-1', for: 'Ana', for_id: '519', state: 'asked',
+        agent: { workspace_id: 'w-1', handle: 'ann/laptop', name: 'Laptop' }, created_at: '2026-01-02T12:00:00Z',
+      },
+    ]
+    renderApp('/waiting')
+    const card = await screen.findByRole('article', { name: 'Laptop in Bookings' })
+    expect(card).toHaveTextContent('Laptop wants to cancel mine in Bookings for Ana (519)')
+    expect(card).toHaveTextContent('20:00')
+    expect(await screen.findByRole('link', { name: 'Waiting for you 1' })).toBeInTheDocument()
+    await userEvent.click(within(card).getByRole('button', { name: 'Approve' }))
+    expect(await screen.findByText('Done: cancel mine in Bookings. Cancelled.')).toBeInTheDocument()
+    expect(await screen.findByText('All caught up')).toBeInTheDocument()
+    const sent = fetch.mock.calls.find(([path]) => path === '/api/v1/connector-calls/c-1')
+    expect(JSON.parse(sent?.[1]?.body as string)).toEqual({ approve: true })
   })
 
   it('does not say that nothing waits when it could not look at the agents', async () => {

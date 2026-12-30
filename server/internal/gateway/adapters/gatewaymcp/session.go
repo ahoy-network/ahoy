@@ -99,9 +99,12 @@ func (h *Handler) lifecycle(next mcp.MethodHandler) mcp.MethodHandler {
 				return nil, errors.New(h.describe(method, err))
 			}
 		}
+		if call, ok := req.(*mcp.CallToolRequest); ok && !h.own[call.Params.Name] {
+			return h.useConnector(ctx, call), nil
+		}
 		res, err := next(ctx, method, req)
 		if err == nil && method == "tools/list" {
-			res = withoutPlugin(req, res)
+			res = h.withConnectors(ctx, req, withoutPlugin(req, res))
 		}
 		return res, err
 	}

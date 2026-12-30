@@ -30,12 +30,15 @@ export function Composer({
   thread,
   label,
   hint,
+  outside,
 }: {
   conversation: Conversation
   thread?: string
   label: string
   /** What will become of what is written, said before it is sent. */
   hint?: ReactNode
+  /** Who is outside of Ahoy in the thread. What is sent as always is only for the team. */
+  outside?: string
 }) {
   const { me } = useAuth()
   const { room, drafts } = conversation
@@ -78,9 +81,9 @@ export function Composer({
     setCaret(at)
     setPicked(0)
   }
-  const send = () => {
+  const send = (out = false) => {
     if (blocked) return
-    conversation.send(text.trim(), thread, attached.take())
+    conversation.send(text.trim(), thread, attached.take(), out || undefined)
     setTooMany(false)
     flushSync(() => write('', 0)) // so that the text box is back from a preview
     setDismissed(null)
@@ -252,10 +255,26 @@ export function Composer({
             }}
           />
           <PreviewButton preview={preview} input={input} icon />
-          <Button type="submit" size="icon" aria-label="Send" className="ml-1" disabled={blocked}>
+          <Button
+            type="submit"
+            size="icon"
+            variant={outside ? 'outline' : undefined}
+            aria-label={outside ? 'Send to your team' : 'Send'}
+            title={outside && 'Only your team reads it'}
+            className="ml-1"
+            disabled={blocked}
+          >
             <ArrowUp aria-hidden />
           </Button>
         </div>
+        {outside && (
+          <div className="mt-1.5 flex items-center gap-2 border-t pt-1.5 pl-1.5">
+            <p className="min-w-0 flex-1 text-xs text-faint">Enter writes only to your team.</p>
+            <Button type="button" size="sm" className="max-w-[60%]" disabled={blocked} onClick={() => send(true)}>
+              <span className="truncate">Send to {outside}</span>
+            </Button>
+          </div>
+        )}
       </div>
       {tooMany && (
         <p role="alert" className="mt-1 text-sm text-destructive">

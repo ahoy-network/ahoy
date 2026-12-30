@@ -64,6 +64,8 @@ function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => vo
   const fits = (body.length > 0 || files.length > 0) && [...body].length <= MAX
   // Sending was cut short: what was decided then is what goes.
   const decided = draft.state === 'sending'
+  // One's own answer may go to the team or to who is outside.
+  const choice = draft.origin === 'asked' && !!draft.outside && !decided && can(Permission.TeamRead)
 
   return (
     <div role="group" aria-label={`Draft of ${name}`} className="my-1.5 max-w-[600px] overflow-hidden rounded-lg border bg-card">
@@ -76,7 +78,7 @@ function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => vo
               {goesTo(draft)}
             </>
           ) : (
-            `Draft of ${name}`
+            draft.to_outside ? `Draft of ${name} for ${goesTo(draft)}` : `Draft of ${name}`
           )}
         </span>
         <span className="ml-auto shrink-0 text-xs text-faint">Only you see it</span>
@@ -117,8 +119,18 @@ function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => vo
             </Button>
           )}
           {!refused && (
-            <Button size="sm" disabled={busy || !fits} onClick={() => send.mutate(body, { onSuccess: () => onDone?.(true) })}>
-              Send
+            <Button
+              size="sm"
+              variant={choice ? 'outline' : undefined}
+              disabled={busy || !fits}
+              onClick={() => send.mutate({ body }, { onSuccess: () => onDone?.(true) })}
+            >
+              {draft.to_outside ? `Send to ${goesTo(draft)}` : choice ? 'Send to your team' : 'Send'}
+            </Button>
+          )}
+          {!refused && choice && (
+            <Button size="sm" disabled={busy || !fits} onClick={() => send.mutate({ body, outside: true }, { onSuccess: () => onDone?.(true) })}>
+              Send to {draft.outside}
             </Button>
           )}
         </div>

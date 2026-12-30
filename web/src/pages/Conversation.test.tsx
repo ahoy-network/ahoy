@@ -244,6 +244,46 @@ describe('conversation', () => {
     expect(screen.queryByRole('region', { name: 'Thread' })).not.toBeInTheDocument()
   })
 
+  it('with someone outside, writes to the team unless it is sent to them', async () => {
+    const ana = { author: { kind: 'outside' as const, user_id: '', handle: '', name: 'Ana Pérez · WhatsApp' }, outside: 'Ana Pérez' }
+    const { talk } = serve()
+    talk.say('do you have it in 38?', ana)
+    renderApp('/rooms/r-1?thread=msg-1')
+    const thread = await screen.findByRole('region', { name: 'Thread' })
+    expect(await within(thread).findByRole('heading', { name: 'Thread with Ana Pérez' })).toBeInTheDocument()
+    await userEvent.type(within(thread).getByRole('textbox', { name: 'Write to your team' }), 'do we?{Enter}')
+    await waitFor(() => expect(talk.messages[1]).toMatchObject({ body: 'do we?' }))
+    expect(talk.posted[0]).not.toHaveProperty('outside')
+
+    await userEvent.type(within(thread).getByRole('textbox', { name: 'Write to your team' }), 'Yes, we do.')
+    await userEvent.click(within(thread).getByRole('button', { name: 'Send to Ana Pérez' }))
+    await waitFor(() => expect(talk.posted[1]).toMatchObject({ body: 'Yes, we do.', outside: true }))
+  })
+
+  it('tells apart two people outside who say the same name', async () => {
+    const { talk } = serve()
+    const ana = (id: string) => ({ author: { kind: 'outside' as const, user_id: '', handle: '', name: 'Ana · WhatsApp', outside_id: id } })
+    talk.say('book me a table', ana('519'))
+    talk.say('for two', ana('519'))
+    talk.say('cancel it', ana('600'))
+    renderApp('/rooms/r-1')
+    await box()
+    await shown('cancel it')
+    expect(screen.getAllByText('Ana · WhatsApp')).toHaveLength(2)
+    expect(screen.getByText('outside · 519')).toBeInTheDocument()
+    expect(screen.getByText('outside · 600')).toBeInTheDocument()
+  })
+
+  it('says what became of what was sent outside', async () => {
+    const { talk } = serve()
+    talk.say('hello', { outside: 'Ana', delivery: 'sent' })
+    talk.say('are you there?', { outside: 'Ana', delivery: 'failed', delivery_error: 'the number does not exist' })
+    renderApp('/rooms/r-1')
+    await box()
+    expect(within(await shown('hello')).getByText('Sent to Ana')).toBeInTheDocument()
+    expect(within(await shown('are you there?')).getByRole('alert')).toHaveTextContent('Ana did not get it: the number does not exist')
+  })
+
   it('edits and deletes what the server allows', async () => {
     const { talk } = serve()
     talk.say('from bob')

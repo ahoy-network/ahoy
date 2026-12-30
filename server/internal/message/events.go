@@ -13,6 +13,8 @@ const (
 	EventPosted  = "message.posted"
 	EventEdited  = "message.edited"
 	EventDeleted = "message.deleted"
+	// EventDelivered is that a message sent outside arrived, or could not.
+	EventDelivered = "message.delivered"
 )
 
 // Target is someone mentioned. Workspace is zero for a person; for an agent,
@@ -50,6 +52,24 @@ type Deleted struct {
 	Message identity.MessageID `json:"message"`
 	Rev     int64              `json:"rev"`
 	Files   []identity.FileID  `json:"files"`
+}
+
+// DeliveredOutside v1. Failed says that it could not be sent.
+type DeliveredOutside struct {
+	Room    identity.RoomID    `json:"room"`
+	Message identity.MessageID `json:"message"`
+	Rev     int64              `json:"rev"`
+	Failed  bool               `json:"failed"`
+}
+
+// NewDelivered is published when it is known what became of m, sent outside.
+func NewDelivered(m Message, rev int64, at time.Time) event.Event {
+	failed := m.Delivery == DeliveryFailed
+	summary := "Sent a message to someone outside"
+	if failed {
+		summary = "Could not send a message to someone outside"
+	}
+	return newEvent(EventDelivered, m, actor(m), summary, at, DeliveredOutside{Room: m.Room, Message: m.ID, Rev: rev, Failed: failed})
 }
 
 // NewPosted is published when m is said in the room called label.

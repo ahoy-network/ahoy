@@ -2,10 +2,14 @@ package notice
 
 import (
 	"context"
+	"io"
 	"time"
 
+	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/room"
 )
 
 // Commands change who sends notices to a room. Only who manages the room may.
@@ -18,12 +22,74 @@ type Commands interface {
 	// ErrUnknown for one that nobody has, and Forbidden when who let the source
 	// in may no longer write in the room.
 	Receive(ctx context.Context, secret string, input Send) error
+	// ForgetThread is for a deleted message: what comes next in the thread it
+	// began, begins another.
+	ForgetThread(ctx context.Context, tenant identity.TenantID, message identity.MessageID) error
+	// Adopt puts user in charge of a source, in place of who let it in.
+	Adopt(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, id identity.NoticeSourceID) error
+	// Queue leaves a posted message for the app that sends it outside, if it
+	// goes there. Safe to repeat.
+	Queue(ctx context.Context, tenant identity.TenantID, message identity.MessageID) error
+	// LinkAgent gives an agent the messages of a source and, of an app, the tools
+	// in grants. The agent is user's own, and in the room, which user manages.
+	LinkAgent(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, id identity.NoticeSourceID, agent identity.WorkspaceID, grants Grants) error
+	// UnlinkAgent takes it all away: who manages the room may, and its owner.
+	UnlinkAgent(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, id identity.NoticeSourceID, agent identity.WorkspaceID) error
+	// AgentLeft is for an agent that is no longer in a room.
+	AgentLeft(ctx context.Context, tenant identity.TenantID, in identity.RoomID, agent identity.WorkspaceID) error
+	// AgentHandedOver takes from an agent what its former owner gave it.
+	AgentHandedOver(ctx context.Context, tenant identity.TenantID, from identity.UserID, agent identity.WorkspaceID) error
+	// Decide is the answer of user to a call of their agent. When they approve it
+	// waits for what the app does, and tells the agent in the room.
+	Decide(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.ConnectorCallID, approve bool) (CallView, error)
+}
+
+// AgentTools are the tools of the apps, for the agents linked to them. What an
+// agent may use is decided on each call, whatever it was shown.
+type AgentTools interface {
+	// Offered returns the tools an agent has in the conversation of those
+	// messages; all of them, wherever they may be used, without any.
+	Offered(ctx context.Context, tenant identity.TenantID, agent room.Participant, messages []identity.MessageID) ([]Offered, error)
+	// UseTool asks an app for something and waits for what it does. It is
+	// ErrNoTool for a tool the agent does not have there.
+	UseTool(ctx context.Context, tenant identity.TenantID, agent room.Participant, input Ask) (Used, error)
+}
+
+// Connector is what an app uses. It always calls: Ahoy never calls it.
+type Connector interface {
+	// Authenticate returns whose key it is, or ErrInvalidKey.
+	Authenticate(ctx context.Context, key string) (Source, error)
+	// Say posts a message that the app brings. It is ErrNobody, to be tried
+	// again, when who answers for the app may not write in the room now.
+	Say(ctx context.Context, app Source, input Incoming) (identity.MessageID, error)
+	StartFile(ctx context.Context, app Source, input file.Upload) (file.File, error)
+	AppendFile(ctx context.Context, app Source, id identity.FileID, input file.Part) (file.File, error)
+	// Outbox returns what has to be done as soon as there is something, or
+	// nothing once the time is up. Messages come in each thread one at a time, in
+	// order, and again if they are not settled in TakenFor. A call comes once.
+	Outbox(ctx context.Context, app Source, upTo time.Duration) (Work, error)
+	// Declare says what tools the app has, in place of the ones before.
+	Declare(ctx context.Context, app Source, tools Tools) error
+	// Answer says what became of a call. Later than AnswerIn it is a Conflict:
+	// the agent was already told that nobody knows.
+	Answer(ctx context.Context, app Source, id identity.ConnectorCallID, input Outcome) error
+	// Settle says what became of a message. Safe to repeat; something else than
+	// what was said before is a Conflict.
+	Settle(ctx context.Context, app Source, id identity.MessageID, input message.Delivered) error
+	// File returns a file of a message that is in the outbox.
+	File(ctx context.Context, app Source, id identity.FileID) (file.Info, io.ReadSeekCloser, error)
 }
 
 // Queries read who sends notices to a room.
 type Queries interface {
 	// List returns the sources from the newest, to who manages the room.
 	List(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, page query.Pagination) (query.Paginated[View], error)
+	// Asked returns the calls that wait for user, whose agents made them, from
+	// the oldest.
+	Asked(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]CallView, error)
+	// Listening returns the agents that hear a source, for another domain. One
+	// counts only while its owner is still the one of the link.
+	Listening(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID) ([]Link, error)
 }
 
 // Repository persists sources. Another tenant's are NotFound.
@@ -32,9 +98,62 @@ type Repository interface {
 	// Lock returns the source and holds it until the transaction ends.
 	Lock(ctx context.Context, tenant identity.TenantID, in identity.RoomID, id identity.NoticeSourceID) (Source, error)
 	Delete(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID) error
+	Find(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID) (Source, error)
 	FindByHash(ctx context.Context, tenant identity.TenantID, hash []byte) (Source, error)
 	// Use writes down that the source was used, and returns how many times it
 	// was in that minute of the clock.
 	Use(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, at time.Time) (int, error)
 	List(ctx context.Context, tenant identity.TenantID, in identity.RoomID, page query.Pagination) (query.Paginated[Source], error)
+
+	// Reserve returns the thread of that source and name, which is t if there
+	// was none.
+	Reserve(ctx context.Context, t Thread) (Thread, error)
+	// Reopen leaves t in place of one whose opener was was, and began nothing. It
+	// changes nothing if that is no longer so.
+	Reopen(ctx context.Context, t Thread, was string) error
+	// Began writes down the message of t, if its opener is still the same.
+	Began(ctx context.Context, t Thread) error
+	// ForgetThread forgets the thread that a message began, if any.
+	ForgetThread(ctx context.Context, tenant identity.TenantID, message identity.MessageID) error
+	// FindThread returns the thread that a message began.
+	FindThread(ctx context.Context, tenant identity.TenantID, message identity.MessageID) (Thread, error)
+	// UseThread is Use for a thread; zero for one that has not begun.
+	UseThread(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, name string, at time.Time) (int, error)
+
+	// Update stores who answers for the source, and its tools.
+	Update(ctx context.Context, source Source) error
+	// Seen writes down that an app asked for what to send.
+	Seen(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, at time.Time) error
+	// Queue adds something to send, once.
+	Queue(ctx context.Context, item Outbound) error
+	// Take returns the first of each thread that nobody has at a moment, and
+	// holds them until another one.
+	Take(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, at, until time.Time, limit int) ([]Outbound, error)
+	// Waiting returns everything a source has not sent, in order.
+	Waiting(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID) ([]Outbound, error)
+	// Settle takes a message out of what is to be sent.
+	Settle(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, message identity.MessageID) error
+
+	// Link stores what an agent has of a source, in place of what it had.
+	Link(ctx context.Context, link Link) error
+	Unlink(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, agent identity.WorkspaceID) error
+	// UnlinkRoom does it for every source of a room.
+	UnlinkRoom(ctx context.Context, tenant identity.TenantID, in identity.RoomID, agent identity.WorkspaceID) error
+	// UnlinkOwner does it for what that owner gave it.
+	UnlinkOwner(ctx context.Context, tenant identity.TenantID, owner identity.UserID, agent identity.WorkspaceID) error
+	Links(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID) ([]Link, error)
+	// LinkedTo returns what an agent has, from the oldest source.
+	LinkedTo(ctx context.Context, tenant identity.TenantID, agent identity.WorkspaceID) ([]Linked, error)
+
+	// Ask stores a call, or returns the one that the agent made with that key.
+	Ask(ctx context.Context, call Call) (Call, error)
+	FindCall(ctx context.Context, tenant identity.TenantID, id identity.ConnectorCallID) (Call, error)
+	// Move stores the state and result of a call if it is still in from, and
+	// reports whether it was.
+	Move(ctx context.Context, call Call, from CallState) (bool, error)
+	// TakeCalls gives a source, once, the calls that are queued after since.
+	TakeCalls(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, at, since time.Time, limit int) ([]Call, error)
+	// CallsAsked returns up to limit calls that wait for that owner, from the
+	// newest.
+	CallsAsked(ctx context.Context, tenant identity.TenantID, owner identity.UserID, limit int) ([]Call, error)
 }

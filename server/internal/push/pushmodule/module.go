@@ -12,6 +12,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/notice"
 	"github.com/ahoy-network/ahoy/server/internal/push"
 	"github.com/ahoy-network/ahoy/server/internal/push/adapters/pushhttp"
 	"github.com/ahoy-network/ahoy/server/internal/push/adapters/pushpg"
@@ -43,6 +44,7 @@ type Deps struct {
 	Drafts    draft.Queries
 	Inboxes   inbox.Queries
 	Contexts  contextdoc.Queries
+	Calls     notice.Queries
 	Places    team.Places
 	Log       *slog.Logger
 }
@@ -64,7 +66,7 @@ func New(d Deps) (Module, error) {
 	repo := pushpg.New(d.Pool, d.Box)
 	svc := pushsvc.New(pushsvc.Deps{
 		Repository: repo, Finder: repo, Sender: sender, Rooms: d.Rooms, Messages: d.Messages, Drafts: d.Drafts, Inboxes: d.Inboxes,
-		Contexts: d.Contexts, Places: d.Places, Tx: d.Tx, Events: d.Events, PublicURL: d.PublicURL,
+		Contexts: d.Contexts, Calls: d.Calls, Places: d.Places, Tx: d.Tx, Events: d.Events, PublicURL: d.PublicURL,
 	})
 	return Module{Commands: svc, Queries: svc, HTTP: pushhttp.New(svc, svc), log: d.Log}, nil
 }

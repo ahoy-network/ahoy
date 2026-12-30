@@ -35,15 +35,15 @@ func TestWhatANoticeSays(t *testing.T) {
 
 func TestSecrets(t *testing.T) {
 	tenant := identity.NewTenantID()
-	secret, err := notice.NewSecret(tenant)
+	secret, err := notice.NewSecret(notice.KindHook, tenant)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, hash, err := notice.ParseSecret(secret); err != nil || got != tenant || string(hash) != string(notice.HashOf(secret)) {
+	if got, hash, err := notice.ParseSecret(notice.KindHook, secret); err != nil || got != tenant || string(hash) != string(notice.HashOf(secret)) {
 		t.Fatalf("got %v %v", got, err)
 	}
 	for _, bad := range []string{"", "ahn_", secret[4:], secret[:len(secret)-1], "ahn_x_" + secret[41:], "ahk_" + secret[4:]} {
-		if _, _, err := notice.ParseSecret(bad); err == nil {
+		if _, _, err := notice.ParseSecret(notice.KindHook, bad); err == nil {
 			t.Errorf("%q was taken", bad)
 		}
 	}

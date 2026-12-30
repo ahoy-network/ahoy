@@ -76,6 +76,13 @@ func (s *Service) Post(ctx context.Context, tenant identity.TenantID, who room.P
 		ID: identity.NewMessageID(), Tenant: tenant, Room: in, Thread: input.Thread, Body: message.Clean(input.Body), ClientKey: input.ClientKey,
 		Author:       message.Author{Tenant: access.Member.MemberTenant, Participant: who, Tool: input.Tool},
 		PreparedWith: input.PreparedWith, Reviewed: input.Reviewed, Source: input.Source, Scheduled: input.Scheduled,
+		Outsider: input.Outsider, OutsiderID: input.OutsiderID, Via: input.Via, Ours: input.Ours, Outside: input.Outside,
+	}
+	if input.ToOutside {
+		if err := s.mayWriteOutside(ctx, tenant, in, who, input.Thread); err != nil {
+			return message.View{}, err
+		}
+		m.Delivery = message.DeliveryWaiting
 	}
 	// A notice calls nobody: whoever writes its text is outside of the team.
 	if !m.Notice() {
@@ -130,6 +137,7 @@ func (s *Service) Post(ctx context.Context, tenant identity.TenantID, who room.P
 			if !root.Thread.IsZero() {
 				return errx.Validation("reply to the message that started the thread").WithDetail("field", "thread_id")
 			}
+			m.Outside = root.Outside
 			root.Replies++
 			root.LastReplyAt = &m.CreatedAt
 			if err := s.touch(ctx, &stream, &root); err != nil {
@@ -372,9 +380,19 @@ func (s *Service) GetMany(ctx context.Context, tenant identity.TenantID, ids []i
 	return s.repo.FindMany(ctx, tenant, ids)
 }
 
+// Sent returns the message that who posted with a client key.
+func (s *Service) Sent(ctx context.Context, tenant identity.TenantID, who room.Participant, in identity.RoomID, key string) (message.Message, error) {
+	return s.repo.FindByKey(ctx, tenant, in, who, key)
+}
+
 // TookPart returns the agents that are in the thread of m, for another domain.
 func (s *Service) TookPart(ctx context.Context, m message.Message, agents []identity.WorkspaceID) ([]identity.WorkspaceID, error) {
 	return s.repo.TookPart(ctx, m, agents)
+}
+
+// Outsiders returns who wrote from outside in a thread, for another domain.
+func (s *Service) Outsiders(ctx context.Context, tenant identity.TenantID, thread identity.MessageID) ([]message.Outsider, error) {
+	return s.repo.Outsiders(ctx, tenant, thread)
 }
 
 func (s *Service) mentions(ctx context.Context, tenant identity.TenantID, in identity.RoomID, body string) ([]message.Mention, error) {

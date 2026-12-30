@@ -10,6 +10,8 @@ export interface Outgoing {
   body: string
   files: FileInfo[]
   thread?: string
+  /** To who is outside of Ahoy in the thread, not only to the team. */
+  outside?: boolean
   error: Error | null
 }
 
@@ -155,8 +157,8 @@ export class Conversation {
   }
 
   /** Sends in the order written. */
-  send(body: string, thread?: string, files: FileInfo[] = []) {
-    const item: Outgoing = { key: newKey(), body, files, thread, error: null }
+  send(body: string, thread?: string, files: FileInfo[] = [], outside?: boolean) {
+    const item: Outgoing = { key: newKey(), body, files, thread, outside, error: null }
     this.set({ outbox: [...this.state.outbox, item] })
     this.deliver(item)
   }
@@ -223,10 +225,10 @@ export class Conversation {
     }
   })
 
-  private deliver({ key, body, files, thread }: Outgoing) {
+  private deliver({ key, body, files, thread, outside }: Outgoing) {
     this.sending = this.sending.then(async () => {
       try {
-        this.merge([await postMessage(this.room, { body, files: files.map((f) => f.id), thread_id: thread, client_key: key })])
+        this.merge([await postMessage(this.room, { body, files: files.map((f) => f.id), thread_id: thread, client_key: key, outside })])
       } catch (err) {
         this.fail(key, err as Error)
       }

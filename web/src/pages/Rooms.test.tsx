@@ -309,7 +309,7 @@ describe('room page', () => {
   })
 
   it('lets another system in, and shows its address once', async () => {
-    const sentry: NoticeSource = { id: 'n-1', name: 'Sentry', hint: 'abcd', by: 'Bob', silent: true, created_at: '2026-01-02T12:00:00Z', last_used_at: null }
+    const sentry: NoticeSource = { id: 'n-1', name: 'Sentry', kind: 'hook', seen_at: null, waiting: 0, tools: [], agents: [], hint: 'abcd', by: 'Bob', silent: true, created_at: '2026-01-02T12:00:00Z', last_used_at: null }
     const { fetch, calls } = mockFetch({
       ...room(),
       'GET /api/v1/rooms/r-1/notices?offset=0': list(sentry),
@@ -318,18 +318,63 @@ describe('room page', () => {
     })
     renderApp('/rooms/r-1/settings')
     expect(await screen.findByText(/Bob is no longer in this channel/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Add a system…' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add a connector…' }))
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'CI')
     await userEvent.click(screen.getByRole('button', { name: 'Create address' }))
     expect(await screen.findByRole('textbox', { name: 'Webhook address' })).toHaveValue('https://ahoy.test/hooks/ahn_1')
-    expect(sent(fetch, 'POST')).toEqual({ name: 'CI' })
+    expect(sent(fetch, 'POST')).toEqual({ name: 'CI', kind: 'hook' })
     await userEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(screen.queryByRole('textbox', { name: 'Webhook address' })).not.toBeInTheDocument()
 
-    const systems = screen.getByRole('list', { name: 'Systems that send notices' })
+    const systems = screen.getByRole('list', { name: 'Connectors' })
     await userEvent.click(within(systems).getByRole('button', { name: 'Remove' }))
-    await userEvent.click(within(systems).getAllByRole('button').at(0)!)
+    await userEvent.click(within(within(systems).getByRole('group')).getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(calls).toContain('DELETE /api/v1/rooms/r-1/notices/n-1'))
+  })
+
+  it('gives a key to an app that writes for people outside, and lets another take charge', async () => {
+    const app: NoticeSource = {
+      id: 'n-1', name: 'WhatsApp', kind: 'app', hint: 'abcd', by: 'Bob', silent: true, waiting: 2, tools: [], agents: [],
+      created_at: '2026-01-02T12:00:00Z', last_used_at: null, seen_at: null,
+    }
+    const { fetch, calls } = mockFetch({
+      ...room(),
+      'GET /api/v1/rooms/r-1/notices?offset=0': list(app),
+      'POST /api/v1/rooms/r-1/notices': json({ id: 'n-2', name: 'Shop', key: 'ahc_1' }, 201),
+      'POST /api/v1/rooms/r-1/notices/n-1/adopt': new Response(null, { status: 204 }),
+    })
+    renderApp('/rooms/r-1/settings')
+    expect(await screen.findByText(/2 messages wait to be sent/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Take charge' }))
+    await waitFor(() => expect(calls).toContain('POST /api/v1/rooms/r-1/notices/n-1/adopt'))
+    await userEvent.click(screen.getByRole('button', { name: 'Add a connector…' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Shop')
+    await choose(screen.getByRole('combobox', { name: 'What it does' }), 'Talks with people')
+    await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
+    expect(await screen.findByRole('textbox', { name: 'Key' })).toHaveValue('ahc_1')
+    expect(fetch.mock.calls.map(([, init]) => init?.body)).toContain(JSON.stringify({ name: 'Shop', kind: 'app' }))
+  })
+
+  it('gives a connector to an agent, which may only do what is chosen', async () => {
+    const chat: NoticeSource = {
+      id: 'n-1', name: 'WhatsApp', kind: 'app', hint: 'abcd', by: 'Ann', silent: false, waiting: 0,
+      created_at: '2026-01-02T12:00:00Z', last_used_at: null, seen_at: null, agents: [],
+      tools: [{ name: 'reply', description: 'x', for: 'customer' }, { name: 'list_all', description: 'Every booking.', for: 'team' }],
+    }
+    const mine: RoomMember = { ...bot, id: 'm-4', user_id: 'u-1', workspace_id: 'w-1', handle: 'ann/mac', name: 'Mac' }
+    const { fetch, calls } = mockFetch({
+      ...room(undefined, launch, [ann, bob, bot, mine]),
+      'GET /api/v1/rooms/r-1/notices?offset=0': list(chat),
+      'PUT /api/v1/rooms/r-1/notices/n-1/agents/w-1': new Response(null, { status: 204 }),
+    })
+    renderApp('/rooms/r-1/settings')
+    await userEvent.click(await screen.findByRole('button', { name: 'Give it to an agent…' }))
+    await choose(await screen.findByRole('combobox', { name: 'Agent' }), 'Mac')
+    await choose(screen.getByRole('combobox', { name: 'Answer people outside' }), 'With your approval')
+    expect(screen.getByText(/Never while it attends to someone outside/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(calls).toContain('PUT /api/v1/rooms/r-1/notices/n-1/agents/w-1'))
+    expect(sent(fetch, 'PUT')).toEqual({ tools: { reply: 'ask' } })
   })
 
   it('leaves a message for some days of the week', async () => {

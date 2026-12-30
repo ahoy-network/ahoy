@@ -57,17 +57,53 @@ type Message struct {
 	Source string
 	// Scheduled says that the author left it written to be sent at some time.
 	Scheduled bool
+	// Outsider is who wrote it, someone outside of Ahoy who came through Source.
+	Outsider string
+	// OutsiderID tells them from others with that name, among those who write
+	// through Via. Names are chosen; what someone may do goes by these two.
+	OutsiderID string
+	// Via is the source that brought it, in the domain of notices.
+	Via identity.NoticeSourceID
+	// Ours says that the outsider is of the team, who wrote from another program.
+	Ours bool
+	// Outside is who is at the other end of its thread, outside of Ahoy; empty
+	// when nobody is. The message that begins the thread decides it.
+	Outside string
+	// Delivery is what became of a message sent to them; empty for one that
+	// stays here, whatever thread it is in.
+	Delivery      Delivery
+	DeliveryError string // of a failed one, as whoever sends it says it
 }
 
-// Notice reports whether another system sent it, not its author.
+// Delivery is what became of a message sent outside.
+type Delivery string
+
+// Deliveries.
+const (
+	DeliveryWaiting Delivery = "waiting"
+	DeliverySent    Delivery = "sent"
+	DeliveryFailed  Delivery = "failed"
+)
+
+// MaxDeliveryError is how much is kept of why one failed.
+const MaxDeliveryError = 300
+
+// Notice reports whether it came through another system, and its author only
+// let that system in.
 func (m Message) Notice() bool { return m.Source != "" }
 
-// KindNotice is the kind of author of a notice, next to those of a member.
-const KindNotice = "notice"
+// Kinds of author that are not members.
+const (
+	KindNotice  = "notice"
+	KindOutside = "outside"
+)
 
-// AuthorKind says what wrote it: a person, an agent or another system.
+// AuthorKind says what wrote it: a person, an agent, another system, or someone
+// outside.
 func (m Message) AuthorKind() string {
 	switch {
+	case m.Outsider != "":
+		return KindOutside
 	case m.Notice():
 		return KindNotice
 	case m.Author.Workspace.IsZero():
@@ -85,8 +121,12 @@ func (m Message) Writer() string {
 	return m.Author.User.String()
 }
 
-// Signed is how to show its author, whose name is n.
+// Signed is how to show its author, whose name is n. An outsider chose their
+// name, so it always goes with where it comes from.
 func (m Message) Signed(n room.Named) room.Named {
+	if m.Outsider != "" {
+		return room.Named{Name: m.Outsider + " · " + m.Source}
+	}
 	if m.Notice() {
 		return room.Named{Name: m.Source}
 	}
@@ -98,10 +138,11 @@ func (m Message) By(who room.Participant) bool { return m.Author.Participant == 
 
 // Reaches reports whether the rule that the owner of a gave it in the channel
 // brings it m, which replies to root. What an agent writes never does: two
-// agents that hear everything would answer each other without end.
+// agents that hear everything would answer each other without end. Neither does
+// what one of the team already answered from another program.
 func (m Message) Reaches(a room.Member, root Message) bool {
 	switch {
-	case !m.Author.Workspace.IsZero():
+	case !m.Author.Workspace.IsZero(), m.Ours:
 		return false
 	case a.Hears == room.HearsAll:
 		return true
@@ -112,7 +153,8 @@ func (m Message) Reaches(a room.Member, root Message) bool {
 // GoesOn reports whether m goes on with the bots that take part in its thread:
 // a person wrote it, and to nobody in particular.
 func (m Message) GoesOn() bool {
-	return !m.Thread.IsZero() && m.Author.Workspace.IsZero() && !m.Notice() && len(m.Mentions) == 0
+	written := !m.Notice() || m.Outsider != "" && !m.Ours
+	return !m.Thread.IsZero() && m.Author.Workspace.IsZero() && written && len(m.Mentions) == 0
 }
 
 // Stream holds the counters of a room's conversation. Seq is the position of
@@ -147,7 +189,8 @@ func (m Message) Allowed(a room.Access) []Action {
 	}
 	me := a.Member.Participant()
 	wrote := m.By(me)
-	if wrote && a.Can(room.ActionPost) {
+	// What went outside cannot be changed there.
+	if wrote && m.Delivery == "" && a.Can(room.ActionPost) {
 		out = append(out, ActionEdit)
 	}
 	ownsAuthor := me.Workspace.IsZero() && m.Author.User == me.User
@@ -198,6 +241,28 @@ type Post struct {
 	// Source and Scheduled are the ones of the message. No request sets them.
 	Source    string
 	Scheduled bool
+	// Outsider, OutsiderID, Via, Ours and Outside are too. Outside is only of a
+	// message that begins a thread: a reply has the one of its thread.
+	Outsider   string
+	OutsiderID string
+	Via        identity.NoticeSourceID
+	Ours       bool
+	Outside    string
+	// ToOutside sends it to whoever is outside in its thread. Without it nothing
+	// leaves Ahoy.
+	ToOutside bool
+}
+
+// Outsider is someone outside of Ahoy who wrote in a thread.
+type Outsider struct {
+	Via  identity.NoticeSourceID
+	ID   string
+	Name string
+}
+
+// NobodyOutside is the answer to sending outside from any other thread.
+func NobodyOutside() error {
+	return errx.Validation("nobody outside of Ahoy is in this conversation").WithDetail("field", "outside")
 }
 
 // Answer is what a message of an agent answers.
@@ -224,7 +289,31 @@ func (p Post) Validate() error {
 	if Clean(p.Body) == "" && len(p.Files) == 0 {
 		return NothingSaid()
 	}
+	if p.ToOutside && p.Thread.IsZero() {
+		return NobodyOutside()
+	}
 	return ValidateBody(p.Body)
+}
+
+// Delivered is the input to say what became of a message sent outside.
+type Delivered struct {
+	State Delivery
+	Error string
+}
+
+// Validate checks the input.
+func (d Delivered) Validate() error {
+	switch {
+	case d.State != DeliverySent && d.State != DeliveryFailed:
+		return errx.Validation("state is sent or failed").WithDetail("field", "state")
+	case d.State == DeliverySent && d.Error != "":
+		return errx.Validation("a message that was sent has no error").WithDetail("field", "error")
+	case d.State == DeliveryFailed && strings.TrimSpace(d.Error) == "":
+		return errx.Validation("say in error why it failed: people see it beside the message").WithDetail("field", "error")
+	case len([]rune(d.Error)) > MaxDeliveryError:
+		return errx.Validation("error has at most 300 characters").WithDetail("field", "error")
+	}
+	return nil
 }
 
 // Edit is the input to rewrite a message. Only one with files may be left

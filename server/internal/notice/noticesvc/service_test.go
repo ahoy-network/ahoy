@@ -7,6 +7,8 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
+	"github.com/ahoy-network/ahoy/server/internal/file/adapters/filemem"
+	"github.com/ahoy-network/ahoy/server/internal/file/filesvc"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/message/adapters/messagemem"
@@ -53,23 +55,26 @@ func code(err error) string {
 
 // world is a room owned by ann, with bob in it.
 type world struct {
-	t        *testing.T
-	svc      *noticesvc.Service
-	rooms    *roomsvc.Service
-	messages *messagesvc.Service
-	places   *places
-	events   *eventtest.Recorder
-	now      time.Time
-	tenant   identity.TenantID
-	room     identity.RoomID
-	bobIn    identity.MemberID
-	ann, bob identity.UserID
+	t          *testing.T
+	svc        *noticesvc.Service
+	repo       notice.Repository
+	rooms      *roomsvc.Service
+	workspaces *workspacesvc.Service
+	messages   *messagesvc.Service
+	files      *filesvc.Service
+	places     *places
+	events     *eventtest.Recorder
+	now        time.Time
+	tenant     identity.TenantID
+	room       identity.RoomID
+	bobIn      identity.MemberID
+	ann, bob   identity.UserID
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{
-		t: t, places: &places{away: map[identity.UserID]bool{}}, events: &eventtest.Recorder{}, now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+		t: t, repo: noticemem.New(), places: &places{away: map[identity.UserID]bool{}}, events: &eventtest.Recorder{}, now: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
 		tenant: identity.NewTenantID(), ann: identity.NewUserID(), bob: identity.NewUserID(),
 	}
 	people, quiet, plans := personmem.New(), &eventtest.Recorder{}, platformoss.UnlimitedPlans{}
@@ -77,8 +82,9 @@ func newWorld(t *testing.T) *world {
 		_, err := people.Create(ctx, person.Person{Tenant: w.tenant, User: id, Handle: h, Profile: person.Profile{Name: "Name " + h}})
 		w.ok(err)
 	}
+	w.workspaces = workspacesvc.New(workspacemem.New(), plans, txn.Inline{}, quiet)
 	w.rooms = roomsvc.New(roomsvc.Deps{
-		Repository: roommem.New(), People: personsvc.New(people, txn.Inline{}, quiet), Workspaces: workspacesvc.New(workspacemem.New(), plans, txn.Inline{}, quiet),
+		Repository: roommem.New(), People: personsvc.New(people, txn.Inline{}, quiet), Workspaces: w.workspaces,
 		Plans: plans, Guests: teamfake.Guests{}, Tx: txn.Inline{}, Events: quiet,
 	})
 	r, err := w.rooms.Create(ctx, w.tenant, w.ann, room.Settings{Slug: "launch", Name: "Launch"})
@@ -87,9 +93,10 @@ func newWorld(t *testing.T) *world {
 	bob, err := w.rooms.AddPerson(ctx, w.tenant, w.ann, r.ID, room.AddPerson{User: w.bob, Role: room.RoleMember})
 	w.ok(err)
 	w.bobIn = bob.ID
-	w.messages = messagesvc.New(messagesvc.Deps{Repository: messagemem.New(), Rooms: w.rooms, Tx: txn.Inline{}, Events: quiet})
+	w.files = filesvc.New(filemem.New(), filemem.NewStorage(), txn.Inline{}, quiet)
+	w.messages = messagesvc.New(messagesvc.Deps{Repository: messagemem.New(), Rooms: w.rooms, Files: w.files, Sending: w.files, Tx: txn.Inline{}, Events: quiet})
 	w.svc = noticesvc.New(noticesvc.Deps{
-		Repository: noticemem.New(), Rooms: w.rooms, Messages: w.messages, Places: w.places, Tx: txn.Inline{}, Events: w.events,
+		Repository: w.repo, Rooms: w.rooms, Messages: w.messages, Said: w.messages, Files: w.files, Places: w.places, Tx: txn.Inline{}, Events: w.events,
 	}).WithClock(func() time.Time { return w.now })
 	return w
 }
@@ -200,4 +207,87 @@ func TestASystemThatDoesNotStop(t *testing.T) {
 	}
 	w.now = w.now.Add(time.Minute)
 	w.ok(w.svc.Receive(ctx, x.Secret, notice.Send{Body: []byte("again")}))
+}
+
+// replies returns what is in a thread.
+func (w *world) replies(root identity.MessageID) []message.View {
+	w.t.Helper()
+	page, err := w.messages.List(ctx, w.tenant, room.Participant{User: w.ann}, w.room, message.Range{Thread: root})
+	w.ok(err)
+	return page.Items
+}
+
+func TestWhatHasTheSameThreadGoesTogether(t *testing.T) {
+	w := newWorld(t)
+	x := w.source("GitHub")
+	send := func(body string) {
+		t.Helper()
+		w.ok(w.svc.Receive(ctx, x.Secret, notice.Send{Body: []byte(body)}))
+	}
+	opened := `{"text":"opened","thread":7,"title":"PR *7*","id":1}`
+	send(opened)
+	send(opened)
+	send(`{"text":"merged","thread":"7","title":"PR 7"}`)
+	send(`{"text":"alone"}`)
+	w.ok(w.svc.Receive(ctx, w.source("GitLab").Secret, notice.Send{Body: []byte(`{"text":"another","thread":"7"}`)}))
+	said := w.said()
+	if len(said) != 3 || said[0].Body != "**PR 7**\nopened" || said[1].Body != "alone" || said[2].Body != "another" {
+		t.Fatalf("got %+v", said)
+	}
+	if in := w.replies(said[0].ID); len(in) != 1 || in[0].Body != "merged" {
+		t.Fatalf("in the thread: %+v", in)
+	}
+
+	w.ok(w.messages.Delete(ctx, w.tenant, room.Participant{User: w.ann}, w.room, said[0].ID))
+	w.ok(w.svc.ForgetThread(ctx, w.tenant, said[0].ID))
+	send(opened) // sent again after all: it begins nothing
+	send(`{"text":"reopened","thread":"7"}`)
+	said = w.said()
+	if last := said[len(said)-1]; last.Body != "reopened" || !last.Thread.IsZero() {
+		t.Fatalf("a deleted thread goes on in another: %+v", last)
+	}
+}
+
+// halfway is a service that dies after posting, or before.
+type halfway struct {
+	message.Commands
+	posts bool
+}
+
+func (h halfway) Post(ctx context.Context, tenant identity.TenantID, who room.Participant, in identity.RoomID, p message.Post) (message.View, error) {
+	if h.posts {
+		if v, err := h.Commands.Post(ctx, tenant, who, in, p); err != nil {
+			return v, err
+		}
+	}
+	return message.View{}, errx.Internal("cut")
+}
+
+func TestAThreadThatWasCutHalfway(t *testing.T) {
+	for name, posts := range map[string]bool{"after posting": true, "before posting": false} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			x := w.source("GitHub")
+			cut := noticesvc.New(noticesvc.Deps{
+				Repository: w.repo, Rooms: w.rooms, Messages: halfway{w.messages, posts}, Said: w.messages, Places: w.places, Tx: txn.Inline{}, Events: w.events,
+			}).WithClock(func() time.Time { return w.now })
+			if err := cut.Receive(ctx, x.Secret, notice.Send{Body: []byte(`{"text":"first","thread":"7"}`)}); err == nil {
+				t.Fatal("it was not cut")
+			}
+			w.now = w.now.Add(time.Minute)
+			w.ok(w.svc.Receive(ctx, x.Secret, notice.Send{Body: []byte(`{"text":"second","thread":"7"}`)}))
+			w.ok(w.svc.Receive(ctx, x.Secret, notice.Send{Body: []byte(`{"text":"third","thread":"7"}`)}))
+			said := w.said()
+			if len(said) != 1 {
+				t.Fatalf("%d threads", len(said))
+			}
+			want := 1
+			if posts {
+				want = 2
+			}
+			if in := w.replies(said[0].ID); len(in) != want {
+				t.Fatalf("in the thread: %+v", in)
+			}
+		})
+	}
 }
