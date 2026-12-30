@@ -25,7 +25,7 @@ type Commands interface {
 
 // Queries read the keys of a workspace.
 type Queries interface {
-	// List returns the keys from the newest, revoked ones too.
+	// List returns the keys that work, from the newest.
 	List(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, page query.Pagination) (query.Paginated[Key], error)
 }
 
@@ -40,5 +40,6 @@ type Repository interface {
 	FindByHash(ctx context.Context, tenant identity.TenantID, hash []byte) (Key, error)
 	// MarkUsed stores when the key was last used, unless a later use is stored.
 	MarkUsed(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceKeyID, at time.Time) error
+	// List leaves out the revoked ones.
 	List(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID, page query.Pagination) (query.Paginated[Key], error)
 }

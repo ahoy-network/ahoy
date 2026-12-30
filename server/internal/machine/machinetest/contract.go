@@ -164,7 +164,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) machine.Stor
 		}
 	})
 
-	t.Run("list is of one person in every tenant, newest first, revoked included", func(t *testing.T) {
+	t.Run("list is of one person in every tenant, newest first, the revoked ones only when asked", func(t *testing.T) {
 		r := newRepo(t)
 		old, mid, recent := build(t, tenantA, ann, "old", t0), build(t, tenantA, ann, "mid", t0.Add(time.Hour)), build(t, tenantA, ann, "recent", t0.Add(2*time.Hour))
 		for _, m := range []machine.Machine{old, recent, mid, build(t, tenantA, bob, "bob's", t0), build(t, tenantB, ann, "abroad", t0.Add(-time.Hour))} {
@@ -177,14 +177,18 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) machine.Stor
 		if err := r.Update(ctx, mid); err != nil {
 			t.Fatal(err)
 		}
-		got, err := r.ListByUser(ctx, ann, query.Pagination{Limit: 2})
+		now, err := r.ListByUser(ctx, ann, false, query.Pagination{Limit: 2})
+		if err != nil || now.Page.Total != 3 || len(now.Items) != 2 || now.Items[0].Name != "recent" || now.Items[1].Name != "old" {
+			t.Fatalf("unexpected page without the revoked: %+v %v", now, err)
+		}
+		got, err := r.ListByUser(ctx, ann, true, query.Pagination{Limit: 2})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got.Page.Total != 4 || len(got.Items) != 2 || got.Items[0].Name != "recent" || got.Items[1].Name != "mid" || !got.Items[1].Revoked() {
 			t.Fatalf("unexpected page: %+v", got)
 		}
-		next, err := r.ListByUser(ctx, ann, query.Pagination{Limit: 2, Offset: 2})
+		next, err := r.ListByUser(ctx, ann, true, query.Pagination{Limit: 2, Offset: 2})
 		if err != nil || len(next.Items) != 2 || next.Items[0].Name != "old" || next.Items[1].Name != "abroad" {
 			t.Fatalf("unexpected second page: %+v %v", next, err)
 		}

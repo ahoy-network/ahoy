@@ -27,8 +27,9 @@ type Commands interface {
 
 // Queries read where a person is signed in.
 type Queries interface {
-	// List returns the person's machines from the newest, revoked ones too.
-	List(ctx context.Context, user identity.UserID, page query.Pagination) (query.Paginated[Machine], error)
+	// List returns the machines where the person is signed in, from the newest.
+	// With former, also those where they were.
+	List(ctx context.Context, user identity.UserID, former bool, page query.Pagination) (query.Paginated[Machine], error)
 	Get(ctx context.Context, user identity.UserID, id identity.MachineID) (Machine, error)
 }
 
@@ -49,7 +50,8 @@ type Repository interface {
 type Finder interface {
 	// FindByUser returns NotFound for a machine that is not the person's.
 	FindByUser(ctx context.Context, user identity.UserID, id identity.MachineID) (Machine, error)
-	ListByUser(ctx context.Context, user identity.UserID, page query.Pagination) (query.Paginated[Machine], error)
+	// ListByUser returns the revoked ones only with former.
+	ListByUser(ctx context.Context, user identity.UserID, former bool, page query.Pagination) (query.Paginated[Machine], error)
 }
 
 // Store is what an adapter implements.

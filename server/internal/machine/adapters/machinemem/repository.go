@@ -109,13 +109,13 @@ func (r *Repository) FindByUser(_ context.Context, user identity.UserID, id iden
 }
 
 // ListByUser implements machine.Finder.
-func (r *Repository) ListByUser(_ context.Context, user identity.UserID, page query.Pagination) (query.Paginated[machine.Machine], error) {
+func (r *Repository) ListByUser(_ context.Context, user identity.UserID, former bool, page query.Pagination) (query.Paginated[machine.Machine], error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	page = page.Normalize()
 	var match []machine.Machine
 	for _, x := range r.rows {
-		if x.User == user {
+		if x.User == user && (former || !x.Revoked()) {
 			match = append(match, x)
 		}
 	}

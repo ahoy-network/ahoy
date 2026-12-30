@@ -167,7 +167,6 @@ export interface WorkspaceKey {
   hint: string
   created_at: string
   last_used_at: string | null
-  revoked_at: string | null
 }
 
 /** A key just made: the only answer that carries its secret. */
@@ -183,7 +182,6 @@ export interface Machine {
   hint: string
   created_at: string
   last_used_at: string | null
-  revoked_at: string | null
   /** Whether it works in one server only. */
   limited: boolean
   /** The slug of that server, while the person is in it. */
@@ -984,7 +982,7 @@ export async function fetchAgentSessions(): Promise<AgentSession[]> {
   return (await request<{ items: AgentSession[] }>('GET', '/api/v1/agent-sessions')).items
 }
 
-/** One page of the keys of one of the caller's workspaces, newest first, revoked ones too. */
+/** One page of the keys of one of the caller's workspaces, newest first. A revoked one is not listed. */
 export function fetchWorkspaceKeys(workspace: string, offset = 0): Promise<Paginated<WorkspaceKey>> {
   return request('GET', `/api/v1/workspaces/${workspace}/keys?offset=${offset}`)
 }
@@ -997,8 +995,14 @@ export function revokeWorkspaceKey(workspace: string, key: string): Promise<Work
   return request('DELETE', `/api/v1/workspaces/${workspace}/keys/${key}`)
 }
 
+/** One page of the computers where the caller is signed in, newest first. */
 export function fetchMachines(offset = 0): Promise<Paginated<Machine>> {
   return request('GET', `/api/v1/machines?offset=${offset}`)
+}
+
+/** Whether the caller ever signed in on a computer, though they signed out of it. */
+export async function fetchEverSignedIn(): Promise<boolean> {
+  return (await request<Paginated<Machine>>('GET', '/api/v1/machines?former=true&limit=1')).items.length > 0
 }
 
 /** Limits a machine to the server with that slug, or to none when it is empty. */

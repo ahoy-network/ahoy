@@ -49,7 +49,7 @@ func (f *fixture) signIn(user identity.UserID, name string) machine.Issued {
 
 func (f *fixture) list(user identity.UserID) []machine.Machine {
 	f.t.Helper()
-	page, err := f.svc.List(ctx, user, query.Pagination{})
+	page, err := f.svc.List(ctx, user, true, query.Pagination{})
 	if err != nil {
 		f.t.Fatal(err)
 	}

@@ -273,7 +273,7 @@ describe('a bot', () => {
   it('needs no key of its owner, who is told what revoking its own does', async () => {
     settings(run({ on: true, state: 'running' }), {
       'GET /api/v1/workspaces/w-1/keys?offset=0': json({
-        items: [{ id: 'k-1', workspace_id: 'w-1', name: 'Bot runner', hint: 'ab12', created_at: '2026-01-02T12:00:00Z', last_used_at: null, revoked_at: null }],
+        items: [{ id: 'k-1', workspace_id: 'w-1', name: 'Bot runner', hint: 'ab12', created_at: '2026-01-02T12:00:00Z', last_used_at: null }],
         page: { total: 1, limit: 50, offset: 0 },
       }),
     })

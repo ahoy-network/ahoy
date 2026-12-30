@@ -182,7 +182,7 @@ func (l limits) Get(_ context.Context, user identity.UserID, id identity.Machine
 	return machine.Machine{ID: id, User: user, Only: l.limit}, nil
 }
 
-func (l limits) List(context.Context, identity.UserID, query.Pagination) (query.Paginated[machine.Machine], error) {
+func (l limits) List(context.Context, identity.UserID, bool, query.Pagination) (query.Paginated[machine.Machine], error) {
 	return query.Paginated[machine.Machine]{}, nil
 }
 

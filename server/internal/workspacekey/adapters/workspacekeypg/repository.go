@@ -90,11 +90,11 @@ func (r *Repository) MarkUsed(ctx context.Context, tenant identity.TenantID, id 
 func (r *Repository) List(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID, page query.Pagination) (query.Paginated[workspacekey.Key], error) {
 	page = page.Normalize()
 	out := query.Paginated[workspacekey.Key]{Items: []workspacekey.Key{}}
-	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*) FROM workspace_keys WHERE tenant_id = $1 AND workspace_id = $2`,
+	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*) FROM workspace_keys WHERE tenant_id = $1 AND workspace_id = $2 AND revoked_at IS NULL`,
 		tenant, workspace).Scan(&out.Page.Total); err != nil {
 		return out, errx.Wrap(err, "count workspace keys", errx.TypeInternal)
 	}
-	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM workspace_keys WHERE tenant_id = $1 AND workspace_id = $2
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM workspace_keys WHERE tenant_id = $1 AND workspace_id = $2 AND revoked_at IS NULL
 		ORDER BY created_at DESC, id LIMIT $3 OFFSET $4`, tenant, workspace, page.Limit, page.Offset)
 	if err != nil {
 		return out, errx.Wrap(err, "list workspace keys", errx.TypeInternal)

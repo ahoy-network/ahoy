@@ -106,7 +106,7 @@ func (r *Repository) List(_ context.Context, tenant identity.TenantID, workspace
 	page = page.Normalize()
 	var match []workspacekey.Key
 	for _, x := range r.rows {
-		if x.Tenant == tenant && x.Workspace == workspace {
+		if x.Tenant == tenant && x.Workspace == workspace && !x.Revoked() {
 			match = append(match, x)
 		}
 	}

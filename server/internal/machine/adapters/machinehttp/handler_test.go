@@ -180,6 +180,11 @@ func TestEachPersonManagesTheirOwnMachines(t *testing.T) {
 	if revoked.RevokedAt == nil {
 		t.Fatalf("revoked: %+v", revoked)
 	}
+	for path, want := range map[string]int{"/api/v1/machines": 0, "/api/v1/machines?former=true": 1} {
+		if _, raw := r.do(200, "GET", path, "ann", "", &list); len(list.Items) != want {
+			t.Fatalf("%s after signing out: %s", path, raw)
+		}
+	}
 	r.do(401, "GET", "/auth/device", got.Secret, "", nil)
 }
 

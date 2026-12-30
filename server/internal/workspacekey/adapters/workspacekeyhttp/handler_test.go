@@ -108,6 +108,9 @@ func TestSecretIsInTheAnswerToCreateOnly(t *testing.T) {
 	if res.StatusCode != http.StatusOK || !strings.Contains(body, `"revoked_at":"`) {
 		t.Fatalf("revoke: %d %s", res.StatusCode, body)
 	}
+	if _, listed = do(t, app, "GET", base, "alice", ""); strings.Contains(listed, created.ID) {
+		t.Fatalf("a revoked key is still listed: %s", listed)
+	}
 }
 
 func TestOnlyTheOwnerSeesTheWorkspaceKeys(t *testing.T) {

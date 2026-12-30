@@ -159,7 +159,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 		}
 	})
 
-	t.Run("list is of one workspace, newest first, revoked included", func(t *testing.T) {
+	t.Run("list is of one workspace, newest first, without the revoked ones", func(t *testing.T) {
 		r := repo(t)
 		old, mid, recent := key(wsA, "old", t0), key(wsA, "mid", t0.Add(time.Hour)), key(wsA, "recent", t0.Add(2*time.Hour))
 		other, foreign := key(wsA2, "other", t0), key(wsB, "foreign", t0)
@@ -177,10 +177,10 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Page.Total != 3 || len(got.Items) != 2 || got.Items[0].Name != "recent" || got.Items[1].Name != "mid" || !got.Items[1].Revoked() {
+		if got.Page.Total != 2 || len(got.Items) != 2 || got.Items[0].Name != "recent" || got.Items[1].Name != "old" {
 			t.Fatalf("unexpected page: %+v", got)
 		}
-		next, err := r.List(ctx, tenantA, wsA.ID, query.Pagination{Limit: 2, Offset: 2})
+		next, err := r.List(ctx, tenantA, wsA.ID, query.Pagination{Limit: 1, Offset: 1})
 		if err != nil || len(next.Items) != 1 || next.Items[0].Name != "old" {
 			t.Fatalf("unexpected second page: %+v %v", next, err)
 		}

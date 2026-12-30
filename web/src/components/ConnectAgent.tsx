@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Segmented } from '@/components/ui/segmented'
 import { useTeamAgents } from '@/lib/agents'
 import { useAgentSessions } from '@/lib/agentSessions'
-import { fetchConnectedApps, fetchMachines, type Machine, type TeamAgent } from '@/lib/api'
+import { fetchConnectedApps, fetchEverSignedIn, fetchMachines, type Machine, type TeamAgent } from '@/lib/api'
 import { connectedAppsKey } from '@/lib/connectedApps'
 import { useCopy } from '@/lib/copy'
 import { machinesKey } from '@/lib/machines'
@@ -116,7 +116,7 @@ function useArrived(id?: string): { id: string; name: string } | undefined {
 function useNewMachine() {
   const client = useQueryClient()
   const [known, setKnown] = useState<string[] | null>(null)
-  const isNew = (m: Machine) => !m.revoked_at && known !== null && !known.includes(m.id)
+  const isNew = (m: Machine) => known !== null && !known.includes(m.id)
   const machines = useQuery({
     queryKey: [...machinesKey, 'newest'],
     queryFn: () => fetchMachines(),
@@ -231,9 +231,8 @@ function Configuration({ agent, signsIn, onClose }: { agent?: TeamAgent; signsIn
 
 function Plugin({ program }: { program: PluginProgram }) {
   const several = useServers().servers.length > 1
-  // Signed out ones count: what ahoy put in their programs is still there.
-  const machines = useQuery({ queryKey: [...machinesKey, 'newest'], queryFn: () => fetchMachines() })
-  const replacing = !!machines.data?.items.length
+  // After signing out, what ahoy put in the programs is still there.
+  const replacing = !!useQuery({ queryKey: [...machinesKey, 'ever'], queryFn: fetchEverSignedIn }).data
   return (
     <>
       <p>Paste this in a terminal. It opens a page where you sign in{several && ' and choose one server'}.</p>

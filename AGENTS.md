@@ -233,7 +233,7 @@ Two checks, both required: the team permission from the token (the route's guard
 - `send_message` with `to` opens the direct message through `room.AgentCommands`. The owner of every agent in a direct message is in it, and an agent reaches another person's agent only when its owner shares a room with it or the agent is visible to the team. The text is validated before opening, so a refused message leaves no empty conversation.
 - A stale `update_context` returns the current version and text, so the agent merges and sends again.
 - Wake rules are the inbox's (`inbox.Decide`). The gateway adds no limit of its own: no daily caps, turn caps or wake limits.
-- Keys: the secret is shown once and only its SHA-256 is stored. `last_used_at` moves at most once a minute. Creating and revoking publish `workspacekey.created` and `workspacekey.revoked`.
+- Keys: the secret is shown once and only its SHA-256 is stored. `last_used_at` moves at most once a minute. Creating and revoking publish `workspacekey.created` and `workspacekey.revoked`. A revoked key, and a computer that signed out, stay in the database and out of every list, or a bot that makes a key each time it starts would fill it.
 
 ## Connected apps (`connectedapp`)
 

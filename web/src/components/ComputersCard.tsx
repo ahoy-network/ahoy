@@ -5,7 +5,6 @@ import { ConfirmDialog } from '@/components/ConfirmButton'
 import { FormError } from '@/components/Field'
 import { PagedList } from '@/components/PagedList'
 import { Section } from '@/components/Section'
-import { Badge } from '@/components/ui/badge'
 import { Menu } from '@/components/ui/menu'
 import { ago } from '@/lib/agents'
 import { fetchMachines, limitMachine, revokeMachine, type Machine, type Server } from '@/lib/api'
@@ -57,26 +56,23 @@ function Entry({ machine, servers }: { machine: Machine; servers: Server[] }) {
         <p className="flex items-center gap-2">
           <span className="truncate font-medium">{machine.name}</span>
           <span className="text-muted-foreground">…{machine.hint}</span>
-          {machine.revoked_at && <Badge variant="outline">Signed out</Badge>}
         </p>
         <p className="text-sm text-muted-foreground">
-          {[used, !machine.revoked_at && where].filter(Boolean).join(' · ')}
+          {[used, where].filter(Boolean).join(' · ')}
         </p>
         <FormError error={limit.error} />
       </div>
-      {!machine.revoked_at && (
-        <Menu
-          label={`More about ${machine.name}`}
-          disabled={limit.isPending}
-          items={[
-            ...(machine.limited ? [{ label: 'Work in every server', onSelect: () => limit.mutate('') }] : []),
-            ...(servers.length > 1 ? servers : [])
-              .filter((s) => s !== only)
-              .map((s) => ({ label: `Work only in ${nameOf(s)}`, onSelect: () => limit.mutate(s.slug) })),
-            { label: 'Sign out…', danger: true, onSelect: () => setLeaving(true) },
-          ]}
-        />
-      )}
+      <Menu
+        label={`More about ${machine.name}`}
+        disabled={limit.isPending}
+        items={[
+          ...(machine.limited ? [{ label: 'Work in every server', onSelect: () => limit.mutate('') }] : []),
+          ...(servers.length > 1 ? servers : [])
+            .filter((s) => s !== only)
+            .map((s) => ({ label: `Work only in ${nameOf(s)}`, onSelect: () => limit.mutate(s.slug) })),
+          { label: 'Sign out…', danger: true, onSelect: () => setLeaving(true) },
+        ]}
+      />
       {leaving && (
         <ConfirmDialog
           title={`Sign out ${machine.name}?`}

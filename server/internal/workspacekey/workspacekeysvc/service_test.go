@@ -161,9 +161,11 @@ func TestRevokeStopsTheKeyAndKeepsTheRow(t *testing.T) {
 	if _, err := f.svc.Authenticate(ctx, issued.Secret); code(err) != errx.TypeAuthorization {
 		t.Fatalf("revoked key: want Unauthorized, got %v", err)
 	}
-	listed, _ := f.svc.List(ctx, f.tenant, alice, f.ws.ID, query.Pagination{})
-	if len(listed.Items) != 1 || !listed.Items[0].Revoked() {
-		t.Fatalf("the revoked key stays listed: %+v", listed)
+	if listed, err := f.svc.List(ctx, f.tenant, alice, f.ws.ID, query.Pagination{}); err != nil || len(listed.Items) != 0 {
+		t.Fatalf("the revoked key is still listed: %+v %v", listed, err)
+	}
+	if kept, err := f.repo.FindByHash(ctx, f.tenant, workspacekey.HashOf(issued.Secret)); err != nil || !kept.Revoked() {
+		t.Fatalf("the row is gone: %+v %v", kept, err)
 	}
 	if _, err := f.svc.Revoke(ctx, f.tenant, alice, f.ws.ID, issued.Key.ID); err != nil {
 		t.Fatalf("revoking again: %v", err)
@@ -227,5 +229,25 @@ func TestRevokeWorkspaceStopsEveryKeyOnce(t *testing.T) {
 	}
 	if got := f.events.Types(); len(got) != 4 || got[3] != workspacekey.EventRevoked {
 		t.Fatalf("want two created and two revoked, got %v", got)
+	}
+}
+
+func TestRevokeWorkspaceStopsMoreKeysThanAPage(t *testing.T) {
+	f := newFixture(t)
+	secrets := []string{}
+	for range 2*query.MaxLimit + 1 {
+		k, err := f.svc.Create(ctx, f.tenant, alice, f.ws.ID, workspacekey.Create{Name: "laptop"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secrets = append(secrets, k.Secret)
+	}
+	if err := f.svc.RevokeWorkspace(ctx, f.tenant, alice, f.ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	for i, secret := range secrets {
+		if _, err := f.svc.Authenticate(ctx, secret); code(err) != errx.TypeAuthorization {
+			t.Fatalf("key %d still works: %v", i, err)
+		}
 	}
 }

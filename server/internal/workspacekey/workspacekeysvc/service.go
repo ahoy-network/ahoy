@@ -95,25 +95,28 @@ func (s *Service) Revoke(ctx context.Context, tenant identity.TenantID, owner id
 // RevokeWorkspace stops the keys of a deleted workspace. It does not ask for
 // the workspace, which is gone.
 func (s *Service) RevokeWorkspace(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) error {
-	page := query.Pagination{Limit: query.MaxLimit}
+	// All are read before any is revoked: a revoked one leaves the list, and the
+	// next page would skip as many.
+	var all []workspacekey.Key
 	for {
-		found, err := s.repo.List(ctx, tenant, id, page)
+		found, err := s.repo.List(ctx, tenant, id, query.Pagination{Limit: query.MaxLimit, Offset: len(all)})
 		if err != nil {
 			return err
 		}
-		for _, k := range found.Items {
-			if k.Revoked() || k.Owner != owner {
-				continue
-			}
-			if _, err := s.revoke(ctx, tenant, id, k.ID); err != nil {
-				return err
-			}
-		}
-		page.Offset += len(found.Items)
-		if len(found.Items) == 0 || page.Offset >= found.Page.Total {
-			return nil
+		all = append(all, found.Items...)
+		if len(found.Items) == 0 || len(all) >= found.Page.Total {
+			break
 		}
 	}
+	for _, k := range all {
+		if k.Owner != owner {
+			continue
+		}
+		if _, err := s.revoke(ctx, tenant, id, k.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // revoke stops one key, unless it was already stopped.

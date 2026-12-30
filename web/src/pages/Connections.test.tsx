@@ -14,7 +14,6 @@ const desk: Machine = {
   hint: 'ab12',
   created_at: then,
   last_used_at: null,
-  revoked_at: null,
   limited: false,
 }
 const machines = (...items: Machine[]) => json({ items, page: { total: items.length, limit: 50, offset: 0 } })
@@ -42,14 +41,14 @@ const session = (workspace: string, over: Partial<AgentSession> = {}): AgentSess
 })
 
 describe('computers in Settings', () => {
-  it('signs one out after asking, and keeps it listed', async () => {
-    let stored = desk
+  it('signs one out after asking, and it leaves the list', async () => {
+    let stored = [desk]
     const { calls } = mockFetch({
       'GET /api/v1/me': json(makeMe()),
-      'GET /api/v1/machines?offset=0': () => machines(stored),
+      'GET /api/v1/machines?offset=0': () => machines(...stored),
       'DELETE /api/v1/machines/m-1': () => {
-        stored = { ...desk, revoked_at: then }
-        return json(stored)
+        stored = []
+        return json(desk)
       },
     })
     renderApp('/connections')
@@ -63,7 +62,7 @@ describe('computers in Settings', () => {
     await userEvent.click(
       within(screen.getByRole('dialog', { name: 'Sign out Desk?' })).getByRole('button', { name: 'Sign out' }),
     )
-    expect(await screen.findByText('Signed out')).toBeInTheDocument()
+    expect(await screen.findByText(/^None yet/)).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'More about Desk' })).not.toBeInTheDocument()
   })
@@ -221,6 +220,7 @@ describe('connecting an agent', () => {
       'GET /api/v1/me': me(),
       'GET /api/v1/connected-apps': json({ address, items: [] }),
       'GET /api/v1/machines?offset=0': machines(),
+      'GET /api/v1/machines?former=true&limit=1': machines(),
       [TEAM]: team(),
     })
     renderApp('/connections')
@@ -242,7 +242,8 @@ describe('connecting an agent', () => {
     mockFetch({
       'GET /api/v1/me': me(),
       'GET /api/v1/connected-apps': json({ address, items: [] }),
-      'GET /api/v1/machines?offset=0': machines({ ...desk, revoked_at: then }),
+      'GET /api/v1/machines?offset=0': machines(),
+      'GET /api/v1/machines?former=true&limit=1': machines(desk),
       [TEAM]: team(),
     })
     renderApp('/connections')

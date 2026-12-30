@@ -228,7 +228,7 @@ func (h *Handler) list(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	res, err := h.queries.List(c.Context(), p.User, page)
+	res, err := h.queries.List(c.Context(), p.User, c.Query("former") == "true", page)
 	if err != nil {
 		return err
 	}

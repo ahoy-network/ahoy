@@ -4,7 +4,6 @@ import { useState } from 'react'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { Field, FormError } from '@/components/Field'
 import { PagedList } from '@/components/PagedList'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -65,7 +64,7 @@ export function WorkspaceKeys({ workspace, canWrite, hosted }: { workspace: Work
         </form>
       )}
       <FormError error={create.error} />
-      <PagedList query={keys} label="Keys" empty="No keys yet.">
+      <PagedList query={keys} label="Keys" empty="No keys.">
         {(key) => <Entry workspace={workspace} item={key} canWrite={canWrite} hosted={hosted} queryKey={queryKey} />}
       </PagedList>
     </div>
@@ -121,14 +120,13 @@ function Entry({
         <p className="flex items-center gap-2">
           <span className="truncate font-medium">{item.name}</span>
           <span className="text-muted-foreground">…{item.hint}</span>
-          {item.revoked_at && <Badge variant="outline">Revoked</Badge>}
         </p>
         <p className="text-sm text-muted-foreground">
           Created {when(item.created_at)} · {item.last_used_at ? `last used ${when(item.last_used_at)}` : 'never used'}
         </p>
         <FormError error={revoke.error} />
       </div>
-      {canWrite && !item.revoked_at && (
+      {canWrite && (
         <ConfirmButton
           label={`Revoke ${item.name}`}
           question={

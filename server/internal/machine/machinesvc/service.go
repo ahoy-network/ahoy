@@ -155,8 +155,8 @@ func (s *Service) Authenticate(ctx context.Context, secret string) (machine.Acce
 }
 
 // List returns the person's machines.
-func (s *Service) List(ctx context.Context, user identity.UserID, page query.Pagination) (query.Paginated[machine.Machine], error) {
-	return s.repo.ListByUser(ctx, user, page)
+func (s *Service) List(ctx context.Context, user identity.UserID, former bool, page query.Pagination) (query.Paginated[machine.Machine], error) {
+	return s.repo.ListByUser(ctx, user, former, page)
 }
 
 // Get returns one of the person's machines.

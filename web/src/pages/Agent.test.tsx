@@ -284,7 +284,6 @@ describe('the settings of an agent of mine', () => {
       hint: 'ab12',
       created_at: '2026-01-02T12:00:00Z',
       last_used_at: null,
-      revoked_at: null,
     }
     const keys = (...items: WorkspaceKey[]) => json({ items, page: { total: items.length, limit: 50, offset: 0 } })
     const routes = (me = writer) => ({
@@ -306,7 +305,7 @@ describe('the settings of an agent of mine', () => {
       })
       renderApp('/agents/w-1/settings')
       await userEvent.click(await screen.findByRole('button', { name: 'Manage its keys' }))
-      expect(await screen.findByText('No keys yet.')).toBeInTheDocument()
+      expect(await screen.findByText('No keys.')).toBeInTheDocument()
       await userEvent.type(screen.getByRole('textbox', { name: 'Key name' }), 'Desk')
       await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
       expect(await screen.findByText('ahk_the-whole-secret')).toBeInTheDocument()
@@ -319,14 +318,14 @@ describe('the settings of an agent of mine', () => {
       expect(screen.queryByText('ahk_the-whole-secret')).not.toBeInTheDocument()
     })
 
-    it('revokes a key after asking, and keeps it listed as revoked', async () => {
-      let stored = key
+    it('revokes a key after asking, and it leaves the list', async () => {
+      let stored = [key]
       mockFetch({
         ...routes(),
-        'GET /api/v1/workspaces/w-1/keys?offset=0': () => keys(stored),
+        'GET /api/v1/workspaces/w-1/keys?offset=0': () => keys(...stored),
         'DELETE /api/v1/workspaces/w-1/keys/k-1': () => {
-          stored = { ...key, revoked_at: '2026-01-03T12:00:00Z' }
-          return json(stored)
+          stored = []
+          return json(key)
         },
       })
       renderApp('/agents/w-1/settings')
@@ -334,8 +333,8 @@ describe('the settings of an agent of mine', () => {
       expect(await screen.findByText(/never used/)).toBeInTheDocument()
       await userEvent.click(screen.getByRole('button', { name: 'Revoke Desk' }))
       await userEvent.click(within(screen.getByRole('group')).getByRole('button', { name: 'Revoke Desk' }))
-      expect(await screen.findByText('Revoked')).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Revoke Desk' })).not.toBeInTheDocument()
+      expect(await screen.findByText('No keys.')).toBeInTheDocument()
+      expect(screen.queryByText('Desk')).not.toBeInTheDocument()
     })
 
     it('lists the keys but does not offer to change them without the write permission', async () => {

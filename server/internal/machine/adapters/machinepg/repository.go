@@ -94,14 +94,14 @@ func (r *Repository) FindByUser(ctx context.Context, user identity.UserID, id id
 }
 
 // ListByUser implements machine.Finder.
-func (r *Repository) ListByUser(ctx context.Context, user identity.UserID, page query.Pagination) (query.Paginated[machine.Machine], error) {
+func (r *Repository) ListByUser(ctx context.Context, user identity.UserID, former bool, page query.Pagination) (query.Paginated[machine.Machine], error) {
 	page = page.Normalize()
 	out := query.Paginated[machine.Machine]{Items: []machine.Machine{}}
-	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*) FROM machines WHERE user_id = $1`, user).Scan(&out.Page.Total); err != nil {
+	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*) FROM machines WHERE user_id = $1 AND ($2 OR revoked_at IS NULL)`, user, former).Scan(&out.Page.Total); err != nil {
 		return out, errx.Wrap(err, "count machines", errx.TypeInternal)
 	}
-	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM machines WHERE user_id = $1
-		ORDER BY created_at DESC, id LIMIT $2 OFFSET $3`, user, page.Limit, page.Offset)
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM machines WHERE user_id = $1 AND ($2 OR revoked_at IS NULL)
+		ORDER BY created_at DESC, id LIMIT $3 OFFSET $4`, user, former, page.Limit, page.Offset)
 	if err != nil {
 		return out, errx.Wrap(err, "list machines", errx.TypeInternal)
 	}
