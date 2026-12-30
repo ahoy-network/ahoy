@@ -15,10 +15,40 @@ If you only send notices, you may not need a program at all: choose **Webhook ad
 
 Ahoy brings some that are ready, in [`connectors/`](../../connectors): **Add a connector** offers them, and they are there to be copied too. **Download** gives you the zip of one, to change it and upload it as yours.
 
-- [`whatsapp`](../../connectors/whatsapp/README.md), in Go, has every part except the tools of your own.
+- [`whatsapp`](../../connectors/whatsapp/README.md), in Go, has parts 2 to 6. Its only tool is to react with an emoji.
 - [`bookings`](../../connectors/bookings), in one file of Python without libraries, has part 4.
 
 [`chat.py`](../../examples/connectors/chat.py) has parts 2 and 3 in a few lines, to run in a terminal.
+
+## Which parts you need
+
+Ahoy knows nothing of any service: the connector says what it needs, and Ahoy shows the form or the code to scan. These are ideas, not connectors that exist:
+
+| To join | Parts | What the administrator does |
+|---|---|---|
+| A bot of Telegram or Discord | 2 and 3, and a token | Pastes the token that the service gives |
+| An account that is linked with a phone, as Signal | 2, 3 and 5 | Scans a code |
+| A mailbox | 2 and 3, and its server, user and password | Fills them in |
+| A shop, a calendar or a system of yours | 4, and a token | Pastes the token, and chooses which agent has each tool |
+| A monitor or a form that sends webhooks | None: a webhook address | Pastes the address in the service |
+
+They work together: Ana writes through one connector, and the agent looks for her order with a tool of another.
+
+There are three places to ask for something:
+
+| What you ask for | Where |
+|---|---|
+| What it cannot start without, as a token | `settings` of [`connector.yaml`](#with-code), if Ahoy runs it. It is asked before it is turned on, and a change starts it again |
+| What changes while it runs, or what only your program can check | [Part 6](#6-be-configured-from-ahoy). It shows once the connector has started |
+| An account linked with a code | [Part 5](#5-link-an-account) |
+
+For example, a bot of Telegram: `connector.yaml` asks for the token. The program asks Telegram for what is new and sends each message to Ahoy, with the id of the chat as its `thread`. Then it takes the answers and sends each one to that chat.
+
+What takes more work:
+
+- **Services where one signs in with a button (OAuth)**, as those of Google. Ahoy does not do it for you. Use a token if the service gives one; otherwise, your connector has to do it by itself.
+- **Services that only send to a public address.** Ahoy does not receive it for a connector. Yours needs an address of its own: where you run it or, if Ahoy does, a `public` page in [`web`](bots.md#botyaml).
+- **Systems in a private network.** Run the connector inside of that network, or have whoever runs the machine [open that address](bots.md#where-bots-run).
 
 ## Get a key
 
@@ -261,7 +291,7 @@ A model can be talked into anything by whoever writes to it. So your app decides
 | `caller.from.id` | The `from.id` that it gave |
 | `caller.from.name` | To show it. Allow nothing by it |
 
-**`customer` is for what each person may do with what is theirs.** Look for their things by `via` **and** `id`, because the same `id` in another service may be somebody else. Never look by something in `arguments`: if a tool takes the number of an order, check that the order is theirs. `cancel_my_booking` in [the example](../../examples/connectors/bookings/bookings.py) does it.
+**`customer` is for what each person may do with what is theirs.** Look for their things by `via` **and** `id`, because the same `id` in another service may be somebody else. Never look by something in `arguments`: if a tool takes the number of an order, check that the order is theirs. `cancel_my_booking` in [the example](../../connectors/bookings/bookings.py) does it.
 
 **`team` is for the rest.** An agent does not have such a tool while it attends to someone outside, whatever they write. When in doubt, leave it so.
 
@@ -363,3 +393,11 @@ A `503` with the code `NOBODY_IN_CHARGE` means that whoever added the connector 
 ## Changes
 
 `v1` only gains fields. Skip in the answers what you do not know. Taking a field out, or giving it another name, would be `v2`.
+
+## Share yours
+
+If yours is useful to others, propose it for the catalog with a [pull request](../../README.md#contributing). Everyone who adds it runs its code on their own machine, so each one is reviewed before.
+
+1. Put its folder in [`connectors/`](../../connectors), with its `Dockerfile`, its `connector.yaml` with an `about`, and a `README.md` that says how to get what it asks for.
+2. Add its name to `Catalog`, in [`catalog.go`](../../server/internal/botpack/catalog.go).
+3. In `server/`, run `go test ./internal/botpack -run Catalog -update`, which makes its zip. Do it again after each change in the folder.
