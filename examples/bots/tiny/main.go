@@ -80,8 +80,12 @@ func (s *session) turn(ctx context.Context, said string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if answer.StopReason == "max_tokens" || answer.StopReason == "refusal" {
+		switch answer.StopReason {
+		case "max_tokens":
 			return answer.StopReason, nil
+		case "refusal": // it would refuse again, so it is said, and what was asked is forgotten
+			_, err := runTool(ctx, tools, "reply", encode(map[string]string{"text": "I cannot help with that."}))
+			return "end_turn", err
 		}
 		if len(answer.Content) > 0 {
 			messages = append(messages, Message{"assistant", encode(answer.Content)})

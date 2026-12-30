@@ -167,14 +167,14 @@ A bot does not need Claude Code, Codex or any other harness. A small program tha
 
 Ahoy does the rest: it brings the messages, keeps one conversation per thread, sends the answers and tries again what failed.
 
-[`tiny`](../../examples/bots/tiny) is a whole one, in a single file of Go without libraries. For each message it calls Claude, runs the tools that Claude asks for, and calls it again until it ends:
+[`tiny`](../../examples/bots/tiny) is one that works, in a single file of Go without libraries. It is there to show how little it takes and to start yours from it, not to do everything that a harness does. For each message it calls Claude, runs the tools that Claude asks for, and calls it again until it ends:
 
 - **A tool is a function.** Add yours to the list `own`, which starts with one that tells the time.
 - **Approvals, limits and records** go in `runTool`: every call goes through it.
 - **Another model** goes in `callClaude`, which gets the conversation in the format of Claude.
 - It reads `AGENTS.md` and the skills, holds several conversations at once and remembers them in `/data`.
 
-It has no terminal: besides the tools of Ahoy, it can do only what you give it. That suits a bot with one job, such as looking up orders or sorting what arrives. For one that writes code, a harness already has what it takes.
+It has no terminal: besides the tools of Ahoy, it can do only what you give it. It gets and sends files, for example, but to read what is in one it needs a tool of yours. That suits a bot with one job, such as looking up orders or sorting what arrives. For one that writes code, a harness already has what it takes.
 
 Before you upload yours, try it with [`ahoy bot check`](#use-another-program).
 
