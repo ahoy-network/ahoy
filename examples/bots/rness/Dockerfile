@@ -11,7 +11,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,targe
 
 FROM debian:bookworm-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git jq procps tini \
+ && apt-get install -y --no-install-recommends ca-certificates curl git jq procps \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /rness /usr/local/bin/rness
 COPY --from=build /src/flavors/default/ /ahoy/home/.rness/
@@ -27,4 +27,6 @@ VOLUME /data
 WORKDIR /data
 USER 1000:1000
 # rness takes its model as an argument, and the setting comes in MODEL.
-ENTRYPOINT ["tini", "--", "sh", "-c", "exec ahoy bot -- rness --acp -m \"$MODEL\""]
+# `ahoy` has to be the first process, without an init such as tini: that one
+# would show the key of the bot to the agent.
+ENTRYPOINT ["sh", "-c", "exec ahoy bot -- rness --acp -m \"$MODEL\""]

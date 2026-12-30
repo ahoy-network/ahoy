@@ -68,13 +68,13 @@ Any image is good, with any program. What Ahoy needs of it is that it runs `ahoy
 ```dockerfile
 COPY --from=ghcr.io/ahoy-network/ahoy:0 /ahoy /usr/local/bin/ahoy
 ...
-ENTRYPOINT ["tini", "--", "ahoy", "bot", "--", "claude-agent-acp"]
+ENTRYPOINT ["ahoy", "bot", "--", "claude-agent-acp"]
 ```
 
 - `/data` is the only folder that is kept, and has to be of the user that runs the bot. The rest is new on every start.
 - `/bot` is the folder of the bot: `AGENTS.md`, `skills/` and what its settings write.
 - What the program needs in its home goes in `/ahoy/home`, and is copied there on every start.
-- Something has to be the first process and pass on the signal to stop, such as `tini` with `exec`.
+- `ahoy bot` has to be the first process: no `tini`, and with `exec` if a script starts it. It hides the key of the bot from the agent, which has the same user, and any other process that was started with that key shows it. Start what goes next to it with `env -u AHOY_TOKEN`.
 - It gets no capabilities, so nothing in it can be `sudo` or `setuid`.
 - Put no key in it: a secret is a setting.
 
@@ -129,7 +129,7 @@ size: {memory: 1g, cpu: 0.5}
 | `options` | Of a `select` |
 | `min`, `max` | Of a `number` |
 
-A secret is stored encrypted and never shown again. The bot reads it, and so can whoever convinces the bot to say it: give it only what it needs.
+A secret is stored encrypted and never shown again. The bot reads it, and so can whoever convinces the bot to say it: give it only what it needs, and see [the keys that you give it](#the-keys-that-you-give-it).
 
 **web** are its [pages](#pages-of-a-bot-on-the-web).
 
@@ -178,15 +178,21 @@ With the same pieces a bot can keep a stock or a queue of work, use a service th
 
 ### Start it
 
-The bot starts with a script, which leaves the program running and then becomes `ahoy bot`:
+The bot starts with a script, `start.sh`, which leaves the program running without the key of the bot and then becomes `ahoy bot`:
 
 ```sh
-while :; do env -u AHOY_TOKEN node /bot/app.mjs || true; sleep 1; done &
+env -u AHOY_TOKEN /bot/services.sh &
 exec "$@"
 ```
 
+`services.sh` opens it again if it closes:
+
+```sh
+while :; do node /bot/app.mjs || true; sleep 1; done
+```
+
 ```dockerfile
-ENTRYPOINT ["tini", "--", "/bot/start.sh"]
+ENTRYPOINT ["/bot/start.sh"]
 CMD ["ahoy", "bot", "--", "claude-agent-acp"]
 ```
 
@@ -343,7 +349,39 @@ It also takes plain text, and shows any other JSON as it is. With an `Idempotenc
 
 Inside of the container it runs commands and changes files without asking, because nobody is there to answer. What limits it is the container: give it only the keys and the tools it needs. A permission that it still asks for is refused, and noted in the log.
 
-It cannot read `AHOY_TOKEN`. It can read its settings, the key of its model too.
+It cannot read `AHOY_TOKEN`, if [`ahoy bot` is the first process](#the-dockerfile).
+
+### The keys that you give it
+
+**The agent can read every other key of its settings**, the one of its model too: its program needs them, and both are the same user. Someone who writes to the bot, or a page that it reads, may talk it into telling them. Ahoy does not prevent it: whoever makes the bot decides how far to go. From what protects most to what protects least:
+
+- **Do not put it there.** Keep the key in a service of yours outside of the container, which the bot calls and which only does what you chose. It is the only way for the agent not to be able to read it.
+- **Give it one that is worth little.** A key only for this bot, with the least permissions, a limit of spending and an end, that you can revoke without stopping anything else.
+- **Take away what it does not need.** Without a terminal it is much harder to reach a key. In Claude Code, `"permissions": { "deny": ["Bash", "Monitor", "Edit", "Write", "NotebookEdit"] }`, as in [`app`](../../examples/bots/app).
+- **Choose who may write to it**, in its settings, and in which channels it is.
+- **Add a hook that refuses to read or send keys.** It stops accidents and simple tricks, not someone who insists: a key can be written in another way.
+
+Such a hook, `keys.sh`, for Claude Code:
+
+```sh
+#!/bin/sh
+# Refuses a call that looks for a key, or that has one in it.
+call=$(cat)
+case $call in
+  *"$ERP_KEY"* | *ERP_KEY* | */environ* | *printenv*)
+    echo 'Keys are not read nor sent.' >&2
+    exit 2 ;;
+esac
+```
+
+```json
+{ "hooks": { "PreToolUse": [ {
+  "matcher": "Bash|mcp__ahoy__.*",
+  "hooks": [{ "type": "command", "command": "sh /bot/keys.sh", "timeout": 10, "onFailure": "block" }]
+} ] } }
+```
+
+`mcp__ahoy__.*` are the tools with which it answers and sends messages. Make `ERP_KEY` a required setting: empty, the hook would refuse everything.
 
 ## Run one yourself
 

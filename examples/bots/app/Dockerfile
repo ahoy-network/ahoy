@@ -1,7 +1,7 @@
 FROM node:24-bookworm-slim
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git jq procps tini \
+ && apt-get install -y --no-install-recommends ca-certificates curl git jq procps \
  && rm -rf /var/lib/apt/lists/*
 
 # Claude Code, and what makes it speak ACP.
@@ -15,10 +15,10 @@ ENV DISABLE_AUTOUPDATER=1 LANG=C.UTF-8
 # The hook is in the settings of Claude Code. The application is in /bot.
 COPY claude-settings.json /ahoy/home/.claude/settings.json
 COPY . /bot
-RUN mkdir -p /data && chown 1000:1000 /data && chmod 755 /bot/start.sh
+RUN mkdir -p /data && chown 1000:1000 /data && chmod 755 /bot/start.sh /bot/services.sh
 
 VOLUME /data
 WORKDIR /data
 USER 1000:1000
-ENTRYPOINT ["tini", "--", "/bot/start.sh"]
+ENTRYPOINT ["/bot/start.sh"]
 CMD ["ahoy", "bot", "--", "claude-agent-acp"]
