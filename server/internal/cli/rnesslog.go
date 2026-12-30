@@ -135,7 +135,7 @@ func (l *rnessReader) answered(ev rnessEvent) []entry {
 		case "tool_use":
 			// Some models number their calls again in each answer.
 			id := ev.ID + "." + strconv.Itoa(len(tools))
-			tool := entry{ID: id, At: ev.At, Kind: "tool", Tool: line(part.Name), Text: toolTitle(part.Name, part.Args), State: "running"}
+			tool := entry{ID: id, At: ev.At, Kind: "tool", Tool: line(part.Name), Text: toolTitle(rnessTitles, part.Name, part.Args), State: "running"}
 			l.open[part.Call] = tool
 			tools = append(tools, tool)
 		}
@@ -186,18 +186,19 @@ func (l *rnessReader) ended(ev rnessEvent) []entry {
 	return append(out, end)
 }
 
-// titleOf is the argument that says what each tool is used for. A tool that is
-// not here has no title: what looks like one may be what it writes or asks.
-var titleOf = map[string]string{
+var rnessTitles = map[string]string{
 	"Bash": "description", "Read": "path", "Edit": "path", "Write": "path",
 	"read_image": "file_path", "web_fetch": "url", "skill": "name",
 }
 
-func toolTitle(tool string, args map[string]any) string {
-	key := titleOf[tool]
+// toolTitle takes the title of a tool from its argument in titles, the one that
+// says what it is used for. A tool that is not there has none: what looks like
+// one may be what it writes or asks.
+func toolTitle(titles map[string]string, tool string, args map[string]any) string {
+	key := titles[tool]
 	s, _ := args[key].(string)
 	switch key {
-	case "path", "file_path":
+	case "path", "file_path", "notebook_path":
 		return fileTitle(s)
 	case "url":
 		return siteTitle(s)

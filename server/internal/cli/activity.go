@@ -2,10 +2,12 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -29,12 +31,23 @@ func isState(s string) bool { return s == doingWork || s == doingWait || s == do
 // state notes what the agent that started it is doing, for its `ahoy mcp` to
 // tell the server. It runs in the way of the agent, so it only writes the note.
 // Claude Code reads the exit code of a bad command line as "do not go on", and
-// what it prints as something said to the agent: this one gives neither.
+// what it prints as something said to the agent: this one gives neither. With
+// the state goes where the session is kept, which Claude Code says to its hooks.
 func (c *CLI) state(_ context.Context, args []string) error {
 	if len(args) != 1 || !isState(args[0]) {
 		return fmt.Errorf("say one of %s, %s or %s", doingWork, doingWait, doingIdle)
 	}
-	return c.note(c.Parent(), noteState, args[0])
+	agent := c.Parent()
+	if err := c.note(agent, noteState, args[0]); err != nil {
+		return err
+	}
+	var hook struct {
+		Log string `json:"transcript_path"`
+	}
+	if json.NewDecoder(c.In).Decode(&hook) != nil || !filepath.IsAbs(hook.Log) || strings.ContainsAny(hook.Log, "\r\n") {
+		return nil
+	}
+	return c.note(agent, noteLog, hook.Log)
 }
 
 // stateIn returns what the file at path says that the agent is doing.

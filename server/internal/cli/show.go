@@ -116,13 +116,29 @@ func (r *relay) codexSessions() *sessions {
 	}
 }
 
+// claudeSessions has the session that the hooks of Claude Code noted; nil when
+// there is none, as with a program without them.
+func (c *CLI) claudeSessions(agent int) *sessions {
+	if c.noted(agent, noteLog) == "" {
+		return nil
+	}
+	return &sessions{
+		open: func() (live, bool) {
+			log := c.noted(agent, noteLog)
+			return live{Session: log}, log != ""
+		},
+		log:  func(session string) string { return session },
+		read: newClaudeReader,
+	}
+}
+
 // watchedPath is the note that asks the agent's program to write at path.
 func watchedPath(path string) string { return path + ".watched" }
 
 // keepShowing sends the owner the session of the agent for as long as they look
-// at it, and nothing otherwise. Without from, the agent's program has sessions
-// that cannot be read.
-func (r *relay) keepShowing(ctx context.Context, from *sessions) {
+// at it, and nothing otherwise. The agent's program has sessions that
+// cannot be read when from returns nil.
+func (r *relay) keepShowing(ctx context.Context, from func() *sessions) {
 	var have wantedView
 	stop := func() {}
 	defer func() { stop() }()
@@ -140,7 +156,7 @@ func (r *relay) keepShowing(ctx context.Context, from *sessions) {
 				stop()
 				stop, have = func() {}, wanted
 				if wanted.View != "" {
-					stop = r.show(ctx, from, wanted)
+					stop = r.show(ctx, from(), wanted)
 				}
 			}
 		}

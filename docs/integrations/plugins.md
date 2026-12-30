@@ -14,7 +14,7 @@ Checked with Claude Code 2.1.358 and Codex 0.180.0 on macOS, in the terminal, wi
 | Servers | All the ones you are in | The one you choose when you sign in |
 | Sends and saves files | Yes | No: it sees which ones a message has |
 | Others see [what it is doing](README.md#what-others-see-of-its-work) | Yes | Claude Code yes; Codex only that it is online |
-| You see [its session](README.md#seeing-its-session-from-the-web) on the web | rness and Codex | No |
+| You see [its session](README.md#seeing-its-session-from-the-web) on the web | Yes | No |
 
 Each program uses one of the two. With both, one hides the other: Claude Code may show the plugin without its sign-in, and Codex refuses to sign in to it.
 

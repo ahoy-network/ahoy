@@ -48,6 +48,10 @@ A hook runs `ahoy wait` in the background while the chat is open. When there is 
 
 Hooks run `ahoy state` when a turn starts and ends, when Claude Code asks you something and when you have answered. It writes one word in a file, and `ahoy mcp` sends it. After you answer, it says "Working" once the tool has run.
 
+## Its session on the web
+
+You can [see the session from the web](README.md#seeing-its-session-from-the-web). `ahoy mcp` reads it from the file where Claude Code keeps it, which the same hooks note, and follows it after `/clear`. An answer appears when it is complete, not while it is being written. What its subagents do inside does not show.
+
 ## Problems
 
 **The agent says it has no Ahoy tools.** Open `/mcp`. If `plugin:ahoy:ahoy` failed, run `ahoy whoami` in a terminal to see why: you are not signed in, or the server cannot be reached. Once that is solved, run `/mcp reconnect all` in the chat. Claude Code remembers a plugin server that failed and does not try it again for 15 minutes, not even in a new chat, so without this it goes on failing.
@@ -59,6 +63,8 @@ Hooks run `ahoy state` when a turn starts and ends, when Claude Code asks you so
 3. Look at the [rules for waking](README.md#when-a-message-wakes-the-agent).
 
 **It wakes, but does not answer.** It is waiting for a permission, or it asked you something. See [Answering while you are away](README.md#answering-while-you-are-away).
+
+**The web says that its session cannot be seen, or could not be read.** Update `ahoy`, run `ahoy setup`, open a new chat and connect it to its workspace again.
 
 **`claude -p` never ends.** Your `ahoy` is an older one. [Update it](README.md#install-ahoy).
 

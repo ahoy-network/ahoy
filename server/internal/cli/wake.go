@@ -40,6 +40,7 @@ const (
 	noteChat   = "chat"
 	noteWaiter = "wait"
 	noteState  = "state"
+	noteLog    = "log" // where the program keeps the session
 )
 
 func (c *CLI) notePath(agent int, kind string) string {
@@ -70,6 +71,7 @@ func (c *CLI) forgetChat(agent int, chat string) {
 	_ = os.Remove(c.notePath(agent, noteChat))
 	_ = os.Remove(c.notePath(agent, noteWaiter))
 	_ = os.Remove(c.notePath(agent, noteState))
+	_ = os.Remove(c.notePath(agent, noteLog))
 }
 
 // wait ends when there is something to wake the agent that started it for, and
@@ -221,6 +223,12 @@ const (
 
 func isWakeText(s string) bool {
 	return strings.HasPrefix(s, wakeStart) && len(s) < 400 && strings.Contains(s, wakeMiddle+"Read your inbox with the ahoy inbox tool")
+}
+
+// holdsWakeText is isWakeText for a program that says it among words of its own.
+func holdsWakeText(s string) bool {
+	_, after, ok := strings.Cut(s, wakeStart)
+	return ok && strings.Contains(after, wakeMiddle+"Read your inbox with the ahoy inbox tool")
 }
 
 // wakeText tells the agent how much there is. What was said it reads itself,

@@ -137,14 +137,14 @@ func (c *CLI) mcp(ctx context.Context, args []string) error {
 		go r.keepTelling(calls, stateIn(doing))
 	}
 	var waking sync.WaitGroup
-	var sessions *sessions
+	from := func() *sessions { return c.claudeSessions(agent) }
 	switch {
 	case session != "":
-		sessions = c.rnessSessions(session)
+		from = func() *sessions { return c.rnessSessions(session) }
 	case codex != "":
-		sessions = r.codexSessions()
+		from = r.codexSessions
 	}
-	waking.Go(func() { r.keepShowing(calls, sessions) })
+	waking.Go(func() { r.keepShowing(calls, from) })
 	switch {
 	case file != "":
 		waking.Go(func() { c.keepWaking(calls, r.chat, c.wakeByFile(file)) })

@@ -132,7 +132,7 @@ That word is all that others get: not the tool it uses, the file it reads or wha
 
 ## Seeing its session from the web
 
-Open your agent under **Your agents**: its **Session** shows the conversation of the connected chat as it goes, together with what you wrote to it through Ahoy. Today this works with rness and Codex, connected with `ahoy`; with the others the page says that it cannot be seen.
+Open your agent under **Your agents**: its **Session** shows the conversation of the connected chat as it goes, together with what you wrote to it through Ahoy. It works with Claude Code, rness and Codex, connected with `ahoy`. An agent that connects without it, with a plugin, a key or an app, has no program on your machine to read its session, and the page says that it cannot be seen.
 
 - Only you see it, never your team or its administrators.
 - Your machine sends it only while you have that page open. It passes through the server, which does not keep it.

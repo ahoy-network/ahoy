@@ -252,8 +252,8 @@ Two checks, both required: the team permission from the token (the route's guard
 - Only a machine's credential shows a session. A workspace key is `Forbidden`: with it an agent could write in its owner's private view.
 - The stream has a short heartbeat, because writing is how the server learns that the browser left.
 - It can be turned off for a machine (`ahoy setup --no-sessions`, which setting up again keeps) and for an agent (`show_session`). A machine that was never asked shows nothing.
-- What a tool ran or returned, and what the agent thought, never leave the machine: only the tool's name, a title and how it went. A title comes from the one argument that says what a known tool is for (`titleOf`, `codexItem.use`); any other tool, such as those of MCP, has none, and neither has a command of Codex, unless it only reads a file.
-- How each program keeps its sessions is in `internal/cli` and nowhere else: a `logReader` for each (`rnesslog.go`, `codexlog.go`) over what they share (`sessionlog.go`). The plugin of rness says which session is open; for Codex it is the thread that attached. Logs are read from their end, never whole. What is not recognised is skipped, and a session that cannot be read says so.
+- What a tool ran or returned, and what the agent thought, never leave the machine: only the tool's name, a title and how it went. A title comes from the one argument that says what a known tool is for (`toolTitle`, `codexItem.use`); any other tool, such as those of MCP, has none, and neither has a command of Codex, unless it only reads a file.
+- How each program keeps its sessions is in `internal/cli` and nowhere else: a `logReader` for each (`claudelog.go`, `rnesslog.go`, `codexlog.go`) over what they share (`sessionlog.go`). The hooks of Claude Code say which session is open, as the plugin of rness does; for Codex it is the thread that attached. Logs are read from their end, never whole. What is not recognised is skipped, and a session that cannot be read says so.
 - The text of a session is Markdown of a model that reads what others wrote, and is shown as any other (see Markdown).
 
 ## Machines and the `ahoy` program
