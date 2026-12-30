@@ -118,13 +118,23 @@ func (r *Repository) Use(ctx context.Context, tenant identity.TenantID, id ident
 
 // List implements notice.Repository.
 func (r *Repository) List(ctx context.Context, tenant identity.TenantID, in identity.RoomID, page query.Pagination) (query.Paginated[notice.Source], error) {
+	return r.list(ctx, tenant, &in, page)
+}
+
+// ListAll implements notice.Repository.
+func (r *Repository) ListAll(ctx context.Context, tenant identity.TenantID, page query.Pagination) (query.Paginated[notice.Source], error) {
+	return r.list(ctx, tenant, nil, page)
+}
+
+func (r *Repository) list(ctx context.Context, tenant identity.TenantID, in *identity.RoomID, page query.Pagination) (query.Paginated[notice.Source], error) {
 	page = page.Normalize()
 	out := query.Paginated[notice.Source]{Items: []notice.Source{}}
 	out.Page.Limit, out.Page.Offset = page.Limit, page.Offset
-	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*) FROM notice_sources WHERE tenant_id = $1 AND room_id = $2`, tenant, in).Scan(&out.Page.Total); err != nil {
+	const where = ` AND ($2::uuid IS NULL OR room_id = $2)`
+	if err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT count(*) FROM notice_sources WHERE tenant_id = $1`+where, tenant, in).Scan(&out.Page.Total); err != nil {
 		return out, errx.Wrap(err, "count notice sources", errx.TypeInternal)
 	}
-	rows, err := database.Q(ctx, r.pool).Query(ctx, selectSource+` AND room_id = $2 ORDER BY created_at DESC, id LIMIT $3 OFFSET $4`, tenant, in, page.Limit, page.Offset)
+	rows, err := database.Q(ctx, r.pool).Query(ctx, selectSource+where+` ORDER BY created_at DESC, id LIMIT $3 OFFSET $4`, tenant, in, page.Limit, page.Offset)
 	if err != nil {
 		return out, errx.Wrap(err, "list notice sources", errx.TypeInternal)
 	}
@@ -136,12 +146,13 @@ func (r *Repository) List(ctx context.Context, tenant identity.TenantID, in iden
 func (r *Repository) Reserve(ctx context.Context, t notice.Thread) (notice.Thread, error) {
 	q := database.Q(ctx, r.pool)
 	if _, err := q.Exec(ctx, `INSERT INTO notice_threads (tenant_id, source_id, name, opener, created_at)
-		SELECT tenant_id, id, $3, $4, $5 FROM notice_sources WHERE tenant_id = $1 AND id = $2 ON CONFLICT DO NOTHING`,
-		t.Tenant, t.Source, t.Name, t.Opener, t.CreatedAt); err != nil {
+		SELECT tenant_id, id, $3, $4, $5 FROM notice_sources WHERE tenant_id = $1 AND id = $2 AND room_id = $6 FOR KEY SHARE ON CONFLICT DO NOTHING`,
+		t.Tenant, t.Source, t.Name, t.Opener, t.CreatedAt, t.Room); err != nil {
 		return t, errx.Wrap(err, "reserve thread", errx.TypeInternal)
 	}
-	err := q.QueryRow(ctx, `SELECT opener, message_id, created_at FROM notice_threads WHERE tenant_id = $1 AND source_id = $2 AND name = $3`,
-		t.Tenant, t.Source, t.Name).Scan(&t.Opener, &t.Message, &t.CreatedAt)
+	err := q.QueryRow(ctx, `SELECT opener, message_id, created_at FROM notice_threads t WHERE tenant_id = $1 AND source_id = $2 AND name = $3
+		AND EXISTS (SELECT 1 FROM notice_sources s WHERE s.id = t.source_id AND s.room_id = $4)`,
+		t.Tenant, t.Source, t.Name, t.Room).Scan(&t.Opener, &t.Message, &t.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, notFound()
 	}
@@ -203,6 +214,17 @@ func (r *Repository) Update(ctx context.Context, s notice.Source) error {
 	}
 	return r.exec(ctx, "update notice source", `UPDATE notice_sources SET created_by = $3, tools = $4, recipe_known = $5, recipe_own = $6, events = $7, sign_key = $8
 		WHERE tenant_id = $1 AND id = $2`, s.Tenant, s.ID, s.CreatedBy, toolsOf(s), s.Recipe.Known, s.Recipe.Own, eventsOf(s), sealed)
+}
+
+// Relocate implements notice.Repository.
+func (r *Repository) Relocate(ctx context.Context, s notice.Source) error {
+	if err := r.exec(ctx, "move notice source", `UPDATE notice_sources SET room_id = $3, created_by = $4 WHERE tenant_id = $1 AND id = $2`, s.Tenant, s.ID, s.Room, s.CreatedBy); err != nil {
+		return err
+	}
+	if err := r.exec(ctx, "forget threads", `DELETE FROM notice_threads WHERE tenant_id = $1 AND source_id = $2`, s.Tenant, s.ID); err != nil {
+		return err
+	}
+	return r.exec(ctx, "unlink agents", `DELETE FROM notice_agents WHERE tenant_id = $1 AND source_id = $2`, s.Tenant, s.ID)
 }
 
 // Seen implements notice.Repository.

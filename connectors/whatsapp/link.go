@@ -178,7 +178,7 @@ func (b *bridge) session(ctx context.Context, keys *sqlstore.Container) (ending,
 		case *events.Disconnected:
 			slog.Warn("The connection to WhatsApp ended; connecting again")
 		case *events.LoggedOut:
-			end(ending{say: "WhatsApp is no longer linked: the phone or WhatsApp closed the session. Nothing comes in or goes out until someone links it again, in Settings → Connectors.",
+			end(ending{say: "WhatsApp is no longer linked: the phone or WhatsApp closed the session. Nothing comes in or goes out until an administrator links it again, in Server settings → Connectors.",
 				problem: "The phone or WhatsApp closed the session.", pause: 5 * time.Second})
 		case *events.TemporaryBan:
 			end(ending{say: "WhatsApp blocked this number for a while: " + e.String(), pause: max(e.Expire, 10*time.Minute)})

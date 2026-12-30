@@ -4,7 +4,6 @@ package noticesvc
 import (
 	"cmp"
 	"context"
-	"slices"
 	"strings"
 	"time"
 
@@ -51,10 +50,11 @@ type Service struct {
 }
 
 var (
-	_ notice.Commands   = (*Service)(nil)
-	_ notice.Connector  = (*Service)(nil)
-	_ notice.AgentTools = (*Service)(nil)
-	_ notice.Queries    = (*Service)(nil)
+	_ notice.Commands       = (*Service)(nil)
+	_ notice.Administration = (*Service)(nil)
+	_ notice.Connector      = (*Service)(nil)
+	_ notice.AgentTools     = (*Service)(nil)
+	_ notice.Queries        = (*Service)(nil)
 )
 
 // New builds the service.
@@ -156,20 +156,27 @@ func (s *Service) Try(ctx context.Context, tenant identity.TenantID, user identi
 	return input.Run()
 }
 
-// Remove closes the address of a source.
+// Remove closes the address of a source, for who manages its room.
 func (s *Service) Remove(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, id identity.NoticeSourceID) error {
 	if err := s.manages(ctx, tenant, user, in); err != nil {
 		return err
 	}
-	// What it has not sent will never go.
-	waiting, err := s.repo.Waiting(ctx, tenant, id)
+	source, err := s.repo.Find(ctx, tenant, id)
 	if err != nil {
 		return err
 	}
-	for _, x := range waiting {
-		if err := s.messages.Delivered(ctx, tenant, in, x.Message, message.Delivered{State: message.DeliveryFailed, Error: unconnected}); err != nil {
-			return err
-		}
+	if source.Room != in {
+		return errx.NotFound("notices not found")
+	}
+	if source.Kind == notice.KindApp {
+		return errx.Forbidden("only an administrator takes out one that talks with people, in the settings of the server")
+	}
+	return s.remove(ctx, tenant, user, in, id)
+}
+
+func (s *Service) remove(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, id identity.NoticeSourceID) error {
+	if err := s.giveUp(ctx, tenant, id); err != nil {
+		return err
 	}
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		source, err := s.repo.Lock(ctx, tenant, in, id)
@@ -267,35 +274,41 @@ func (s *Service) List(ctx context.Context, tenant identity.TenantID, user ident
 		return out, err
 	}
 	out.Page = found.Page
-	users, who := make([]identity.UserID, len(found.Items)), make([]room.Participant, len(found.Items))
-	for i, x := range found.Items {
-		users[i], who[i] = x.CreatedBy, room.Participant{User: x.CreatedBy}
-	}
-	here, err := s.rooms.PeopleIn(ctx, tenant, in, users)
-	if err != nil {
-		return out, err
+	out.Items, err = s.views(ctx, tenant, found.Items)
+	return out, err
+}
+
+// views adds to some sources what is known of each.
+func (s *Service) views(ctx context.Context, tenant identity.TenantID, sources []notice.Source) ([]notice.View, error) {
+	out, who := make([]notice.View, len(sources)), make([]room.Participant, len(sources))
+	for i, x := range sources {
+		who[i] = charge(x)
 	}
 	names, err := s.rooms.Names(ctx, tenant, who)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
-	for i, x := range found.Items {
+	for i, x := range sources {
+		here, err := s.rooms.PeopleIn(ctx, tenant, x.Room, []identity.UserID{x.CreatedBy})
+		if err != nil {
+			return nil, err
+		}
 		waiting, err := s.repo.Waiting(ctx, tenant, x.ID)
 		if err != nil {
-			return out, err
+			return nil, err
 		}
 		agents, err := s.linkedTo(ctx, x)
 		if err != nil {
-			return out, err
+			return nil, err
 		}
 		pairing, err := s.repo.Pairing(ctx, tenant, x.ID)
 		if err != nil {
-			return out, err
+			return nil, err
 		}
 		x.SeenAt = lastSeen(x, pairing)
 		pairing = pairing.Now(s.now())
 		pairing.Code = ""
-		out.Items = append(out.Items, notice.View{Pairing: pairing, Source: x, By: names[who[i]], Silent: !slices.Contains(here, x.CreatedBy), Waiting: len(waiting), Agents: agents})
+		out[i] = notice.View{Pairing: pairing, Source: x, By: names[who[i]], Silent: len(here) == 0, Waiting: len(waiting), Agents: agents}
 	}
 	return out, nil
 }

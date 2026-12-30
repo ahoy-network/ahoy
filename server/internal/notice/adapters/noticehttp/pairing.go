@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
-	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/notice"
 	"github.com/gofiber/fiber/v3"
 )
@@ -31,7 +30,7 @@ type Pairing struct {
 	Problem string `json:"problem,omitempty"`
 }
 
-// PairingNow is the answer of POST /rooms/:id/notices/:source/pairing.
+// PairingNow is the answer of POST /admin/connectors/:source/pairing.
 type PairingNow struct {
 	Pairing
 	Code      string `json:"code,omitempty"`
@@ -80,15 +79,11 @@ func (h *Handler) pairingWanted(c fiber.Ctx) error {
 }
 
 func (h *Handler) wantPairing(c fiber.Ctx) error {
-	p, in, err := target(c)
+	p, id, err := anySource(c)
 	if err != nil {
 		return err
 	}
-	id, err := identity.ParseNoticeSourceID(c.Params("source"))
-	if err != nil {
-		return errx.NotFound("notices not found")
-	}
-	got, err := h.commands.WantPairing(c.Context(), p.Tenant, p.User, in, id)
+	got, err := h.admin.WantPairing(c.Context(), p.Tenant, p.User, id)
 	if err != nil {
 		return err
 	}

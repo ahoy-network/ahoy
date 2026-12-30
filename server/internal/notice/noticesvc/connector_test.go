@@ -187,7 +187,7 @@ func TestAConnectorThatIsRemovedLeavesNothingWaiting(t *testing.T) {
 	app := w.app("WhatsApp")
 	ana := w.say(app, notice.Incoming{ID: "1", Thread: "519", From: "Ana", FromID: "519", Text: "hi"})
 	before := w.write(w.bob, ana.ID, "hi Ana", true)
-	w.ok(w.svc.Remove(ctx, w.tenant, w.ann, w.room, app.ID))
+	w.ok(w.svc.TakeOut(ctx, w.tenant, w.ann, app.ID))
 	after := w.write(w.bob, ana.ID, "are you there?", true)
 	for _, m := range []message.View{before, after} {
 		if v := w.get(m.ID); v.Delivery != message.DeliveryFailed || v.DeliveryError == "" {

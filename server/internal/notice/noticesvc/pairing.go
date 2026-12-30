@@ -64,13 +64,14 @@ func (s *Service) PairingWanted(ctx context.Context, app notice.Source, upTo tim
 }
 
 // WantPairing asks an app for a code, and returns how it is now.
-func (s *Service) WantPairing(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, id identity.NoticeSourceID) (notice.PairingView, error) {
+func (s *Service) WantPairing(ctx context.Context, tenant identity.TenantID, _ identity.UserID, id identity.NoticeSourceID) (notice.PairingView, error) {
 	var out notice.PairingView
-	if err := s.manages(ctx, tenant, user, in); err != nil {
+	source, err := s.repo.Find(ctx, tenant, id)
+	if err != nil {
 		return out, err
 	}
-	err := s.tx.Do(ctx, func(ctx context.Context) error {
-		source, err := s.repo.Lock(ctx, tenant, in, id)
+	err = s.tx.Do(ctx, func(ctx context.Context) error {
+		source, err := s.repo.Lock(ctx, tenant, source.Room, id)
 		if err != nil {
 			return err
 		}

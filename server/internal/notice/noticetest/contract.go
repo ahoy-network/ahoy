@@ -47,7 +47,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, rooms Rooms)
 		return s
 	}
 	sentry, grafana := add("Sentry", in, 0), add("Grafana", in, 1)
-	add("Elsewhere", second, 2)
+	elsewhere := add("Elsewhere", second, 2)
 
 	got, err := repo.FindByHash(ctx, tenant, sentry.Hash)
 	ok(err)
@@ -99,6 +99,15 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, rooms Rooms)
 	if err != nil || len(page.Items) != 0 {
 		t.Fatalf("another tenant: %+v %v", page, err)
 	}
+	page, err = repo.ListAll(ctx, tenant, query.Pagination{Limit: 2})
+	ok(err)
+	if page.Page.Total != 3 || len(page.Items) != 2 || page.Items[0].ID != elsewhere.ID || page.Items[1].ID != grafana.ID {
+		t.Fatalf("every room: %+v", page)
+	}
+	page, err = repo.ListAll(ctx, other, query.Pagination{})
+	if err != nil || page.Page.Total != 0 || len(page.Items) != 0 {
+		t.Fatalf("every room of another tenant: %+v %v", page, err)
+	}
 
 	pairing := func(id identity.NoticeSourceID) notice.Pairing {
 		t.Helper()
@@ -129,7 +138,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, rooms Rooms)
 		t.Fatalf("another tenant: %+v %v", p, err)
 	}
 
-	thread := notice.Thread{Tenant: tenant, Source: sentry.ID, Name: "pr-1", Opener: "a", CreatedAt: at}
+	thread := notice.Thread{Tenant: tenant, Source: sentry.ID, Room: in, Name: "pr-1", Opener: "a", CreatedAt: at}
 	reserved := func(opener string) notice.Thread {
 		t.Helper()
 		x := thread
@@ -199,6 +208,31 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, rooms Rooms)
 	if got.CreatedBy != charged.CreatedBy || got.SeenAt == nil || !got.SeenAt.Equal(at.Add(time.Hour)) || got.Kind != notice.KindApp {
 		t.Fatalf("got %+v", got)
 	}
+
+	reserved("e")
+	ok(repo.Link(ctx, notice.Link{Tenant: tenant, Source: sentry.ID, Workspace: identity.NewWorkspaceID(), Owner: charged.CreatedBy, Grants: notice.Grants{}, CreatedAt: at}))
+	moved := charged
+	moved.Room, moved.CreatedBy = second, identity.NewUserID()
+	stolen := moved
+	stolen.Tenant = other
+	ok(repo.Relocate(ctx, stolen))
+	_, err = repo.Lock(ctx, tenant, in, sentry.ID)
+	ok(err)
+	ok(repo.Relocate(ctx, moved))
+	got, err = repo.Lock(ctx, tenant, second, sentry.ID)
+	ok(err)
+	if got.CreatedBy != moved.CreatedBy || pairing(sentry.ID).Account != "+51 9" {
+		t.Fatalf("got %+v", got)
+	}
+	if links, err := repo.Links(ctx, tenant, sentry.ID); err != nil || len(links) != 0 {
+		t.Fatalf("it is not heard where it is now: %+v %v", links, err)
+	}
+	_, err = repo.Reserve(ctx, thread)
+	missing(err) // it is no longer in that room
+	thread.Room, thread.Opener, thread.Message = second, "f", identity.MessageID{}
+	first, err = repo.Reserve(ctx, thread)
+	ok(err)
+	is(first, "f", identity.MessageID{})
 
 	ok(repo.Delete(ctx, other, sentry.ID))
 	_, err = repo.FindByHash(ctx, tenant, sentry.Hash)

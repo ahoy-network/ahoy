@@ -6,13 +6,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/notice"
 	"github.com/ahoy-network/ahoy/server/internal/query"
 )
 
 func (w *world) pairing(app notice.Source) notice.PairingView {
 	w.t.Helper()
-	got, err := w.svc.WantPairing(ctx, w.tenant, w.ann, w.room, app.ID)
+	got, err := w.svc.WantPairing(ctx, w.tenant, w.ann, app.ID)
 	w.ok(err)
 	return got
 }
@@ -32,10 +33,10 @@ func (w *world) listed(app notice.Source) notice.View {
 	return page.Items[i]
 }
 
-func TestAPhoneIsLinkedFromTheChannel(t *testing.T) {
+func TestAPhoneIsLinkedFromTheServer(t *testing.T) {
 	w := newWorld(t)
 	app := w.app("WhatsApp")
-	if _, err := w.svc.WantPairing(ctx, w.tenant, w.ann, w.room, app.ID); code(err) != "BUSINESS" {
+	if _, err := w.svc.WantPairing(ctx, w.tenant, w.ann, app.ID); code(err) != "BUSINESS" {
 		t.Fatalf("it has nothing to link: %v", err)
 	}
 	w.events.Reset()
@@ -95,17 +96,14 @@ func TestAPhoneIsLinkedFromTheChannel(t *testing.T) {
 	}
 }
 
-func TestOnlyWhoManagesTheChannelSeesTheCode(t *testing.T) {
+func TestAConnectorThatWasRemovedIsNotLinked(t *testing.T) {
 	w := newWorld(t)
 	app := w.app("WhatsApp")
 	w.pair(app, notice.Pair{State: notice.PairingCode, Code: "2@abc", For: time.Minute})
-	if _, err := w.svc.WantPairing(ctx, w.tenant, w.bob, w.room, app.ID); code(err) != "FORBIDDEN" {
-		t.Fatalf("got %v", err)
+	if _, err := w.svc.WantPairing(ctx, identity.NewTenantID(), w.ann, app.ID); code(err) != "NOT_FOUND" {
+		t.Fatalf("another server: %v", err)
 	}
-	if wanted, err := w.svc.PairingWanted(ctx, app, time.Millisecond); err != nil || wanted {
-		t.Fatalf("got %v %v", wanted, err)
-	}
-	w.ok(w.svc.Remove(ctx, w.tenant, w.ann, w.room, app.ID))
+	w.ok(w.svc.TakeOut(ctx, w.tenant, w.ann, app.ID))
 	if _, err := w.svc.Pair(ctx, app, notice.Pair{State: notice.PairingNeeded}); err == nil {
 		t.Fatal("it was removed")
 	}

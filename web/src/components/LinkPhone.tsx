@@ -1,31 +1,31 @@
-import { useQuery } from "@tanstack/react-query";
-import { QRCodeSVG } from "qrcode.react";
+import { useQuery } from '@tanstack/react-query'
+import { QRCodeSVG } from 'qrcode.react'
 
-import { Dialog } from "@/components/Dialog";
-import { FormError } from "@/components/Field";
-import { Button } from "@/components/ui/button";
-import { fetchPairing, type NoticeSource, type Room } from "@/lib/api";
+import { Dialog } from '@/components/Dialog'
+import { FormError } from '@/components/Field'
+import { Button } from '@/components/ui/button'
+import { fetchPairing, type NoticeSource } from '@/lib/api'
 
 /** The codes of a service last some seconds, and asking is what keeps them coming. */
-const EVERY = 2000;
+const EVERY = 2000
 
 /** Shows the code that links a phone to a connector, for as long as it is open. */
-export function LinkPhone({ room, source, onClose }: { room: Room; source: NoticeSource; onClose: () => void }) {
+export function LinkPhone({ source, onClose }: { source: NoticeSource; onClose: () => void }) {
   const pairing = useQuery({
-    queryKey: ["pairing", room.id, source.id],
-    queryFn: () => fetchPairing(room.id, source.id),
-    refetchInterval: (q) => (q.state.data?.state === "done" ? false : EVERY),
+    queryKey: ['pairing', source.id],
+    queryFn: () => fetchPairing(source.id),
+    refetchInterval: (q) => (q.state.data?.state === 'done' ? false : EVERY),
     gcTime: 0,
-  });
-  const now = pairing.data;
-  const linked = now?.state === "done";
+  })
+  const now = pairing.data
+  const linked = now?.state === 'done'
   return (
     <Dialog
       title={`Link a phone to ${source.name}`}
       onClose={onClose}
       actions={
-        <Button variant={linked ? "default" : "outline"} onClick={onClose}>
-          {linked ? "Done" : "Cancel"}
+        <Button variant={linked ? 'default' : 'outline'} onClick={onClose}>
+          {linked ? 'Done' : 'Cancel'}
         </Button>
       }
     >
@@ -40,12 +40,12 @@ export function LinkPhone({ room, source, onClose }: { room: Room; source: Notic
           </>
         ) : (
           <p className="py-6 text-muted-foreground">
-            {now?.connected === false ? "The connector is not running. Start it, and the code appears here." : "Asking for a code…"}
+            {now?.connected === false ? 'The connector is not running. Start it, and the code appears here.' : 'Asking for a code…'}
           </p>
         )}
         {!linked && now?.problem && <p className="text-[13px] text-attention">{now.problem}</p>}
       </div>
       <FormError error={pairing.error} />
     </Dialog>
-  );
+  )
 }

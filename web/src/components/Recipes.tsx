@@ -68,11 +68,11 @@ function headersOf(text: string): Record<string, string> {
 }
 
 /** Shows what a recipe makes of something that the service sent, without posting it. */
-export function TryRecipe({ room, recipe }: { room: Room; recipe: RecipeRef }) {
+export function TryRecipe({ room, recipe }: { room: string; recipe: RecipeRef }) {
   const [open, setOpen] = useState(false)
   const [headers, setHeaders] = useState('')
   const [body, setBody] = useState('')
-  const attempt = useMutation({ mutationFn: () => tryRecipe(room.id, { ...recipe, headers: headersOf(headers), body }) })
+  const attempt = useMutation({ mutationFn: () => tryRecipe(room, { ...recipe, headers: headersOf(headers), body }) })
   if (!open) {
     return (
       <Button type="button" size="sm" variant="ghost" className="-ml-2.5" onClick={() => setOpen(true)}>
@@ -182,7 +182,7 @@ export function ReadingDialog({
           {(p) => <Input {...p} type="password" autoComplete="off" maxLength={500} value={key} onChange={(e) => setKey(e.target.value)} />}
         </Field>
       )}
-      <TryRecipe room={room} recipe={reading.id ? { recipe: reading.id } : { recipe_text: text }} />
+      <TryRecipe room={room.id} recipe={reading.id ? { recipe: reading.id } : { recipe_text: text }} />
       <FormError error={save.error} />
     </Dialog>
   )

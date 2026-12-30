@@ -16,6 +16,7 @@ const (
 	EventSourceAdopted = "notice.source_adopted"
 	EventSourceChanged = "notice.source_changed"
 	EventSourcePaired  = "notice.source_paired"
+	EventSourceMoved   = "notice.source_moved"
 	EventToolsChanged  = "notice.tools_changed"
 	EventAgentLinked   = "notice.agent_linked"
 	EventAgentUnlinked = "notice.agent_unlinked"
@@ -81,6 +82,21 @@ func NewSourcePaired(s Source, done bool, at time.Time) event.Event {
 		summary = "A connector was linked to its account"
 	}
 	return newEvent(EventSourcePaired, s, s.CreatedBy, summary, at, SourcePaired{Source: s.ID, Room: s.Room, Done: done})
+}
+
+// SourceMoved v1. User answers for it now, and is who moved it.
+type SourceMoved struct {
+	Source identity.NoticeSourceID `json:"source"`
+	Room   identity.RoomID         `json:"room"`
+	From   identity.RoomID         `json:"from"`
+	User   identity.UserID         `json:"user"`
+}
+
+// NewSourceMoved is published when an administrator takes a source to another
+// room, where it is now.
+func NewSourceMoved(s Source, from identity.RoomID, at time.Time) event.Event {
+	return newEvent(EventSourceMoved, s, s.CreatedBy, "Moved a connector to another channel", at,
+		SourceMoved{Source: s.ID, Room: s.Room, From: from, User: s.CreatedBy})
 }
 
 // NewSourceCreated is published when someone lets a system into a room.

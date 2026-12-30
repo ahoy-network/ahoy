@@ -6,7 +6,7 @@ It is linked as WhatsApp Web is, with a code that you scan. **It is not an offic
 
 ## Run it
 
-1. In the channel, **Settings → Connectors → Add a connector → Talks with people**, and copy the key. Everyone in the channel will read the conversations.
+1. As an administrator, **Server settings → Connectors → Add a connector → Talks with people**, choose the channel and copy the key. Everyone in the channel will read the conversations.
 2. Where you want it to run:
 
    ```sh
@@ -16,9 +16,9 @@ It is linked as WhatsApp Web is, with a code that you scan. **It is not an offic
      -v ahoy-whatsapp:/data ahoy-whatsapp
    ```
 
-3. In the same settings, **Link a phone…** shows a code. In the phone, **WhatsApp → Settings → Linked devices → Link a device**, and scan it.
+3. In the same page, **Link a phone…** shows a code. In the phone, **WhatsApp → Settings → Linked devices → Link a device**, and scan it.
 
-For an agent to answer, give it the connector in the same settings, with **Give it to an agent**.
+For an agent to answer, give it the connector in the **Settings → Connectors** of the channel, with **Give it to an agent**.
 
 | | |
 |---|---|

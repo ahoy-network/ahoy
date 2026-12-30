@@ -255,7 +255,7 @@ func (s *Service) Settle(ctx context.Context, app notice.Source, id identity.Mes
 	if !slices.ContainsFunc(waiting, func(x notice.Outbound) bool { return x.Message == id }) {
 		return s.settled(ctx, app, id, input)
 	}
-	if err := s.messages.Delivered(ctx, app.Tenant, app.Room, id, input); err != nil {
+	if err := s.delivered(ctx, app.Tenant, id, input); err != nil {
 		return err
 	}
 	return s.repo.Settle(ctx, app.Tenant, app.ID, id)

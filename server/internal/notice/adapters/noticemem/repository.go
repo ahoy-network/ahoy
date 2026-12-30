@@ -121,12 +121,21 @@ func (r *Repository) Use(_ context.Context, tenant identity.TenantID, id identit
 
 // List implements notice.Repository.
 func (r *Repository) List(_ context.Context, tenant identity.TenantID, in identity.RoomID, page query.Pagination) (query.Paginated[notice.Source], error) {
+	return r.list(page, func(s notice.Source) bool { return s.Tenant == tenant && s.Room == in })
+}
+
+// ListAll implements notice.Repository.
+func (r *Repository) ListAll(_ context.Context, tenant identity.TenantID, page query.Pagination) (query.Paginated[notice.Source], error) {
+	return r.list(page, func(s notice.Source) bool { return s.Tenant == tenant })
+}
+
+func (r *Repository) list(page query.Pagination, match func(notice.Source) bool) (query.Paginated[notice.Source], error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	page = page.Normalize()
 	found := []notice.Source{}
 	for _, s := range r.sources {
-		if s.Tenant == tenant && s.Room == in {
+		if match(s) {
 			found = append(found, s)
 		}
 	}
@@ -145,7 +154,7 @@ func (r *Repository) List(_ context.Context, tenant identity.TenantID, in identi
 func (r *Repository) Reserve(_ context.Context, t notice.Thread) (notice.Thread, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, err := r.find(t.Tenant, func(s notice.Source) bool { return s.ID == t.Source }); err != nil {
+	if _, err := r.find(t.Tenant, func(s notice.Source) bool { return s.ID == t.Source && s.Room == t.Room }); err != nil {
 		return t, err
 	}
 	if i := r.thread(t); i >= 0 {
@@ -226,6 +235,20 @@ func (r *Repository) Update(_ context.Context, s notice.Source) error {
 		r.sources[i].CreatedBy, r.sources[i].Tools = s.CreatedBy, s.Tools
 		r.sources[i].Recipe, r.sources[i].Events, r.sources[i].SignKey = s.Recipe, s.Events, s.SignKey
 	}
+	return nil
+}
+
+// Relocate implements notice.Repository.
+func (r *Repository) Relocate(_ context.Context, s notice.Source) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	i, err := r.find(s.Tenant, func(x notice.Source) bool { return x.ID == s.ID })
+	if err != nil {
+		return nil
+	}
+	r.sources[i].Room, r.sources[i].CreatedBy = s.Room, s.CreatedBy
+	r.threads = slices.DeleteFunc(r.threads, func(t notice.Thread) bool { return t.Source == s.ID })
+	r.links = slices.DeleteFunc(r.links, func(x notice.Link) bool { return x.Source == s.ID })
 	return nil
 }
 

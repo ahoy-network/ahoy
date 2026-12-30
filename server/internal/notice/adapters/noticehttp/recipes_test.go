@@ -21,7 +21,7 @@ import (
 // GitHub sends it as a form or as JSON, and signs what it sends as it is.
 func TestGitHubPostsToAnAddress(t *testing.T) {
 	r := newRig(t)
-	r.app.Post(httpx.Hooks+":secret", noticehttp.New(r.svc, r.svc, r.svc, "https://ahoy.test", 0).Receive)
+	r.app.Post(httpx.Hooks+":secret", noticehttp.New(r.svc, r.svc, r.svc, r.svc, "https://ahoy.test", 0).Receive)
 	made, err := r.svc.Create(t.Context(), r.tenant, r.ann, r.sales.ID, notice.Create{Name: "GitHub", Recipe: notice.Written{Known: "github"}})
 	r.ok(err)
 	raw, err := os.ReadFile("../../testdata/github/pull_request.opened.json")

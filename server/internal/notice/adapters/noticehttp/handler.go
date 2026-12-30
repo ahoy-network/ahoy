@@ -19,6 +19,7 @@ import (
 // Handler serves /rooms/:id/notices and the addresses of the sources.
 type Handler struct {
 	commands  notice.Commands
+	admin     notice.Administration
 	queries   notice.Queries
 	connector notice.Connector
 	publicURL string
@@ -26,8 +27,8 @@ type Handler struct {
 }
 
 // New builds the handler.
-func New(commands notice.Commands, queries notice.Queries, connector notice.Connector, publicURL string, waitFor time.Duration) *Handler {
-	return &Handler{commands: commands, queries: queries, connector: connector, publicURL: publicURL, waitFor: waitFor}
+func New(commands notice.Commands, admin notice.Administration, queries notice.Queries, connector notice.Connector, publicURL string, waitFor time.Duration) *Handler {
+	return &Handler{commands: commands, admin: admin, queries: queries, connector: connector, publicURL: publicURL, waitFor: waitFor}
 }
 
 // Register mounts the routes on an authenticated router (e.g. /api/v1).
@@ -39,11 +40,15 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Patch("/rooms/:id/notices/:source", guard(permission.RoomWrite), h.edit)
 	r.Delete("/rooms/:id/notices/:source", guard(permission.RoomWrite), h.remove)
 	r.Post("/rooms/:id/notices/:source/adopt", guard(permission.RoomWrite), h.adopt)
-	r.Post("/rooms/:id/notices/:source/pairing", guard(permission.RoomWrite), h.wantPairing)
 	r.Put("/rooms/:id/notices/:source/agents/:workspace", guard(permission.RoomWrite), h.link)
 	r.Delete("/rooms/:id/notices/:source/agents/:workspace", guard(permission.RoomRead), h.unlink)
 	r.Get("/connector-calls", guard(permission.RoomRead), h.calls)
 	r.Post("/connector-calls/:id", guard(permission.MessageSend), h.decide)
+	r.Get("/admin/connectors", guard(permission.AdminAccess), h.everywhere)
+	r.Post("/admin/connectors", guard(permission.AdminAccess), h.place)
+	r.Delete("/admin/connectors/:source", guard(permission.AdminAccess), h.takeOut)
+	r.Put("/admin/connectors/:source/room", guard(permission.AdminAccess), h.moveTo)
+	r.Post("/admin/connectors/:source/pairing", guard(permission.AdminAccess), h.wantPairing)
 }
 
 // Source is the wire representation, without its address.
@@ -161,20 +166,25 @@ func (h *Handler) list(c fiber.Ctx) error {
 	}
 	out := query.Paginated[Source]{Items: make([]Source, len(found.Items)), Page: found.Page}
 	for i, v := range found.Items {
-		by := v.By.Name
-		if by == "" {
-			by = v.By.Handle
-		}
-		out.Items[i] = Source{ID: v.ID.String(), Name: v.Name, Kind: string(v.Kind), Hint: v.Hint, By: by, Silent: v.Silent, CreatedAt: v.CreatedAt, LastUsedAt: v.LastUsedAt, SeenAt: v.SeenAt, Waiting: v.Waiting, Tools: []Tool{}, Agents: []Linked{}}
-		out.Items[i].Recipe, out.Items[i].Pairing = readingOf(v.Source), pairingOf(v.Pairing)
-		for _, t := range v.Offers() {
-			out.Items[i].Tools = append(out.Items[i].Tools, Tool{Name: t.Name, Description: t.Description, For: string(t.For)})
-		}
-		for _, a := range v.Agents {
-			out.Items[i].Agents = append(out.Items[i].Agents, Linked{WorkspaceID: a.Workspace.String(), OwnerID: a.Owner.String(), Handle: a.Agent.Handle, Name: a.Agent.Name, Tools: a.Grants})
-		}
+		out.Items[i] = sourceOf(v)
 	}
 	return c.JSON(out)
+}
+
+func sourceOf(v notice.View) Source {
+	by := v.By.Name
+	if by == "" {
+		by = v.By.Handle
+	}
+	out := Source{ID: v.ID.String(), Name: v.Name, Kind: string(v.Kind), Hint: v.Hint, By: by, Silent: v.Silent, CreatedAt: v.CreatedAt, LastUsedAt: v.LastUsedAt, SeenAt: v.SeenAt, Waiting: v.Waiting, Tools: []Tool{}, Agents: []Linked{}}
+	out.Recipe, out.Pairing = readingOf(v.Source), pairingOf(v.Pairing)
+	for _, t := range v.Offers() {
+		out.Tools = append(out.Tools, Tool{Name: t.Name, Description: t.Description, For: string(t.For)})
+	}
+	for _, a := range v.Agents {
+		out.Agents = append(out.Agents, Linked{WorkspaceID: a.Workspace.String(), OwnerID: a.Owner.String(), Handle: a.Agent.Handle, Name: a.Agent.Name, Tools: a.Grants})
+	}
+	return out
 }
 
 func (h *Handler) create(c fiber.Ctx) error {
@@ -186,6 +196,13 @@ func (h *Handler) create(c fiber.Ctx) error {
 	if err := c.Bind().JSON(&body); err != nil {
 		return errx.Validation("request body must be valid JSON")
 	}
+	if notice.Kind(body.Kind) == notice.KindApp {
+		return errx.Forbidden("only an administrator adds one that talks with people, in the settings of the server")
+	}
+	return h.issue(c, p, in, body)
+}
+
+func (h *Handler) issue(c fiber.Ctx, p identity.Principal, in identity.RoomID, body CreateRequest) error {
 	issued, err := h.commands.Create(c.Context(), p.Tenant, p.User, in, notice.Create{
 		Name: body.Name, Kind: notice.Kind(body.Kind), Recipe: notice.Written{Known: body.Recipe, Own: body.RecipeText}, Events: body.Events, SignKey: body.SigningKey,
 	})

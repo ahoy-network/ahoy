@@ -86,6 +86,7 @@ type rig struct {
 	bot      workspace.Workspace
 	messages *messagesvc.Service
 	svc      *noticesvc.Service
+	rooms    *roomsvc.Service
 }
 
 func (r rig) ok(err error) {
@@ -135,8 +136,8 @@ func newRig(t *testing.T) rig {
 		Repository: noticemem.New(), Rooms: rooms, Messages: messages, Said: messages, Files: files, Places: everyone{}, Tx: txn.Inline{}, Events: quiet,
 	})
 	app := fiber.New(fiber.Config{ErrorHandler: httpx.ErrorHandler(slog.New(slog.DiscardHandler))})
-	noticehttp.New(svc, svc, svc, "https://ahoy.test", 50*time.Millisecond).RegisterConnect(app.Group("/connect/v1"))
-	r.app, r.sales, r.bot, r.messages, r.svc = app, sales, bot, messages, svc
+	noticehttp.New(svc, svc, svc, svc, "https://ahoy.test", 50*time.Millisecond).RegisterConnect(app.Group("/connect/v1"))
+	r.app, r.sales, r.bot, r.messages, r.svc, r.rooms = app, sales, bot, messages, svc, rooms
 	return r
 }
 
@@ -279,7 +280,7 @@ func TestAConnectorIsLinkedToItsAccount(t *testing.T) {
 	if got := app.want(200, "GET", "/pairing", ""); got["wanted"] != false {
 		t.Fatalf("got %v", got)
 	}
-	_, err := r.svc.WantPairing(t.Context(), r.tenant, r.ann, r.sales.ID, source.ID)
+	_, err := r.svc.WantPairing(t.Context(), r.tenant, r.ann, source.ID)
 	r.ok(err)
 	if got := app.want(200, "GET", "/pairing", ""); got["wanted"] != true {
 		t.Fatalf("got %v", got)

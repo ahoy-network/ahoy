@@ -73,6 +73,25 @@ type View struct {
 	Pairing Pairing
 }
 
+// Placed is a source and its room, for an administrator of the team.
+type Placed struct {
+	View
+	// Place is nil for a private room that they are not in. Then the agents
+	// that hear the source, and a recipe someone wrote, are left out too.
+	Place *room.Room
+	// Manages says that they manage that room.
+	Manages bool
+}
+
+// Hidden leaves out what is only for who is in the room.
+func (v View) Hidden() Placed {
+	v.Agents = nil
+	if v.Recipe.Own != "" {
+		v.Recipe, v.Events = Written{}, nil
+	}
+	return Placed{View: v}
+}
+
 // Create is the input to let a system in.
 type Create struct {
 	Name string

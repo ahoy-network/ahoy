@@ -14,11 +14,13 @@ import (
 
 // Commands change who sends notices to a room. Only who manages the room may.
 type Commands interface {
-	// Create returns the secret, which cannot be read again.
+	// Create returns the secret, which cannot be read again. The route of an app
+	// is for administrators of the team, who also have to manage the room.
 	Create(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, input Create) (Issued, error)
 	// Change changes how a source with a recipe is read.
 	Change(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, id identity.NoticeSourceID, input Change) error
-	// Remove closes the address of a source. What it said stays.
+	// Remove closes the address of a source. What it said stays. An app is
+	// Forbidden: only Administration takes it out.
 	Remove(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, id identity.NoticeSourceID) error
 	// Receive posts a notice sent to the address with that secret. It is
 	// ErrUnknown for one that nobody has, and Forbidden when who let the source
@@ -44,10 +46,24 @@ type Commands interface {
 	// Decide is the answer of user to a call of their agent. When they approve it
 	// waits for what the app does, and tells the agent in the room.
 	Decide(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.ConnectorCallID, approve bool) (CallView, error)
+}
+
+// Administration is for an administrator of the team, whatever room a source is
+// in. It opens no room to them.
+type Administration interface {
+	// Everywhere returns every source of the team, from the newest.
+	Everywhere(ctx context.Context, tenant identity.TenantID, admin identity.UserID, page query.Pagination) (query.Paginated[Placed], error)
+	// MoveTo takes a source to another room, which admin manages, and puts admin
+	// in charge. Its key and its account stay. What was said stays where it is:
+	// its threads go on there without the source, which begins others, and the
+	// agents that heard it no longer do. It is Forbidden from a private room that
+	// admin is not in, or they would read what comes for it.
+	MoveTo(ctx context.Context, tenant identity.TenantID, admin identity.UserID, id identity.NoticeSourceID, to identity.RoomID) error
+	// TakeOut is Commands.Remove for any source.
+	TakeOut(ctx context.Context, tenant identity.TenantID, admin identity.UserID, id identity.NoticeSourceID) error
 	// WantPairing asks an app for a code to link it, and returns the one there
-	// is. It is wanted for WantedFor, so who looks at it asks again. Only for who
-	// manages the room.
-	WantPairing(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, id identity.NoticeSourceID) (PairingView, error)
+	// is. It is wanted for WantedFor, so who looks at it asks again.
+	WantPairing(ctx context.Context, tenant identity.TenantID, admin identity.UserID, id identity.NoticeSourceID) (PairingView, error)
 }
 
 // AgentTools are the tools of the apps, for the agents linked to them. What an
@@ -118,9 +134,14 @@ type Repository interface {
 	// was in that minute of the clock.
 	Use(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, at time.Time) (int, error)
 	List(ctx context.Context, tenant identity.TenantID, in identity.RoomID, page query.Pagination) (query.Paginated[Source], error)
+	// ListAll is List for every room.
+	ListAll(ctx context.Context, tenant identity.TenantID, page query.Pagination) (query.Paginated[Source], error)
+	// Relocate stores the room of a source and who answers for it, and forgets
+	// its threads and its agents.
+	Relocate(ctx context.Context, source Source) error
 
 	// Reserve returns the thread of that source and name, which is t if there
-	// was none.
+	// was none. It is NotFound when the source is not in the room of t.
 	Reserve(ctx context.Context, t Thread) (Thread, error)
 	// Reopen leaves t in place of one whose opener was was, and began nothing. It
 	// changes nothing if that is no longer so.

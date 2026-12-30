@@ -31,7 +31,7 @@ func (s *Service) post(ctx context.Context, source notice.Source, said notice.Sa
 		posted, err := s.messages.Post(ctx, source.Tenant, who, source.Room, p)
 		return posted.ID, err
 	}
-	t := notice.Thread{Tenant: source.Tenant, Source: source.ID, Name: said.Thread, Opener: p.ClientKey, CreatedAt: s.now()}
+	t := notice.Thread{Tenant: source.Tenant, Source: source.ID, Room: source.Room, Name: said.Thread, Opener: p.ClientKey, CreatedAt: s.now()}
 	root, err := s.root(ctx, source, t)
 	if err != nil {
 		return root, err
@@ -57,6 +57,9 @@ func (s *Service) post(ctx context.Context, source notice.Source, said notice.Sa
 func (s *Service) root(ctx context.Context, source notice.Source, t notice.Thread) (identity.MessageID, error) {
 	for waited := time.Duration(0); ; waited += lookAgain {
 		now, err := s.repo.Reserve(ctx, t)
+		if isType(err, errx.TypeNotFound) {
+			return now.Message, notice.ErrNobody() // it was moved meanwhile: trying again finds where
+		}
 		if err != nil || !now.Message.IsZero() || now.Opener == t.Opener {
 			return now.Message, err
 		}

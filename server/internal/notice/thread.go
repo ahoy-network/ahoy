@@ -11,6 +11,7 @@ import (
 type Thread struct {
 	Tenant identity.TenantID
 	Source identity.NoticeSourceID
+	Room   identity.RoomID // only to reserve it
 	Name   string
 	// Opener is the client key of the message that begins it.
 	Opener string

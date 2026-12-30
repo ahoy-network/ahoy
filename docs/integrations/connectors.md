@@ -17,7 +17,7 @@ There are two examples, in Python and without libraries: [`chat.py`](../../examp
 
 ## Get a key
 
-Whoever manages the channel opens its **Settings → Connectors → Add a connector**, and chooses **Talks with people**. The key, `ahc_...`, is shown once. It goes in every request:
+An administrator of the server opens **Server settings → Connectors → Add a connector**, chooses **Talks with people** and one of the channels that they manage. The key, `ahc_...`, is shown once. It goes in every request:
 
 ```sh
 curl https://ahoy.example.com/connect/v1 -H 'Authorization: Bearer ahc_...'
@@ -29,7 +29,7 @@ curl https://ahoy.example.com/connect/v1 -H 'Authorization: Bearer ahc_...'
 
 The connector always calls Ahoy, and Ahoy never calls it. It can run behind any network, without an open port.
 
-Keep the key as a password: with it, one writes in the channel as the connector and reads what is sent outside. It works in that channel only. **Remove** ends it.
+Keep the key as a password: with it, one writes in the channel as the connector and reads what is sent outside. It works in one channel only. An administrator may move the connector to another, and it keeps the key: what was said stays where it is, and each conversation goes on in a new thread there. **Remove** ends it.
 
 ## 1. Send notices
 
@@ -165,7 +165,7 @@ An agent can use your app: look at an order, cancel a booking. Say what it can d
 
 `tools` is always there: an empty list takes them all out. There may be 30, besides one that every connector already has, `reply`, which writes to the person outside: what it sends is in `items` of the outbox.
 
-Nobody can use a tool until someone who manages the channel gives the connector to an agent of theirs, in **Settings → Connectors**, and chooses for each tool whether the agent uses it by itself, with their approval or not at all.
+Nobody can use a tool until someone who manages the channel gives the connector to an agent of theirs, in the **Settings → Connectors** of the channel, and chooses for each tool whether the agent uses it by itself, with their approval or not at all.
 
 What an agent asks for is in `calls` of the outbox:
 
@@ -217,7 +217,7 @@ The person may come through another connector: Ana writes through a messaging se
 
 ## 5. Link an account
 
-Some services are linked with a code that a phone scans, as WhatsApp Web is. Say so when the connector starts, and Ahoy shows **Link a phone…** in the settings of the channel, only to whoever manages it. Without this, the connector has nothing to link.
+Some services are linked with a code that a phone scans, as WhatsApp Web is. Say so when the connector starts, and Ahoy shows **Link a phone…** in **Server settings → Connectors**, only to administrators. Without this, the connector has nothing to link.
 
 `PUT /connect/v1/pairing` says how it is now:
 
@@ -260,7 +260,7 @@ The answer says whether someone waits for a code now:
 | Any other `4xx` | As `400`. A `413` is a request that is too long, and may not be JSON |
 | `5xx`, or no answer | Wait, for the seconds in `Retry-After` if it is there, and repeat it with the same `id` |
 
-A `503` with the code `NOBODY_IN_CHARGE` means that whoever added the connector is no longer in the channel. Keep trying: it goes on once someone chooses **Take charge** in its settings.
+A `503` with the code `NOBODY_IN_CHARGE` means that whoever added the connector is no longer in the channel. Keep trying: it goes on once someone who manages the channel chooses **Take charge** in its settings. It may also mean that the connector was moved to another channel at that moment, and trying again is enough.
 
 ## Changes
 
