@@ -6,11 +6,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"sync"
 	"time"
 
-	"github.com/mdp/qrterminal/v3"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	wastore "go.mau.fi/whatsmeow/store"
@@ -21,13 +19,13 @@ import (
 )
 
 const (
-	// rounds is how many times codes are shown before someone has to ask for
-	// more. Each round lasts less than three minutes.
-	rounds = 5
 	// sendWithin is how long WhatsApp has to take a message.
 	sendWithin = time.Minute
 	// keepWithin is how long writing down a message may take.
 	keepWithin = 30 * time.Second
+
+	// linkAgain is between one try to link a phone and the next.
+	linkAgain = 3 * time.Second
 
 	replacedPause, mostReplaced = 30 * time.Second, 10 * time.Minute
 )
@@ -107,6 +105,8 @@ type ending struct {
 	pause time.Duration
 	other bool // another program has the same keys
 	old   bool // WhatsApp wants a newer version
+	// problem is why no phone is linked, for who links one.
+	problem string
 }
 
 // keep holds the number linked and connected until ctx ends, or Ahoy no longer
@@ -124,6 +124,9 @@ func (b *bridge) keep(ctx context.Context, keys *sqlstore.Container) error {
 			if err := b.ahoy.post(ctx, notice); err != nil && final(err) {
 				return err
 			}
+		}
+		if end.problem != "" {
+			b.problem = end.problem
 		}
 		if end.old {
 			if version, err := whatsmeow.GetLatestVersion(ctx, nil); err == nil {
@@ -175,7 +178,8 @@ func (b *bridge) session(ctx context.Context, keys *sqlstore.Container) (ending,
 		case *events.Disconnected:
 			slog.Warn("The connection to WhatsApp ended; connecting again")
 		case *events.LoggedOut:
-			end(ending{say: "WhatsApp is no longer linked: the phone or WhatsApp closed the session. Until someone scans a new code, nothing comes in or goes out.", pause: 5 * time.Second})
+			end(ending{say: "WhatsApp is no longer linked: the phone or WhatsApp closed the session. Nothing comes in or goes out until someone links it again, in Settings → Connectors.",
+				problem: "The phone or WhatsApp closed the session.", pause: 5 * time.Second})
 		case *events.TemporaryBan:
 			end(ending{say: "WhatsApp blocked this number for a while: " + e.String(), pause: max(e.Expire, 10*time.Minute)})
 		case *events.StreamReplaced:
@@ -190,8 +194,17 @@ func (b *bridge) session(ctx context.Context, keys *sqlstore.Container) (ending,
 	})
 	defer client.Disconnect()
 	if stored.ID == nil {
-		if err := link(ctx, client); err != nil {
+		linked, err := b.link(ctx, client)
+		if err != nil {
 			return ending{}, err
+		}
+		if !linked {
+			select {
+			case why := <-ended:
+				return why, nil
+			default:
+				return ending{pause: linkAgain}, nil
+			}
 		}
 	} else if err := client.Connect(); err != nil {
 		slog.Warn("WhatsApp cannot be reached", "error", err)
@@ -199,6 +212,8 @@ func (b *bridge) session(ctx context.Context, keys *sqlstore.Container) (ending,
 	}
 
 	ctx, cancel := context.WithCancel(ctx)
+	var telling sync.WaitGroup
+	telling.Go(func() { b.linked(ctx, d) })
 	stopped := make(chan error, 2)
 	go func() { stopped <- b.deliver(ctx, d) }()
 	go func() { stopped <- b.answer(ctx, d) }()
@@ -213,43 +228,70 @@ func (b *bridge) session(ctx context.Context, keys *sqlstore.Container) (ending,
 	for range left {
 		<-stopped
 	}
+	telling.Wait()
 	return why, err
 }
 
-// link shows codes until someone scans one with the phone.
-func link(ctx context.Context, client *whatsmeow.Client) error {
-	for round := 1; ; round++ {
-		codes, err := client.GetQRChannel(ctx)
-		if err != nil {
-			return fmt.Errorf("ask WhatsApp for a code: %w", err)
-		}
-		if err := client.Connect(); err != nil {
-			return fmt.Errorf("connect to WhatsApp: %w", err)
-		}
-		for c := range codes {
-			switch c.Event {
-			case whatsmeow.QRChannelEventCode:
-				fmt.Println("\nIn the phone: WhatsApp → Settings → Linked devices → Link a device. This code lasts", c.Timeout)
-				qrterminal.GenerateHalfBlock(c.Code, qrterminal.L, os.Stdout)
-			case whatsmeow.QRChannelSuccess.Event:
-				slog.Info("Linked")
-				return nil
-			default:
-				slog.Warn("The code was not used", "why", c.Event, "error", c.Error)
+const (
+	howToScan = "In the phone: WhatsApp → Settings → Linked devices → Link a device"
+	noCode    = "WhatsApp gave no code. Trying again."
+)
+
+// link waits until someone in Ahoy wants to link a phone, and shows them codes
+// until one is scanned or they leave. Without a phone linked, it is asked again.
+func (b *bridge) link(ctx context.Context, client *whatsmeow.Client) (linked bool, err error) {
+	wanted, err := b.ahoy.pair(ctx, pairing{State: "needed", Problem: b.problem})
+	for err == nil && !wanted {
+		wanted, err = b.ahoy.pairingWanted(ctx)
+	}
+	if err != nil {
+		return false, err
+	}
+	codes, err := client.GetQRChannel(ctx)
+	if err != nil {
+		return false, fmt.Errorf("ask WhatsApp for a code: %w", err)
+	}
+	if err := client.Connect(); err != nil {
+		slog.Warn("WhatsApp cannot be reached", "error", err)
+		b.problem = noCode
+		return false, nil
+	}
+	return b.offer(ctx, codes)
+}
+
+// offer gives Ahoy each code while someone looks at it.
+func (b *bridge) offer(ctx context.Context, codes <-chan whatsmeow.QRChannelItem) (linked bool, err error) {
+	for c := range codes {
+		switch c.Event {
+		case whatsmeow.QRChannelEventCode:
+			b.problem = ""
+			wanted, err := b.ahoy.pair(ctx, pairing{State: "code", Code: c.Code, Seconds: int(c.Timeout.Seconds()), How: howToScan})
+			if err != nil || !wanted {
+				return false, err
 			}
+		case whatsmeow.QRChannelSuccess.Event:
+			slog.Info("Linked")
+			b.problem = ""
+			return true, nil
+		case whatsmeow.QRChannelTimeout.Event:
+		case whatsmeow.QRChannelScannedWithoutMultidevice.Event:
+			b.problem = "That phone has an old WhatsApp. Update it and scan again."
+		default:
+			slog.Warn("The code was not used", "why", c.Event, "error", c.Error)
+			b.problem = noCode
 		}
-		client.Disconnect()
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if round == rounds {
-			slog.Warn("Nobody scanned a code. Restart the connector to see another")
-			<-ctx.Done()
-			return ctx.Err()
-		}
-		if !sleep(ctx, 5*time.Second) {
-			return ctx.Err()
-		}
+	}
+	return false, ctx.Err()
+}
+
+// linked tells Ahoy which number it is, once WhatsApp lets it in.
+func (b *bridge) linked(ctx context.Context, d *device) {
+	if d.ready(ctx) != nil {
+		return
+	}
+	number, _, _ := d.own()
+	if _, err := b.ahoy.pair(ctx, pairing{State: "done", Account: "+" + number.User}); err != nil && ctx.Err() == nil {
+		slog.Warn("Ahoy does not know that the phone is linked", "error", err)
 	}
 }
 

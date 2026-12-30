@@ -288,7 +288,14 @@ func (s *Service) List(ctx context.Context, tenant identity.TenantID, user ident
 		if err != nil {
 			return out, err
 		}
-		out.Items = append(out.Items, notice.View{Source: x, By: names[who[i]], Silent: !slices.Contains(here, x.CreatedBy), Waiting: len(waiting), Agents: agents})
+		pairing, err := s.repo.Pairing(ctx, tenant, x.ID)
+		if err != nil {
+			return out, err
+		}
+		x.SeenAt = lastSeen(x, pairing)
+		pairing = pairing.Now(s.now())
+		pairing.Code = ""
+		out.Items = append(out.Items, notice.View{Pairing: pairing, Source: x, By: names[who[i]], Silent: !slices.Contains(here, x.CreatedBy), Waiting: len(waiting), Agents: agents})
 	}
 	return out, nil
 }

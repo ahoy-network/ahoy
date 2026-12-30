@@ -269,3 +269,24 @@ func TestTheContractOfConnectors(t *testing.T) {
 		t.Errorf("got %+v", got.Call)
 	}
 }
+
+func TestAConnectorIsLinkedToItsAccount(t *testing.T) {
+	r := newRig(t)
+	app, source := r.connect("WhatsApp")
+	if got := app.want(200, "PUT", "/pairing", `{"state":"needed"}`); got["wanted"] != false {
+		t.Fatalf("got %v", got)
+	}
+	if got := app.want(200, "GET", "/pairing", ""); got["wanted"] != false {
+		t.Fatalf("got %v", got)
+	}
+	_, err := r.svc.WantPairing(t.Context(), r.tenant, r.ann, r.sales.ID, source.ID)
+	r.ok(err)
+	if got := app.want(200, "GET", "/pairing", ""); got["wanted"] != true {
+		t.Fatalf("got %v", got)
+	}
+	app.want(200, "PUT", "/pairing", `{"state":"code","code":"2@abc","seconds":20,"how":"Linked devices"}`)
+	app.want(200, "PUT", "/pairing", `{"state":"done","account":"+51 999"}`)
+	for _, bad := range []string{`{}`, `{"state":"code","code":"a"}`, `{"state":"code","code":"a","seconds":601}`, `{"state":"code","code":"a","seconds":-1}`, `{"state":"needed","qr":"a"}`} {
+		app.want(400, "PUT", "/pairing", bad)
+	}
+}

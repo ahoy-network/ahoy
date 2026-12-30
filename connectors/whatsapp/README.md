@@ -14,10 +14,9 @@ It is linked as WhatsApp Web is, with a code that you scan. **It is not an offic
    docker run -d --name ahoy-whatsapp --restart unless-stopped \
      -e AHOY_URL=https://ahoy.example.com -e AHOY_KEY=ahc_... \
      -v ahoy-whatsapp:/data ahoy-whatsapp
-   docker logs -f ahoy-whatsapp
    ```
 
-3. The log shows a code. In the phone, **WhatsApp → Settings → Linked devices → Link a device**, and scan it. After some minutes without anyone scanning it, restart the container to see another.
+3. In the same settings, **Link a phone…** shows a code. In the phone, **WhatsApp → Settings → Linked devices → Link a device**, and scan it.
 
 For an agent to answer, give it the connector in the same settings, with **Give it to an agent**.
 
@@ -39,4 +38,4 @@ To try it, begin with one number in `WHATSAPP_CHATS`: nothing else goes to the c
 - Conversations from before it was linked do not go.
 - Whoever hides their number has another id, and their thread keeps the first id that it had.
 
-If Ahoy or the network fail, nothing is lost: what came waits in `/data`, and what goes out waits in Ahoy. When WhatsApp closes the session, the connector says so in the channel.
+If Ahoy or the network fail, nothing is lost: what came waits in `/data`, and what goes out waits in Ahoy. When WhatsApp closes the session, the connector says so in the channel, and a phone is linked again as the first time.

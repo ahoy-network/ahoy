@@ -215,6 +215,34 @@ A model can be talked into anything by whoever writes to it. So your app decides
 
 The person may come through another connector: Ana writes through a messaging service, and the agent cancels her booking in your app. In a group, it is whoever wrote the message that the agent attends to; when that is not clear, Ahoy does not make the call. If you need to know which of your customers she is, keep the pair `via` and `id` with them once you have checked it, for instance with a code that you send her.
 
+## 5. Link an account
+
+Some services are linked with a code that a phone scans, as WhatsApp Web is. Say so when the connector starts, and Ahoy shows **Link a phone…** in the settings of the channel, only to whoever manages it. Without this, the connector has nothing to link.
+
+`PUT /connect/v1/pairing` says how it is now:
+
+```json
+{"state": "code", "code": "2@Tz8...", "seconds": 20, "how": "In the phone: Settings → Linked devices → Link a device"}
+```
+
+| `state` | |
+|---|---|
+| `needed` | No account is linked. `problem`, if you want, says why, up to 300 characters |
+| `code` | There is a `code`, up to 1000 characters, which Ahoy draws as a QR. It is shown for `seconds`, from 1 to 600. `how`, up to 300 characters, says where to scan it |
+| `done` | It is linked. `account`, up to 80 characters, is what people read, as a number |
+
+The answer says whether someone waits for a code now:
+
+```json
+{"wanted": true}
+```
+
+`GET /connect/v1/pairing` gives the same answer, and waits up to some 20 seconds for someone to want one. So:
+
+1. Say `needed`, and ask with `GET` until it is `wanted`.
+2. Ask your service for a code and say `code`, each time that it changes. When the answer is no longer `wanted`, nobody looks: stop, and go back to 1.
+3. Once it is scanned say `done`, and each time that you start with it linked. When the service closes the session, go back to 1.
+
 ## Errors
 
 ```json

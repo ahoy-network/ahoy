@@ -6,6 +6,7 @@ import { ConnectorAgents } from '@/components/ConnectorAgents'
 import { CopyLink } from '@/components/CopyLink'
 import { Dialog } from '@/components/Dialog'
 import { Field, FormError } from '@/components/Field'
+import { LinkPhone } from '@/components/LinkPhone'
 import { Markdown } from '@/components/Markdown'
 import { PagedList } from '@/components/PagedList'
 import { EventRows, ReadingDialog, RecipeText, TryRecipe } from '@/components/Recipes'
@@ -74,6 +75,8 @@ function Entry({ room, source, queryKey }: { room: Room; source: NoticeSource; q
   const adopt = useMutation({ mutationFn: () => adoptNoticeSource(room.id, source.id), ...settle })
   const by = source.by || 'someone'
   const [reading, setReading] = useState(false)
+  const [linking, setLinking] = useState(false)
+  const unlinked = source.pairing !== undefined && source.pairing.state !== 'done'
   return (
     <>
       <div className="min-w-0">
@@ -82,6 +85,8 @@ function Entry({ room, source, queryKey }: { room: Room; source: NoticeSource; q
           Added by {by} ·{' '}
           {source.last_used_at ? `last message ${when.format(new Date(source.last_used_at))}` : 'nothing sent yet'}
         </p>
+        {unlinked && <p className="text-[13px] text-attention">Not linked{source.pairing?.problem && `: ${source.pairing.problem}`}</p>}
+        {source.pairing?.state === 'done' && <p className="text-[13px] text-muted-foreground">Linked{source.pairing.account && ` · ${source.pairing.account}`}</p>}
         {source.kind === 'app' && <Sending source={source} />}
         {source.recipe && (
           <p className={source.recipe.needs_key ? 'text-[13px] text-attention' : 'text-[13px] text-muted-foreground'}>
@@ -105,6 +110,11 @@ function Entry({ room, source, queryKey }: { room: Room; source: NoticeSource; q
             Take charge
           </Button>
         )}
+        {unlinked && (
+          <Button size="sm" variant="outline" aria-label={`Link a phone to ${source.name}`} onClick={() => setLinking(true)}>
+            Link a phone…
+          </Button>
+        )}
         {source.recipe && (
           <Button size="sm" variant="outline" aria-label={`Change ${source.name}`} onClick={() => setReading(true)}>
             Change…
@@ -119,6 +129,16 @@ function Entry({ room, source, queryKey }: { room: Room; source: NoticeSource; q
         />
       </div>
       <ConnectorAgents room={room} source={source} queryKey={queryKey} />
+      {linking && (
+        <LinkPhone
+          room={room}
+          source={source}
+          onClose={() => {
+            setLinking(false)
+            void client.invalidateQueries({ queryKey })
+          }}
+        />
+      )}
       {reading && source.recipe && (
         <ReadingDialog room={room} source={source} reading={source.recipe} queryKey={queryKey} onClose={() => setReading(false)} />
       )}

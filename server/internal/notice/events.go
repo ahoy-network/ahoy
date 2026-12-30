@@ -15,6 +15,7 @@ const (
 	EventSourceRemoved = "notice.source_removed"
 	EventSourceAdopted = "notice.source_adopted"
 	EventSourceChanged = "notice.source_changed"
+	EventSourcePaired  = "notice.source_paired"
 	EventToolsChanged  = "notice.tools_changed"
 	EventAgentLinked   = "notice.agent_linked"
 	EventAgentUnlinked = "notice.agent_unlinked"
@@ -62,6 +63,24 @@ type SourceChanged struct {
 func NewSourceChanged(s Source, by identity.UserID, fields []string, at time.Time) event.Event {
 	return newEvent(EventSourceChanged, s, by, "Changed a connector of a channel", at,
 		SourceChanged{Source: s.ID, Room: s.Room, User: by, Fields: fields})
+}
+
+// SourcePaired v1. Done is false when the account is no longer linked. It does
+// not say which one it is.
+type SourcePaired struct {
+	Source identity.NoticeSourceID `json:"source"`
+	Room   identity.RoomID         `json:"room"`
+	Done   bool                    `json:"done"`
+}
+
+// NewSourcePaired is published when an app says that its account was linked, or
+// that it no longer is.
+func NewSourcePaired(s Source, done bool, at time.Time) event.Event {
+	summary := "A connector is no longer linked to its account"
+	if done {
+		summary = "A connector was linked to its account"
+	}
+	return newEvent(EventSourcePaired, s, s.CreatedBy, summary, at, SourcePaired{Source: s.ID, Room: s.Room, Done: done})
 }
 
 // NewSourceCreated is published when someone lets a system into a room.

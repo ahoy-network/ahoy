@@ -29,6 +29,8 @@ func (h *Handler) RegisterConnect(r fiber.Router) {
 	r.Post("/outbox/:id", h.settle)
 	r.Put("/tools", h.declare)
 	r.Post("/calls/:id", h.answer)
+	r.Put("/pairing", h.pair)
+	r.Get("/pairing", h.pairingWanted)
 }
 
 // Hello is the answer of GET /connect/v1, to try a key.

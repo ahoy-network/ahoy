@@ -100,6 +100,35 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, rooms Rooms)
 		t.Fatalf("another tenant: %+v %v", page, err)
 	}
 
+	pairing := func(id identity.NoticeSourceID) notice.Pairing {
+		t.Helper()
+		p, err := repo.Pairing(ctx, tenant, id)
+		ok(err)
+		return p
+	}
+	ok(repo.WantPairing(ctx, tenant, sentry.ID, at))
+	ok(repo.SeePairing(ctx, tenant, sentry.ID, at))
+	if p := pairing(sentry.ID); p != (notice.Pairing{}) {
+		t.Fatalf("it never spoke of an account: %+v", p)
+	}
+	until := at.Add(time.Minute)
+	ok(repo.SavePairing(ctx, tenant, sentry.ID, notice.Pairing{State: notice.PairingCode, Code: "2@abc", How: "scan it", CodeUntil: &until, SaidAt: at}))
+	ok(repo.WantPairing(ctx, tenant, sentry.ID, until))
+	ok(repo.WantPairing(ctx, other, sentry.ID, at))
+	ok(repo.SeePairing(ctx, tenant, sentry.ID, at.Add(time.Second)))
+	if p := pairing(sentry.ID); p.State != notice.PairingCode || p.Code != "2@abc" || p.How != "scan it" || p.CodeUntil == nil || !p.CodeUntil.Equal(until) ||
+		p.WantedUntil == nil || !p.WantedUntil.Equal(until) || !p.SaidAt.Equal(at.Add(time.Second)) {
+		t.Fatalf("got %+v", p)
+	}
+	ok(repo.SavePairing(ctx, other, sentry.ID, notice.Pairing{State: notice.PairingNeeded, SaidAt: at}))
+	ok(repo.SavePairing(ctx, tenant, sentry.ID, notice.Pairing{State: notice.PairingDone, Account: "+51 9", SaidAt: at}))
+	if p := pairing(sentry.ID); p.State != notice.PairingDone || p.Account != "+51 9" || p.Code != "" || p.CodeUntil != nil || p.WantedUntil == nil {
+		t.Fatalf("got %+v", p)
+	}
+	if p, err := repo.Pairing(ctx, other, sentry.ID); err != nil || p.State != "" {
+		t.Fatalf("another tenant: %+v %v", p, err)
+	}
+
 	thread := notice.Thread{Tenant: tenant, Source: sentry.ID, Name: "pr-1", Opener: "a", CreatedAt: at}
 	reserved := func(opener string) notice.Thread {
 		t.Helper()

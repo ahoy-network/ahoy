@@ -60,6 +60,8 @@ type bridge struct {
 	apart  time.Duration
 	failed map[string]int // the tries of each item
 	last   time.Time
+	// problem is why no phone is linked, for who links one.
+	problem string
 }
 
 func newBridge(a *ahoy, s *store, c chats, dir string) *bridge {

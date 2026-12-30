@@ -39,6 +39,7 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Patch("/rooms/:id/notices/:source", guard(permission.RoomWrite), h.edit)
 	r.Delete("/rooms/:id/notices/:source", guard(permission.RoomWrite), h.remove)
 	r.Post("/rooms/:id/notices/:source/adopt", guard(permission.RoomWrite), h.adopt)
+	r.Post("/rooms/:id/notices/:source/pairing", guard(permission.RoomWrite), h.wantPairing)
 	r.Put("/rooms/:id/notices/:source/agents/:workspace", guard(permission.RoomWrite), h.link)
 	r.Delete("/rooms/:id/notices/:source/agents/:workspace", guard(permission.RoomRead), h.unlink)
 	r.Get("/connector-calls", guard(permission.RoomRead), h.calls)
@@ -60,6 +61,7 @@ type Source struct {
 	Tools      []Tool     `json:"tools"`   // what it can do for an agent
 	Agents     []Linked   `json:"agents"`  // the ones that hear it
 	Recipe     *Reading   `json:"recipe,omitempty"`
+	Pairing    *Pairing   `json:"pairing,omitempty"` // of an app that has to be linked
 }
 
 // Tool is something an app can do.
@@ -164,7 +166,7 @@ func (h *Handler) list(c fiber.Ctx) error {
 			by = v.By.Handle
 		}
 		out.Items[i] = Source{ID: v.ID.String(), Name: v.Name, Kind: string(v.Kind), Hint: v.Hint, By: by, Silent: v.Silent, CreatedAt: v.CreatedAt, LastUsedAt: v.LastUsedAt, SeenAt: v.SeenAt, Waiting: v.Waiting, Tools: []Tool{}, Agents: []Linked{}}
-		out.Items[i].Recipe = readingOf(v.Source)
+		out.Items[i].Recipe, out.Items[i].Pairing = readingOf(v.Source), pairingOf(v.Pairing)
 		for _, t := range v.Offers() {
 			out.Items[i].Tools = append(out.Items[i].Tools, Tool{Name: t.Name, Description: t.Description, For: string(t.For)})
 		}

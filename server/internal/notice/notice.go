@@ -69,6 +69,8 @@ type View struct {
 	Waiting int
 	// Agents are the ones that hear it, in the room now.
 	Agents []LinkView
+	// Pairing is of an app that has to be linked. It never has the code.
+	Pairing Pairing
 }
 
 // Create is the input to let a system in.

@@ -99,6 +99,8 @@ type pretendAhoy struct {
 	outbox   []item
 	trouble  []int // what the next requests answer instead
 	lose     bool  // the next part arrives, and its answer does not
+	paired   []pairing
+	looking  int // how many more times someone waits for a code
 }
 
 func (a *pretendAhoy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -136,6 +138,14 @@ func (a *pretendAhoy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		id := f.Name
 		a.sizes[id], a.uploads[id] = f.Size, nil
 		answer(state(id))
+	case path == "/pairing":
+		if r.Method == http.MethodPut {
+			var p pairing
+			_ = json.Unmarshal(raw, &p)
+			a.paired = append(a.paired, p)
+		}
+		a.looking--
+		answer(wanted{Wanted: a.looking >= 0})
 	case r.Method == http.MethodPut:
 		at, _ := strconv.Atoi(r.URL.Query().Get("offset"))
 		if at != len(a.uploads[id]) {

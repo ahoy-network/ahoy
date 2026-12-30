@@ -44,6 +44,10 @@ type Commands interface {
 	// Decide is the answer of user to a call of their agent. When they approve it
 	// waits for what the app does, and tells the agent in the room.
 	Decide(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.ConnectorCallID, approve bool) (CallView, error)
+	// WantPairing asks an app for a code to link it, and returns the one there
+	// is. It is wanted for WantedFor, so who looks at it asks again. Only for who
+	// manages the room.
+	WantPairing(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, id identity.NoticeSourceID) (PairingView, error)
 }
 
 // AgentTools are the tools of the apps, for the agents linked to them. What an
@@ -78,6 +82,12 @@ type Connector interface {
 	// Settle says what became of a message. Safe to repeat; something else than
 	// what was said before is a Conflict.
 	Settle(ctx context.Context, app Source, id identity.MessageID, input message.Delivered) error
+	// Pair says how the app is with the account it has to be linked to, and
+	// returns whether someone waits for a code.
+	Pair(ctx context.Context, app Source, input Pair) (bool, error)
+	// PairingWanted returns as soon as someone waits for a code, or false once
+	// the time is up.
+	PairingWanted(ctx context.Context, app Source, upTo time.Duration) (bool, error)
 	// File returns a file of a message that is in the outbox.
 	File(ctx context.Context, app Source, id identity.FileID) (file.Info, io.ReadSeekCloser, error)
 }
@@ -128,6 +138,14 @@ type Repository interface {
 	Update(ctx context.Context, source Source) error
 	// Seen writes down that an app asked for what to send.
 	Seen(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, at time.Time) error
+	// Pairing returns what is known of the account of a source; nothing, with no
+	// state, for one that never spoke of it.
+	Pairing(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID) (Pairing, error)
+	// SavePairing stores what a source says, and leaves until when it is wanted.
+	SavePairing(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, p Pairing) error
+	// WantPairing and SeePairing change nothing for one that never spoke of it.
+	WantPairing(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, until time.Time) error
+	SeePairing(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID, at time.Time) error
 	// Queue adds something to send, once.
 	Queue(ctx context.Context, item Outbound) error
 	// Take returns the first of each thread that nobody has at a moment, and

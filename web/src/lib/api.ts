@@ -312,6 +312,25 @@ export interface NoticeSource {
   agents: ConnectorAgent[]
   /** How it reads what comes, when it is not as it is. */
   recipe?: Reading
+  /** Of an app that has to be linked to a phone. */
+  pairing?: Pairing
+}
+
+export interface Pairing {
+  /** With `code` there is one to scan. */
+  state: 'needed' | 'code' | 'done'
+  /** The one it is linked to. */
+  account?: string
+  /** Why it is not linked. */
+  problem?: string
+}
+
+export interface PairingNow extends Pairing {
+  code?: string
+  /** Where to scan it. */
+  how?: string
+  /** The connector is there to give a code. */
+  connected: boolean
 }
 
 /** Says what each thing that a service sends means. */
@@ -1229,6 +1248,11 @@ export async function fetchConnectorCalls(): Promise<ConnectorCall[]> {
 /** Answers once the connector did it, or it is known that nobody can tell. */
 export function decideConnectorCall(id: string, approve: boolean): Promise<ConnectorCall> {
   return request('POST', `/api/v1/connector-calls/${encodeURIComponent(id)}`, { approve })
+}
+
+/** Asks a connector for a code, which it goes on giving while this is asked again. */
+export function fetchPairing(room: string, source: string): Promise<PairingNow> {
+  return request('POST', `${roomPath(room)}/notices/${source}/pairing`)
 }
 
 /** The caller answers for it from now on. */

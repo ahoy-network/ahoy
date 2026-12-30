@@ -110,6 +110,7 @@ var guestRoutes = map[string]struct {
 	"POST /rooms/:id/notices/try":                         {want: missing, body: `{"recipe":"github"}`},
 	"GET /recipes":                                        {want: works},
 	"POST /rooms/:id/notices/:source/adopt":               {want: missing},
+	"POST /rooms/:id/notices/:source/pairing":             {want: missing},
 	"PUT /rooms/:id/notices/:source/agents/:workspace":    {want: missing, body: `{"tools":{}}`},
 	"DELETE /rooms/:id/notices/:source/agents/:workspace": {want: missing},
 	"GET /connector-calls":                                {want: works},

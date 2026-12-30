@@ -183,7 +183,8 @@ func (a *ahoy) name(ctx context.Context) (string, error) {
 	var out struct {
 		Name string `json:"name"`
 	}
-	return out.Name, a.json(ctx, http.MethodGet, "", nil, &out)
+	err := a.json(ctx, http.MethodGet, "", nil, &out)
+	return out.Name, err
 }
 
 func (a *ahoy) post(ctx context.Context, m message) error {
@@ -195,7 +196,37 @@ func (a *ahoy) outbox(ctx context.Context) ([]item, error) {
 	var out struct {
 		Items []item `json:"items"`
 	}
-	return out.Items, a.json(ctx, http.MethodGet, "/outbox", nil, &out)
+	err := a.json(ctx, http.MethodGet, "/outbox", nil, &out)
+	return out.Items, err
+}
+
+// pairing is how the connector is with its phone.
+type pairing struct {
+	State   string `json:"state"`
+	Code    string `json:"code,omitempty"`
+	Seconds int    `json:"seconds,omitempty"`
+	How     string `json:"how,omitempty"`
+	Account string `json:"account,omitempty"`
+	Problem string `json:"problem,omitempty"`
+}
+
+type wanted struct {
+	Wanted bool `json:"wanted"`
+}
+
+// pair tells Ahoy how the phone is, and returns whether someone waits for a code.
+func (a *ahoy) pair(ctx context.Context, p pairing) (bool, error) {
+	var out wanted
+	err := a.json(ctx, http.MethodPut, "/pairing", p, &out)
+	return out.Wanted, err
+}
+
+// pairingWanted waits for someone who wants a code, and returns false when there
+// was none.
+func (a *ahoy) pairingWanted(ctx context.Context) (bool, error) {
+	var out wanted
+	err := a.json(ctx, http.MethodGet, "/pairing", nil, &out)
+	return out.Wanted, err
 }
 
 // settle says what became of an item: it was sent, unless there is a problem.

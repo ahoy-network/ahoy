@@ -414,6 +414,39 @@ describe('room page', () => {
     expect(sent(fetch, 'PATCH')).toEqual({ events: ['paid'], signing_key: 's3cret' })
   })
 
+  it('links a phone to a connector with the code that it gives', async () => {
+    const app: NoticeSource = {
+      id: 'n-1', name: 'WhatsApp', kind: 'app', seen_at: null, waiting: 0, tools: [], agents: [], hint: 'abcd', by: 'Ann', silent: false,
+      created_at: '2026-01-02T12:00:00Z', last_used_at: null, pairing: { state: 'needed', problem: 'The phone closed the session.' },
+    }
+    const answers = [
+      { state: 'needed', connected: false },
+      { state: 'code', code: '2@abc', how: 'In the phone: Linked devices', connected: true },
+      { state: 'done', account: '+51 999', connected: true },
+    ]
+    let linked = false
+    mockFetch({
+      ...room(),
+      'GET /api/v1/rooms/r-1/notices?offset=0': () => list(linked ? { ...app, pairing: { state: 'done', account: '+51 999' } } : app),
+      'POST /api/v1/rooms/r-1/notices/n-1/pairing': () => {
+        const next = answers.shift()
+        linked = next?.state === 'done'
+        return json(next)
+      },
+    })
+    renderApp('/rooms/r-1/settings')
+    expect(await screen.findByText('Not linked: The phone closed the session.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Link a phone to WhatsApp' }))
+    const dialog = screen.getByRole('dialog', { name: 'Link a phone to WhatsApp' })
+    expect(await within(dialog).findByText(/The connector is not running/)).toBeInTheDocument()
+    expect(await within(dialog).findByTitle('Code to scan with the phone', {}, { timeout: 4000 })).toBeInTheDocument()
+    expect(within(dialog).getByText('In the phone: Linked devices')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Linked · +51 999', {}, { timeout: 4000 })).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+    expect(await screen.findByText('Linked · +51 999')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Link a phone to WhatsApp' })).not.toBeInTheDocument()
+  }, 15_000)
+
   it('gives a key to an app that writes for people outside, and lets another take charge', async () => {
     const app: NoticeSource = {
       id: 'n-1', name: 'WhatsApp', kind: 'app', hint: 'abcd', by: 'Bob', silent: true, waiting: 2, tools: [], agents: [],
