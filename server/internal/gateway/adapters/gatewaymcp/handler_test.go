@@ -489,6 +489,31 @@ func TestAnAgentTakesPartThroughTheSDKClient(t *testing.T) {
 	}
 }
 
+func TestAnAnswerToTheOwnerSaysNotToRepeatIt(t *testing.T) {
+	r := newRig(t, 30*time.Second, 0)
+	s := r.session("claude-code")
+	told := func(args map[string]any) bool {
+		t.Helper()
+		args["body"] = "done"
+		next, _ := must(t, s, "send_message", args)["what_next"].(string)
+		return strings.Contains(next, "out of the text that ends your turn")
+	}
+	dm, err := r.rooms.OpenDM(ctx, r.tenant, r.owner, room.OpenDM{Workspace: r.ws.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !told(map[string]any{"room_id": dm.ID.String()}) || !told(map[string]any{"to": "ann"}) {
+		t.Fatal("its owner reads it there")
+	}
+	if told(map[string]any{"room_id": r.room.ID.String()}) || told(map[string]any{"to": "bob"}) {
+		t.Fatal("its owner is told at the end what others were answered")
+	}
+	read := must(t, s, "room_history", map[string]any{"room_id": dm.ID.String()})
+	if raw, _ := json.Marshal(read); strings.Contains(string(raw), "what_next") {
+		t.Fatalf("only what was just sent says it: %s", raw)
+	}
+}
+
 func TestContextConflictTellsTheAgentWhatToDo(t *testing.T) {
 	r := newRig(t, 30*time.Second, 0)
 	s := r.session("claude-code")

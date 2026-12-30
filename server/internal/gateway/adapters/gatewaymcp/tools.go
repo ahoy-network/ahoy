@@ -203,6 +203,7 @@ type messageOut struct {
 	WaitsForOwner bool   `json:"waits_for_owner,omitempty" jsonschema:"it was not sent: your owner reviews what you answer, and sends it or not. Do not send it again"`
 	Outside       string `json:"outside,omitempty" jsonschema:"who is at the other end of its thread, outside of Ahoy"`
 	SentOutside   string `json:"sent_outside,omitempty" jsonschema:"set on what was sent to them: waiting, sent or failed"`
+	WhatNext      string `json:"what_next,omitempty"`
 }
 
 type pageOut struct {
@@ -513,8 +514,17 @@ func sentOf(sent gateway.Sent) messageOut {
 	}
 	out := messageOf(sent.View)
 	out.RoomID = sent.Room.String()
+	if sent.ToOwner {
+		out.WhatNext = saidToOwner
+	}
 	return out
 }
+
+// saidToOwner is for the agents that end a turn with a summary for their owner,
+// who would read the same answer twice. Its words were chosen by trying them
+// with real agents: shorter ones were not followed, or made the agent leave out
+// what it answered to others too.
+const saidToOwner = "This one your owner has already read, so leave what it says out of the text that ends your turn. That text is for what they have not read, such as what you answered to others or in a channel, and what you said there."
 
 func (h *Handler) tools(server *mcp.Server) {
 	forPlugin := writing(chatTool, "Chat", "Used by the plugin of Ahoy.", true)

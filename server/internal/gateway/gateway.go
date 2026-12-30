@@ -145,6 +145,8 @@ type Heard struct {
 type Sent struct {
 	message.View
 	Held *draft.Draft
+	// ToOwner is that it was said in the direct message with its owner.
+	ToOwner bool
 }
 
 // Thread is a message with its replies.

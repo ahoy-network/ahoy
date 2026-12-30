@@ -66,6 +66,11 @@ func (r Room) Between() Between {
 	return map[string]Between{"people": BetweenPeople, "agent": BetweenMixed, "agents": BetweenAgents}[kind]
 }
 
+// WithOwner reports whether r is the direct message of agent and its owner.
+func (r Room) WithOwner(agent Participant) bool {
+	return !agent.Workspace.IsZero() && r.DMKey == OpenDM{User: agent.User}.Key(agent)
+}
+
 // Released is the key of a direct message whose agent left, so that writing to
 // the agent starts another one. It says who it was between, as DMKey does, and
 // no other key looks like it.

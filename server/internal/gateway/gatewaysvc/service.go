@@ -380,7 +380,15 @@ func (s *Service) Send(ctx context.Context, a gateway.Agent, input gateway.Send)
 		}
 		in = dm.ID
 	}
-	return s.post(ctx, a, in, post, false)
+	sent, err := s.post(ctx, a, in, post, false)
+	if err != nil || sent.Held != nil {
+		return sent, err
+	}
+	// It is already said: an error here would make the agent say it again.
+	if found, err := s.rooms.GetMany(ctx, a.Tenant, []identity.RoomID{in}); err == nil && len(found) == 1 {
+		sent.ToOwner = found[0].WithOwner(a.Participant())
+	}
+	return sent, nil
 }
 
 // post says something, unless its owner has to send it; ask says that they do.

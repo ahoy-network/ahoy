@@ -52,6 +52,20 @@ func TestDMKeyIsTheSameFromBothSides(t *testing.T) {
 		t.Fatal("two agents have one conversation")
 	}
 	for name, tc := range map[string]struct {
+		key  string
+		want bool
+	}{
+		"its owner": {room.OpenDM{Workspace: bot}.Key(person(ann)), true}, "someone else": {room.OpenDM{Workspace: bot}.Key(person(bob)), false},
+		"another agent": {room.OpenDM{Workspace: his.Workspace}.Key(hers), false}, "a room": {"", false},
+	} {
+		if got := (room.Room{DMKey: tc.key}).WithOwner(hers); got != tc.want {
+			t.Errorf("with %s: %v", name, got)
+		}
+	}
+	if (room.Room{DMKey: room.OpenDM{User: bob}.Key(person(ann))}).WithOwner(person(ann)) {
+		t.Error("a person has no owner")
+	}
+	for name, tc := range map[string]struct {
 		input room.OpenDM
 		ok    bool
 	}{
