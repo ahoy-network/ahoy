@@ -28,19 +28,22 @@ func (r *Repository) exec(ctx context.Context, what, sql string, args ...any) er
 }
 
 const selectRun = `SELECT workspace_id, is_on, restarts, wipes, key_ids, updated_at, reported_state, reported_detail, reported_serving, reported_up,
-	reported_revision, reported_restarts, reported_wipes, reported_at FROM bot_runs WHERE tenant_id = $1`
+	reported_revision, reported_restarts, reported_wipes, reported_at, handed_over_at FROM bot_runs WHERE tenant_id = $1`
 
 func scan(row pgx.Row, tenant identity.TenantID) (botrun.Run, error) {
 	r := botrun.Run{Tenant: tenant}
-	var at *time.Time
+	var at, handedOver *time.Time
 	err := row.Scan(&r.Workspace, &r.On, &r.Restarts, &r.Wipes, &r.Keys, &r.UpdatedAt, &r.Report.State, &r.Report.Detail, &r.Report.Serving, &r.Report.Up,
-		&r.Report.Revision, &r.Report.Restarts, &r.Report.Wipes, &at)
+		&r.Report.Revision, &r.Report.Restarts, &r.Report.Wipes, &at, &handedOver)
 	if len(r.Keys) == 0 {
 		r.Keys = nil
 	}
 	r.UpdatedAt = r.UpdatedAt.UTC()
 	if at != nil {
 		r.Report.At = at.UTC()
+	}
+	if handedOver != nil {
+		r.HandedOverAt = handedOver.UTC()
 	}
 	return r, err
 }
@@ -64,19 +67,23 @@ func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, workspa
 
 // Update implements botrun.Repository.
 func (r *Repository) Update(ctx context.Context, x botrun.Run) error {
-	var at *time.Time
+	var at, handedOver *time.Time
 	if !x.Report.At.IsZero() {
 		at = &x.Report.At
 	}
+	if !x.HandedOverAt.IsZero() {
+		handedOver = &x.HandedOverAt
+	}
 	return r.exec(ctx, "save bot run", `INSERT INTO bot_runs (workspace_id, tenant_id, is_on, restarts, wipes, key_ids, updated_at,
-			reported_state, reported_detail, reported_serving, reported_up, reported_revision, reported_restarts, reported_wipes, reported_at)
-		VALUES ($1,$2,$3,$4,$5,$6::uuid[],$7,$8,$9,$10,$11,$12,$13,$14,$15)
+			reported_state, reported_detail, reported_serving, reported_up, reported_revision, reported_restarts, reported_wipes, reported_at, handed_over_at)
+		VALUES ($1,$2,$3,$4,$5,$6::uuid[],$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
 		ON CONFLICT (workspace_id) DO UPDATE SET is_on = EXCLUDED.is_on, restarts = EXCLUDED.restarts, wipes = EXCLUDED.wipes, key_ids = EXCLUDED.key_ids,
 			updated_at = EXCLUDED.updated_at, reported_state = EXCLUDED.reported_state, reported_detail = EXCLUDED.reported_detail,
 			reported_serving = EXCLUDED.reported_serving, reported_up = EXCLUDED.reported_up, reported_revision = EXCLUDED.reported_revision,
-			reported_restarts = EXCLUDED.reported_restarts, reported_wipes = EXCLUDED.reported_wipes, reported_at = EXCLUDED.reported_at`,
+			reported_restarts = EXCLUDED.reported_restarts, reported_wipes = EXCLUDED.reported_wipes, reported_at = EXCLUDED.reported_at,
+			handed_over_at = EXCLUDED.handed_over_at`,
 		x.Workspace, x.Tenant, x.On, x.Restarts, x.Wipes, identity.Strings(x.Keys), x.UpdatedAt,
-		x.Report.State, x.Report.Detail, x.Report.Serving, x.Report.Up, x.Report.Revision, x.Report.Restarts, x.Report.Wipes, at)
+		x.Report.State, x.Report.Detail, x.Report.Serving, x.Report.Up, x.Report.Revision, x.Report.Restarts, x.Report.Wipes, at, handedOver)
 }
 
 // Delete implements botrun.Repository.

@@ -24,9 +24,10 @@ type Commands interface {
 	// RemoveRunner takes the runner out. Without one it changes nothing.
 	RemoveRunner(ctx context.Context, tenant identity.TenantID, by identity.UserID) error
 
-	// Renew makes a bot start again with another key, if it is on: the one it
-	// had was of its former owner.
-	Renew(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) error
+	// Renew leaves nothing of the former owner in a bot that was handed over
+	// then: its files go and, if it is on, it starts again with another key. It
+	// does so once for each time.
+	Renew(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID, handedOver time.Time) error
 }
 
 // Queries read how bots are.

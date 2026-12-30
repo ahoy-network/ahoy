@@ -36,7 +36,13 @@ func (r *Repository) Create(_ context.Context, w workspace.Workspace) error {
 		return r.Err
 	}
 	for _, x := range r.rows {
-		if x.Tenant == w.Tenant && x.Owner == w.Owner && x.Handle == w.Handle && !x.Deleted() {
+		if x.Tenant != w.Tenant || x.Handle != w.Handle || x.Bot != w.Bot || x.Deleted() {
+			continue
+		}
+		if w.Bot {
+			return workspace.HandleTaken(w.Handle)
+		}
+		if x.Owner == w.Owner {
 			return errx.Conflict("you already have a workspace with handle "+w.Handle).WithDetail("field", "handle")
 		}
 	}
@@ -66,8 +72,31 @@ func (r *Repository) FindByHandle(_ context.Context, tenant identity.TenantID, o
 	if r.Err != nil {
 		return workspace.Workspace{}, r.Err
 	}
+	var bot *workspace.Workspace
+	for i, x := range r.rows {
+		if x.Tenant != tenant || x.Owner != owner || x.Handle != handle || x.Deleted() {
+			continue
+		}
+		if !x.Bot {
+			return x, nil
+		}
+		bot = &r.rows[i]
+	}
+	if bot != nil {
+		return *bot, nil
+	}
+	return workspace.Workspace{}, errx.NotFound("workspace not found")
+}
+
+// FindBot implements workspace.Repository.
+func (r *Repository) FindBot(_ context.Context, tenant identity.TenantID, handle string) (workspace.Workspace, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Err != nil {
+		return workspace.Workspace{}, r.Err
+	}
 	for _, x := range r.rows {
-		if x.Tenant == tenant && x.Owner == owner && x.Handle == handle && !x.Deleted() {
+		if x.Tenant == tenant && x.Bot && x.Handle == handle && !x.Deleted() {
 			return x, nil
 		}
 	}
@@ -225,22 +254,17 @@ func (r *Repository) SetOwner(_ context.Context, w workspace.Workspace, to ident
 		return r.Err
 	}
 	i := slices.IndexFunc(r.rows, func(x workspace.Workspace) bool {
-		return x.Tenant == w.Tenant && x.Owner == w.Owner && x.ID == w.ID && !x.Deleted()
+		return x.Tenant == w.Tenant && x.Owner == w.Owner && x.ID == w.ID && x.Bot && !x.Deleted()
 	})
 	if i < 0 {
 		return errx.NotFound("workspace not found")
-	}
-	if slices.ContainsFunc(r.rows, func(x workspace.Workspace) bool {
-		return x.Tenant == w.Tenant && x.Owner == to && x.Handle == w.Handle && !x.Deleted()
-	}) {
-		return errx.Conflict("that person already has a workspace with handle "+w.Handle).WithDetail("field", "user_id")
 	}
 	r.rows[i].Owner, r.rows[i].OwnerAway, r.rows[i].UpdatedAt = to, false, at
 	return nil
 }
 
-// ListBotsExcept implements workspace.Repository.
-func (r *Repository) ListBotsExcept(_ context.Context, tenant identity.TenantID, users []identity.UserID) ([]workspace.Workspace, error) {
+// ListBots implements workspace.Repository.
+func (r *Repository) ListBots(_ context.Context, tenant identity.TenantID) ([]workspace.Workspace, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.Err != nil {
@@ -248,7 +272,7 @@ func (r *Repository) ListBotsExcept(_ context.Context, tenant identity.TenantID,
 	}
 	out := []workspace.Workspace{}
 	for _, x := range r.rows {
-		if x.Tenant == tenant && x.Bot && !x.Deleted() && !slices.Contains(users, x.Owner) {
+		if x.Tenant == tenant && x.Bot && !x.Deleted() {
 			out = append(out, x)
 		}
 	}

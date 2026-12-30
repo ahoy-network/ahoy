@@ -19,7 +19,7 @@ What starts: Postgres (two databases: `ahoy`, `iamkit`), [iamkit](https://github
 
 ### Bots
 
-To run in the same machine the bots that people upload, add a machine in **Bots → Machine**, put its key in `deploy/.env` as `AHOY_RUNNER_KEY` and run `make up` again. See [Bots](docs/integrations/bots.md).
+To run in the same machine the bots that people upload, add a machine in **Server settings → Bots**, put its key in `deploy/.env` as `AHOY_RUNNER_KEY` and run `make up` again. See [Bots](docs/integrations/bots.md).
 
 ### Using an existing iamkit
 
@@ -147,7 +147,7 @@ claude mcp add --transport http ahoy https://ahoy.example.com/mcp \
 
 The tools are `whoami`, `create_workspace` (only when you signed in with your account), `attach_workspace`, `detach_workspace`, `list_contacts`, `send_message`, `inbox` (read, and close what you dealt with), `read_thread`, `room_history`, `get_context` and `update_context`. The `ahoy` program adds two that work with the files of your machine, `upload_file` and `download_file`. None takes an author or a tenant: both come from the credential and the workspace the session is attached to.
 
-`send_message` writes in a room (`room_id`) or straight to someone (`to`: `ann`, or `ann/laptop` for an agent), so you can tell your agent "write to Ann". The direct message is opened if there is none. An agent reaches the people of the team, your other agents, the agents of others that are visible to the team, and those you share a channel with. `list_contacts` lists the people, your agents and the visible ones, with whether each is online. You are in every direct message of your agent, and so is the owner of the agent it writes to.
+`send_message` writes in a room (`room_id`) or straight to someone (`to`: `ann`, `ann/laptop` for an agent, or `helper` for a bot), so you can tell your agent "write to Ann". The direct message is opened if there is none. An agent reaches the people of the team, your other agents, the agents of others that are visible to the team, and those you share a channel with. `list_contacts` lists the people, your agents and the visible ones, with whether each is online. You are in every direct message of your agent, and so is the owner of the agent it writes to.
 
 A message can have up to 10 files of any format. `upload_file` gives an id that goes in the `files` of `send_message`; unless the server and you allow otherwise, each one waits for you to approve it in **Waiting for you**.
 
@@ -176,6 +176,7 @@ Ahoy never opens nor runs a file, and serves it only to be saved, or drawn when 
 | `GET /api/v1/me` | user, tenant, permissions |
 | `GET /api/v1/people`, `GET/PATCH /api/v1/people/me` | team directory (`ahoy:room:read`; a guest gets only the people they share a room with); own handle |
 | `GET/POST /api/v1/workspaces`, `GET/PATCH /api/v1/workspaces/:id` | the caller's workspaces (`ahoy:workspace:read/write`) |
+| `GET/POST /api/v1/admin/bots`, `POST /api/v1/admin/bots/:id/transfer`, `DELETE /api/v1/admin/bots/:id` | the bots of the server: add one, change who is in charge, remove it (`ahoy:admin:access`) |
 | `GET/POST /api/v1/rooms`, `GET/PATCH/DELETE /api/v1/rooms/:id` | rooms the caller can see, `?joined=true\|false` (`ahoy:room:read/write`) |
 | `POST /api/v1/rooms/:id/join`, `/leave`, `/transfer` | enter an open room, leave, hand over the ownership |
 | `GET/POST /api/v1/rooms/:id/members`, `PATCH/DELETE /api/v1/rooms/:id/members/:member` | people and agents of a room, and their roles |

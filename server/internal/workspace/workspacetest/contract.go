@@ -384,28 +384,27 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) workspace.Re
 		}
 	})
 
-	t.Run("a handle the new owner has is a conflict", func(t *testing.T) {
+	t.Run("whoever is in charge of a bot may have an agent with its handle", func(t *testing.T) {
 		r := newRepo(t)
-		w := sample(tenantA, alice, "bot", t0)
-		gone := sample(tenantA, bob, "bot", t0)
-		for _, x := range []workspace.Workspace{w, gone} {
+		w, own := sample(tenantA, alice, "bot", t0), sample(tenantA, bob, "bot", t0)
+		w.Bot = true
+		for _, x := range []workspace.Workspace{w, own} {
 			if err := r.Create(ctx, x); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if err := r.SetOwner(ctx, w, bob, t0); code(err) != errx.TypeConflict {
-			t.Fatalf("want Conflict, got %v", err)
-		}
-		gone.DeletedAt, gone.UpdatedAt = &t0, t0
-		if err := r.Delete(ctx, gone); err != nil {
-			t.Fatal(err)
+		if err := r.SetOwner(ctx, own, alice, t0); code(err) != errx.TypeNotFound {
+			t.Fatalf("an agent is given to nobody: want NotFound, got %v", err)
 		}
 		if err := r.SetOwner(ctx, w, bob, t0); err != nil {
-			t.Fatalf("a deleted one frees its handle: %v", err)
+			t.Fatal(err)
+		}
+		if got, err := r.FindByHandle(ctx, tenantA, bob, "bot"); err != nil || got.ID != own.ID {
+			t.Fatalf("the agent comes first: %+v %v", got, err)
 		}
 	})
 
-	t.Run("bots whose owner is not among those given", func(t *testing.T) {
+	t.Run("the bots of every owner", func(t *testing.T) {
 		r := newRepo(t)
 		carol := identity.NewUserID()
 		for _, x := range []struct {
@@ -429,15 +428,44 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) workspace.Re
 				}
 			}
 		}
-		got, err := r.ListBotsExcept(ctx, tenantA, []identity.UserID{bob})
+		got, err := r.ListBots(ctx, tenantA)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(got) != 2 || got[0].Handle != "abe" || got[1].Handle != "zed" {
-			t.Fatalf("by handle, only bots, not bob's, not deleted, not another team's: %+v", got)
+		if len(got) != 3 || got[0].Handle != "abe" || got[1].Handle != "kept" || got[2].Handle != "zed" {
+			t.Fatalf("by handle, only bots, not deleted, not another team's: %+v", got)
 		}
-		if got, err := r.ListBotsExcept(ctx, tenantA, nil); err != nil || len(got) != 3 {
-			t.Fatalf("with nobody in: %+v %v", got, err)
+	})
+
+	t.Run("the handle of a bot is one of the team", func(t *testing.T) {
+		r := newRepo(t)
+		bot := func(tenant identity.TenantID, owner identity.UserID) workspace.Workspace {
+			w := sample(tenant, owner, "helper", t0)
+			w.Bot = true
+			return w
+		}
+		first := bot(tenantA, alice)
+		for _, w := range []workspace.Workspace{first, bot(tenantB, alice), sample(tenantA, bob, "helper", t0)} {
+			if err := r.Create(ctx, w); err != nil {
+				t.Fatal(err)
+			}
+		}
+		carol := identity.NewUserID()
+		if err := r.Create(ctx, bot(tenantA, carol)); code(err) != errx.TypeConflict {
+			t.Fatalf("of another owner: want Conflict, got %v", err)
+		}
+		if got, err := r.FindBot(ctx, tenantA, "helper"); err != nil || got.ID != first.ID {
+			t.Fatalf("the bot, not the agent: %+v %v", got, err)
+		}
+		first.DeletedAt = &t0
+		if err := r.Delete(ctx, first); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.FindBot(ctx, tenantA, "helper"); code(err) != errx.TypeNotFound {
+			t.Fatalf("deleted: want NotFound, got %v", err)
+		}
+		if err := r.Create(ctx, bot(tenantA, carol)); err != nil {
+			t.Fatalf("a deleted one frees its handle: %v", err)
 		}
 	})
 

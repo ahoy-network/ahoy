@@ -918,10 +918,15 @@ export function fetchWorkspace(id: string): Promise<Workspace> {
   return request('GET', `/api/v1/workspaces/${id}`)
 }
 
-export function createWorkspace(
-  input: Pick<Workspace, 'handle' | 'name' | 'description' | 'visibility' | 'bot'>,
-): Promise<Workspace> {
+type NewWorkspace = Pick<Workspace, 'handle' | 'name' | 'description' | 'visibility'>
+
+export function createWorkspace(input: NewWorkspace): Promise<Workspace> {
   return request('POST', '/api/v1/workspaces', input)
+}
+
+/** Makes a bot, with the administrator who asks in charge of it. */
+export function createBot(input: NewWorkspace): Promise<Workspace> {
+  return request('POST', '/api/v1/admin/bots', input)
 }
 
 export function updateWorkspace(
@@ -1291,13 +1296,21 @@ export function transferOwnerless(id: string, memberId: string): Promise<void> {
 export const transferBot = (id: string, user: string): Promise<void> =>
   request('POST', `/api/v1/workspaces/${encodeURIComponent(id)}/transfer`, { user_id: user })
 
-/** The bots whose person in charge left the server. */
-export async function fetchOwnerlessBots(): Promise<Workspace[]> {
-  return (await request<{ items: Workspace[] }>('GET', '/api/v1/admin/bots/ownerless')).items
+/** A bot as an administrator sees it. */
+export type ServerBot = Pick<Workspace, 'id' | 'owner_id' | 'handle' | 'name'> & {
+  /** Whoever was in charge left the server. */
+  ownerless: boolean
 }
 
-export const transferOwnerlessBot = (id: string, user: string): Promise<void> =>
+/** Every bot of the server, for an administrator. */
+export async function fetchServerBots(): Promise<ServerBot[]> {
+  return (await request<{ items: ServerBot[] }>('GET', '/api/v1/admin/bots')).items
+}
+
+export const reassignBot = (id: string, user: string): Promise<void> =>
   request('POST', `/api/v1/admin/bots/${encodeURIComponent(id)}/transfer`, { user_id: user })
+
+export const removeBot = (id: string): Promise<void> => request('DELETE', `/api/v1/admin/bots/${encodeURIComponent(id)}`)
 
 export const deleteOwnerless = (id: string): Promise<void> =>
   request('DELETE', `/api/v1/admin/rooms/${encodeURIComponent(id)}`)

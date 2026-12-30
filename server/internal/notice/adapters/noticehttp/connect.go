@@ -99,7 +99,7 @@ type Customer struct {
 // Caller is who asks for a call. Ahoy says it, and the model of the agent cannot
 // change it.
 type Caller struct {
-	Agent  string    `json:"agent"`            // its handle, as ann/laptop
+	Agent  string    `json:"agent"`            // its handle: ann/laptop, or helper for a bot
 	Thread string    `json:"thread,omitempty"` // as this connector calls it, when it brought it
 	From   *Customer `json:"from,omitempty"`
 }

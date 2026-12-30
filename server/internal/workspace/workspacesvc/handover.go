@@ -28,20 +28,46 @@ func (s *Service) HandOver(ctx context.Context, tenant identity.TenantID, owner 
 	})
 }
 
-// Ownerless returns the bots whose owner is no longer in the team, by handle.
-func (s *Service) Ownerless(ctx context.Context, tenant identity.TenantID, admin identity.UserID) ([]workspace.Workspace, error) {
+// Bots returns every bot of the team, by handle.
+func (s *Service) Bots(ctx context.Context, tenant identity.TenantID, admin identity.UserID) ([]workspace.Listed, error) {
 	active, err := s.active(ctx, tenant, admin)
 	if err != nil {
 		return nil, err
 	}
-	return s.repo.ListBotsExcept(ctx, tenant, active)
+	bots, err := s.repo.ListBots(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]workspace.Listed, len(bots))
+	for i, w := range bots {
+		out[i] = workspace.Listed{Workspace: w, Ownerless: !slices.Contains(active, w.Owner)}
+	}
+	return out, nil
 }
 
-// HandOverOwnerless gives a bot whose owner left the team to a person who is
-// in it. A bot of someone who is still in the team is NotFound.
-func (s *Service) HandOverOwnerless(ctx context.Context, tenant identity.TenantID, admin identity.UserID, id identity.WorkspaceID, to identity.UserID) error {
-	active, err := s.active(ctx, tenant, admin)
-	if err != nil {
+// BotByHandle returns the bot the team calls handle.
+func (s *Service) BotByHandle(ctx context.Context, tenant identity.TenantID, handle string) (workspace.Workspace, error) {
+	return s.repo.FindBot(ctx, tenant, handle)
+}
+
+// Reassign gives a bot of anyone to a person of the team.
+func (s *Service) Reassign(ctx context.Context, tenant identity.TenantID, admin identity.UserID, id identity.WorkspaceID, to identity.UserID) error {
+	return s.administer(ctx, tenant, admin, id, func(ctx context.Context, w workspace.Workspace) error {
+		return s.give(ctx, w, to, admin)
+	})
+}
+
+// Remove deletes a bot of anyone.
+func (s *Service) Remove(ctx context.Context, tenant identity.TenantID, admin identity.UserID, id identity.WorkspaceID) error {
+	return s.administer(ctx, tenant, admin, id, func(ctx context.Context, w workspace.Workspace) error {
+		return s.erase(ctx, w, admin)
+	})
+}
+
+// administer does something, for an administrator, to a bot of the team that it
+// holds. An agent of a person is NotFound, as one that does not exist.
+func (s *Service) administer(ctx context.Context, tenant identity.TenantID, admin identity.UserID, id identity.WorkspaceID, do func(context.Context, workspace.Workspace) error) error {
+	if _, err := s.active(ctx, tenant, admin); err != nil {
 		return err
 	}
 	return s.tx.Do(ctx, func(ctx context.Context) error {
@@ -49,14 +75,14 @@ func (s *Service) HandOverOwnerless(ctx context.Context, tenant identity.TenantI
 		if err != nil {
 			return err
 		}
-		if len(found) != 1 || found[0].Deleted() || slices.Contains(active, found[0].Owner) {
+		if len(found) != 1 || !found[0].Bot || found[0].Deleted() {
 			return errx.NotFound("workspace not found")
 		}
 		w, err := s.repo.Lock(ctx, tenant, found[0].Owner, id)
 		if err != nil {
 			return err
 		}
-		return s.give(ctx, w, to, admin)
+		return do(ctx, w)
 	})
 }
 
@@ -90,7 +116,7 @@ func (s *Service) give(ctx context.Context, w workspace.Workspace, to, by identi
 	if !standing.Active {
 		return errx.Validation("that person is not in this server").WithDetail("field", "user_id")
 	}
-	at := s.now()
+	at := s.after(w)
 	if err := s.repo.SetOwner(ctx, w, to, at); err != nil {
 		return err
 	}

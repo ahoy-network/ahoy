@@ -25,6 +25,9 @@ var reserved = map[string]bool{
 	"all": true, "channel": true, "everyone": true, "here": true, "me": true, "room": true, "team": true,
 }
 
+// Reserved reports whether nobody may be called that, a bot included.
+func Reserved(handle string) bool { return reserved[handle] }
+
 // Person is someone who signed in to the team at least once.
 type Person struct {
 	Tenant       identity.TenantID

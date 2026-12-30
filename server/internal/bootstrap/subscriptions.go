@@ -388,7 +388,7 @@ func subscribe(bus *event.Bus, r reactors) {
 		return r.packs.ForgetSecrets(ctx, e.Tenant, p.From, p.Workspace)
 	})
 	event.Subscribe(bus, workspace.EventHandedOver, 1, "botrun.workspace_handed_over", func(ctx context.Context, e event.Event, p workspace.HandedOver) error {
-		return r.runs.Renew(ctx, e.Tenant, p.Workspace)
+		return r.runs.Renew(ctx, e.Tenant, p.Workspace, e.OccurredAt)
 	})
 	// What was made for the workspace while it was being deleted is undone as
 	// soon as it is told.

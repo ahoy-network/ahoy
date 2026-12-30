@@ -6,33 +6,36 @@ import { PackageButton } from '@/components/PackageButton'
 import { Row, Rows } from '@/components/Rows'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { createWorkspace, installPackage, type BotPackage } from '@/lib/api'
+import { createBot, installPackage, type BotPackage } from '@/lib/api'
 import { slugify } from '@/lib/slug'
 
-/** Makes a bot from its zip. */
+/** Makes a bot from its zip, or one that runs somewhere else. */
 export function NewBot({ onDone }: { onDone: (id: string) => void }) {
-  const [pack, setPack] = useState<BotPackage>()
-  if (pack) return <Named pack={pack} onDone={onDone} onCancel={() => setPack(undefined)} />
+  const [pack, setPack] = useState<BotPackage | 'none'>()
+  if (pack) return <Named pack={pack === 'none' ? undefined : pack} onDone={onDone} onCancel={() => setPack(undefined)} />
   return (
     <Rows label="Bot">
       <Row title="Upload a bot" hint="A zip with its Dockerfile and its bot.yaml, which says what you can configure. Only upload bots you trust.">
         <PackageButton label="Choose a zip" onReady={setPack} />
       </Row>
+      <Row title="Run it yourself" hint="For a bot that runs in a container of yours. It connects with a key, which you make in its settings.">
+        <Button variant="outline" size="sm" onClick={() => setPack('none')}>
+          Create without a zip
+        </Button>
+      </Row>
     </Rows>
   )
 }
 
-function Named({ pack, onDone, onCancel }: { pack: BotPackage; onDone: (id: string) => void; onCancel: () => void }) {
+function Named({ pack, onDone, onCancel }: { pack?: BotPackage; onDone: (id: string) => void; onCancel: () => void }) {
   const client = useQueryClient()
   const made = useRef<string>(undefined) // so that trying again does not make another
-  const [name, setName] = useState(pack.name ?? '')
+  const [name, setName] = useState(pack?.name ?? '')
   const [handle, setHandle] = useState<string>() // until written by hand, it follows the name
   const create = useMutation({
     mutationFn: async () => {
-      made.current ??= (
-        await createWorkspace({ handle: handle ?? slugify(name), name, description: pack.about ?? '', visibility: 'team', bot: true })
-      ).id
-      await installPackage(made.current, pack.id)
+      made.current ??= (await createBot({ handle: handle ?? slugify(name), name, description: pack?.about ?? '', visibility: 'team' })).id
+      if (pack) await installPackage(made.current, pack.id)
       return made.current
     },
     onSuccess: async (id) => {
@@ -49,11 +52,11 @@ function Named({ pack, onDone, onCancel }: { pack: BotPackage; onDone: (id: stri
         create.mutate()
       }}
     >
-      {pack.about && <p className="text-muted-foreground">{pack.about}</p>}
+      {pack?.about && <p className="text-muted-foreground">{pack.about}</p>}
       <Field label="Name">
         {(p) => <Input {...p} required autoFocus maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}
       </Field>
-      <Field label="Handle" hint="How others mention this bot, after your own handle. It cannot be changed later.">
+      <Field label="Handle" hint="How others mention this bot. Nobody else in the server may have it, and it cannot be changed later.">
         {(p) => (
           <Input
             {...p}

@@ -175,7 +175,7 @@ func eventSamples() []event.Event {
 		picture.NewChanged(tenant, user, picture.OfAgent(ws), false, at),
 		workspace.NewCreated(laptop),
 		workspace.NewUpdated(laptop, []string{"name"}),
-		workspace.NewDeleted(laptop),
+		workspace.NewDeleted(laptop, user),
 		workspace.NewHandedOver(laptop, bob, user, at),
 		workspacekey.NewCreated(laptopKey),
 		workspacekey.NewRevoked(laptopKey, at),

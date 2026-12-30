@@ -33,8 +33,10 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Patch("/workspaces/:id", guard(permission.WorkspaceWrite), h.update)
 	r.Delete("/workspaces/:id", guard(permission.WorkspaceWrite), h.delete)
 	r.Post("/workspaces/:id/transfer", guard(permission.WorkspaceWrite), h.transfer)
-	r.Get("/admin/bots/ownerless", guard(permission.AdminAccess), h.ownerless)
-	r.Post("/admin/bots/:id/transfer", guard(permission.AdminAccess), h.transferOwnerless)
+	r.Post("/admin/bots", guard(permission.AdminAccess), h.createBot)
+	r.Get("/admin/bots", guard(permission.AdminAccess), h.bots)
+	r.Post("/admin/bots/:id/transfer", guard(permission.AdminAccess), h.reassign)
+	r.Delete("/admin/bots/:id", guard(permission.AdminAccess), h.remove)
 }
 
 // Workspace is the wire representation.
@@ -55,13 +57,13 @@ type Workspace struct {
 	UpdatedAt     time.Time `json:"updated_at"`
 }
 
-// CreateRequest is the body of POST /workspaces.
+// CreateRequest is the body of POST /workspaces and POST /admin/bots.
 type CreateRequest struct {
 	Handle      string `json:"handle"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Visibility  string `json:"visibility"`
-	Bot         bool   `json:"bot"`
+	Bot         bool   `json:"bot"` // refused in /workspaces, so that nobody gets an agent for a bot
 }
 
 // UpdateRequest is the body of PATCH /workspaces/:id. Absent fields do not
@@ -85,7 +87,12 @@ func toWire(w workspace.Workspace) Workspace {
 	}
 }
 
-func (h *Handler) create(c fiber.Ctx) error {
+func (h *Handler) create(c fiber.Ctx) error { return h.add(c, false) }
+
+// createBot makes a bot, with the administrator who asks in charge of it.
+func (h *Handler) createBot(c fiber.Ctx) error { return h.add(c, true) }
+
+func (h *Handler) add(c fiber.Ctx, bot bool) error {
 	p, err := httpx.PrincipalOf(c)
 	if err != nil {
 		return err
@@ -94,8 +101,11 @@ func (h *Handler) create(c fiber.Ctx) error {
 	if err := c.Bind().JSON(&body); err != nil {
 		return errx.Validation("request body must be valid JSON")
 	}
+	if body.Bot && !bot {
+		return errx.Forbidden("only an administrator adds a bot, in the settings of the server")
+	}
 	w, err := h.commands.Create(c.Context(), p.Tenant, p.User, workspace.Create{
-		Handle: body.Handle, Name: body.Name, Description: body.Description, Visibility: workspace.Visibility(body.Visibility), Bot: body.Bot,
+		Handle: body.Handle, Name: body.Name, Description: body.Description, Visibility: workspace.Visibility(body.Visibility), Bot: bot,
 	})
 	if err != nil {
 		return err
@@ -191,12 +201,12 @@ func (h *Handler) transfer(c fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
-func (h *Handler) transferOwnerless(c fiber.Ctx) error {
+func (h *Handler) reassign(c fiber.Ctx) error {
 	p, id, to, err := handOver(c)
 	if err != nil {
 		return err
 	}
-	if err := h.commands.HandOverOwnerless(c.Context(), p.Tenant, p.User, id, to); err != nil {
+	if err := h.commands.Reassign(c.Context(), p.Tenant, p.User, id, to); err != nil {
 		return err
 	}
 	return c.SendStatus(fiber.StatusNoContent)
@@ -219,18 +229,43 @@ func handOver(c fiber.Ctx) (identity.Principal, identity.WorkspaceID, identity.U
 	return p, id, body.UserID, nil
 }
 
-func (h *Handler) ownerless(c fiber.Ctx) error {
+func (h *Handler) remove(c fiber.Ctx) error {
 	p, err := httpx.PrincipalOf(c)
 	if err != nil {
 		return err
 	}
-	found, err := h.queries.Ownerless(c.Context(), p.Tenant, p.User)
+	id, err := identity.ParseWorkspaceID(c.Params("id"))
+	if err != nil {
+		return errx.NotFound("workspace not found")
+	}
+	if err := h.commands.Remove(c.Context(), p.Tenant, p.User, id); err != nil {
+		return err
+	}
+	return c.SendStatus(fiber.StatusNoContent)
+}
+
+// Bot is a bot of the server for whoever administers it, without what only its
+// person in charge decides.
+type Bot struct {
+	ID        string `json:"id"`
+	OwnerID   string `json:"owner_id"`
+	Handle    string `json:"handle"`
+	Name      string `json:"name"`
+	Ownerless bool   `json:"ownerless"` // whoever was in charge left the server
+}
+
+func (h *Handler) bots(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
 	if err != nil {
 		return err
 	}
-	out := make([]Workspace, len(found))
+	found, err := h.queries.Bots(c.Context(), p.Tenant, p.User)
+	if err != nil {
+		return err
+	}
+	out := make([]Bot, len(found))
 	for i, w := range found {
-		out[i] = toWire(w)
+		out[i] = Bot{ID: w.ID.String(), OwnerID: w.Owner.String(), Handle: w.Handle, Name: w.Name, Ownerless: w.Ownerless}
 	}
 	return c.JSON(fiber.Map{"items": out})
 }

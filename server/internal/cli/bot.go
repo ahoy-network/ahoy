@@ -445,6 +445,7 @@ type botMessage struct {
 	By     struct {
 		Handle  string `json:"handle"`
 		Name    string `json:"name"`
+		Bot     bool   `json:"bot"`
 		Notice  bool   `json:"notice"`
 		Outside bool   `json:"outside"`
 	} `json:"by"`
@@ -530,7 +531,7 @@ func (b *bot) take(ctx context.Context) error {
 		}
 		to := answering{Room: v.Room.ID, Thread: v.Message.Thread, Outside: v.Message.Outside}
 		// Between two agents each question has its thread, as in a channel.
-		if to.Thread == "" && (v.Room.Kind != "dm" || strings.Contains(v.Message.By.Handle, "/")) {
+		if by := v.Message.By; to.Thread == "" && (v.Room.Kind != "dm" || by.Bot || strings.Contains(by.Handle, "/")) {
 			to.Thread = v.Message.ID
 		}
 		where := "a direct message"

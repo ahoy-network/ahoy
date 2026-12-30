@@ -36,13 +36,19 @@ func scan(row pgx.Row) (person.Person, error) {
 // Create implements person.Repository. ON CONFLICT rather than catching the
 // error: a failed statement would abort the caller's transaction.
 func (r *Repository) Create(ctx context.Context, p person.Person) (bool, error) {
+	if free, err := database.ClaimHandle(ctx, r.pool, p.Tenant, p.Handle); err != nil || !free {
+		return false, err
+	}
 	tag, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO people (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT DO NOTHING`,
 		p.Tenant, p.User, p.Organization, p.Handle, p.Name, p.Email, p.CreatedAt, p.LastSeenAt,
 		p.NameChosen, p.Title, p.Status, p.Location, p.Timezone, p.About, p.Away)
 	if err != nil {
 		return false, errx.Wrap(err, "insert person", errx.TypeInternal)
 	}
-	return tag.RowsAffected() == 1, nil
+	if tag.RowsAffected() == 0 { // this same person is there, with another handle
+		return false, database.ReleaseHandle(ctx, r.pool, p.Tenant, p.Handle)
+	}
+	return true, nil
 }
 
 // Find implements person.Repository.
@@ -144,6 +150,20 @@ func (r *Repository) UpdateProfile(ctx context.Context, p person.Person) error {
 
 // UpdateHandle implements person.Repository.
 func (r *Repository) UpdateHandle(ctx context.Context, tenant identity.TenantID, user identity.UserID, handle string) error {
+	p, err := r.Find(ctx, tenant, user)
+	if err != nil || p.Handle == handle {
+		return err
+	}
+	free, err := database.ClaimHandle(ctx, r.pool, tenant, handle)
+	if err != nil {
+		return err
+	}
+	if !free {
+		return errx.Conflict("handle "+handle+" is taken").WithDetail("field", "handle")
+	}
+	if err := database.ReleaseHandle(ctx, r.pool, tenant, p.Handle); err != nil {
+		return err
+	}
 	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE people SET handle = $3 WHERE tenant_id = $1 AND user_id = $2`, tenant, user, handle)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {

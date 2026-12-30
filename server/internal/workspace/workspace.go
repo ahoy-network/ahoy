@@ -10,6 +10,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/person"
 )
 
 // Visibility says who may discover a workspace.
@@ -102,8 +103,29 @@ type Workspace struct {
 	OwnerAway bool
 }
 
-// Deleted reports whether its owner deleted it.
+// Deleted reports whether it was deleted.
 func (w Workspace) Deleted() bool { return w.DeletedAt != nil }
+
+// Address is how the team calls it, by the handle of its owner: ann/laptop. A
+// bot belongs to the team, so it has a name of its own: helper.
+func (w Workspace) Address(owner string) string {
+	if w.Bot {
+		return w.Handle
+	}
+	return owner + "/" + w.Handle
+}
+
+// HandleTaken is the Conflict of a bot whose name a person or another bot has.
+func HandleTaken(handle string) error {
+	return errx.Conflict("someone in this server is already called @"+handle).WithDetail("field", "handle")
+}
+
+// Listed is a bot as an administrator of the team sees it.
+type Listed struct {
+	Workspace
+	// Ownerless is that whoever was in charge of it left the team.
+	Ownerless bool
+}
 
 // Create is the input to create a workspace.
 type Create struct {
@@ -119,6 +141,9 @@ func (c Create) Validate() error {
 	if !handlePattern.MatchString(c.Handle) {
 		return errx.Validation("handle must be 1-40 characters: lowercase letters, digits and hyphens, not starting or ending with a hyphen").
 			WithDetail("field", "handle")
+	}
+	if c.Bot && person.Reserved(c.Handle) {
+		return errx.Validation("handle "+c.Handle+" is reserved").WithDetail("field", "handle")
 	}
 	return validateProfile(c.Name, c.Description, c.Visibility.OrDefault())
 }

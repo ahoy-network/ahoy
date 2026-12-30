@@ -94,7 +94,7 @@ func (s *Service) Update(ctx context.Context, tenant identity.TenantID, owner id
 		if len(changed) == 0 {
 			return nil
 		}
-		w.UpdatedAt = s.now()
+		w.UpdatedAt = s.after(current)
 		if err := s.repo.Update(ctx, w); err != nil {
 			return err
 		}
@@ -106,6 +106,16 @@ func (s *Service) Update(ctx context.Context, tenant identity.TenantID, owner id
 	return w, nil
 }
 
+// after is now, and always later than the last change of the locked workspace w:
+// the clocks of two replicas may differ, and handovers are told apart by time.
+func (s *Service) after(w workspace.Workspace) time.Time {
+	at := s.now()
+	if !at.After(w.UpdatedAt) {
+		at = w.UpdatedAt.Add(time.Microsecond)
+	}
+	return at
+}
+
 // Delete takes one of the owner's workspaces away.
 func (s *Service) Delete(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.WorkspaceID) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {
@@ -113,13 +123,18 @@ func (s *Service) Delete(ctx context.Context, tenant identity.TenantID, owner id
 		if err != nil {
 			return err
 		}
-		at := s.now()
-		w.DeletedAt, w.UpdatedAt = &at, at
-		if err := s.repo.Delete(ctx, w); err != nil {
-			return err
-		}
-		return s.events.Publish(ctx, workspace.NewDeleted(w))
+		return s.erase(ctx, w, owner)
 	})
+}
+
+// erase deletes the locked workspace w, as by.
+func (s *Service) erase(ctx context.Context, w workspace.Workspace, by identity.UserID) error {
+	at := s.now()
+	w.DeletedAt, w.UpdatedAt = &at, at
+	if err := s.repo.Delete(ctx, w); err != nil {
+		return err
+	}
+	return s.events.Publish(ctx, workspace.NewDeleted(w, by))
 }
 
 // GetMany returns the known ones among ids, whoever owns them.

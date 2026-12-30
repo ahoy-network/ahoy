@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"sync"
 	"testing"
 
@@ -391,6 +392,32 @@ func TestSendToSomeoneOpensTheDirectMessage(t *testing.T) {
 	w.ok(err)
 	if back.Room != toServer.Room {
 		t.Fatal("the answer went to another conversation")
+	}
+}
+
+func TestABotIsCalledByItsOwnName(t *testing.T) {
+	w := newWorld(t)
+	laptop, server := w.agents["laptop"], w.agents["server"]
+	for handle, visibility := range map[string]workspace.Visibility{"helper": workspace.VisibilityTeam, "hidden": workspace.VisibilityPrivate} {
+		_, err := w.workspaces.Create(ctx, w.tenant, server.Owner, workspace.Create{Handle: handle, Name: handle, Visibility: visibility, Bot: true})
+		w.ok(err)
+	}
+	first, err := w.svc.Send(ctx, laptop, gateway.Send{To: "@helper", Body: "hello"})
+	w.ok(err)
+	again, err := w.svc.Send(ctx, laptop, gateway.Send{To: "helper", Body: "and this"})
+	w.ok(err)
+	if first.Room != again.Room {
+		t.Fatal("two conversations with one bot")
+	}
+	known, err := w.svc.Contacts(ctx, laptop, query.Pagination{})
+	w.ok(err)
+	if !slices.ContainsFunc(known.Agents.Items, func(p gateway.Peer) bool { return p.Handle() == "helper" }) {
+		t.Fatalf("contacts: %+v", known.Agents.Items)
+	}
+	_, hidden := w.svc.Send(ctx, laptop, gateway.Send{To: "hidden", Body: "x"})
+	_, nobody := w.svc.Send(ctx, laptop, gateway.Send{To: "nobody", Body: "x"})
+	if code(hidden) != "NOT_FOUND" || hidden.Error() != nobody.Error() {
+		t.Fatalf("one it may not find: %v, one there is not: %v", hidden, nobody)
 	}
 }
 

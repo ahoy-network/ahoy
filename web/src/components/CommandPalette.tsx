@@ -61,7 +61,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
           also: `${a.handle} ${owner}`,
           lead: <Avatar user={a.owner_id} agent={a.id} name={a.name || a.handle} kind="agent" size={20} presence={presenceOf(a)} />,
           status: agentStatus(a, owner).text,
-          kind: a.mine ? 'Your agent' : `${firstName(owner)}’s agent`,
+          kind: a.bot ? 'Bot' : a.mine ? 'Your agent' : `${firstName(owner)}’s agent`,
           to: a.mine ? `/agents/${a.id}` : { workspace_id: a.id },
         }
       }),

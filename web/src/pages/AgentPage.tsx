@@ -334,7 +334,7 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
       {canWrite && w.bot && can(Permission.TeamRead) && (
         <Section title="Person in charge">
           <Rows label="Person in charge">
-            <Row title="Give it to someone else" hint="They look after it from then on, and you cannot change it any more. It leaves the channels they are not in.">
+            <Row title="Give it to someone else" hint="They look after it from then on, and you cannot change it any more. Its files and your secrets are deleted, and it leaves the channels they are not in.">
               <HandOverBot bot={w} hand={(user) => transferBot(w.id, user)} onDone={left} />
             </Row>
           </Rows>

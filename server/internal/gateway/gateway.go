@@ -78,8 +78,8 @@ type Peer struct {
 	Session *agentsession.Presence
 }
 
-// Handle is how the agent is written to: ann/laptop.
-func (p Peer) Handle() string { return p.Owner.Handle + "/" + p.Workspace.Handle }
+// Handle is how the agent is written to: ann/laptop, or helper for a bot.
+func (p Peer) Handle() string { return p.Workspace.Address(p.Owner.Handle) }
 
 // Contacts are the people and agents the agent can write to and where it is.
 type Contacts struct {
@@ -92,7 +92,7 @@ type Contacts struct {
 // Send is a message from the agent, to a room or to someone.
 type Send struct {
 	Room      identity.RoomID
-	To        string // ann, or ann/laptop for an agent
+	To        string // ann, ann/laptop for an agent, or helper for a bot
 	Body      string
 	Files     []identity.FileID // uploaded by the agent
 	Thread    identity.MessageID

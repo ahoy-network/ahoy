@@ -159,7 +159,7 @@ func TestAnAppIsToldWhoACallIsFor(t *testing.T) {
 			t.Fatalf("%s: %+v", name, used.Call)
 		}
 		want := notice.Customer{Via: s.whatsapp.ID, ID: x.id, Name: "Ana"}
-		if got.Customer != want || got.Thread != "" || got.Tool != "cancel_mine" || got.Agent.Handle != "ann/robot" {
+		if got.Customer != want || got.Thread != "" || got.Tool != "cancel_mine" || got.Agent.Handle != "robot" {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}

@@ -430,6 +430,9 @@ func (s *Service) Prepare(ctx context.Context, a gateway.Agent, id identity.Draf
 func (s *Service) directMessage(ctx context.Context, a gateway.Agent, to string) (room.Room, error) {
 	owner, agent, isAgent := strings.Cut(strings.ToLower(strings.TrimPrefix(strings.TrimSpace(to), "@")), "/")
 	p, err := s.people.GetByHandle(ctx, a.Tenant, owner)
+	if isNotFound(err) && !isAgent {
+		return s.withBot(ctx, a, owner)
+	}
 	if err != nil {
 		return room.Room{}, err
 	}
@@ -449,6 +452,22 @@ func (s *Service) directMessage(ctx context.Context, a gateway.Agent, to string)
 		with = room.OpenDM{Workspace: w.ID}
 	}
 	return s.dms.OpenDMAsAgent(ctx, a.Tenant, a.Participant(), with)
+}
+
+// withBot is directMessage for a bot, which the agent calls by its own handle.
+// One it may not find gets the same answer as a handle nobody has.
+func (s *Service) withBot(ctx context.Context, a gateway.Agent, handle string) (room.Room, error) {
+	w, err := s.workspaces.BotByHandle(ctx, a.Tenant, handle)
+	if err == nil {
+		var r room.Room
+		if r, err = s.dms.OpenDMAsAgent(ctx, a.Tenant, a.Participant(), room.OpenDM{Workspace: w.ID}); err == nil {
+			return r, nil
+		}
+	}
+	if isNotFound(err) {
+		return room.Room{}, errx.NotFound("person not found")
+	}
+	return room.Room{}, err
 }
 
 // Inbox returns what was sent to the agent.

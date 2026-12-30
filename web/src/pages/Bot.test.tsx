@@ -80,12 +80,12 @@ describe('a bot', () => {
         name: 'Browser',
         about: 'Reads the web',
       }),
-      'POST /api/v1/workspaces': json(bot, 201),
+      'POST /api/v1/admin/bots': json(bot, 201),
       'PUT /api/v1/workspaces/w-1/package': json(setup()),
       'GET /api/v1/workspaces/w-1': json(bot),
       'GET /api/v1/workspaces/w-1/setup': json(setup()),
     })
-    renderApp('/bots/new')
+    renderApp('/admin/bots/new')
     await userEvent.upload(await screen.findByLabelText('Choose a zip: file'), zip)
     const form = await screen.findByRole('form', { name: 'Bot' })
     expect(within(form).getByLabelText('Name')).toHaveValue('Browser')
@@ -98,10 +98,25 @@ describe('a bot', () => {
         name: 'Browser',
         description: 'Reads the web',
         visibility: 'team',
-        bot: true,
       },
     ])
     expect(calls).toContain('PUT /api/v1/workspaces/w-1/package')
+  })
+
+  it('may be made without a zip, to run it somewhere else', async () => {
+    const { calls, fetch } = mockFetch({
+      'GET /api/v1/me': json(makeMe({ permissions: ADMIN })),
+      'POST /api/v1/admin/bots': json(bot, 201),
+      'GET /api/v1/workspaces/w-1': json(bot),
+      'GET /api/v1/workspaces/w-1/setup': none,
+    })
+    renderApp('/admin/bots/new')
+    await userEvent.click(await screen.findByRole('button', { name: 'Create without a zip' }))
+    await userEvent.type(await screen.findByLabelText('Name'), 'Browser')
+    await userEvent.click(screen.getByRole('button', { name: 'Create bot' }))
+    await screen.findByRole('heading', { name: 'Answers' })
+    expect(bodies(fetch, 'POST')).toEqual([{ handle: 'browser', name: 'Browser', description: '', visibility: 'team' }])
+    expect(calls).not.toContain('PUT /api/v1/workspaces/w-1/package')
   })
 
   it('says what is wrong with its zip', async () => {
@@ -118,7 +133,7 @@ describe('a bot', () => {
         400,
       ),
     })
-    renderApp('/bots/new')
+    renderApp('/admin/bots/new')
     await userEvent.upload(await screen.findByLabelText('Choose a zip: file'), zip)
     expect(await screen.findByRole('alert')).toHaveTextContent('needs a Dockerfile')
     expect(screen.queryByRole('form', { name: 'Bot' })).not.toBeInTheDocument()

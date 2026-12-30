@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
@@ -73,10 +74,24 @@ func TestHandOverGivesTheBotAndPublishesOnce(t *testing.T) {
 	}
 }
 
+func TestEachHandoverIsLaterThanTheOneBefore(t *testing.T) {
+	h := newHanding(t) // its clock does not move, as that of a slower replica
+	for _, x := range [][2]identity.UserID{{alice, bob}, {bob, h.carol}} {
+		if err := h.svc.HandOver(ctx, tenant, x[0], h.bot.ID, x[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events := h.rec.Events()
+	first, second := events[len(events)-2], events[len(events)-1]
+	if !second.OccurredAt.After(first.OccurredAt) {
+		t.Fatalf("%v is not after %v", second.OccurredAt, first.OccurredAt)
+	}
+}
+
 func TestHandOverRefuses(t *testing.T) {
 	h := newHanding(t)
 	plain, _ := h.svc.Create(ctx, tenant, alice, workspace.Create{Handle: "plain", Name: "Plain"})
-	_, _ = h.svc.Create(ctx, tenant, bob, workspace.Create{Handle: "helper", Name: "Bob's"})
+	_, _ = h.svc.Create(ctx, tenant, alice, workspace.Create{Handle: "other", Name: "Other"})
 	outsider := identity.NewUserID()
 	h.team.Fail(errors.New("iamkit is down"))
 	down := h.svc.HandOver(ctx, tenant, alice, h.bot.ID, bob)
@@ -90,7 +105,6 @@ func TestHandOverRefuses(t *testing.T) {
 		"to oneself":             {h.svc.HandOver(ctx, tenant, alice, h.bot.ID, alice), errx.TypeValidation},
 		"to nobody":              {h.svc.HandOver(ctx, tenant, alice, h.bot.ID, identity.UserID{}), errx.TypeValidation},
 		"someone outside":        {h.svc.HandOver(ctx, tenant, alice, h.bot.ID, outsider), errx.TypeValidation},
-		"the same handle":        {h.svc.HandOver(ctx, tenant, alice, h.bot.ID, bob), errx.TypeConflict},
 		"not the owner":          {h.svc.HandOver(ctx, tenant, bob, h.bot.ID, h.carol), errx.TypeNotFound},
 		"another team":           {h.svc.HandOver(ctx, identity.NewTenantID(), alice, h.bot.ID, bob), errx.TypeNotFound},
 		"the team does not know": {down, ""},
@@ -110,43 +124,78 @@ func TestHandOverRefuses(t *testing.T) {
 	}
 }
 
-func TestOwnerlessBotsAreForAnAdministrator(t *testing.T) {
+func TestAnAdministratorLooksAfterEveryBot(t *testing.T) {
 	h := newHanding(t)
-	_, _ = h.svc.Create(ctx, tenant, bob, workspace.Create{Handle: "kept", Name: "Kept", Bot: true})
-	_, _ = h.svc.Create(ctx, tenant, alice, workspace.Create{Handle: "plain", Name: "Plain"})
-	if got, err := h.svc.Ownerless(ctx, tenant, bob); err != nil || len(got) != 0 {
-		t.Fatalf("while alice is in: %+v %v", got, err)
+	kept, _ := h.svc.Create(ctx, tenant, bob, workspace.Create{Handle: "kept", Name: "Kept", Bot: true})
+	plain, _ := h.svc.Create(ctx, tenant, alice, workspace.Create{Handle: "plain", Name: "Plain"})
+	got, err := h.svc.Bots(ctx, tenant, bob)
+	if err != nil || len(got) != 2 || got[0].ID != h.bot.ID || got[1].ID != kept.ID || got[0].Ownerless || got[1].Ownerless {
+		t.Fatalf("the bots of everyone, and no agent: %+v %v", got, err)
 	}
-	if err := h.svc.HandOverOwnerless(ctx, tenant, bob, h.bot.ID, h.carol); !isType(err, errx.TypeNotFound) {
-		t.Fatalf("the owner is still in: want NotFound, got %v", err)
+	if err := h.svc.Reassign(ctx, tenant, bob, plain.ID, h.carol); !isType(err, errx.TypeNotFound) {
+		t.Fatalf("the agent of a person: want NotFound, got %v", err)
+	}
+	if err := h.svc.Remove(ctx, tenant, bob, plain.ID); !isType(err, errx.TypeNotFound) {
+		t.Fatalf("the agent of a person: want NotFound, got %v", err)
 	}
 
 	h.team.Remove(alice)
-	got, err := h.svc.Ownerless(ctx, tenant, bob)
-	if err != nil || len(got) != 1 || got[0].ID != h.bot.ID {
+	if got, err := h.svc.Bots(ctx, tenant, bob); err != nil || !got[0].Ownerless || got[1].Ownerless {
 		t.Fatalf("only the bot of the one who left: %+v %v", got, err)
 	}
-	if _, err := h.svc.Ownerless(ctx, tenant, alice); !isType(err, errx.TypeAuthorization) {
+	if _, err := h.svc.Bots(ctx, tenant, alice); !isType(err, errx.TypeAuthorization) {
 		t.Fatalf("an administrator who left: want Forbidden, got %v", err)
 	}
-	if err := h.svc.HandOverOwnerless(ctx, tenant, alice, h.bot.ID, h.carol); !isType(err, errx.TypeAuthorization) {
+	if err := h.svc.Reassign(ctx, tenant, alice, h.bot.ID, h.carol); !isType(err, errx.TypeAuthorization) {
 		t.Fatalf("an administrator who left: want Forbidden, got %v", err)
 	}
-	if err := h.svc.HandOverOwnerless(ctx, tenant, bob, h.bot.ID, alice); !isType(err, errx.TypeValidation) {
+	if err := h.svc.Remove(ctx, tenant, alice, h.bot.ID); !isType(err, errx.TypeAuthorization) {
+		t.Fatalf("an administrator who left: want Forbidden, got %v", err)
+	}
+	if err := h.svc.Reassign(ctx, tenant, bob, h.bot.ID, alice); !isType(err, errx.TypeValidation) {
 		t.Fatalf("to someone who left: want Validation, got %v", err)
 	}
-	if err := h.svc.HandOverOwnerless(ctx, tenant, bob, h.bot.ID, h.carol); err != nil {
+	last := func() event.Event { all := h.rec.Events(); return all[len(all)-1] }
+	if err := h.svc.Reassign(ctx, tenant, bob, h.bot.ID, h.carol); err != nil {
 		t.Fatal(err)
 	}
-	moved, err := h.svc.Get(ctx, tenant, h.carol, h.bot.ID)
-	if err != nil || moved.Owner != h.carol {
+	if moved, err := h.svc.Get(ctx, tenant, h.carol, h.bot.ID); err != nil || moved.Owner != h.carol {
 		t.Fatalf("carol has it: %+v %v", moved, err)
 	}
-	events := h.rec.Events()
-	if last := events[len(events)-1]; last.Type != workspace.EventHandedOver || last.Actor.User != bob {
-		t.Fatalf("the administrator did it: %+v", last)
+	if e := last(); e.Type != workspace.EventHandedOver || e.Actor.User != bob {
+		t.Fatalf("the administrator did it: %+v", e)
 	}
-	if got, _ := h.svc.Ownerless(ctx, tenant, bob); len(got) != 0 {
-		t.Fatalf("it has someone in charge: %+v", got)
+
+	// Also while its person in charge is in the server.
+	if err := h.svc.Remove(ctx, tenant, bob, h.bot.ID); err != nil {
+		t.Fatal(err)
+	}
+	if e := last(); e.Type != workspace.EventDeleted || e.Actor.User != bob {
+		t.Fatalf("the administrator did it: %+v", e)
+	}
+	if err := h.svc.Remove(ctx, tenant, bob, h.bot.ID); !isType(err, errx.TypeNotFound) {
+		t.Fatalf("again: want NotFound, got %v", err)
+	}
+	if got, _ := h.svc.Bots(ctx, tenant, bob); len(got) != 1 {
+		t.Fatalf("it is gone: %+v", got)
+	}
+}
+
+func TestABotHasANameOfTheServer(t *testing.T) {
+	h := newHanding(t)
+	if _, err := h.svc.Create(ctx, tenant, bob, workspace.Create{Handle: h.bot.Handle, Name: "Other", Bot: true}); !isType(err, errx.TypeConflict) {
+		t.Fatalf("that of another bot: want Conflict, got %v", err)
+	}
+	if _, err := h.svc.Create(ctx, tenant, bob, workspace.Create{Handle: "everyone", Name: "Other", Bot: true}); !isType(err, errx.TypeValidation) {
+		t.Fatalf("a reserved one: want Validation, got %v", err)
+	}
+	if got, err := h.svc.BotByHandle(ctx, tenant, h.bot.Handle); err != nil || got.ID != h.bot.ID {
+		t.Fatalf("by its name: %+v %v", got, err)
+	}
+	if got := h.bot.Address("ann"); got != h.bot.Handle {
+		t.Fatalf("address: %s", got)
+	}
+	if got := (workspace.Workspace{Handle: "laptop"}).Address("ann"); got != "ann/laptop" {
+		t.Fatalf("address of an agent: %s", got)
 	}
 }

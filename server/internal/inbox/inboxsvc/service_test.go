@@ -269,9 +269,9 @@ func TestABotGoesOnInItsThreads(t *testing.T) {
 		w.ok(err)
 		w.ok(w.svc.Receive(ctx, w.tenant, m.ID))
 	}
-	asked := w.say("bob", "@ann/robot and @ann/laptop, how much?")
+	asked := w.say("bob", "@robot and @ann/laptop, how much?")
 	reply("bob", "in soles", asked)
-	for who, want := range map[string]string{"robot": "in soles", "laptop": "@ann/robot and @ann/laptop, how much?"} {
+	for who, want := range map[string]string{"robot": "in soles", "laptop": "@robot and @ann/laptop, how much?"} {
 		a, found, err := w.messages.Answering(ctx, w.tenant, w.who[who], w.room, message.Post{Body: "7315"})
 		if err != nil || !found || a.To.Body != want {
 			t.Errorf("%s answers %q (%v, %v), not %q", who, a.To.Body, found, err, want)
@@ -290,8 +290,8 @@ func TestABotGoesOnInItsThreads(t *testing.T) {
 	}
 	slices.Sort(got) // those of one message have no order
 	want := []string{
-		"ann/laptop mention: @ann/robot and @ann/laptop, how much?", "ann/other thread: and Andina?",
-		"ann/robot mention: @ann/robot and @ann/laptop, how much?", "ann/robot thread: and Andina?", "ann/robot thread: in soles",
+		"ann/laptop mention: @robot and @ann/laptop, how much?", "other thread: and Andina?",
+		"robot mention: @robot and @ann/laptop, how much?", "robot thread: and Andina?", "robot thread: in soles",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
@@ -611,11 +611,11 @@ func TestWhatAHandedOverBotWasSentGoesToItsNewOwner(t *testing.T) {
 	w.ok(err)
 	w.who["robot"] = room.Participant{User: ann, Workspace: x.ID}
 	w.enter("robot")
-	w.say("bob", "hi @ann/robot")
-	w.expect("ann", "ann/robot mention pending/: hi @ann/robot")
+	w.say("bob", "hi @robot")
+	w.expect("ann", "robot mention pending/: hi @robot")
 
 	w.ok(w.workspaces.WithTeam(teamfake.New(ann, bob)).HandOver(ctx, w.tenant, ann, x.ID, bob))
-	w.expect("ann", "ann/robot mention pending/: hi @ann/robot") // the room still has it for ann
+	w.expect("ann", "robot mention pending/: hi @robot") // the room still has it for ann
 	w.ok(w.rooms.FollowOwner(ctx, w.tenant, x.ID))
 	for range 2 { // the event may be delivered again
 		w.ok(w.svc.Follow(ctx, w.tenant, w.room, x.ID))

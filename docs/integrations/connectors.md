@@ -173,7 +173,7 @@ What an agent asks for is in `calls` of the outbox:
   "tool": "cancel_my_booking",
   "arguments": {"hour": "20:00"},
   "caller": {
-    "agent": "ann/robot",
+    "agent": "robot",
     "thread": "51999888777",
     "from": {"via": "0198...", "id": "51999888777", "name": "Ana Pérez"}
   }
@@ -200,7 +200,7 @@ A model can be talked into anything by whoever writes to it. So your app decides
 
 | | |
 |---|---|
-| `caller.agent` | The agent |
+| `caller.agent` | The agent: `robot` for a bot, `ann/laptop` for the agent of a person |
 | `caller.thread` | The conversation, as you call it. Only when it is one that this connector brought |
 | `caller.from` | The person outside that it is for. It is there with `for: customer`, and never with `for: team` |
 | `caller.from.via` | The connector that they write through, always the same for it |

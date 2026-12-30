@@ -39,7 +39,7 @@ func RunRepositoryContract(t *testing.T, open func(t *testing.T, bots Bots) botr
 		ok(t, err)
 		same(t, "one never turned on", off, botrun.Run{Tenant: tenant, Workspace: bot})
 
-		r := botrun.Run{Tenant: tenant, Workspace: bot, On: true, Restarts: 2, Wipes: 1, UpdatedAt: at}
+		r := botrun.Run{Tenant: tenant, Workspace: bot, On: true, Restarts: 2, Wipes: 1, UpdatedAt: at, HandedOverAt: at}
 		ok(t, repo.Update(ctx, r))
 		got, err := repo.Find(ctx, tenant, bot)
 		ok(t, err)

@@ -320,6 +320,30 @@ func TestEachEnvironmentHasItsKey(t *testing.T) {
 	}
 }
 
+func TestABotKeepsNothingOfWhoeverHadIt(t *testing.T) {
+	w := newWorld(t)
+	at := time.Now().UTC()
+	w.ok(w.svc.Renew(w.ctx, w.tenant, w.bot, at))
+	if got := w.work("").Bots; len(got) != 0 {
+		t.Fatalf("one never turned on has nothing to delete: %+v", got)
+	}
+	w.set("key", "x")
+	w.ask(botrun.ActionOn)
+	before := w.work("").Bots[0]
+	for range 2 { // the event may come twice
+		w.ok(w.svc.Renew(w.ctx, w.tenant, w.bot, at))
+	}
+	after := w.work("").Bots[0]
+	if after.Wipes != before.Wipes+1 || after.Restarts != before.Restarts+1 {
+		t.Fatalf("once: %+v, was %+v", after, before)
+	}
+	w.ask(botrun.ActionOff)
+	w.ok(w.svc.Renew(w.ctx, w.tenant, w.bot, at.Add(time.Second)))
+	if off := w.work("").Bots[0]; off.Wipes != after.Wipes+1 || off.On {
+		t.Fatalf("also when it is off: %+v", off)
+	}
+}
+
 func TestNothingIsLeftOfADeletedBot(t *testing.T) {
 	w := newWorld(t)
 	w.set("key", "x")

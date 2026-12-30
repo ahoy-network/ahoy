@@ -32,8 +32,18 @@ func scan(row pgx.Row) (workspace.Workspace, error) {
 	return w, err
 }
 
-// Create inserts a workspace; a duplicate handle for the owner is a Conflict.
+// Create inserts a workspace; a duplicate handle among the agents of the owner
+// is a Conflict, and for a bot that of any person or bot of the team.
 func (r *Repository) Create(ctx context.Context, w workspace.Workspace) error {
+	if w.Bot {
+		free, err := database.ClaimHandle(ctx, r.pool, w.Tenant, w.Handle)
+		if err != nil {
+			return err
+		}
+		if !free {
+			return workspace.HandleTaken(w.Handle)
+		}
+	}
 	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO workspaces (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
 		w.ID, w.Tenant, w.Owner, w.Handle, w.Name, w.Description, string(w.Visibility), string(w.WakePolicy), w.Paused, w.ShowSession, w.CreatedAt, w.UpdatedAt, w.DeletedAt, w.ReviewAnswers, string(w.Files), w.OwnerAway, w.Bot)
 	var pgErr *pgconn.PgError
@@ -50,7 +60,20 @@ func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, owner i
 
 // FindByHandle implements workspace.Repository.
 func (r *Repository) FindByHandle(ctx context.Context, tenant identity.TenantID, owner identity.UserID, handle string) (workspace.Workspace, error) {
-	return r.find(ctx, tenant, owner, `handle = $3`, handle)
+	return r.find(ctx, tenant, owner, `handle = $3 ORDER BY bot LIMIT 1`, handle)
+}
+
+// FindBot implements workspace.Repository.
+func (r *Repository) FindBot(ctx context.Context, tenant identity.TenantID, handle string) (workspace.Workspace, error) {
+	w, err := scan(database.Q(ctx, r.pool).QueryRow(ctx,
+		`SELECT `+columns+` FROM workspaces WHERE tenant_id = $1 AND handle = $2 AND bot AND deleted_at IS NULL`, tenant, handle))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return workspace.Workspace{}, errx.NotFound("workspace not found")
+	}
+	if err != nil {
+		return workspace.Workspace{}, errx.Wrap(err, "find bot", errx.TypeInternal)
+	}
+	return w, nil
 }
 
 // Lock implements workspace.Repository.
@@ -121,6 +144,9 @@ func (r *Repository) Delete(ctx context.Context, w workspace.Workspace) error {
 	}
 	if tag.RowsAffected() == 0 {
 		return errx.NotFound("workspace not found")
+	}
+	if w.Bot {
+		return database.ReleaseHandle(ctx, r.pool, w.Tenant, w.Handle)
 	}
 	return nil
 }
@@ -212,11 +238,7 @@ func (r *Repository) SetOwnerAway(ctx context.Context, tenant identity.TenantID,
 // SetOwner implements workspace.Repository.
 func (r *Repository) SetOwner(ctx context.Context, w workspace.Workspace, to identity.UserID, at time.Time) error {
 	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE workspaces SET owner_id = $4, owner_away = false, updated_at = $5
-		WHERE tenant_id = $1 AND owner_id = $2 AND id = $3 AND deleted_at IS NULL`, w.Tenant, w.Owner, w.ID, to, at)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-		return errx.Conflict("that person already has a workspace with handle "+w.Handle).WithDetail("field", "user_id")
-	}
+		WHERE tenant_id = $1 AND owner_id = $2 AND id = $3 AND bot AND deleted_at IS NULL`, w.Tenant, w.Owner, w.ID, to, at)
 	if err != nil {
 		return errx.Wrap(err, "hand over workspace", errx.TypeInternal)
 	}
@@ -226,11 +248,10 @@ func (r *Repository) SetOwner(ctx context.Context, w workspace.Workspace, to ide
 	return nil
 }
 
-// ListBotsExcept implements workspace.Repository.
-func (r *Repository) ListBotsExcept(ctx context.Context, tenant identity.TenantID, users []identity.UserID) ([]workspace.Workspace, error) {
+// ListBots implements workspace.Repository.
+func (r *Repository) ListBots(ctx context.Context, tenant identity.TenantID) ([]workspace.Workspace, error) {
 	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT `+columns+` FROM workspaces
-		WHERE tenant_id = $1 AND deleted_at IS NULL AND bot AND NOT owner_id = ANY($2::uuid[]) ORDER BY handle COLLATE "C", id`,
-		tenant, identity.Strings(users))
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND bot ORDER BY handle COLLATE "C"`, tenant)
 	if err != nil {
 		return nil, errx.Wrap(err, "list bots", errx.TypeInternal)
 	}

@@ -4,7 +4,6 @@ import { Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { useAuth } from '@/auth/context'
 import { RequireAuth, RequirePermission } from '@/auth/guards'
 import { AppShell } from '@/components/AppShell'
-import { BotMachine } from '@/components/BotMachine'
 import { ServerSettingsLayout, SettingsLayout } from '@/components/SettingsLayout'
 import { Sidebar } from '@/components/Sidebar'
 import { useNarrow } from '@/lib/media'
@@ -13,7 +12,6 @@ import { rememberServer } from '@/lib/server'
 import { LiveProvider } from '@/live/LiveProvider'
 import { AdminPage } from '@/pages/AdminPage'
 import { AgentInboxPage, AgentPage, AgentSettingsPage, NewAgentPage } from '@/pages/AgentPage'
-import { BotsLayout, BotsPage, NewBotPage } from '@/pages/BotsPage'
 import { ConnectionsPage } from '@/pages/ConnectionsPage'
 import { InboxPage } from '@/pages/InboxPage'
 import { InvitePage } from '@/pages/InvitePage'
@@ -22,6 +20,7 @@ import { MePage } from '@/pages/MePage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { RoomContextPage, RoomPage, RoomSettingsPage } from '@/pages/RoomPage'
 import { RoomsPage } from '@/pages/RoomsPage'
+import { NewBotPage, ServerBotsPage } from '@/pages/ServerBotsPage'
 import { ServerInvitationsPage } from '@/pages/ServerInvitationsPage'
 import { ServerMembersPage } from '@/pages/ServerMembersPage'
 import { TeamPage } from '@/pages/TeamPage'
@@ -86,18 +85,9 @@ export function AppRoutes() {
               <Route path="admin" element={<AdminPage />} />
               <Route path="admin/invitations" element={<ServerInvitationsPage />} />
               <Route path="admin/members" element={<ServerMembersPage />} />
+              <Route path="admin/bots" element={<ServerBotsPage />} />
             </Route>
-          </Route>
-          <Route element={<RequirePermission permission={Permission.TeamRead} />}>
-            <Route element={<BotsLayout />}>
-              <Route path="bots" element={<BotsPage />} />
-              <Route element={<RequirePermission permission={Permission.AdminAccess} />}>
-                <Route path="bots/machine" element={<BotMachine />} />
-              </Route>
-            </Route>
-          </Route>
-          <Route element={<RequirePermission permission={Permission.AdminAccess} />}>
-            <Route path="bots/new" element={<NewBotPage />} />
+            <Route path="admin/bots/new" element={<NewBotPage />} />
           </Route>
           <Route element={<Padded />}>
             <Route element={<RequirePermission permission={Permission.RoomRead} />}>

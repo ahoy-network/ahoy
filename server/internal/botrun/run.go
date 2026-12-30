@@ -25,7 +25,9 @@ type Run struct {
 	// that was not.
 	Keys      []identity.WorkspaceKeyID
 	Report    Report
-	UpdatedAt time.Time
+	UpdatedAt time.Time // zero for one that was never turned on
+	// HandedOverAt is the last change of owner it was renewed for.
+	HandedOverAt time.Time
 }
 
 // State is what the runner says a bot is doing.

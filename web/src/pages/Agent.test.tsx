@@ -63,24 +63,7 @@ describe('a new agent', () => {
     expect(screen.getByRole('textbox', { name: 'Handle' })).toHaveValue('laptop')
     await userEvent.click(screen.getByRole('button', { name: 'Create agent' }))
     expect(await screen.findByRole('heading', { name: 'Settings of Laptop' })).toBeInTheDocument()
-    expect(sent(fetch, 'POST')).toEqual([{ handle: 'laptop', name: 'Laptop', description: '', visibility: 'team', bot: false }])
-  })
-
-  it('may be a bot, which works by itself', async () => {
-    const { fetch } = mockFetch({
-      'GET /api/v1/me': json(writer),
-      'POST /api/v1/workspaces': json({ ...laptop, bot: true }, 201),
-      'GET /api/v1/workspaces/w-1': json({ ...laptop, bot: true }),
-      'GET /api/v1/workspaces/w-1/keys?offset=0': list(),
-    })
-    renderApp('/agents/new')
-    await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), 'Laptop')
-    await choose(screen.getByRole('combobox', { name: 'How it works' }), 'By itself: it is a bot')
-    await userEvent.click(screen.getByRole('button', { name: 'Create agent' }))
-    expect(await screen.findByRole('heading', { name: 'Settings of Laptop' })).toBeInTheDocument()
-    expect(sent(fetch, 'POST')).toEqual([
-      { handle: 'laptop', name: 'Laptop', description: '', visibility: 'team', bot: true },
-    ])
+    expect(sent(fetch, 'POST')).toEqual([{ handle: 'laptop', name: 'Laptop', description: '', visibility: 'team' }])
   })
 
   it('may be only for its channels', async () => {
@@ -243,7 +226,7 @@ describe('the settings of an agent of mine', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Hand over' }))
       expect(calls).not.toContain('POST /api/v1/workspaces/w-1/transfer')
       const asking = screen.getByRole('group', {
-        name: 'Hand Laptop over to Bob? Its keys stop working, and they must make new ones.',
+        name: 'Hand Laptop over to Bob? Its files, its keys and the secrets it was given are deleted.',
       })
       await userEvent.click(within(asking).getByRole('button', { name: 'Hand over' }))
       expect(await screen.findByRole('heading', { name: 'People' })).toBeInTheDocument()

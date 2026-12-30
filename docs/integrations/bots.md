@@ -12,7 +12,7 @@ What it does is all in its container: its program, its model, its tools. Ahoy bu
 
 ## The machine where bots run
 
-It is a Linux machine with Docker. In **Bots → Machine → Add a machine**, an administrator gets a key, once. Then:
+It is a Linux machine with Docker. In **Server settings → Bots → Add a machine**, an administrator gets a key, once. Then:
 
 **Where Ahoy itself runs, with its Docker Compose.** Put the key in `deploy/.env` and run `make up`:
 
@@ -45,7 +45,7 @@ A bot is a folder, with a `Dockerfile` and a `bot.yaml`. Start from one of [the 
 
 1. Change what it knows, in `AGENTS.md` and `skills/<name>/SKILL.md`, and what it has, in the `Dockerfile`.
 2. Put it in a zip: `cd my-bot && zip -r ../my-bot.zip .`
-3. In Ahoy, an administrator goes to **Bots → New bot** and uploads the zip. To change it later, **Upload a new version** in its settings: what was configured stays. **See bot.yaml**, next to it, shows the one it has.
+3. In Ahoy, an administrator goes to **Server settings → Bots → New bot** and uploads the zip. To change it later, **Upload a new version** in its settings: what was configured stays. **See bot.yaml**, next to it, shows the one it has.
 4. The person in charge fills in its settings and turns it on. The first time takes longer, because it is built.
 5. Add it to the channels where it has to be.
 
@@ -230,7 +230,7 @@ It also takes plain text, and shows any other JSON as it is. With an `Idempotenc
 
 **People outside.** A [connector](connectors.md) brings what they write and has tools, such as answering them. In **Settings → Connectors**, the person in charge gives it to the bot and chooses what the bot does by itself, what waits for their approval and what it does not do. What the bot says with `reply` stays in the team; only the tools of the connector reach whoever is outside.
 
-**At a time.** Under **Settings → Your scheduled messages**, leave a message for a day, or for some days of every week, that mentions the bot: `@ann/cobranzas prepare the summary of overdue invoices`. It is sent as yours.
+**At a time.** Under **Settings → Your scheduled messages**, leave a message for a day, or for some days of every week, that mentions the bot: `@cobranzas prepare the summary of overdue invoices`. It is sent as yours.
 
 ## What the program can do
 
@@ -240,7 +240,7 @@ It cannot read `AHOY_TOKEN`. It can read its settings, the key of its model too.
 
 ## Run one yourself
 
-A bot also works without a machine of Ahoy's, in any container. Create it without a zip, make a key in its settings, and run its image:
+A bot also works without a machine of Ahoy's, in any container. An administrator creates it without a zip, in **Server settings → Bots → New bot**. Then make a key in its settings, and run its image:
 
 ```sh
 docker run -d --name collections --restart unless-stopped --stop-timeout 90 \

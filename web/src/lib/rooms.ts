@@ -47,11 +47,17 @@ export const hasAgent = (dm: Room) => othersIn(dm).some((m) => m.kind === 'agent
 
 export const pathOf = (room: Room) => `/${room.kind === 'dm' ? 'dms' : 'rooms'}/${room.id}`
 
-/** Of a direct message between the caller and one agent of theirs alone: that agent. */
-export function ownAgentIn(dm: Room, me: string): RoomMember | undefined {
+/** Of a direct message between the caller and one agent alone, whoever owns it: that agent. */
+export function onlyIn(dm: Room): RoomMember | undefined {
   const others = othersIn(dm)
   const [only] = others
-  return others.length === 1 && only?.kind === 'agent' && only.user_id === me ? only : undefined
+  return others.length === 1 && only?.kind === 'agent' ? only : undefined
+}
+
+/** The same, when the agent is theirs. */
+export function ownAgentIn(dm: Room, me: string): RoomMember | undefined {
+  const only = onlyIn(dm)
+  return only?.user_id === me ? only : undefined
 }
 
 /** The person who owns an agent in a direct message, as the conversation knows them. */

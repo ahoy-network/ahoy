@@ -37,7 +37,7 @@ type Queries interface {
 // Repository persists people. Another tenant's person is NotFound.
 type Repository interface {
 	// Create reports false, without failing the surrounding transaction, when
-	// the handle or the person already exists.
+	// the person already exists, or someone or a bot has the handle.
 	Create(ctx context.Context, p Person) (created bool, err error)
 	Find(ctx context.Context, tenant identity.TenantID, user identity.UserID) (Person, error)
 	// Lock is Find, holding the person until the transaction ends.
@@ -54,6 +54,6 @@ type Repository interface {
 	// UpdateProfile stores the profile and whether the name was chosen.
 	UpdateProfile(ctx context.Context, p Person) error
 	SetAway(ctx context.Context, tenant identity.TenantID, user identity.UserID, away bool) error
-	// UpdateHandle returns Conflict when someone in the tenant has it.
+	// UpdateHandle returns Conflict when someone or a bot in the tenant has it.
 	UpdateHandle(ctx context.Context, tenant identity.TenantID, user identity.UserID, handle string) error
 }

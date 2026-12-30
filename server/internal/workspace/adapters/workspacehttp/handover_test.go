@@ -8,9 +8,28 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamfake"
 )
 
+func admin() authfake.Authorizer {
+	return authfake.Allow(permission.WorkspaceRead, permission.WorkspaceWrite, permission.AdminAccess)
+}
+
+func TestOnlyAnAdministratorMakesABot(t *testing.T) {
+	const helper = `{"handle":"helper","name":"Helper"}`
+	res, bot := do(t, newApp(t, admin()), "POST", "/api/v1/admin/bots", "alice", helper)
+	if res.StatusCode != 201 || bot["bot"] != true {
+		t.Fatalf("an administrator: %d %v", res.StatusCode, bot)
+	}
+	member := newApp(t, full())
+	if res, _ := do(t, member, "POST", "/api/v1/admin/bots", "alice", helper); res.StatusCode != 403 {
+		t.Fatalf("a member: %d", res.StatusCode)
+	}
+	if res, _ := do(t, member, "POST", "/api/v1/workspaces", "alice", `{"handle":"helper","name":"Helper","bot":true}`); res.StatusCode != 403 {
+		t.Fatalf("a member, among their agents: %d", res.StatusCode)
+	}
+}
+
 func TestTransferGivesABotToAnotherPerson(t *testing.T) {
-	app := newApp(t, full())
-	_, bot := do(t, app, "POST", "/api/v1/workspaces", "alice", `{"handle":"helper","name":"Helper","bot":true}`)
+	app := newApp(t, admin())
+	_, bot := do(t, app, "POST", "/api/v1/admin/bots", "alice", `{"handle":"helper","name":"Helper"}`)
 	_, plain := do(t, app, "POST", "/api/v1/workspaces", "alice", `{"handle":"plain","name":"Plain"}`)
 	path, to := "/api/v1/workspaces/"+bot["id"].(string)+"/transfer", `{"user_id":"`+bob.String()+`"}`
 
@@ -44,37 +63,50 @@ func TestTransferGivesABotToAnotherPerson(t *testing.T) {
 	}
 }
 
-func TestAnAdministratorHandsOverBotsWithNobodyInCharge(t *testing.T) {
+func TestAnAdministratorLooksAfterEveryBot(t *testing.T) {
 	people := teamfake.New(alice, bob)
-	app := newTeamApp(t, authfake.Allow(permission.WorkspaceRead, permission.WorkspaceWrite, permission.AdminAccess), people)
-	_, bot := do(t, app, "POST", "/api/v1/workspaces", "alice", `{"handle":"helper","name":"Helper","bot":true}`)
-	path := "/api/v1/admin/bots/" + bot["id"].(string) + "/transfer"
+	app := newTeamApp(t, admin(), people)
+	_, bot := do(t, app, "POST", "/api/v1/admin/bots", "alice", `{"handle":"helper","name":"Helper"}`)
+	_, agent := do(t, app, "POST", "/api/v1/workspaces", "alice", `{"handle":"plain","name":"Plain"}`)
+	path := "/api/v1/admin/bots/" + bot["id"].(string)
 	to := `{"user_id":"` + bob.String() + `"}`
-
-	if _, body := do(t, app, "GET", "/api/v1/admin/bots/ownerless", "bob", ""); body["items"] == nil || len(body["items"].([]any)) != 0 {
-		t.Fatalf("alice is in the server: %v", body)
+	listed := func() map[string]any {
+		t.Helper()
+		res, body := do(t, app, "GET", "/api/v1/admin/bots", "bob", "")
+		items, _ := body["items"].([]any)
+		if res.StatusCode != 200 || len(items) != 1 {
+			t.Fatalf("only the bot: %d %v", res.StatusCode, body)
+		}
+		return items[0].(map[string]any)
 	}
-	if res, _ := do(t, app, "POST", path, "bob", to); res.StatusCode != 404 {
-		t.Fatalf("alice is in the server: %d", res.StatusCode)
+
+	if got := listed(); got["id"] != bot["id"] || got["owner_id"] != alice.String() || got["ownerless"] != false {
+		t.Fatalf("listed: %v", got)
 	}
 	people.Remove(alice)
-	res, body := do(t, app, "GET", "/api/v1/admin/bots/ownerless", "bob", "")
-	items, _ := body["items"].([]any)
-	if res.StatusCode != 200 || len(items) != 1 || items[0].(map[string]any)["id"] != bot["id"] {
-		t.Fatalf("ownerless: %d %v", res.StatusCode, body)
+	if got := listed(); got["ownerless"] != true {
+		t.Fatalf("alice left: %v", got)
 	}
-	if res, _ := do(t, app, "POST", path, "bob", to); res.StatusCode != 204 {
+	if res, _ := do(t, app, "POST", path+"/transfer", "bob", to); res.StatusCode != 204 {
 		t.Fatalf("transfer: %d", res.StatusCode)
 	}
-	if _, body := do(t, app, "GET", "/api/v1/admin/bots/ownerless", "bob", ""); len(body["items"].([]any)) != 0 {
-		t.Fatalf("it has someone in charge: %v", body)
+	if got := listed(); got["ownerless"] != false || got["owner_id"] != bob.String() {
+		t.Fatalf("it has someone in charge: %v", got)
 	}
 
 	plain := newTeamApp(t, full(), people)
-	if res, _ := do(t, plain, "GET", "/api/v1/admin/bots/ownerless", "bob", ""); res.StatusCode != 403 {
-		t.Fatalf("list needs AdminAccess: %d", res.StatusCode)
+	for _, ask := range [][2]string{{"GET", "/api/v1/admin/bots"}, {"POST", path + "/transfer"}, {"DELETE", path}} {
+		if res, _ := do(t, plain, ask[0], ask[1], "bob", to); res.StatusCode != 403 {
+			t.Fatalf("%s needs AdminAccess: %d", ask[0], res.StatusCode)
+		}
 	}
-	if res, _ := do(t, plain, "POST", path, "bob", to); res.StatusCode != 403 {
-		t.Fatalf("transfer needs AdminAccess: %d", res.StatusCode)
+	if res, _ := do(t, app, "DELETE", "/api/v1/admin/bots/"+agent["id"].(string), "bob", ""); res.StatusCode != 404 {
+		t.Fatalf("the agent of a person: %d", res.StatusCode)
+	}
+	if res, _ := do(t, app, "DELETE", path, "bob", ""); res.StatusCode != 204 {
+		t.Fatalf("remove: %d", res.StatusCode)
+	}
+	if _, body := do(t, app, "GET", "/api/v1/admin/bots", "bob", ""); body["items"] == nil || len(body["items"].([]any)) != 0 {
+		t.Fatalf("it is gone: %v", body)
 	}
 }

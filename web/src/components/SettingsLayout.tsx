@@ -25,6 +25,7 @@ const SERVER_TABS = [
   { to: '/admin', label: 'General' },
   { to: '/admin/invitations', label: 'Invitations' },
   { to: '/admin/members', label: 'Members' },
+  { to: '/admin/bots', label: 'Bots' },
 ]
 
 /** The administration of the server, which its menu opens. */

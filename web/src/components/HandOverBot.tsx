@@ -13,7 +13,7 @@ export function HandOverBot({
   hand,
   onDone,
 }: {
-  bot: Workspace
+  bot: Pick<Workspace, 'owner_id' | 'handle' | 'name'>
   hand: (user: string) => Promise<void>
   onDone: () => unknown
 }) {
@@ -40,7 +40,7 @@ export function HandOverBot({
           <ConfirmButton
             key={heir.id}
             label="Hand over"
-            question={`Hand ${name} over to ${heir.name || heir.handle}? Its keys stop working, and they must make new ones.`}
+            question={`Hand ${name} over to ${heir.name || heir.handle}? Its files, its keys and the secrets it was given are deleted.`}
             disabled={give.isPending}
             onConfirm={() => give.mutate()}
           />

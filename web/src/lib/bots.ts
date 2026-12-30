@@ -5,7 +5,7 @@ export const botSetupKey = (bot: string) => ['workspaces', 'setup', bot] as cons
 export const botRunKey = (bot: string) => ['workspaces', 'team', 'run', bot] as const
 export const botsKey = ['workspaces', 'team', 'runs'] as const
 export const runnerKey = ['workspaces', 'team', 'runner'] as const
-export const ownerlessBotsKey = ['workspaces', 'ownerless'] as const
+export const serverBotsKey = ['workspaces', 'team', 'bots'] as const
 
 const TRIES = 4
 

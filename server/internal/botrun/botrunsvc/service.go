@@ -186,14 +186,19 @@ func (s *Service) RemoveRunner(ctx context.Context, tenant identity.TenantID, by
 	})
 }
 
-// Renew starts a bot again with another key.
-func (s *Service) Renew(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID) error {
+// Renew deletes the files of a bot and starts it again with another key.
+func (s *Service) Renew(ctx context.Context, tenant identity.TenantID, id identity.WorkspaceID, handedOver time.Time) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		r, err := s.repo.Lock(ctx, tenant, id)
-		if err != nil || !r.On {
+		// One that was never turned on has nothing. Doing it twice would delete
+		// what the new owner has saved since.
+		if err != nil || r.UpdatedAt.IsZero() || !r.HandedOverAt.Before(handedOver) {
 			return err
 		}
-		r.Restarts, r.UpdatedAt = r.Restarts+1, s.now()
+		r.Wipes, r.HandedOverAt, r.UpdatedAt = r.Wipes+1, handedOver, s.now()
+		if r.On {
+			r.Restarts++
+		}
 		return s.repo.Update(ctx, r)
 	})
 }

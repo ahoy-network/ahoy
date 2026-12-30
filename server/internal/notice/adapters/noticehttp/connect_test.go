@@ -242,7 +242,7 @@ func TestTheContractOfConnectors(t *testing.T) {
 	used := use("shop_cancel_mine", "a", ana)
 	call, raw := next()
 	id := call["id"].(string)
-	want := `{"id":"` + id + `","tool":"cancel_mine","arguments":{"hour":"20:00"},"caller":{"agent":"ann/robot","from":{"via":"` + chatSource.ID.String() + `","id":"519","name":"Ana"}}}`
+	want := `{"id":"` + id + `","tool":"cancel_mine","arguments":{"hour":"20:00"},"caller":{"agent":"robot","from":{"via":"` + chatSource.ID.String() + `","id":"519","name":"Ana"}}}`
 	if raw != want {
 		t.Errorf("call:\n%s\n%s", raw, want)
 	}

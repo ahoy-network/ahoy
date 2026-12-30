@@ -20,7 +20,8 @@ const COLUMNS = 'md:grid md:grid-cols-[minmax(0,5fr)_minmax(0,3fr)_minmax(0,7fr)
 export function TeamPage() {
   const { me } = useAuth()
   const people = useEveryone()
-  const agents = useTeamAgents()
+  const everyAgent = useTeamAgents()
+  const agents = { ...everyAgent, data: everyAgent.data?.filter((a) => !a.bot) } // bots are of the server
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const user = me?.user.id ?? ''

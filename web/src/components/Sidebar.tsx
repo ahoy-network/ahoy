@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Bot, Inbox, LogOut, Moon, Plus, Search, Settings, Sun, UsersRound } from 'lucide-react'
+import { Inbox, LogOut, Moon, Plus, Search, Settings, Sun, UsersRound } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 
@@ -9,13 +9,13 @@ import { ConnectAgent } from '@/components/ConnectAgent'
 import { ServerMenu } from '@/components/ServerMenu'
 import { fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type RoomMember, type TeamAgent, type Unread } from '@/lib/api'
 import { firstName, presenceOf, useTeamAgents, type Presence } from '@/lib/agents'
-import { useOpenDM } from '@/lib/dm'
+import { useOpenDM, type DMWith } from '@/lib/dm'
 import { isReady, useDrafts } from '@/lib/drafts'
 import { arrange } from '@/lib/exchanges'
 import { usePalette } from '@/lib/palette'
 import { useMyName } from '@/lib/people'
 import { Permission } from '@/lib/permissions'
-import { nameOf, othersIn, ownAgentIn, ownerOf, pathOf, roomKeys, titleOf, unreadKey } from '@/lib/rooms'
+import { nameOf, onlyIn, othersIn, ownAgentIn, ownerOf, pathOf, roomKeys, titleOf, unreadKey } from '@/lib/rooms'
 import { currentTheme, toggleTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { useWaitingCount } from '@/lib/waiting'
@@ -40,17 +40,20 @@ export function Sidebar({ full = false }: { full?: boolean }) {
   const pending = new Map(unread.data?.map((u) => [u.room_id, u]))
   const user = me?.user.id ?? ''
 
-  const every = agents.data?.filter((a) => a.mine) ?? []
-  const mine = every.filter((a) => !a.bot)
-  const bots = every.filter((a) => a.bot)
+  const mine = agents.data?.filter((a) => a.mine && !a.bot) ?? []
+  const found = agents.data?.filter((a) => a.bot) ?? []
+  // The chat with an agent of the caller, or with a bot, is in the place of that one.
   const withAgent = new Map<string, Room>()
   const { direct: talks, ofAgent } = arrange(dms.data ?? [])
   const direct = talks.filter(({ dm }) => {
-    const own = dm && ownAgentIn(dm, user)
-    if (!dm || !own?.workspace_id) return true
-    withAgent.set(own.workspace_id, dm)
+    const id = dm && (ownAgentIn(dm, user)?.workspace_id ?? found.find((b) => b.id === onlyIn(dm)?.workspace_id)?.id)
+    if (!dm || !id) return true
+    withAgent.set(id, dm)
     return false
   })
+  const bots = found
+    .filter((b) => b.mine || withAgent.has(b.id) || can(Permission.MessageSend))
+    .sort((a, b) => (a.name || a.handle).localeCompare(b.name || b.handle))
   const unreadIn = (...rooms: (Room | undefined)[]): Unread | undefined => {
     const found = rooms.flatMap((r) => (r && pending.get(r.id)) ?? [])
     const [first] = found
@@ -69,18 +72,19 @@ export function Sidebar({ full = false }: { full?: boolean }) {
   const [connecting, setConnecting] = useState(false)
   const connect = can(Permission.WorkspaceWrite) ? () => setConnecting(true) : undefined
 
-  const own = (a: TeamAgent) => (
-    <Entry
-      key={a.id}
-      to={`/agents/${a.id}`}
-      lead={<Avatar user={a.owner_id} agent={a.id} name={a.name || a.handle} kind="agent" size={18} />}
-      label={a.name || a.handle}
-      unread={unreadIn(withAgent.get(a.id), ...(ofAgent.get(a.id) ?? []))}
-      doing={presenceOf(a)}
-      draft={draftIn(...(ofAgent.get(a.id) ?? []))}
-      direct
-    />
-  )
+  const agent = (a: TeamAgent) => {
+    const dm = withAgent.get(a.id)
+    const says = {
+      lead: <Avatar user={a.owner_id} agent={a.id} name={a.name || a.handle} kind="agent" size={18} />,
+      label: a.name || a.handle,
+      unread: unreadIn(dm, ...(ofAgent.get(a.id) ?? [])),
+      doing: presenceOf(a),
+      draft: draftIn(...(ofAgent.get(a.id) ?? [])),
+      direct: true,
+    }
+    if (a.mine) return <Entry key={a.id} to={`/agents/${a.id}`} {...says} />
+    return dm ? <Entry key={a.id} to={pathOf(dm)} {...says} /> : <NewEntry key={a.id} to={{ workspace_id: a.id }} {...says} />
+  }
 
   return (
     <aside
@@ -114,14 +118,6 @@ export function Sidebar({ full = false }: { full?: boolean }) {
               <UsersRound className="size-[15px]" aria-hidden />
             </span>
             People
-          </NavLink>
-        )}
-        {reads && can(Permission.TeamRead) && (
-          <NavLink to="/bots" className={({ isActive }) => row(isActive)}>
-            <span className="grid w-[18px] shrink-0 place-items-center">
-              <Bot className="size-[15px]" aria-hidden />
-            </span>
-            Bots
           </NavLink>
         )}
         {reads && (
@@ -171,12 +167,12 @@ export function Sidebar({ full = false }: { full?: boolean }) {
                 Connect your agent
               </button>
             )}
-            {mine.map(own)}
+            {mine.map(agent)}
           </Section>
         )}
-        {bots.length > 0 && (
-          <Section title="Your bots" add={can(Permission.AdminAccess) ? { to: '/bots/new', label: 'New bot' } : undefined}>
-            {bots.map(own)}
+        {reads && (bots.length > 0 || can(Permission.AdminAccess)) && (
+          <Section title="Bots" add={can(Permission.AdminAccess) ? { to: '/admin/bots/new', label: 'New bot' } : undefined}>
+            {bots.map(agent)}
           </Section>
         )}
       </nav>
@@ -253,8 +249,7 @@ function Section({ title, add, children }: { title: string; add?: Add; children:
   )
 }
 
-interface EntryProps {
-  to: string
+interface Says {
   lead: ReactNode
   label: ReactNode
   unread?: Unread
@@ -275,10 +270,33 @@ const DOING: Record<Presence, string> = {
   offline: 'offline',
 }
 
-function Entry({ to, lead, label, unread, direct, doing, draft }: EntryProps) {
+function Entry({ to, ...says }: Says & { to: string }) {
+  return (
+    <NavLink to={to} className={({ isActive }) => row(isActive, says.unread && 'font-semibold text-foreground')}>
+      <Line {...says} />
+    </NavLink>
+  )
+}
+
+/** A conversation that there is not yet: pressing it opens one. */
+function NewEntry({ to, ...says }: Says & { to: DMWith }) {
+  const open = useOpenDM()
+  return (
+    <button
+      type="button"
+      className={cn(row(false), 'w-full text-left', says.unread && 'font-semibold text-foreground')}
+      disabled={open.isPending}
+      onClick={() => open.mutate(to)}
+    >
+      <Line {...says} />
+    </button>
+  )
+}
+
+function Line({ lead, label, unread, direct, doing, draft }: Says) {
   const count = direct ? unread?.messages : unread?.mentions
   return (
-    <NavLink to={to} className={({ isActive }) => row(isActive, unread && 'font-semibold text-foreground')}>
+    <>
       {lead}
       <span className="min-w-0 truncate">{label}</span>{' '}
       {draft && !count && <span className="ml-auto shrink-0 text-xs font-medium text-attention">draft</span>}{' '}
@@ -293,34 +311,17 @@ function Entry({ to, lead, label, unread, direct, doing, draft }: EntryProps) {
           <Count value={count} /> <span className="sr-only">{direct ? 'unread' : 'mentions'}</span>
         </>
       )}
-    </NavLink>
+    </>
   )
 }
 
 /** Someone whose agents and the caller's have talked, before the two of them did. */
 function PersonEntry({ person, talk, unread }: { person: RoomMember; talk: Room; unread?: Unread }) {
-  const open = useOpenDM()
   const { can } = useAuth()
-  const lead = <Avatar user={person.user_id} name={nameOf(person)} size={18} />
+  const says = { lead: <Avatar user={person.user_id} name={nameOf(person)} size={18} />, label: nameOf(person), unread, direct: true }
   // Who may not write cannot open one, but reads what their agents said.
-  if (!can(Permission.MessageSend))
-    return <Entry to={pathOf(talk)} lead={lead} label={nameOf(person)} unread={unread} direct />
-  return (
-    <button
-      type="button"
-      className={cn(row(false), 'w-full text-left', unread && 'font-semibold text-foreground')}
-      disabled={open.isPending}
-      onClick={() => open.mutate({ user_id: person.user_id })}
-    >
-      {lead}
-      <span className="min-w-0 truncate">{nameOf(person)}</span>{' '}
-      {!!unread?.messages && (
-        <>
-          <Count value={unread.messages} /> <span className="sr-only">unread</span>
-        </>
-      )}
-    </button>
-  )
+  if (!can(Permission.MessageSend)) return <Entry to={pathOf(talk)} {...says} />
+  return <NewEntry to={{ user_id: person.user_id }} {...says} />
 }
 
 /** A person, someone's agent as "backend · Ana", or several. */

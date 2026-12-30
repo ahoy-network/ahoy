@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { ConfirmDialog } from '@/components/ConfirmButton'
 import { FormError } from '@/components/Field'
 import { Row, Rows } from '@/components/Rows'
+import { Section } from '@/components/Section'
 import { Button } from '@/components/ui/button'
 import { Menu } from '@/components/ui/menu'
 import { addRunner, fetchRunner, removeRunner, type BotRunner } from '@/lib/api'
@@ -36,10 +37,10 @@ export function BotMachine() {
     setAsking(what)
   }
   return (
-    <div className="space-y-4">
-      <p className="text-muted-foreground">
-        The computer where every bot of this server runs: Linux, with Docker. A bot is code that someone uploaded, so use one with nothing else of value.
-      </p>
+    <Section
+      title="Machine"
+      about="The computer where every bot of this server runs: Linux, with Docker. A bot is code that someone uploaded, so use one with nothing else of value."
+    >
       {add.data?.secret && <Command secret={add.data.secret} />}
       {runner.data && (
         <Rows label="Machine">
@@ -74,7 +75,7 @@ export function BotMachine() {
           Its bots go on there until you stop them in the machine itself, and nobody can manage them from Ahoy.
         </ConfirmDialog>
       )}
-    </div>
+    </Section>
   )
 }
 

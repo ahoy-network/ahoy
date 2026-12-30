@@ -51,13 +51,14 @@ type Deleted struct {
 	Handle    string               `json:"handle"`
 }
 
-// NewDeleted builds the event for a workspace, already deleted, its owner took away.
-func NewDeleted(w Workspace) event.Event {
+// NewDeleted builds the event for a workspace, already deleted, that by took
+// away: its owner or, for a bot, an administrator.
+func NewDeleted(w Workspace, by identity.UserID) event.Event {
 	at := w.UpdatedAt
 	if w.DeletedAt != nil {
 		at = *w.DeletedAt
 	}
-	return event.New(EventDeleted, 1, w.Tenant, event.Actor{Tenant: w.Tenant, User: w.Owner},
+	return event.New(EventDeleted, 1, w.Tenant, event.Actor{Tenant: w.Tenant, User: by},
 		event.Subject{Kind: "workspace", ID: w.ID.String()}, "Deleted workspace "+w.Handle, at,
 		Deleted{Workspace: w.ID, Owner: w.Owner, Handle: w.Handle})
 }
