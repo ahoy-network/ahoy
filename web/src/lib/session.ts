@@ -10,7 +10,8 @@ import { stream } from '@/live/stream'
 /** One line of what happened in an agent's own program. */
 export interface SessionEntry {
   id: string
-  kind: 'said' | 'answer' | 'tool' | 'woken' | 'note' | 'end'
+  /** Only a bot has a `thought`, and a `reply`: what it said in Ahoy. */
+  kind: 'said' | 'answer' | 'tool' | 'woken' | 'note' | 'end' | 'thought' | 'reply'
   at: string
   text?: string
   /** The text goes on in the program. */
@@ -19,6 +20,26 @@ export interface SessionEntry {
   tool?: string
   state?: 'running' | 'done' | 'failed' | 'stopped'
   ms?: number
+  /** Of a bot: its conversation, who said it, and what a tool was given and returned. */
+  talk?: string
+  by?: string
+  input?: string
+  output?: string
+  /** The environment of the bot it comes from. */
+  place?: number
+}
+
+/** One of the conversations a bot takes part in at the same time. */
+export interface Talk {
+  id: string
+  title: string
+  /** Absent for a draft. */
+  room?: string
+  thread?: string
+  state?: 'queued' | 'working'
+  /** When it got to that state. */
+  since: string
+  place?: number
 }
 
 export interface Doing {
@@ -38,9 +59,12 @@ interface SessionUpdate {
   more?: boolean
   entries?: SessionEntry[]
   doing: Doing
+  talks?: Talk[]
+  place?: number
 }
 
 export interface Session {
+  view?: string
   /** `silent` is a machine that did not answer. */
   status: Status | 'asking' | 'silent'
   title: string
@@ -48,6 +72,7 @@ export interface Session {
   more: boolean
   entries: SessionEntry[]
   doing: Doing
+  talks?: Talk[]
 }
 
 const ASKING: Session = { status: 'asking', title: '', more: false, entries: [], doing: { what: '' } }
@@ -57,24 +82,33 @@ const PATIENCE = 12_000
 const PAGE = 100
 const MOST = 1000
 
-/** The session after an update. An entry with the id of an earlier one replaces it. */
-export function apply(before: Session, u: SessionUpdate): Session {
-  let entries = u.reset ? [] : before.entries
-  if (u.entries?.length) {
-    const at = new Map(entries.map((e, i) => [e.id, i]))
-    entries = [...entries]
-    for (const e of u.entries) {
-      const i = at.get(e.id)
-      if (i === undefined) at.set(e.id, entries.push(e) - 1)
-      else entries[i] = e
-    }
+/** `had` with what is new, where one with the id of an earlier one replaces it. */
+function merge<T extends { id: string }>(had: T[], news: T[] = []): T[] {
+  if (!news.length) return had
+  const at = new Map(had.map((x, i) => [x.id, i]))
+  const all = [...had]
+  for (const x of news) {
+    const i = at.get(x.id)
+    if (i === undefined) at.set(x.id, all.push(x) - 1)
+    else all[i] = x
   }
+  return all
+}
+
+/** The session after an update. Each environment of a bot counts its entries, and starts again, by itself. */
+export function apply(before: Session, u: SessionUpdate): Session {
+  const { place } = u
+  const kept = <T extends { place?: number }>(had: T[] = []) =>
+    !u.reset ? had : before.view === u.view ? had.filter((x) => x.place !== place) : []
+  const others = !!u.reset && before.view === u.view && before.entries.some((e) => e.place !== place)
   return {
+    view: u.view,
     status: u.status,
     title: u.title ?? '',
-    more: u.reset ? !!u.more : before.more,
-    entries,
+    more: u.reset ? !!u.more || (others && before.more) : before.more,
+    entries: merge(kept(before.entries), place ? u.entries?.map((e) => ({ ...e, id: `${place}/${e.id}`, place })) : u.entries),
     doing: u.doing,
+    talks: merge(kept(before.talks), place ? u.talks?.map((t) => ({ ...t, place })) : u.talks),
   }
 }
 

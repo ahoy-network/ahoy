@@ -406,7 +406,7 @@ function Line({
   )
 }
 
-function Since({ from }: { from: string }) {
+export function Since({ from }: { from: string }) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 1000)

@@ -12,11 +12,23 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/sessionview"
 )
 
-// machineOnly refuses a workspace key: with it an agent alone, without its
-// person's machine, could tell the owner what it likes of a session.
-func machineOnly(c gateway.Connection) error {
-	if c.Machine.IsZero() {
-		return errx.Forbidden("only a machine shows its sessions")
+// shows refuses a workspace key unless it is of a bot: with it an agent alone,
+// without its person's machine, could tell the owner what it likes of a session.
+// `ahoy bot` keeps the key of a bot from its agent.
+func (s *Service) shows(ctx context.Context, c gateway.Connection) error {
+	refused := errx.Forbidden("only a machine or a bot shows its sessions")
+	switch {
+	case !c.Machine.IsZero():
+		return nil
+	case c.Key.IsZero():
+		return refused
+	}
+	w, err := s.workspaces.Get(ctx, c.Tenant, c.Owner, c.Only)
+	if err != nil {
+		return err
+	}
+	if !w.Bot {
+		return refused
 	}
 	return nil
 }
@@ -24,7 +36,7 @@ func machineOnly(c gateway.Connection) error {
 // Watched returns what is wanted of a session once it is not have, or what it
 // is when the time is up.
 func (s *Service) Watched(ctx context.Context, c gateway.Connection, have identity.SessionViewID, upTo time.Duration) (sessionview.Wanted, error) {
-	if err := machineOnly(c); err != nil {
+	if err := s.shows(ctx, c); err != nil {
 		return sessionview.Wanted{}, err
 	}
 	// The session may enter or leave a workspace meanwhile.
@@ -90,8 +102,11 @@ func (s *Service) Show(ctx context.Context, c gateway.Connection, update session
 	if err := update.Validate(); err != nil {
 		return err
 	}
-	if err := machineOnly(c); err != nil {
+	if err := s.shows(ctx, c); err != nil {
 		return err
+	}
+	if !c.Machine.IsZero() && update.OfBot() {
+		return errx.Validation("a machine does not send what its agent thinks, nor what its tools ran or returned")
 	}
 	a, ok, err := s.Speaker(ctx, c)
 	if err != nil {
@@ -100,5 +115,6 @@ func (s *Service) Show(ctx context.Context, c gateway.Connection, update session
 	if !ok {
 		return errx.Conflict("this session is in no workspace")
 	}
+	update.Place = a.Share.Place
 	return s.showing.Show(ctx, a.Tenant, a.Owner, a.Workspace, update)
 }

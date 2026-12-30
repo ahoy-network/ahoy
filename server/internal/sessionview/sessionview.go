@@ -1,11 +1,12 @@
 // Package sessionview is the domain of a person looking at the session of an
 // agent of theirs: what was said in the agent's own program, as it goes. The
-// program reads it on the person's machine and sends it only while somebody is
-// looking. It passes through memory: nothing here is stored, published or
-// logged, and only the owner of the agent gets it.
+// program reads it on the person's machine, or is the one of a bot, and sends it
+// only while somebody is looking. It passes through memory: nothing here is
+// stored, published or logged, and only the owner of the agent gets it.
 package sessionview
 
 import (
+	"slices"
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
@@ -50,11 +51,15 @@ const (
 	KindWoken  Kind = "woken"  // a message in Ahoy started the turn
 	KindNote   Kind = "note"   // the program told the agent something, such as a job that ended
 	KindEnd    Kind = "end"    // of a turn
+
+	// Only of a bot.
+	KindThought Kind = "thought"
+	KindReply   Kind = "reply" // what it said in Ahoy; an answer is only in its program
 )
 
 func (k Kind) valid() bool {
 	switch k {
-	case KindSaid, KindAnswer, KindTool, KindWoken, KindNote, KindEnd:
+	case KindSaid, KindAnswer, KindTool, KindWoken, KindNote, KindEnd, KindThought, KindReply:
 		return true
 	}
 	return false
@@ -85,12 +90,62 @@ type Entry struct {
 	ID     string    `json:"id"`
 	Kind   Kind      `json:"kind"`
 	At     time.Time `json:"at"`
-	Text   string    `json:"text,omitempty"` // of a tool, its title: never what it ran or returned
+	Text   string    `json:"text,omitempty"` // of a tool, its title
 	Cut    bool      `json:"cut,omitempty"`  // the text goes on in the program
 	Images int       `json:"images,omitempty"`
 	Tool   string    `json:"tool,omitempty"`
 	State  State     `json:"state,omitempty"`
 	Millis int64     `json:"ms,omitempty"` // how long it took
+
+	// Only of a bot.
+	Talk   string `json:"talk,omitempty"`   // the id of its Talk
+	By     string `json:"by,omitempty"`     // who said it
+	Input  string `json:"input,omitempty"`  // what a tool was given
+	Output string `json:"output,omitempty"` // and what it returned
+}
+
+func (e Entry) valid() bool {
+	return e.ID != "" && len(e.ID) <= maxLabel && len(e.Tool) <= maxLabel && len(e.Text) <= MaxText &&
+		len(e.Talk) <= maxLabel && len(e.By) <= maxLabel && len(e.Input) <= MaxText && len(e.Output) <= MaxText &&
+		e.Kind.valid() && e.State.valid()
+}
+
+// ofBot reports whether the entry has what only a bot may send.
+func (e Entry) ofBot() bool {
+	return e.Kind == KindThought || e.Kind == KindReply || e.Talk != "" || e.By != "" || e.Input != "" || e.Output != ""
+}
+
+// Talk is one of the conversations that a bot takes part in at the same time.
+// One with the id of an earlier one replaces it.
+type Talk struct {
+	ID     string    `json:"id"`
+	Title  string    `json:"title"`
+	Room   string    `json:"room,omitempty"` // empty for a draft
+	Thread string    `json:"thread,omitempty"`
+	State  TalkState `json:"state,omitempty"`
+	Since  time.Time `json:"since"` // of its state
+}
+
+func (t Talk) valid() bool {
+	return t.ID != "" && len(t.ID) <= maxLabel && len(t.Title) <= maxLabel && len(t.Room) <= maxLabel && len(t.Thread) <= maxLabel && t.State.valid()
+}
+
+// TalkState is what a bot does in a conversation.
+type TalkState string
+
+// States of a conversation.
+const (
+	TalkIdle    TalkState = ""
+	TalkQueued  TalkState = "queued" // until it ends with another
+	TalkWorking TalkState = "working"
+)
+
+func (s TalkState) valid() bool {
+	switch s {
+	case TalkIdle, TalkQueued, TalkWorking:
+		return true
+	}
+	return false
 }
 
 // Activity is what an agent does between two entries.
@@ -128,27 +183,42 @@ type Update struct {
 	More    bool                   `json:"more,omitempty"` // the session has entries before the first
 	Entries []Entry                `json:"entries,omitempty"`
 	Doing   Doing                  `json:"doing"`
+	Talks   []Talk                 `json:"talks,omitempty"` // of a bot, those that changed
+	// Place is the environment of a bot that sends it, each with entries of its
+	// own. The server says it, not the program.
+	Place int `json:"place,omitempty"`
 }
 
 // Validate checks what a program sent.
 func (u Update) Validate() error {
-	if u.View.IsZero() || !u.Status.valid() || len(u.Title) > maxLabel || len(u.Entries) > MaxEntries ||
+	if u.View.IsZero() || !u.Status.valid() || len(u.Title) > maxLabel || len(u.Entries) > MaxEntries || len(u.Talks) > MaxEntries ||
 		!u.Doing.What.valid() || len(u.Doing.Text) > MaxText {
 		return errx.Validation("this is not an update of a session")
 	}
 	for _, e := range u.Entries {
-		if e.ID == "" || len(e.ID) > maxLabel || len(e.Tool) > maxLabel || len(e.Text) > MaxText || !e.Kind.valid() || !e.State.valid() {
+		if !e.valid() {
 			return errx.Validation("an entry of the session is not valid")
+		}
+	}
+	for _, t := range u.Talks {
+		if !t.valid() {
+			return errx.Validation("a conversation of the session is not valid")
 		}
 	}
 	return nil
 }
 
+// OfBot reports whether the update has what only a bot may send: what an agent
+// thinks, and what its tools ran and returned, never leave a person's machine.
+func (u Update) OfBot() bool {
+	return len(u.Talks) > 0 || slices.ContainsFunc(u.Entries, Entry.ofBot)
+}
+
 // size is about how much memory the update takes.
 func (u Update) size() int {
-	n := 200 + len(u.Doing.Text)
+	n := 200 + len(u.Doing.Text) + 400*len(u.Talks)
 	for _, e := range u.Entries {
-		n += 200 + len(e.Text)
+		n += 200 + len(e.Text) + len(e.Input) + len(e.Output)
 	}
 	return n
 }
@@ -163,10 +233,14 @@ type Backlog struct {
 const maxBacklog = 16 << 20
 
 // Add reports false when there is too much waiting already. A reset takes the
-// place of all that was waiting.
+// place of all that was waiting of the same environment.
 func (b *Backlog) Add(u Update) bool {
 	if u.Reset {
-		*b = Backlog{}
+		b.updates = slices.DeleteFunc(b.updates, func(had Update) bool { return had.Place == u.Place })
+		b.size = 0
+		for _, left := range b.updates {
+			b.size += left.size()
+		}
 	}
 	b.size += u.size()
 	b.updates = append(b.updates, u)

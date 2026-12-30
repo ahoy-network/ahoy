@@ -38,6 +38,12 @@ type entry struct {
 	Tool   string    `json:"tool,omitempty"`
 	State  string    `json:"state,omitempty"`
 	Millis int64     `json:"ms,omitempty"`
+
+	// Only of a bot: of a person's own session they never leave the machine.
+	Talk   string `json:"talk,omitempty"`
+	By     string `json:"by,omitempty"`
+	Input  string `json:"input,omitempty"`
+	Output string `json:"output,omitempty"`
 }
 
 // logReader understands the log of one program, line by line. The format is

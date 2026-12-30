@@ -48,6 +48,7 @@ type sessionUpdate struct {
 	More    bool    `json:"more,omitempty"`
 	Entries []entry `json:"entries,omitempty"`
 	Doing   doing   `json:"doing"`
+	Talks   []talk  `json:"talks,omitempty"`
 }
 
 type doing struct {
@@ -90,6 +91,9 @@ type sessions struct {
 	open func() (live, bool)
 	log  func(session string) string
 	read func() logReader
+	// diary is of a bot, and takes the place of all the rest: it has no log, and
+	// the person in charge turns this off in its settings.
+	diary *diary
 }
 
 // rnessSessions are those of rness, whose plugin writes at path.
@@ -219,6 +223,9 @@ func (r *relay) showing(ctx context.Context, from *sessions, wanted wantedView) 
 		u.View = wanted.View
 		return server.call(ctx, http.MethodPost, "/mcp/session", u, nil)
 	}
+	if from != nil && from.diary != nil {
+		return r.keepSending(ctx, from.diary.look(wanted.Entries), send)
+	}
 	chosen, _ := r.cli.settings()
 	switch {
 	case !chosen.ShowSessions:
@@ -233,8 +240,13 @@ func (r *relay) showing(ctx context.Context, from *sessions, wanted wantedView) 
 		}
 	}
 	v := view{from: from, entries: wanted.Entries}
+	return r.keepSending(ctx, v.look, send)
+}
+
+// keepSending sends what each look finds, until it cannot.
+func (r *relay) keepSending(ctx context.Context, look func() []sessionUpdate, send func(sessionUpdate) error) error {
 	for {
-		for _, u := range v.look() {
+		for _, u := range look() {
 			if err := send(u); err != nil {
 				return err
 			}

@@ -53,6 +53,8 @@ type acp struct {
 	name string // what it calls itself
 	// refused hears of each permission it asked for: a bot has nobody to ask.
 	refused func(what string)
+	// updated hears what it says of a turn while it works.
+	updated func(session string, update json.RawMessage)
 
 	in  io.WriteCloser
 	end func()
@@ -70,7 +72,7 @@ type acpAnswer struct {
 }
 
 // startACP starts the program and agrees on the protocol with it.
-func startACP(ctx context.Context, command []string, dir string, env []string, say func(line string), refused func(string)) (*acp, error) {
+func startACP(ctx context.Context, command []string, dir string, env []string, say func(line string), refused func(string), updated func(string, json.RawMessage)) (*acp, error) {
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Dir, cmd.Env = dir, env
 	apart(cmd)
@@ -89,7 +91,7 @@ func startACP(ctx context.Context, command []string, dir string, env []string, s
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("the program of the bot does not start: %w", err)
 	}
-	a := &acp{refused: refused, in: in, wait: map[int]chan acpAnswer{}, done: make(chan struct{})}
+	a := &acp{refused: refused, updated: updated, in: in, wait: map[int]chan acpAnswer{}, done: make(chan struct{})}
 	a.end = func() {
 		_ = in.Close()
 		select {
@@ -180,6 +182,13 @@ func (a *acp) hear(line []byte) {
 		return
 	}
 	if len(m.ID) == 0 {
+		var news struct {
+			Session string          `json:"sessionId"`
+			Update  json.RawMessage `json:"update"`
+		}
+		if m.Method == "session/update" && json.Unmarshal(m.Params, &news) == nil {
+			a.updated(news.Session, news.Update)
+		}
 		return
 	}
 	answer := map[string]any{"jsonrpc": "2.0", "id": m.ID}

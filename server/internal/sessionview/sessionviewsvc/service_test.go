@@ -162,7 +162,10 @@ func TestUpdatesAreChecked(t *testing.T) {
 		"no status":   func(u *sessionview.Update) { u.Status = "" },
 		"activity":    func(u *sessionview.Update) { u.Doing.What = "dancing" },
 		"no id":       func(u *sessionview.Update) { u.Entries[0].ID = "" },
-		"kind":        func(u *sessionview.Update) { u.Entries[0].Kind = "thought" },
+		"kind":        func(u *sessionview.Update) { u.Entries[0].Kind = "dream" },
+		"long output": func(u *sessionview.Update) { u.Entries[0].Output = strings.Repeat("x", sessionview.MaxText+1) },
+		"a talk":      func(u *sessionview.Update) { u.Talks = []sessionview.Talk{{ID: "t", State: "lost"}} },
+		"no talk id":  func(u *sessionview.Update) { u.Talks = []sessionview.Talk{{Title: "Ann"}} },
 		"state":       func(u *sessionview.Update) { u.Entries[0].State = "lost" },
 		"long text":   func(u *sessionview.Update) { u.Entries[0].Text = strings.Repeat("x", sessionview.MaxText+1) },
 		"many of all": func(u *sessionview.Update) { u.Entries = make([]sessionview.Entry, sessionview.MaxEntries+1) },
@@ -192,6 +195,24 @@ func TestOneThatFallsBehindIsLetGo(t *testing.T) {
 	}
 	if !heard(v.Done()) {
 		t.Fatal("it keeps piling up")
+	}
+}
+
+func TestEachEnvironmentStartsAgainByItself(t *testing.T) {
+	w := newWorld(t)
+	at := w.svc.Attend(w.tenant, w.agent)
+	defer at.Close()
+	v := w.look(0)
+	defer v.Close()
+	for _, u := range []sessionview.Update{{Place: 1, Title: "old", Reset: true}, {Place: 2, Reset: true}, {Place: 1, Title: "new", Reset: true}} {
+		u.View, u.Status = at.Wanted().View, sessionview.StatusShown
+		if err := w.show(u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := v.Take()
+	if len(got) != 2 || got[0].Place != 2 || got[1].Title != "new" {
+		t.Fatalf("got %+v", got)
 	}
 }
 

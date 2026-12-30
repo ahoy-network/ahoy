@@ -101,6 +101,8 @@ type toolbox struct {
 	run func(ctx context.Context, u use) (json.RawMessage, error)
 	// of returns the conversation of a secret.
 	of func(secret string) (*conversation, bool)
+	// said hears each reply that the server took, or will; nil when nobody does.
+	said func(in *conversation, text string, files int)
 
 	url string
 }
@@ -252,7 +254,11 @@ func (t *toolbox) call(ctx context.Context, in *conversation, tool string, argum
 	if err != nil {
 		return nil, err
 	}
-	return t.send(ctx, in, use{tool: tool, with: raw})
+	result, err := t.send(ctx, in, use{tool: tool, with: raw})
+	if failed, _ := outcome(result, err); !failed && t.said != nil {
+		t.said(in, said.Text, len(said.Files))
+	}
+	return result, err
 }
 
 // send says something, and keeps it when the server cannot take it now.

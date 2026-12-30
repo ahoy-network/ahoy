@@ -45,6 +45,7 @@ type tools struct{ url, secret string }
 //	ask        asks for a permission, and replies what it was told
 //	list       replies the names of its tools
 //	slow       replies after a while
+//	work       tells what it does before it answers, and chatter tells too much
 //	stuck      never ends
 func pretendProgram(how string) {
 	sessions := map[string]tools{}
@@ -107,6 +108,12 @@ func pretendProgram(how string) {
 		case "session/prompt":
 			at, text := sessions[m.Params.SessionID], m.Params.Prompt[0].Text
 			go func() {
+				if strings.Contains(text, "work say") {
+					work(m.Params.SessionID, send)
+				}
+				if strings.Contains(text, "chatter say") {
+					chatter(m.Params.SessionID, send)
+				}
 				obey(at, m.Params.SessionID, text, func() string {
 					send(map[string]any{"jsonrpc": "2.0", "id": "p1", "method": "session/request_permission", "params": map[string]any{
 						"toolCall": map[string]any{"title": "a dangerous thing"},
@@ -223,11 +230,20 @@ type office struct {
 	away    bool             // the workspace has another session
 	busy    int              // how many messages it cannot take
 	sent    chan map[string]any
+	looking string // the answer about who looks at the bot
+	shown   chan string
+}
+
+// look has somebody look at the last entries of what the bot does.
+func (o *office) look(view string, entries int) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.looking = fmt.Sprintf(`{"view":%q,"entries":%d}`, view, entries)
 }
 
 func newOffice(t *testing.T) *office {
 	t.Helper()
-	o := &office{sent: make(chan map[string]any, 50)}
+	o := &office{sent: make(chan map[string]any, 50), shown: make(chan string, 1000), looking: `{"view":"","entries":0}`}
 	s := mcp.NewServer(&mcp.Implementation{Name: "ahoy", Version: "1"}, nil)
 	add := func(name string, run func(in map[string]any) any) {
 		mcp.AddTool(s, &mcp.Tool{Name: name}, func(_ context.Context, _ *mcp.CallToolRequest, in map[string]any) (*mcp.CallToolResult, any, error) {
@@ -298,6 +314,17 @@ func newOffice(t *testing.T) *office {
 		switch r.URL.Path {
 		case "/mcp":
 			h.ServeHTTP(w, r)
+		case "/mcp/session":
+			if r.Method == http.MethodPost {
+				raw, _ := io.ReadAll(r.Body)
+				o.shown <- string(raw)
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+			o.mu.Lock()
+			defer o.mu.Unlock()
+			_, _ = io.WriteString(w, o.looking)
 		case "/mcp/wake":
 			if r.Header.Get("Mcp-Session-Id") == "" {
 				w.WriteHeader(http.StatusBadRequest)

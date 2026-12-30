@@ -123,6 +123,9 @@ type received struct {
 	text    string
 	unasked string // what to tell the bot when silence is an answer, as nobody spoke to it
 	files   []botFile
+
+	// For the person in charge: where it was said, by whom and what.
+	where, by, body string
 }
 
 // What becomes of an item. One that is closed is forgotten.
@@ -258,7 +261,7 @@ func (b *bot) run(ctx context.Context) error {
 	work, end := context.WithCancel(context.WithoutCancel(ctx))
 	defer end()
 	go reap(work)
-	b.tools = &toolbox{list: b.list, run: b.use, of: b.of}
+	b.tools = &toolbox{list: b.list, run: b.use, of: b.of, said: b.said}
 	if err := b.tools.serve(work); err != nil {
 		return err
 	}
@@ -277,6 +280,7 @@ func (b *bot) run(ctx context.Context) error {
 	b.nudge()
 	go b.listen(ctx)
 	go b.stay(work, stop)
+	go b.relay.keepShowing(work, func() *sessions { return &sessions{diary: b.h.diary} })
 	for {
 		select {
 		case <-ctx.Done():
@@ -478,6 +482,7 @@ type botInbox struct {
 		Room   struct {
 			ID   string `json:"id"`
 			Kind string `json:"kind"`
+			Slug string `json:"slug"`
 			Name string `json:"name"`
 		} `json:"room"`
 		Message botMessage `json:"message"`
@@ -522,7 +527,10 @@ func (b *bot) take(ctx context.Context) error {
 		b.nudge()
 	}
 	for _, d := range all.ToPrepare {
-		b.give(ctx, draftItem+d.ID, answering{Draft: d.ID}, received{item: draftItem + d.ID, text: prepareText(d.By.Name, d.Body, d.Files)})
+		b.give(ctx, draftItem+d.ID, answering{Draft: d.ID}, received{
+			item: draftItem + d.ID, text: prepareText(d.By.Name, d.Body, d.Files),
+			where: "A draft for you", by: d.By.Name, body: shownBody(d.Body, d.Files),
+		})
 	}
 	for i := len(all.Items) - 1; i >= 0; i-- { // the oldest first
 		v := all.Items[i]
@@ -543,6 +551,11 @@ func (b *bot) take(ctx context.Context) error {
 			text += "\n\nIt is in a thread. If you miss what was said before, read it with read_thread: room_id " + v.Room.ID + ", message_id " + v.Message.Thread + "."
 		}
 		what := received{item: v.ID, message: v.Message.ID, text: text, unasked: unasked[v.Reason], files: v.Message.Files}
+		what.by = cmp.Or(v.Message.By.Name, v.Message.By.Handle)
+		what.where, what.body = what.by, shownBody(v.Message.Body, v.Message.Files)
+		if v.Room.Kind != "dm" {
+			what.where = "#" + cmp.Or(v.Room.Slug, v.Room.Name)
+		}
 		if v.Message.By.Outside {
 			what.unasked = "" // they wait for an answer
 		}
@@ -583,6 +596,25 @@ func filesText(files []botFile) string {
 	return out
 }
 
+// shownBody is a message as the person in charge sees it.
+func shownBody(body string, files []botFile) string {
+	for _, f := range files {
+		body += "\n\n[" + f.Name + "]"
+	}
+	return strings.TrimSpace(body)
+}
+
+// said notes a reply for the person in charge.
+func (b *bot) said(in *conversation, text string, files int) {
+	switch {
+	case files == 1:
+		text += "\n\n[1 file]"
+	case files > 1:
+		text += fmt.Sprintf("\n\n[%d files]", files)
+	}
+	b.h.diary.note(in.id, "reply", strings.TrimSpace(text))
+}
+
 // give puts something in the queue of its conversation, unless it is there.
 func (b *bot) give(ctx context.Context, id string, to answering, what received) {
 	b.mu.Lock()
@@ -602,6 +634,7 @@ func (b *bot) give(ctx context.Context, id string, to answering, what received) 
 	}
 	if !t.running {
 		t.running = true
+		b.h.diary.state(id, what.where, to, talkQueued)
 		b.turns.Go(func() { b.converse(ctx, t) })
 	}
 }
@@ -621,6 +654,7 @@ func (b *bot) converse(ctx context.Context, t *conversation) {
 		batch := t.queue
 		if t.queue = nil; len(batch) == 0 {
 			t.running = false
+			b.h.diary.state(t.id, "", t.to, talkIdle)
 			b.mu.Unlock()
 			return
 		}
@@ -636,6 +670,8 @@ func (b *bot) converse(ctx context.Context, t *conversation) {
 			return
 		}
 		b.tell(ctx, false)
+		b.h.diary.state(t.id, "", t.to, talkWorking)
+		b.h.diary.asked(t.id, batch)
 		err := b.answer(ctx, t, batch)
 		<-b.places
 		b.tell(ctx, false)
@@ -686,7 +722,9 @@ func (b *bot) deliver(ctx context.Context, t *conversation) error {
 // answer runs a turn, and runs it again when it fails before anything was said.
 func (b *bot) answer(ctx context.Context, t *conversation, batch []received) error {
 	for try := 1; ; try++ {
+		began := time.Now()
 		err := b.turn(ctx, t, batch)
+		b.h.diary.ended(t.id, began, err, ctx.Err() != nil)
 		if err == nil || ctx.Err() != nil || t.replied.Load() {
 			return nil
 		}
@@ -736,8 +774,11 @@ func (b *bot) turn(ctx context.Context, t *conversation, batch []received) error
 	} else {
 		texts = append(texts, how)
 	}
+	b.h.diary.follow(s.session, t.id)
+	defer b.h.diary.leave(s.session)
 	err = s.at.prompt(ctx, s.session, strings.Join(texts, "\n\n"))
 	if err == nil && quiet == "" && !t.replied.Load() {
+		b.h.diary.note(t.id, "note", "It ended without answering, so it was asked once more.")
 		err = s.at.prompt(ctx, s.session, "Nothing was sent: people only read what you say with the tools of ahoy. "+how+" Do it now, or end if no answer is needed.")
 	}
 	if kept := b.h.rise(ctx, t.id, s, err != nil); kept != nil {

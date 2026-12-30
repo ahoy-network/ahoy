@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
+import { BotActivity } from '@/components/BotActivity'
 import { BotPages } from '@/components/BotPages'
 import { BotRun } from '@/components/BotRun'
 import { BotSetup } from '@/components/BotSetup'
@@ -40,7 +41,7 @@ import { useDeleteAgent, useTeamAgents } from '@/lib/agents'
 import { botRunKey } from '@/lib/bots'
 import { AGENT_FILES, stricter, useFilePolicy } from '@/lib/files'
 import { Permission } from '@/lib/permissions'
-import { roomKeys } from '@/lib/rooms'
+import { isBot, roomKeys } from '@/lib/rooms'
 
 const workspaceKey = (id: string) => ['workspaces', 'detail', id] as const
 
@@ -94,13 +95,37 @@ export function NewAgentPage() {
   )
 }
 
-function AgentTabs({ id }: { id: string }) {
+/** What a bot of the caller's does in all its conversations. */
+export function BotActivityPage() {
+  const { id = '' } = useParams()
+  const { can } = useAuth()
+  const workspace = useQuery({ queryKey: workspaceKey(id), queryFn: () => fetchWorkspace(id) })
+  const agents = useTeamAgents(can(Permission.RoomRead))
+  const agent = agents.data?.find((a) => a.id === id)
+  const w = workspace.data
+
+  if (!w) return <Failed query={workspace} />
+  if (!w.bot) return <Navigate to={`/agents/${id}`} replace />
+  return (
+    <div className="flex h-full flex-col">
+      <OwnAgentHeader workspace={w} agent={agent} tabs={<AgentTabs id={id} bot />} />
+      <div className="min-h-0 flex-1">{!agents.isPending && <BotActivity bot={w} agent={agent} />}</div>
+    </div>
+  )
+}
+
+function AgentTabs({ id, bot }: { id: string; bot?: boolean }) {
   const path = `/agents/${id}`
   return (
     <Tabs
       label="Agent"
       tabs={[
-        { to: path, label: 'Session' },
+        ...(bot
+          ? [
+              { to: path, label: 'Chat' },
+              { to: `${path}/activity`, label: 'Activity' },
+            ]
+          : [{ to: path, label: 'Session' }]),
         { to: `${path}/inbox`, label: 'Inbox' },
         { to: `${path}/settings`, label: 'Settings' },
       ]}
@@ -111,8 +136,8 @@ function AgentTabs({ id }: { id: string }) {
 function Opened({ dm, agent }: { dm: Room; agent: string }) {
   const me = useAuth().me?.user.id
   const room = useQuery({ queryKey: roomKeys.detail(dm.id), queryFn: () => fetchRoom(dm.id), initialData: dm })
-  const mine = room.data.with?.some((m) => m.workspace_id === agent && m.user_id === me)
-  return <ConversationView key={dm.id} room={room.data} tabs={mine && <AgentTabs id={agent} />} />
+  const mine = room.data.with?.find((m) => m.workspace_id === agent && m.user_id === me)
+  return <ConversationView key={dm.id} room={room.data} tabs={mine && <AgentTabs id={agent} bot={isBot(mine)} />} />
 }
 
 /** A view of one of the caller's agents besides its conversation. */
@@ -126,7 +151,7 @@ function OwnAgent({ children }: { children: (w: Workspace) => ReactNode }) {
   if (!w) return <Failed query={workspace} />
   return (
     <div className="flex h-full flex-col">
-      <OwnAgentHeader workspace={w} agent={agents.data?.find((a) => a.id === id)} tabs={<AgentTabs id={id} />} />
+      <OwnAgentHeader workspace={w} agent={agents.data?.find((a) => a.id === id)} tabs={<AgentTabs id={id} bot={w.bot} />} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[760px] px-5 pt-6 pb-12">{children(w)}</div>
       </div>
@@ -331,8 +356,12 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
       <Section title="Connection">
         <Rows label="Connection">
           <SwitchRow
-            title="Show its session here"
-            hint="You follow from the web what it does on your computer. Only you see it, and the server does not keep it."
+            title={w.bot ? 'Show its activity' : 'Show its session here'}
+            hint={
+              w.bot
+                ? 'You see under Activity what it is asked, what it thinks and what its tools do. Only you see it, and the server does not keep it.'
+                : 'You follow from the web what it does on your computer. Only you see it, and the server does not keep it.'
+            }
             {...row}
             checked={w.show_session}
             onChange={(show_session) => change.mutate({ show_session })}

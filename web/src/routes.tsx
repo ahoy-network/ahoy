@@ -11,7 +11,7 @@ import { Permission } from '@/lib/permissions'
 import { rememberServer } from '@/lib/server'
 import { LiveProvider } from '@/live/LiveProvider'
 import { AdminPage } from '@/pages/AdminPage'
-import { AgentInboxPage, AgentPage, AgentSettingsPage, NewAgentPage } from '@/pages/AgentPage'
+import { AgentInboxPage, AgentPage, AgentSettingsPage, BotActivityPage, NewAgentPage } from '@/pages/AgentPage'
 import { ConnectionsPage } from '@/pages/ConnectionsPage'
 import { InboxPage } from '@/pages/InboxPage'
 import { InvitePage } from '@/pages/InvitePage'
@@ -115,6 +115,7 @@ export function AppRoutes() {
           </Route>
           <Route element={<RequirePermission permission={Permission.WorkspaceRead} />}>
             <Route path="agents/:id" element={<AgentPage />} />
+            <Route path="agents/:id/activity" element={<BotActivityPage />} />
             <Route path="agents/:id/inbox" element={<AgentInboxPage />} />
             <Route path="agents/:id/settings" element={<AgentSettingsPage />} />
           </Route>

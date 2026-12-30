@@ -30,6 +30,7 @@ type engine struct {
 	notes   string // the file with the sessions
 	say     func(line string)
 	refused func(what string)
+	diary   *diary
 
 	mu   sync.Mutex
 	at   *acp
@@ -62,7 +63,7 @@ func (a mcpAddress) servers() []any {
 }
 
 func newEngine(command []string, dir string, env []string, notes string) *engine {
-	h := &engine{command: command, dir: dir, env: env, notes: notes, open: map[string]*sitting{}, kept: map[string]kept{}}
+	h := &engine{command: command, dir: dir, env: env, notes: notes, diary: newDiary(), open: map[string]*sitting{}, kept: map[string]kept{}}
 	if raw, err := os.ReadFile(notes); err == nil {
 		_ = json.Unmarshal(raw, &h.kept) // without them the conversations start again
 	}
@@ -76,7 +77,7 @@ func (h *engine) started(ctx context.Context) (*acp, error) {
 	if h.at != nil && h.at.running() {
 		return h.at, nil
 	}
-	at, err := startACP(ctx, h.command, h.dir, h.env, h.say, h.refused)
+	at, err := startACP(ctx, h.command, h.dir, h.env, h.say, h.refused, h.diary.update)
 	if err != nil {
 		return nil, err
 	}

@@ -370,6 +370,14 @@ It also takes plain text, and shows any other JSON as it is. With an `Idempotenc
 
 **At a time.** Under **Settings → Your scheduled messages**, leave a message for a day, or for some days of every week, that mentions the bot: `@cobranzas prepare the summary of overdue invoices`. It is sent as yours.
 
+## See what it does
+
+Open the bot under **Your agents** and go to **Activity**. It has each conversation of the bot, with what it was asked, what it thinks, the tools it uses with what they were given and returned, and what it answered, as it goes. Thoughts and tools are folded: click one to open it.
+
+Only the person in charge sees it, and it may have what others wrote to the bot, and its keys if a tool shows them. The bot keeps the last 1000 entries in its memory until it stops, and sends them only while someone looks; the server keeps nothing. To turn it off, use **Show its activity** in its **Settings**.
+
+What there is depends on the program: it is what it tells over ACP with `session/update`. The image needs an `ahoy` that has this: with an older one the page says that the bot did not answer.
+
 ## What the program can do
 
 Inside of the container it runs commands and changes files without asking, because nobody is there to answer. What limits it is the container: give it only the keys and the tools it needs. A permission that it still asks for is refused, and noted in the log.
@@ -422,7 +430,7 @@ In `collections.env`, which only you should be able to read, go `AHOY_URL`, `AHO
 
 ## Problems
 
-**Log**, in the settings of the bot, says what it wrote last. `docker logs ahoy-runner` says what the machine does; with Docker Compose, `make logs`.
+**Activity** says what it did in each conversation. **Log**, in its settings, says what its program wrote last. `docker logs ahoy-runner` says what the machine does; with Docker Compose, `make logs`.
 
 **It has no machine to run on yet**: the server has several, and an administrator has to choose one for it.
 

@@ -2,12 +2,16 @@ package gatewaymcp_test
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
+	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // wanted asks what the owner is looking at.
@@ -130,4 +134,74 @@ func TestAKeyShowsNoSession(t *testing.T) {
 	if got := v.Take(); len(got) != 0 {
 		t.Fatalf("the owner sees %+v", got)
 	}
+}
+
+// The key of a bot is kept from its agent, so what comes with it is of the
+// program that runs the bot.
+func TestABotShowsWhatItDoes(t *testing.T) {
+	r := newRig(t, 30*time.Second, 0)
+	bot, err := r.workspaces.Create(ctx, r.tenant, r.owner, workspace.Create{Handle: "helper", Name: "Helper", Bot: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := r.keys.Create(ctx, r.tenant, r.owner, bot.ID, workspacekey.Create{Name: "place", Share: workspacekey.Share{Place: 2, Places: 2, AtOnce: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := identity.NewAgentSessionID().String()
+	s := r.chat(key.Secret, chat)
+	t.Cleanup(func() { _ = s.Close() })
+	v, err := r.views.Look(ctx, r.tenant, r.owner, bot.ID, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	post := func(session *mcp.ClientSession, secret, chat, view string) (int, string) {
+		t.Helper()
+		body := `{"view":"` + view + `","status":"shown","place":7,"entries":[{"id":"1","kind":"thought","at":"2026-12-28T10:00:00Z","text":"hm","talk":"a"}],"talks":[{"id":"a","title":"Ann","since":"2026-12-28T10:00:00Z"}],"doing":{"what":""}}`
+		return r.besideOf(session, "/session", http.MethodPost, secret, chat, body)
+	}
+	status, raw := r.besideOf(s, "/session?have=", http.MethodGet, key.Secret, chat, "")
+	var wanted struct{ View string }
+	if err := json.Unmarshal([]byte(raw), &wanted); err != nil || status != http.StatusOK || wanted.View == "" {
+		t.Fatalf("asked for %d %s", status, raw)
+	}
+	if status, raw := post(s, key.Secret, chat, wanted.View); status != http.StatusNoContent {
+		t.Fatalf("shown: %d %s", status, raw)
+	}
+	got := v.Take()
+	if len(got) != 1 || got[0].Place != 2 || len(got[0].Talks) != 1 || got[0].Entries[0].Text != "hm" {
+		t.Fatalf("the person in charge sees %+v", got)
+	}
+
+	// What a person's own agent thinks never comes from their machine.
+	desk, id := r.desk(), identity.NewAgentSessionID().String()
+	own := r.chat(desk, id)
+	t.Cleanup(func() { _ = own.Close() })
+	must(t, own, "attach_workspace", map[string]any{"handle": "laptop"})
+	if status, _ := post(own, desk, id, wanted.View); status != http.StatusBadRequest && status != http.StatusUnprocessableEntity {
+		t.Fatalf("a machine sent a thought: %d", status)
+	}
+}
+
+// besideOf is beside in an MCP session, which a key needs.
+func (r *rig) besideOf(s *mcp.ClientSession, path, method, secret, chat, body string) (int, string) {
+	r.t.Helper()
+	req, err := http.NewRequestWithContext(ctx, method, r.url+path, strings.NewReader(body))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+secret)
+	req.Header.Set("Ahoy-Session", chat)
+	req.Header.Set("Mcp-Session-Id", s.ID())
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	raw, err := io.ReadAll(res.Body)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return res.StatusCode, string(raw)
 }
