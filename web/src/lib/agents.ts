@@ -112,7 +112,7 @@ export function agentStatus(agent: TeamAgent, owner: string, now = Date.now()): 
   const s = agent.session
   let status: Status
   if (agent.paused) status = { text: `Paused by ${owner}`, tone: 'attention' }
-  else if (s?.online && s.via !== 'machine') {
+  else if (s?.online && s.via !== 'machine' && !agent.bot) {
     status = { text: `${s.via === 'app' ? 'In an app' : 'With a key'} · ${ago(s.last_seen_at, now)}` }
   }
   else if (s?.online) {
@@ -142,6 +142,7 @@ export function hintFor(agent: TeamAgent, owner: string, now = Date.now()): Hint
     }
   }
   if (!s?.online) {
+    if (agent.bot) return { tone: 'faint', text: 'Offline. It will get this when it is back.' }
     return {
       tone: 'faint',
       text: agent.mine
@@ -150,6 +151,7 @@ export function hintFor(agent: TeamAgent, owner: string, now = Date.now()): Hint
     }
   }
   if (agent.needs_approval && !agent.mine) return { tone: 'attention', text: `${owner} decides whether this reaches it.` }
+  if (agent.bot) return { tone: 'online', text: 'It answers by itself.' }
   if (s.via === 'app') {
     return { tone: 'online', text: `It will read this when ${agent.mine ? 'you ask' : `${owner} asks`} it to check its inbox.` }
   }

@@ -101,7 +101,7 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
             ) : (
               <>
                 <Intro room={room} subject={subject} />
-                {own && <NoSession agent={own} session={session} />}
+                {own && !own.bot && <NoSession agent={own} session={session} />}
               </>
             )
           }

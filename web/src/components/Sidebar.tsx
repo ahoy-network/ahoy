@@ -41,19 +41,20 @@ export function Sidebar({ full = false }: { full?: boolean }) {
   const user = me?.user.id ?? ''
 
   const mine = agents.data?.filter((a) => a.mine && !a.bot) ?? []
-  const found = agents.data?.filter((a) => a.bot) ?? []
-  // The chat with an agent of the caller, or with a bot, is in the place of that one.
+  const bots = agents.data?.filter((a) => a.bot) ?? []
+  const botIn = (dm: Room) => bots.find((b) => b.id === onlyIn(dm)?.workspace_id)
+  // The chat with an agent of the caller is in the place of that one. The one with a bot is a direct message.
   const withAgent = new Map<string, Room>()
   const { direct: talks, ofAgent } = arrange(dms.data ?? [])
   const direct = talks.filter(({ dm }) => {
-    const id = dm && (ownAgentIn(dm, user)?.workspace_id ?? found.find((b) => b.id === onlyIn(dm)?.workspace_id)?.id)
+    const bot = dm && botIn(dm)
+    const id = bot?.id ?? (dm && ownAgentIn(dm, user)?.workspace_id)
     if (!dm || !id) return true
     withAgent.set(id, dm)
-    return false
+    return !!bot
   })
-  const bots = found
-    .filter((b) => b.mine || withAgent.has(b.id) || can(Permission.MessageSend))
-    .sort((a, b) => (a.name || a.handle).localeCompare(b.name || b.handle))
+  // What agents of the caller said to a bot that the caller never wrote to.
+  const heard = bots.filter((b) => ofAgent.has(b.id) && !withAgent.has(b.id))
   const unreadIn = (...rooms: (Room | undefined)[]): Unread | undefined => {
     const found = rooms.flatMap((r) => (r && pending.get(r.id)) ?? [])
     const [first] = found
@@ -76,7 +77,13 @@ export function Sidebar({ full = false }: { full?: boolean }) {
     const dm = withAgent.get(a.id)
     const says = {
       lead: <Avatar user={a.owner_id} agent={a.id} name={a.name || a.handle} kind="agent" size={18} />,
-      label: a.name || a.handle,
+      label: a.bot ? (
+        <>
+          {a.name || a.handle} <span className="font-normal text-faint">· bot</span>
+        </>
+      ) : (
+        a.name || a.handle
+      ),
       unread: unreadIn(dm, ...(ofAgent.get(a.id) ?? [])),
       doing: presenceOf(a),
       draft: draftIn(...(ofAgent.get(a.id) ?? [])),
@@ -143,15 +150,13 @@ export function Sidebar({ full = false }: { full?: boolean }) {
             title="Direct messages"
             add={can(Permission.MessageSend) ? { onClick: search, label: 'New direct message' } : undefined}
           >
-            {direct.map(({ dm, person, agents: talks }) =>
-              dm ? (
-                <DirectEntry key={dm.id} dm={dm} unread={unreadIn(dm, ...talks)} draft={draftIn(dm, ...talks)} />
-              ) : (
-                person && (
-                  <PersonEntry key={person.user_id} person={person} talk={talks[0]!} unread={unreadIn(...talks)} />
-                )
-              ),
-            )}
+            {direct.map(({ dm, person, agents: talks }) => {
+              if (!dm) return person && <PersonEntry key={person.user_id} person={person} talk={talks[0]!} unread={unreadIn(...talks)} />
+              const bot = botIn(dm)
+              if (bot) return agent(bot)
+              return <DirectEntry key={dm.id} dm={dm} unread={unreadIn(dm, ...talks)} draft={draftIn(dm, ...talks)} />
+            })}
+            {heard.map(agent)}
           </Section>
         )}
         {can(Permission.WorkspaceRead) && (
@@ -168,11 +173,6 @@ export function Sidebar({ full = false }: { full?: boolean }) {
               </button>
             )}
             {mine.map(agent)}
-          </Section>
-        )}
-        {reads && (bots.length > 0 || can(Permission.AdminAccess)) && (
-          <Section title="Bots" add={can(Permission.AdminAccess) ? { to: '/admin/bots/new', label: 'New bot' } : undefined}>
-            {bots.map(agent)}
           </Section>
         )}
       </nav>

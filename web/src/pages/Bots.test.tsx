@@ -44,20 +44,39 @@ function serve(permissions: string[], more: Parameters<typeof mockFetch>[0] = {}
 }
 
 describe('the bots of the server', () => {
-  it('are beside for whoever may write to them, apart from the agents of people', async () => {
-    const { calls } = serve(MEMBER, { 'POST /api/v1/dms': json({ id: 'd-9', kind: 'dm', name: '', with: [] }, 201) })
+  const talk = (id: string, bot: TeamAgent) => ({
+    id,
+    kind: 'dm',
+    slug: '',
+    name: '',
+    with: [{ id: `m-${id}`, kind: 'agent', user_id: bot.owner_id, workspace_id: bot.id, handle: bot.handle, name: bot.name }],
+  })
+  const dms = (...items: unknown[]) => json({ items, page: { total: items.length, limit: 200, offset: 0 } })
+
+  it('are among the direct messages once there is one, apart from the agents of people', async () => {
+    const { calls } = serve(MEMBER, { 'GET /api/v1/dms?limit=200&offset=0': dms(talk('d-1', helper), talk('d-2', theirs)) })
     renderApp('/team')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
-    const bots = await within(nav).findByRole('region', { name: 'Bots' })
-    expect(within(bots).getByRole('link', { name: /Helper/ })).toHaveAttribute('href', '/agents/w-2')
-    expect(within(bots).queryByText('Laptop')).not.toBeInTheDocument()
-    expect(within(within(nav).getByRole('region', { name: 'Your agents' })).queryByText('Helper')).not.toBeInTheDocument()
+    const direct = await within(nav).findByRole('region', { name: 'Direct messages' })
+    expect(await within(direct).findByRole('link', { name: /Helper · bot/ })).toHaveAttribute('href', '/agents/w-2')
+    expect(within(direct).getByRole('link', { name: /Reports · bot/ })).toHaveAttribute('href', '/dms/d-2')
+    expect(within(within(nav).getByRole('region', { name: 'Your agents' })).queryByText(/Helper/)).not.toBeInTheDocument()
 
-    // What only an administrator may do is neither offered nor asked for.
-    expect(within(nav).queryByRole('link', { name: 'New bot' })).not.toBeInTheDocument()
+    // What only an administrator may do is not asked for.
     expect(calls.filter((c) => c.includes('/bots/') || c.includes('/admin/'))).toEqual([])
+  })
 
-    await userEvent.click(within(bots).getByRole('button', { name: /Reports/ }))
+  it('are found by name before that, and are nowhere else beside', async () => {
+    const { calls } = serve(ADMIN, { 'GET /api/v1/dms?limit=200&offset=0': dms(), 'POST /api/v1/dms': json(talk('d-9', theirs), 201) })
+    renderApp('/team')
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    expect(await within(nav).findByRole('link', { name: /Laptop/ })).toBeInTheDocument()
+    expect(within(nav).queryByText(/Helper|Reports|^Bots$/)).not.toBeInTheDocument()
+    expect(within(nav).queryByRole('link', { name: 'New bot' })).not.toBeInTheDocument()
+
+    await userEvent.click(within(nav).getByRole('button', { name: 'New direct message' }))
+    await userEvent.keyboard('repor')
+    await userEvent.click(await screen.findByRole('option', { name: /Reports/ }))
     await waitFor(() => expect(calls).toContain('POST /api/v1/dms'))
   })
 

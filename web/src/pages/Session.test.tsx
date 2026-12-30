@@ -215,6 +215,18 @@ describe('the session of an agent of mine', () => {
     expect(screen.queryByText('Nobody has said anything yet.')).not.toBeInTheDocument()
   })
 
+  it.each<[string, TeamAgent['session'], string, string]>([
+    ['on', { ...session, state: 'idle', via: 'key' }, 'It answers by itself.', 'Free · rness'],
+    ['off', { ...session, online: false, via: 'key' }, 'Offline. It will get this when it is back.', 'Offline ·'],
+  ])('says of a bot only whether it answers: %s', async (_, now, hint, status) => {
+    serve({ bot: true, session: now })
+    renderApp('/agents/w-1')
+    expect(await screen.findByText(hint)).toBeInTheDocument()
+    expect(screen.getByText((text) => text.startsWith(status))).toBeInTheDocument()
+    expect(screen.queryByText(/session can’t be seen/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Connect Desk' })).not.toBeInTheDocument()
+  })
+
   it.each<[string, Partial<TeamAgent>]>([
     ['offline', { session: { ...session, online: false } }],
     ['never connected', { session: null }],
