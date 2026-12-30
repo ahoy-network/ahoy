@@ -367,6 +367,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	if err != nil {
 		return nil, err
 	}
+	signKeys, err := secretbox.New("connector keys:" + cfg.SessionSecret)
+	if err != nil {
+		return nil, err
+	}
 	pagePasses, err := secretbox.New("bot pages:" + cfg.SessionSecret)
 	if err != nil {
 		return nil, err
@@ -419,6 +423,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	messageMod := messagemodule.New(messagemodule.Deps{Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries, Files: fileMod.Queries, Sending: fileMod.Commands})
 	noticeMod := noticemodule.New(noticemodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries, Messages: messageMod.Commands, Said: messageMod.Queries, Files: fileMod.Commands, Places: teamMod.Places, PublicURL: cfg.PublicURL,
+		Box: signKeys,
 	})
 	packMod := botpackmodule.New(botpackmodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries, Site: site, Box: botSecrets})
 	scheduleMod := schedulemodule.New(schedulemodule.Deps{

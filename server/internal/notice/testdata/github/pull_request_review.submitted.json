@@ -1,0 +1,28 @@
+{
+  "action": "submitted",
+  "sender": {
+    "login": "Codertocat"
+  },
+  "repository": {
+    "full_name": "Codertocat/Hello-World",
+    "private": false
+  },
+  "pull_request": {
+    "number": 2,
+    "title": "Update the README with new information.",
+    "html_url": "https://github.com/Codertocat/Hello-World/pull/2",
+    "body": "This is a pretty simple change that we need to pull into master.",
+    "draft": false,
+    "head": {
+      "ref": "changes"
+    },
+    "base": {
+      "ref": "master"
+    }
+  },
+  "review": {
+    "state": "commented",
+    "body": null,
+    "html_url": "https://github.com/Codertocat/Hello-World/pull/2#pullrequestreview-237895671"
+  }
+}

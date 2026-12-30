@@ -16,6 +16,8 @@ import (
 type Commands interface {
 	// Create returns the secret, which cannot be read again.
 	Create(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, input Create) (Issued, error)
+	// Change changes how a source with a recipe is read.
+	Change(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, id identity.NoticeSourceID, input Change) error
 	// Remove closes the address of a source. What it said stays.
 	Remove(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, id identity.NoticeSourceID) error
 	// Receive posts a notice sent to the address with that secret. It is
@@ -84,6 +86,8 @@ type Connector interface {
 type Queries interface {
 	// List returns the sources from the newest, to who manages the room.
 	List(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, page query.Pagination) (query.Paginated[View], error)
+	// Try reads a recipe and a delivery for who manages the room. It posts nothing.
+	Try(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, input Try) (Tried, error)
 	// Asked returns the calls that wait for user, whose agents made them, from
 	// the oldest.
 	Asked(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]CallView, error)

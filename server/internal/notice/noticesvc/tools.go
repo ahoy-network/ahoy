@@ -561,12 +561,12 @@ func (s *Service) decide(ctx context.Context, source notice.Source, call notice.
 	if call, err = s.outcome(ctx, call); err != nil {
 		return call, err
 	}
-	return call, s.tell(ctx, source, call)
+	return call, s.report(ctx, source, call)
 }
 
-// tell says in the room what became of an approved call. The agent, which went
+// report says in the room what became of an approved call. The agent, which went
 // on without it, hears what its source brings.
-func (s *Service) tell(ctx context.Context, source notice.Source, call notice.Call) error {
+func (s *Service) report(ctx context.Context, source notice.Source, call notice.Call) error {
 	thread := identity.MessageID{}
 	found, err := s.said.GetMany(ctx, call.Tenant, []identity.MessageID{call.Message})
 	if err != nil {

@@ -11,25 +11,47 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/notice"
 	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/secretbox"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Repository stores sources in the notice_sources table.
-type Repository struct{ pool *pgxpool.Pool }
+type Repository struct {
+	pool *pgxpool.Pool
+	box  *secretbox.Box
+}
 
 var _ notice.Repository = (*Repository)(nil)
 
 // New returns a Repository over pool.
-func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
+func New(pool *pgxpool.Pool, box *secretbox.Box) *Repository {
+	return &Repository{pool: pool, box: box}
+}
 
-const selectSource = `SELECT id, tenant_id, room_id, kind, name, hint, secret_hash, created_by, created_at, last_used_at, seen_at, tools FROM notice_sources WHERE tenant_id = $1`
+const selectSource = `SELECT id, tenant_id, room_id, kind, name, hint, secret_hash, created_by, created_at, last_used_at, seen_at, tools, recipe_known, recipe_own, events, sign_key FROM notice_sources WHERE tenant_id = $1`
 
-func scan(row pgx.CollectableRow) (notice.Source, error) {
+func (r *Repository) scan(row pgx.CollectableRow) (notice.Source, error) {
 	var s notice.Source
-	err := row.Scan(&s.ID, &s.Tenant, &s.Room, &s.Kind, &s.Name, &s.Hint, &s.Hash, &s.CreatedBy, &s.CreatedAt, &s.LastUsedAt, &s.SeenAt, &s.Tools)
+	var sealed []byte
+	err := row.Scan(&s.ID, &s.Tenant, &s.Room, &s.Kind, &s.Name, &s.Hint, &s.Hash, &s.CreatedBy, &s.CreatedAt, &s.LastUsedAt, &s.SeenAt, &s.Tools,
+		&s.Recipe.Known, &s.Recipe.Own, &s.Events, &sealed)
+	// Another AHOY_SESSION_SECRET opens none: someone writes the key again.
+	if plain, bad := r.box.Open(sealed); bad == nil {
+		s.SignKey = string(plain)
+	}
 	return s, err
 }
+
+func (r *Repository) seal(s notice.Source) ([]byte, error) {
+	if s.SignKey == "" {
+		return nil, nil
+	}
+	sealed, err := r.box.Seal([]byte(s.SignKey))
+	return sealed, errx.Wrap(err, "seal signing key", errx.TypeInternal)
+}
+
+func eventsOf(s notice.Source) []string { return append([]string{}, s.Events...) }
 
 func toolsOf(s notice.Source) notice.Tools { return append(notice.Tools{}, s.Tools...) }
 
@@ -40,7 +62,7 @@ func (r *Repository) one(ctx context.Context, sql string, args ...any) (notice.S
 	if err != nil {
 		return notice.Source{}, errx.Wrap(err, "find notice source", errx.TypeInternal)
 	}
-	s, err := pgx.CollectExactlyOneRow(rows, scan)
+	s, err := pgx.CollectExactlyOneRow(rows, r.scan)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, notFound()
 	}
@@ -49,9 +71,15 @@ func (r *Repository) one(ctx context.Context, sql string, args ...any) (notice.S
 
 // Create implements notice.Repository.
 func (r *Repository) Create(ctx context.Context, s notice.Source) error {
-	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO notice_sources
-		(id, tenant_id, room_id, kind, name, hint, secret_hash, created_by, created_at, last_used_at, seen_at, tools) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-		s.ID, s.Tenant, s.Room, string(s.Kind), s.Name, s.Hint, s.Hash, s.CreatedBy, s.CreatedAt, s.LastUsedAt, s.SeenAt, toolsOf(s))
+	sealed, err := r.seal(s)
+	if err != nil {
+		return err
+	}
+	_, err = database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO notice_sources
+		(id, tenant_id, room_id, kind, name, hint, secret_hash, created_by, created_at, last_used_at, seen_at, tools, recipe_known, recipe_own, events, sign_key)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+		s.ID, s.Tenant, s.Room, string(s.Kind), s.Name, s.Hint, s.Hash, s.CreatedBy, s.CreatedAt, s.LastUsedAt, s.SeenAt, toolsOf(s),
+		s.Recipe.Known, s.Recipe.Own, eventsOf(s), sealed)
 	return errx.Wrap(err, "insert notice source", errx.TypeInternal)
 }
 
@@ -100,7 +128,7 @@ func (r *Repository) List(ctx context.Context, tenant identity.TenantID, in iden
 	if err != nil {
 		return out, errx.Wrap(err, "list notice sources", errx.TypeInternal)
 	}
-	out.Items, err = pgx.CollectRows(rows, scan)
+	out.Items, err = pgx.CollectRows(rows, r.scan)
 	return out, errx.Wrap(err, "list notice sources", errx.TypeInternal)
 }
 
@@ -169,7 +197,12 @@ func (r *Repository) UseThread(ctx context.Context, tenant identity.TenantID, id
 
 // Update implements notice.Repository.
 func (r *Repository) Update(ctx context.Context, s notice.Source) error {
-	return r.exec(ctx, "update notice source", `UPDATE notice_sources SET created_by = $3, tools = $4 WHERE tenant_id = $1 AND id = $2`, s.Tenant, s.ID, s.CreatedBy, toolsOf(s))
+	sealed, err := r.seal(s)
+	if err != nil {
+		return err
+	}
+	return r.exec(ctx, "update notice source", `UPDATE notice_sources SET created_by = $3, tools = $4, recipe_known = $5, recipe_own = $6, events = $7, sign_key = $8
+		WHERE tenant_id = $1 AND id = $2`, s.Tenant, s.ID, s.CreatedBy, toolsOf(s), s.Recipe.Known, s.Recipe.Own, eventsOf(s), sealed)
 }
 
 // Seen implements notice.Repository.

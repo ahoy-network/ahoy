@@ -5,10 +5,7 @@
 package botpack
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
-	"io"
 	"path"
 	"regexp"
 	"slices"
@@ -17,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/plainyaml"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -186,15 +184,8 @@ func invalid(format string, args ...any) error {
 // false when there is none.
 func parseManifest(raw []byte, fileOf func(name string) (string, bool, error)) (Manifest, error) {
 	var m Manifest
-	d := yaml.NewDecoder(bytes.NewReader(raw))
-	d.KnownFields(true)
-	if err := d.Decode(&m); errors.Is(err, io.EOF) {
-		return m, invalid("it is empty")
-	} else if err != nil {
-		return m, invalid("%s", inPlainWords(err))
-	}
-	if !errors.Is(d.Decode(new(yaml.Node)), io.EOF) {
-		return m, invalid("it has more than one document")
+	if err := plainyaml.Decode(raw, &m, "botpack.Type", "botpack.Access"); err != nil {
+		return m, invalid("%s", err)
 	}
 	if m.Version != currentVersion {
 		return m, invalid("version must be %d", currentVersion)
@@ -219,52 +210,6 @@ func parseManifest(raw []byte, fileOf func(name string) (string, bool, error)) (
 		}
 	}
 	return m, m.Size.read()
-}
-
-var (
-	unknownField = regexp.MustCompile(`^(line \d+): field (.+) (not found|already set) in type \S+$`)
-	wrongType    = regexp.MustCompile("(?s)^(line \\d+): cannot unmarshal !!(\\w+)(?: `(.*)`)? into (\\S+)$")
-)
-
-// inPlainWords is what the YAML library found, for someone who writes a
-// bot.yaml and not Go. A text it does not know stays as it is.
-func inPlainWords(err error) string {
-	var several *yaml.TypeError
-	if !errors.As(err, &several) {
-		return strings.TrimPrefix(err.Error(), "yaml: ")
-	}
-	said := make([]string, len(several.Errors))
-	for i, text := range several.Errors {
-		said[i] = text
-		if p := unknownField.FindStringSubmatch(text); p != nil {
-			said[i] = fmt.Sprintf("%s: there is no field %q here", p[1], p[2])
-			if p[3] == "already set" {
-				said[i] = fmt.Sprintf("%s: %q is written twice", p[1], p[2])
-			}
-		} else if p := wrongType.FindStringSubmatch(text); p != nil {
-			got := map[string]string{"map": "fields", "seq": "a list"}[p[2]]
-			if got == "" {
-				got = strconv.Quote(p[3])
-			}
-			said[i] = fmt.Sprintf("%s: it should be %s, not %s", p[1], expected(p[4]), got)
-		}
-	}
-	return strings.Join(said, "; ")
-}
-
-func expected(goType string) string {
-	switch {
-	case goType == "int", goType == "float64":
-		return "a number"
-	case goType == "bool":
-		return "true or false"
-	case goType == "string", goType == "botpack.Type", goType == "botpack.Access":
-		return "a text"
-	case strings.HasPrefix(goType, "[]"):
-		return "a list"
-	default:
-		return "a group of fields"
-	}
 }
 
 func label(field, text string, most int) error {

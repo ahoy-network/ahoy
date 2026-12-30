@@ -312,7 +312,40 @@ export interface NoticeSource {
   tools: ConnectorTool[]
   /** The agents that hear it. */
   agents: ConnectorAgent[]
+  /** How it reads what comes, when it is not as it is. */
+  recipe?: Reading
 }
+
+/** Says what each thing that a service sends means. */
+export interface Recipe {
+  /** Of one that comes with Ahoy. */
+  id?: string
+  name: string
+  about: string
+  /** What to do in the service, in Markdown. */
+  setup: string
+  /** Who makes the key it signs with; empty when it signs nothing. */
+  signed: 'ours' | 'theirs' | ''
+  events: RecipeEvent[]
+}
+
+export interface RecipeEvent {
+  id: string
+  name: string
+  /** Chosen at first. */
+  usual: boolean
+}
+
+export interface Reading extends Recipe {
+  /** Of one that does not come with Ahoy. */
+  text?: string
+  chosen: string[]
+  /** Nothing gets in until someone writes the signing key. */
+  needs_key: boolean
+}
+
+/** One that comes with Ahoy, or the text of another. */
+export type RecipeRef = { recipe: string } | { recipe_text: string }
 
 export interface ConnectorTool {
   name: string
@@ -1143,9 +1176,30 @@ export function fetchNoticeSources(id: string, offset = 0): Promise<Paginated<No
 /** The answer is the only time that its address, or its key, is told. */
 export function createNoticeSource(
   id: string,
-  source: Pick<NoticeSource, 'name' | 'kind'>,
-): Promise<{ id: string; name: string; url?: string; key?: string }> {
+  source: Pick<NoticeSource, 'name' | 'kind'> & { recipe?: string; recipe_text?: string; events?: string[]; signing_key?: string },
+): Promise<{ id: string; name: string; url?: string; key?: string; signing_key?: string }> {
   return request('POST', `${roomPath(id)}/notices`, source)
+}
+
+export async function fetchRecipes(): Promise<Recipe[]> {
+  return (await request<{ items: Recipe[] }>('GET', '/api/v1/recipes')).items
+}
+
+/** What a recipe makes of something, without posting it. Without a body it only reads the recipe. */
+export function tryRecipe(
+  room: string,
+  attempt: RecipeRef & { headers?: Record<string, string>; body?: string },
+): Promise<{ recipe: Recipe; event?: RecipeEvent; thread?: string; text?: string }> {
+  return request('POST', `${roomPath(room)}/notices/try`, attempt)
+}
+
+/** Changes how a source with a recipe reads what comes. What is not there stays. */
+export function changeNoticeSource(
+  room: string,
+  source: string,
+  change: { recipe_text?: string; events?: string[]; signing_key?: string },
+): Promise<void> {
+  return request('PATCH', `${roomPath(room)}/notices/${source}`, change)
 }
 
 const agentOf = (room: string, source: string, agent: string) => `${roomPath(room)}/notices/${source}/agents/${encodeURIComponent(agent)}`

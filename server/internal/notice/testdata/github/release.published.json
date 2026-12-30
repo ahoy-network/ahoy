@@ -1,0 +1,16 @@
+{
+  "action": "published",
+  "sender": {
+    "login": "Codertocat"
+  },
+  "repository": {
+    "full_name": "Codertocat/Hello-World",
+    "private": false
+  },
+  "release": {
+    "tag_name": "0.0.1",
+    "name": "",
+    "html_url": "https://github.com/Codertocat/Hello-World/releases/tag/0.0.1",
+    "body": ""
+  }
+}

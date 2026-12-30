@@ -14,6 +14,7 @@ const (
 	EventSourceCreated = "notice.source_created"
 	EventSourceRemoved = "notice.source_removed"
 	EventSourceAdopted = "notice.source_adopted"
+	EventSourceChanged = "notice.source_changed"
 	EventToolsChanged  = "notice.tools_changed"
 	EventAgentLinked   = "notice.agent_linked"
 	EventAgentUnlinked = "notice.agent_unlinked"
@@ -47,6 +48,20 @@ type SourceAdopted struct {
 func NewSourceAdopted(s Source, from identity.UserID, at time.Time) event.Event {
 	return newEvent(EventSourceAdopted, s, s.CreatedBy, "Took charge of a connector of a channel", at,
 		SourceAdopted{Source: s.ID, Room: s.Room, User: s.CreatedBy, From: from})
+}
+
+// SourceChanged v1. Fields are among recipe, events and signing_key.
+type SourceChanged struct {
+	Source identity.NoticeSourceID `json:"source"`
+	Room   identity.RoomID         `json:"room"`
+	User   identity.UserID         `json:"user"`
+	Fields []string                `json:"fields"`
+}
+
+// NewSourceChanged is published when by changes how a source is read.
+func NewSourceChanged(s Source, by identity.UserID, fields []string, at time.Time) event.Event {
+	return newEvent(EventSourceChanged, s, by, "Changed a connector of a channel", at,
+		SourceChanged{Source: s.ID, Room: s.Room, User: by, Fields: fields})
 }
 
 // NewSourceCreated is published when someone lets a system into a room.

@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 
 import { ConfirmButton } from '@/components/ConfirmButton'
@@ -6,7 +6,9 @@ import { ConnectorAgents } from '@/components/ConnectorAgents'
 import { CopyLink } from '@/components/CopyLink'
 import { Dialog } from '@/components/Dialog'
 import { Field, FormError } from '@/components/Field'
+import { Markdown } from '@/components/Markdown'
 import { PagedList } from '@/components/PagedList'
+import { EventRows, ReadingDialog, RecipeText, TryRecipe } from '@/components/Recipes'
 import { Section } from '@/components/Section'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -15,8 +17,11 @@ import {
   adoptNoticeSource,
   createNoticeSource,
   fetchNoticeSources,
+  fetchRecipes,
   removeNoticeSource,
+  tryRecipe,
   type NoticeSource,
+  type Recipe,
   type Room,
 } from '@/lib/api'
 import { usePaged } from '@/lib/paged'
@@ -26,13 +31,17 @@ const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle
 /** An app asks every few seconds, so after this it is not running. */
 const GONE = 2 * 60_000
 
-const KINDS: Option<NoticeSource['kind']>[] = [
-  { value: 'hook', label: 'Sends notices', hint: 'A monitor, a form or a repository writes here. It gets an address.' },
+/** Besides these, a recipe of Ahoy goes by its id. */
+type What = 'hook' | 'app' | 'own' | `recipe:${string}`
+
+const KINDS: Option<What>[] = [
+  { value: 'hook', label: 'Sends notices', hint: 'A monitor or a form writes here, in the words it chooses. It gets an address.' },
   {
     value: 'app',
     label: 'Talks with people',
     hint: 'A program brings what people outside write, and takes them your answers. It gets a key.',
   },
+  { value: 'own', label: 'With a recipe of yours', hint: 'For a service that sends JSON in a form of its own.' },
 ]
 
 /** What brings messages from outside to a room, for who manages it. */
@@ -64,6 +73,7 @@ function Entry({ room, source, queryKey }: { room: Room; source: NoticeSource; q
   const remove = useMutation({ mutationFn: () => removeNoticeSource(room.id, source.id), ...settle })
   const adopt = useMutation({ mutationFn: () => adoptNoticeSource(room.id, source.id), ...settle })
   const by = source.by || 'someone'
+  const [reading, setReading] = useState(false)
   return (
     <>
       <div className="min-w-0">
@@ -73,6 +83,15 @@ function Entry({ room, source, queryKey }: { room: Room; source: NoticeSource; q
           {source.last_used_at ? `last message ${when.format(new Date(source.last_used_at))}` : 'nothing sent yet'}
         </p>
         {source.kind === 'app' && <Sending source={source} />}
+        {source.recipe && (
+          <p className={source.recipe.needs_key ? 'text-[13px] text-attention' : 'text-[13px] text-muted-foreground'}>
+            {source.recipe.needs_key
+              ? 'It needs its signing key. Until then nothing gets in.'
+              : source.seen_at
+                ? `It works: ${source.name} last called ${when.format(new Date(source.seen_at))}`
+                : `${source.name} has not called yet`}
+          </p>
+        )}
         {source.silent && (
           <p className="text-[13px] text-attention">
             It cannot write: {source.by || 'who added it'} is no longer in this channel. Take charge of it so that it goes on.
@@ -86,6 +105,11 @@ function Entry({ room, source, queryKey }: { room: Room; source: NoticeSource; q
             Take charge
           </Button>
         )}
+        {source.recipe && (
+          <Button size="sm" variant="outline" aria-label={`Change ${source.name}`} onClick={() => setReading(true)}>
+            Change…
+          </Button>
+        )}
         <ConfirmButton
           danger
           label="Remove"
@@ -95,6 +119,9 @@ function Entry({ room, source, queryKey }: { room: Room; source: NoticeSource; q
         />
       </div>
       <ConnectorAgents room={room} source={source} queryKey={queryKey} />
+      {reading && source.recipe && (
+        <ReadingDialog room={room} source={source} reading={source.recipe} queryKey={queryKey} onClose={() => setReading(false)} />
+      )}
     </>
   )
 }
@@ -119,9 +146,38 @@ function AddDialog({ room, queryKey, onClose }: { room: Room; queryKey: string[]
   const client = useQueryClient()
   const form = useId()
   const [name, setName] = useState('')
-  const [kind, setKind] = useState<NoticeSource['kind']>('hook')
+  const [what, setWhat] = useState<What>('hook')
+  const [text, setText] = useState('')
+  const [picked, setPicked] = useState<string[]>()
+  const [theirKey, setTheirKey] = useState('')
+  const recipes = useQuery({ queryKey: ['recipes'], queryFn: fetchRecipes, staleTime: Infinity })
+  // One of yours is read by the server before anything is created.
+  const read = useMutation({ mutationFn: () => tryRecipe(room.id, { recipe_text: text }) })
+  const known = recipes.data?.find((r) => what === `recipe:${r.id}`)
+  const recipe: Recipe | undefined = known ?? (what === 'own' ? read.data?.recipe : undefined)
+  const chosen = picked ?? recipe?.events.filter((e) => e.usual).map((e) => e.id) ?? []
+  const options: Option<What>[] = [
+    ...(recipes.data ?? []).map((r) => ({ value: `recipe:${r.id}` as const, label: r.name, hint: `${r.about}.` })),
+    ...KINDS,
+  ]
+  const change = (next: What) => {
+    const other = recipes.data?.find((r) => next === `recipe:${r.id}`)
+    // The name of the service, unless another was written.
+    if (!name || name === known?.name) setName(other?.name ?? '')
+    setWhat(next)
+    setPicked(undefined)
+  }
   const create = useMutation({
-    mutationFn: () => createNoticeSource(room.id, { name, kind }),
+    mutationFn: () =>
+      createNoticeSource(room.id, {
+        name,
+        kind: what === 'app' ? 'app' : 'hook',
+        ...(recipe && {
+          ...(known ? { recipe: known.id } : { recipe_text: text }),
+          events: chosen,
+          ...(theirKey.trim() && { signing_key: theirKey.trim() }),
+        }),
+      }),
     onSuccess: () => client.invalidateQueries({ queryKey }),
   })
   const made = create.data
@@ -143,6 +199,29 @@ function AddDialog({ room, queryKey, onClose }: { room: Room; queryKey: string[]
           >
             How to write one
           </a>
+        </p>
+      </Dialog>
+    )
+  }
+  if (made && recipe) {
+    return (
+      <Dialog title={`Connect ${made.name}`} onClose={onClose} actions={<Button onClick={onClose}>Done</Button>}>
+        {recipe.setup ? <Markdown text={recipe.setup} /> : <p>Write this in {made.name}, where it asks for a webhook.</p>}
+        <div className="space-y-1.5">
+          <h3 className="text-[13px] font-medium">Address</h3>
+          <CopyLink url={made.url ?? ''} label="Webhook address" />
+        </div>
+        {made.signing_key && (
+          <div className="space-y-1.5">
+            <h3 className="text-[13px] font-medium">Signing key</h3>
+            <CopyLink url={made.signing_key} label="Signing key" />
+          </div>
+        )}
+        {recipe.signed === 'theirs' && !theirKey.trim() && (
+          <p className="text-attention">{made.name} gives you a signing key. Write it here, in Change, or nothing gets in.</p>
+        )}
+        <p className="text-[13px] text-muted-foreground">
+          {made.signing_key ? 'Copy both now: they are not shown again.' : 'Copy it now: it is not shown again.'}
         </p>
       </Dialog>
     )
@@ -171,8 +250,8 @@ function AddDialog({ room, queryKey, onClose }: { room: Room; queryKey: string[]
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form={form} disabled={create.isPending}>
-            {kind === 'app' ? 'Create key' : 'Create address'}
+          <Button type="submit" form={form} disabled={create.isPending || read.isPending || (!!recipe && chosen.length === 0)}>
+            {what === 'app' ? 'Create key' : what === 'own' && !recipe ? 'Read the recipe' : 'Create address'}
           </Button>
         </>
       }
@@ -182,7 +261,8 @@ function AddDialog({ room, queryKey, onClose }: { room: Room; queryKey: string[]
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault()
-          create.mutate()
+          if (what === 'own' && !recipe) read.mutate()
+          else create.mutate()
         }}
       >
         <Field label="Name" hint="What it brings is signed with it.">
@@ -190,11 +270,30 @@ function AddDialog({ room, queryKey, onClose }: { room: Room; queryKey: string[]
             <Input {...p} required autoFocus maxLength={80} placeholder="Sentry" value={name} onChange={(e) => setName(e.target.value)} />
           )}
         </Field>
-        <Field label="What it does" hint={KINDS.find((k) => k.value === kind)?.hint}>
-          {(p) => <Select {...p} aria-label="What it does" className="w-full" value={kind} options={KINDS} onChange={setKind} />}
+        <Field label="What it does" hint={options.find((k) => k.value === what)?.hint}>
+          {(p) => <Select {...p} aria-label="What it does" className="w-full" value={what} options={options} onChange={change} />}
         </Field>
+        {what === 'own' && (
+          <RecipeText
+            value={text}
+            onChange={(next) => {
+              setText(next)
+              setPicked(undefined)
+              read.reset()
+            }}
+          />
+        )}
+        {recipe && <EventRows recipe={recipe} chosen={chosen} onChange={setPicked} />}
+        {recipe?.signed === 'theirs' && (
+          <Field label="Signing key" hint={`${recipe.name} gives it. You can also write it later.`}>
+            {(p) => (
+              <Input {...p} type="password" autoComplete="off" maxLength={500} value={theirKey} onChange={(e) => setTheirKey(e.target.value)} />
+            )}
+          </Field>
+        )}
       </form>
-      <FormError error={create.error} />
+      {recipe && <TryRecipe key={what} room={room} recipe={known?.id ? { recipe: known.id } : { recipe_text: text }} />}
+      <FormError error={recipes.error ?? read.error ?? create.error} />
     </Dialog>
   )
 }

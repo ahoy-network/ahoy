@@ -1,0 +1,18 @@
+{
+  "action": "completed",
+  "sender": {
+    "login": "Codertocat"
+  },
+  "repository": {
+    "full_name": "octo-org/octo-repo",
+    "private": false
+  },
+  "workflow_run": {
+    "id": 289782451,
+    "name": "",
+    "conclusion": "success",
+    "head_branch": "master",
+    "display_title": "ci(action): update actions/setup-node digest to 8c91899",
+    "html_url": "https://github.com/octo-org/octo-repo/actions/runs/289782451"
+  }
+}

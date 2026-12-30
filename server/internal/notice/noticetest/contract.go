@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -63,6 +64,14 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, rooms Rooms)
 	missing(err)
 	_, err = repo.Lock(ctx, tenant, in, sentry.ID)
 	ok(err)
+
+	grafana.Recipe, grafana.Events, grafana.SignKey = notice.Written{Own: "version: 1"}, []string{"b", "a"}, "shared"
+	ok(repo.Update(ctx, grafana))
+	got, err = repo.Find(ctx, tenant, grafana.ID)
+	ok(err)
+	if got.Recipe != grafana.Recipe || !slices.Equal(got.Events, grafana.Events) || got.SignKey != "shared" {
+		t.Errorf("the recipe: %+v", got)
+	}
 
 	for i, use := range []struct {
 		after time.Duration

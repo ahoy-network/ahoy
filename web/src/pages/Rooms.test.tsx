@@ -1,7 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import type { NoticeSource, Paginated, Person, Room, RoomMember, Schedule } from '@/lib/api'
+import type { NoticeSource, Recipe, Paginated, Person, Room, RoomMember, Schedule } from '@/lib/api'
 import { choose, json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
 const READ = ['ahoy:workspace:read', 'ahoy:room:read', 'ahoy:team:read']
@@ -53,12 +53,25 @@ const bot: RoomMember = {
 const blank = { title: '', status: '', location: '', timezone: '', about: '' }
 const person = (id: string, handle: string): Person => ({ id, handle, name: '', email: '', last_seen_at: '2026-01-02T12:00:00Z', ...blank })
 
+const github: Recipe = {
+  id: 'github',
+  name: 'GitHub',
+  about: 'Pull requests',
+  setup: 'Open **Settings → Webhooks**.',
+  signed: 'ours',
+  events: [
+    { id: 'issue_opened', name: 'An issue is opened', usual: true },
+    { id: 'push', name: 'Commits are pushed', usual: false },
+  ],
+}
+
 const room = (me = writer, r: Room = launch, members = [ann, bob, bot]) => ({
   'GET /api/v1/me': json(me),
   'GET /api/v1/rooms/r-1': json(r),
   'GET /api/v1/rooms/r-1/members?limit=200&offset=0': list(...members),
   'GET /api/v1/rooms/r-1/invitations?offset=0': list(),
   'GET /api/v1/rooms/r-1/notices?offset=0': list(),
+  'GET /api/v1/recipes': json({ items: [github] }),
   'GET /api/v1/rooms/r-1/schedules?offset=0': list(),
   'GET /api/v1/people?limit=200&offset=0': list(person('u-1', 'ann'), person('u-2', 'bob'), person('u-3', 'cat')),
   'GET /api/v1/workspaces?limit=200&offset=0': list(),
@@ -330,6 +343,75 @@ describe('room page', () => {
     await userEvent.click(within(systems).getByRole('button', { name: 'Remove' }))
     await userEvent.click(within(within(systems).getByRole('group')).getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(calls).toContain('DELETE /api/v1/rooms/r-1/notices/n-1'))
+  })
+
+  it('connects GitHub: what it tells, an example, and what to write there', async () => {
+    const { fetch } = mockFetch({
+      ...room(),
+      'POST /api/v1/rooms/r-1/notices/try': json({ recipe: github, event: github.events[1], thread: 'a/b main', text: '**ann** pushed' }),
+      'POST /api/v1/rooms/r-1/notices': json({ id: 'n-2', name: 'GitHub', url: 'https://ahoy.test/hooks/ahn_1', signing_key: 'k-1' }, 201),
+    })
+    const posted = () => fetch.mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init?.body)) as unknown)
+    renderApp('/rooms/r-1/settings')
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a connector…' }))
+    await choose(screen.getByRole('combobox', { name: 'What it does' }), 'GitHub')
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('GitHub')
+    expect(screen.getByRole('switch', { name: 'An issue is opened' })).toBeChecked()
+    await userEvent.click(screen.getByRole('switch', { name: 'Commits are pushed' }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try it with an example…' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Headers' }), { target: { value: 'X-GitHub-Event: push\nnothing' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Body' }), { target: { value: '{"ref":"main"}' } })
+    await userEvent.click(screen.getByRole('button', { name: 'See the message' }))
+    expect(await screen.findByText('ann')).toBeInTheDocument()
+    expect(screen.getByText(/in the thread “a\/b main”/)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Create address' }))
+    expect(await screen.findByRole('textbox', { name: 'Signing key' })).toHaveValue('k-1')
+    expect(screen.getByRole('textbox', { name: 'Webhook address' })).toHaveValue('https://ahoy.test/hooks/ahn_1')
+    expect(screen.getByText('Settings → Webhooks')).toBeInTheDocument()
+    expect(posted()).toEqual([
+      { recipe: 'github', headers: { 'X-GitHub-Event': 'push' }, body: '{"ref":"main"}' },
+      { name: 'GitHub', kind: 'hook', recipe: 'github', events: ['issue_opened', 'push'] },
+    ])
+  })
+
+  it('reads a recipe of yours before it creates anything, and changes one', async () => {
+    const shop: Recipe = { name: 'Shop', about: '', setup: '', signed: 'theirs', events: [{ id: 'paid', name: 'An order is paid', usual: true }] }
+    const source: NoticeSource = {
+      id: 'n-1', name: 'Store', kind: 'hook', hint: 'abcd', by: 'Ann', silent: false, waiting: 0, tools: [], agents: [],
+      created_at: '2026-01-02T12:00:00Z', last_used_at: null, seen_at: null,
+      recipe: { ...shop, text: 'version: 1', chosen: ['paid'], needs_key: true },
+    }
+    let broken = true
+    const { fetch, calls } = mockFetch({
+      ...room(),
+      'GET /api/v1/rooms/r-1/notices?offset=0': list(source),
+      'POST /api/v1/rooms/r-1/notices/try': () =>
+        broken ? json({ error: { code: 'VALIDATION', message: 'recipe: line 2: there is no field "x" here' } }, 400) : json({ recipe: shop }),
+      'POST /api/v1/rooms/r-1/notices': json({ id: 'n-2', name: 'Shop', url: 'https://ahoy.test/hooks/ahn_1' }, 201),
+      'PATCH /api/v1/rooms/r-1/notices/n-1': new Response(null, { status: 204 }),
+    })
+    renderApp('/rooms/r-1/settings')
+    expect(await screen.findByText(/It needs its signing key/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Add a connector…' }))
+    await choose(screen.getByRole('combobox', { name: 'What it does' }), 'With a recipe of yours')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Shop')
+    fireEvent.change(screen.getByRole('textbox', { name: 'Recipe' }), { target: { value: 'version: 1' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Read the recipe' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('there is no field "x" here')
+    broken = false
+    await userEvent.click(screen.getByRole('button', { name: 'Read the recipe' }))
+    expect(await screen.findByRole('switch', { name: 'An order is paid' })).toBeChecked()
+    await userEvent.click(screen.getByRole('button', { name: 'Create address' }))
+    expect(await screen.findByText(/Shop gives you a signing key/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Change Store' }))
+    await userEvent.type(screen.getByLabelText('Signing key'), ' s3cret ')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(calls).toContain('PATCH /api/v1/rooms/r-1/notices/n-1'))
+    expect(sent(fetch, 'PATCH')).toEqual({ events: ['paid'], signing_key: 's3cret' })
   })
 
   it('gives a key to an app that writes for people outside, and lets another take charge', async () => {

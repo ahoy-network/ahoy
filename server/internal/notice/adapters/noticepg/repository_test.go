@@ -3,6 +3,7 @@ package noticepg_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/room/adapters/roompg"
+	"github.com/ahoy-network/ahoy/server/internal/secretbox"
 	"github.com/ahoy-network/ahoy/server/internal/team"
 )
 
@@ -34,8 +36,41 @@ func TestPostgresRepositoryContract(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		return noticepg.New(pool)
+		return noticepg.New(pool, box(t))
 	})
+}
+
+func box(t *testing.T) *secretbox.Box {
+	b, err := secretbox.New(strings.Repeat("k", secretbox.MinSecretLen))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestTheSigningKeyIsSealed(t *testing.T) {
+	dbtest.URL(t) // skip cleanly when AHOY_TEST_DATABASE_URL is unset
+	pool, ctx := dbtest.Pool(t), t.Context()
+	r := room.New(identity.NewTenantID(), room.Settings{Slug: "dev", Name: "Dev"}, time.Now())
+	if err := roompg.New(pool).Create(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	s := notice.Source{ID: identity.NewNoticeSourceID(), Tenant: r.Tenant, Room: r.ID, Kind: notice.KindHook, Name: "GitHub", Hash: []byte("x"),
+		CreatedBy: identity.NewUserID(), CreatedAt: time.Now(), Recipe: notice.Written{Known: "github"}, SignKey: "a very secret key"}
+	if err := noticepg.New(pool, box(t)).Create(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	var kept string
+	if err := pool.QueryRow(ctx, `SELECT s::text || encode(sign_key, 'escape') FROM notice_sources s`).Scan(&kept); err != nil || strings.Contains(kept, "secret key") {
+		t.Errorf("it is there to read: %s %v", kept, err)
+	}
+	other, err := secretbox.New(strings.Repeat("z", secretbox.MinSecretLen))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := noticepg.New(pool, other).Find(ctx, r.Tenant, s.ID); err != nil || got.SignKey != "" || got.Recipe.Known != "github" {
+		t.Errorf("with another secret: %+v %v", got, err)
+	}
 }
 
 func TestPostgresOutboxContract(t *testing.T) {
@@ -55,7 +90,7 @@ func conversation(t *testing.T, messages int) (notice.Repository, noticetest.Con
 		t.Fatal(err)
 	}
 	c := noticetest.Conversation{Tenant: r.Tenant, Source: identity.NewNoticeSourceID()}
-	repo, said := noticepg.New(pool), messagepg.New(pool)
+	repo, said := noticepg.New(pool, box(t)), messagepg.New(pool)
 	if err := repo.Create(ctx, notice.Source{ID: c.Source, Tenant: r.Tenant, Room: r.ID, Kind: notice.KindApp, Name: "WhatsApp", Hash: []byte("x"), CreatedBy: identity.NewUserID(), CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +146,7 @@ func TestManyAtOnceBeginOneThread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo, said := noticepg.New(pool), &posts{}
+	repo, said := noticepg.New(pool, box(t)), &posts{}
 	if err := repo.Create(ctx, notice.Source{
 		ID: identity.NewNoticeSourceID(), Tenant: r.Tenant, Room: r.ID, Kind: notice.KindHook, Name: "GitHub", Hash: notice.HashOf(secret), CreatedBy: identity.NewUserID(), CreatedAt: now,
 	}); err != nil {

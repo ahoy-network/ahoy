@@ -49,8 +49,13 @@ type Source struct {
 	CreatedBy  identity.UserID // who answers for it
 	CreatedAt  time.Time
 	LastUsedAt *time.Time
-	SeenAt     *time.Time // when an app last asked for what to send
+	SeenAt     *time.Time // when an app last asked for what to send, or a service with a recipe last sent something
 	Tools      Tools      // of an app, as it says; see Offers
+
+	// Of a hook that reads what comes with a recipe.
+	Recipe  Written
+	Events  []string // the chosen ones, by their id
+	SignKey string   // shared with the service; it never leaves but when it is made
 }
 
 // View is a source as who manages the room sees it.
@@ -70,6 +75,10 @@ type View struct {
 type Create struct {
 	Name string
 	Kind Kind // empty means a hook
+
+	Recipe  Written  // how to read what comes, for a hook
+	Events  []string // empty for the usual ones of the recipe
+	SignKey string   // when the service makes it
 }
 
 // Validate checks the input.
@@ -81,13 +90,55 @@ func (c Create) Validate() error {
 	if c.Kind != "" && c.Kind != KindHook && c.Kind != KindApp {
 		return errx.Validation("kind must be hook or app").WithDetail("field", "kind")
 	}
-	return nil
+	if c.Recipe.None() {
+		return nil
+	}
+	if c.Kind == KindApp {
+		return errx.Validation("a recipe is for a hook: an app already says what each thing is").WithDetail("field", "recipe")
+	}
+	if c.SignKey != "" {
+		if err := validSignKey(c.SignKey); err != nil {
+			return err
+		}
+	}
+	r, err := c.Recipe.Recipe()
+	if err != nil || len(c.Events) == 0 {
+		return err
+	}
+	_, err = r.choose(c.Events)
+	return err
+}
+
+// Reads sets in s how to read what comes, with a key to share when it is ours.
+func (c Create) Reads(s Source) (Source, error) {
+	if c.Recipe.None() {
+		return s, nil
+	}
+	r, err := c.Recipe.Recipe()
+	if err != nil {
+		return s, err
+	}
+	s.Recipe, s.Events = c.Recipe, r.Usual()
+	if len(c.Events) > 0 {
+		s.Events, err = r.choose(c.Events)
+	} else if len(s.Events) == 0 {
+		err = errx.Validation("choose at least one event").WithDetail("field", "events")
+	}
+	if err != nil || r.Signature == nil {
+		return s, err
+	}
+	if s.SignKey = strings.TrimSpace(c.SignKey); r.Signature.Ours() {
+		s.SignKey, err = SignKey()
+	}
+	return s, err
 }
 
 // Issued is a new source with the only copy of its secret.
 type Issued struct {
 	Source Source
 	Secret string
+	// SignKey is what to write in the service, when it is made here.
+	SignKey string
 }
 
 // Send is a notice as it arrives.
@@ -95,7 +146,11 @@ type Send struct {
 	Body []byte
 	// Key is of the sender: with the same one again, nothing new is posted.
 	Key string
+	// Headers are the ones it came with, by their name in lowercase.
+	Headers map[string]string
 }
+
+func (s Send) header(name string) string { return s.Headers[strings.ToLower(name)] }
 
 // Validate checks the input.
 func (s Send) Validate() error {

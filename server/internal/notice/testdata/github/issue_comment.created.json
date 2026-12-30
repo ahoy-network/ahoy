@@ -1,0 +1,20 @@
+{
+  "action": "created",
+  "sender": {
+    "login": "Codertocat"
+  },
+  "repository": {
+    "full_name": "Codertocat/Hello-World",
+    "private": false
+  },
+  "comment": {
+    "body": "You are totally right! I'll get this fixed right away.",
+    "html_url": "https://github.com/Codertocat/Hello-World/issues/1#issuecomment-492700400"
+  },
+  "issue": {
+    "number": 1,
+    "title": "Spelling error in the README file",
+    "html_url": "https://github.com/Codertocat/Hello-World/issues/1",
+    "body": "It looks like you accidently spelled 'commit' with two 't's."
+  }
+}

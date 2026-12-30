@@ -202,6 +202,7 @@ func eventSamples() []event.Event {
 		notice.NewSourceCreated(sentry),
 		notice.NewSourceRemoved(sentry, bob, at),
 		notice.NewSourceAdopted(sentry, bob, at),
+		notice.NewSourceChanged(sentry, bob, []string{"events"}, at),
 		notice.NewToolsChanged(sentry, at),
 		notice.NewAgentLinked(sentry, linked, at),
 		notice.NewAgentUnlinked(sentry, linked, bob, at),

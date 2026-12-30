@@ -220,6 +220,7 @@ func (r *Repository) Update(_ context.Context, s notice.Source) error {
 	defer r.mu.Unlock()
 	if i, err := r.find(s.Tenant, func(x notice.Source) bool { return x.ID == s.ID }); err == nil {
 		r.sources[i].CreatedBy, r.sources[i].Tools = s.CreatedBy, s.Tools
+		r.sources[i].Recipe, r.sources[i].Events, r.sources[i].SignKey = s.Recipe, s.Events, s.SignKey
 	}
 	return nil
 }

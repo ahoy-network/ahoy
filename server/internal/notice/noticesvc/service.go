@@ -103,6 +103,9 @@ func (s *Service) Create(ctx context.Context, tenant identity.TenantID, user ide
 		ID: identity.NewNoticeSourceID(), Tenant: tenant, Room: in, Kind: kind, Name: strings.TrimSpace(input.Name),
 		Hint: notice.HintOf(secret), Hash: notice.HashOf(secret), CreatedBy: user, CreatedAt: s.now(),
 	}
+	if source, err = input.Reads(source); err != nil {
+		return notice.Issued{}, err
+	}
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
 		if err := s.repo.Create(ctx, source); err != nil {
 			return err
@@ -112,7 +115,45 @@ func (s *Service) Create(ctx context.Context, tenant identity.TenantID, user ide
 	if err != nil {
 		return notice.Issued{}, err
 	}
-	return notice.Issued{Source: source, Secret: secret}, nil
+	out := notice.Issued{Source: source, Secret: secret}
+	if input.SignKey == "" {
+		out.SignKey = source.SignKey
+	}
+	return out, nil
+}
+
+// Change changes how a source with a recipe is read.
+func (s *Service) Change(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, id identity.NoticeSourceID, input notice.Change) error {
+	if err := input.Validate(); err != nil {
+		return err
+	}
+	if err := s.manages(ctx, tenant, user, in); err != nil {
+		return err
+	}
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		source, err := s.repo.Lock(ctx, tenant, in, id)
+		if err != nil {
+			return err
+		}
+		if source, err = input.Apply(source); err != nil {
+			return err
+		}
+		if err := s.repo.Update(ctx, source); err != nil {
+			return err
+		}
+		return s.events.Publish(ctx, notice.NewSourceChanged(source, user, input.Fields(), s.now()))
+	})
+}
+
+// Try reads a recipe and a delivery, and posts nothing.
+func (s *Service) Try(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, input notice.Try) (notice.Tried, error) {
+	if err := input.Validate(); err != nil {
+		return notice.Tried{}, err
+	}
+	if err := s.manages(ctx, tenant, user, in); err != nil {
+		return notice.Tried{}, err
+	}
+	return input.Run()
 }
 
 // Remove closes the address of a source.
@@ -148,15 +189,49 @@ func (s *Service) Receive(ctx context.Context, secret string, input notice.Send)
 	if err != nil {
 		return err
 	}
+	if !source.Recipe.None() {
+		return s.read(ctx, source, input)
+	}
+	if err := input.Validate(); err != nil {
+		return err
+	}
+	said, key := input.Said(), input.Key
+	if key == "" {
+		key = said.ID
+	}
+	return s.tell(ctx, source, said, key, input.Text())
+}
+
+// read takes what a service sent to a source with a recipe. A service may send
+// much more than what was chosen, so only what is posted counts for the limit.
+func (s *Service) read(ctx context.Context, source notice.Source, input notice.Send) error {
+	recipe, err := source.Recipe.Recipe()
+	if err != nil {
+		return err
+	}
+	if !recipe.Signed(source.SignKey, input) {
+		return notice.ErrNotSigned(*recipe.Signature)
+	}
+	if at := s.now(); source.SeenAt == nil || at.Sub(*source.SeenAt) > time.Minute {
+		if err := s.repo.Seen(ctx, source.Tenant, source.ID, at); err != nil {
+			return err
+		}
+	}
+	told, is, err := recipe.Read(input, source.Events)
+	if err != nil || !is {
+		return err
+	}
+	return s.tell(ctx, source, told.Said, told.Said.ID, told.Text)
+}
+
+// tell posts a notice.
+func (s *Service) tell(ctx context.Context, source notice.Source, said notice.Said, key, text string) error {
 	used, err := s.repo.Use(ctx, source.Tenant, source.ID, s.now())
 	if err != nil {
 		return err
 	}
 	if used > notice.PerMinute {
 		return notice.ErrTooMany(notice.PerMinute)
-	}
-	if err := input.Validate(); err != nil {
-		return err
 	}
 	standing, err := s.places.Recent(ctx, source.Tenant, source.CreatedBy)
 	if err != nil {
@@ -165,11 +240,7 @@ func (s *Service) Receive(ctx context.Context, secret string, input notice.Send)
 	if !standing.Has(permission.MessageSend) {
 		return silent()
 	}
-	said, key := input.Said(), input.Key
-	if key == "" {
-		key = said.ID
-	}
-	_, err = s.post(ctx, source, said, message.Post{Body: input.Text(), Source: source.Name, ClientKey: notice.ClientKeyFor(source.ID, key)})
+	_, err = s.post(ctx, source, said, message.Post{Body: text, Source: source.Name, ClientKey: notice.ClientKeyFor(source.ID, key)})
 	if isType(err, errx.TypeNotFound) || isType(err, errx.TypeAuthorization) {
 		return silent()
 	}

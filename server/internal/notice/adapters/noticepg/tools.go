@@ -74,7 +74,7 @@ func (r *Repository) LinkedTo(ctx context.Context, tenant identity.TenantID, age
 	if err != nil {
 		return nil, errx.Wrap(err, "list linked sources", errx.TypeInternal)
 	}
-	sources, err := pgx.CollectRows(rows, scan)
+	sources, err := pgx.CollectRows(rows, r.scan)
 	if err != nil {
 		return nil, errx.Wrap(err, "list linked sources", errx.TypeInternal)
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/notice/adapters/noticepg"
 	"github.com/ahoy-network/ahoy/server/internal/notice/noticesvc"
 	"github.com/ahoy-network/ahoy/server/internal/room"
+	"github.com/ahoy-network/ahoy/server/internal/secretbox"
 	"github.com/ahoy-network/ahoy/server/internal/team"
 	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -31,6 +32,7 @@ type Deps struct {
 	Files     file.Commands
 	Places    team.Places
 	PublicURL string
+	Box       *secretbox.Box // seals the keys with which services sign
 }
 
 // Module is the assembled domain.
@@ -44,7 +46,7 @@ type Module struct {
 // New wires the module.
 func New(d Deps) Module {
 	svc := noticesvc.New(noticesvc.Deps{
-		Repository: noticepg.New(d.Pool), Rooms: d.Rooms, Messages: d.Messages, Said: d.Said, Files: d.Files, Places: d.Places, Tx: d.Tx, Events: d.Events,
+		Repository: noticepg.New(d.Pool, d.Box), Rooms: d.Rooms, Messages: d.Messages, Said: d.Said, Files: d.Files, Places: d.Places, Tx: d.Tx, Events: d.Events,
 	})
 	return Module{Commands: svc, Queries: svc, Agent: svc, HTTP: noticehttp.New(svc, svc, svc, d.PublicURL, waitFor)}
 }

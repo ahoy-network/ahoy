@@ -1,0 +1,171 @@
+version: 1
+name: GitHub
+about: Pull requests, issues, releases and checks of a repository, each in a thread of its own
+setup: |
+  In the repository, or in the organization for all of them, open **Settings → Webhooks → Add webhook**.
+
+  - **Payload URL**: the address
+  - **Content type**: `application/json`
+  - **Secret**: the signing key
+  - **Which events**: choose **Send me everything**. Only what is chosen here is posted.
+
+signature:
+  header: X-Hub-Signature-256
+  prefix: "sha256="
+form: payload
+id: "{headers.X-GitHub-Delivery}"
+
+events:
+  - id: pull_request_opened
+    name: A pull request is opened or ready for review
+    when:
+      headers.X-GitHub-Event: pull_request
+      action: [opened, reopened, ready_for_review]
+      pull_request.draft: false
+    thread: "{repository.full_name}#{pull_request.number}"
+    title: "{repository.full_name}#{pull_request.number} {pull_request.title}"
+    text: |
+      **{sender.login}** asks to merge `{pull_request.head.ref}` into `{pull_request.base.ref}`
+      {pull_request.html_url}
+
+      {pull_request.body}
+
+  - id: pull_request_merged
+    name: A pull request is merged
+    when:
+      headers.X-GitHub-Event: pull_request
+      action: closed
+      pull_request.merged: true
+    thread: "{repository.full_name}#{pull_request.number}"
+    title: "{repository.full_name}#{pull_request.number} {pull_request.title}"
+    text: |
+      **{sender.login}** merged it into `{pull_request.base.ref}`
+      {pull_request.html_url}
+
+  - id: pull_request_closed
+    name: A pull request is closed without merging
+    when:
+      headers.X-GitHub-Event: pull_request
+      action: closed
+      pull_request.merged: false
+    thread: "{repository.full_name}#{pull_request.number}"
+    title: "{repository.full_name}#{pull_request.number} {pull_request.title}"
+    text: |
+      **{sender.login}** closed it without merging
+      {pull_request.html_url}
+
+  - id: review_approved
+    name: A review approves
+    when:
+      headers.X-GitHub-Event: pull_request_review
+      action: submitted
+      review.state: approved
+    thread: "{repository.full_name}#{pull_request.number}"
+    title: "{repository.full_name}#{pull_request.number} {pull_request.title}"
+    text: |
+      **{sender.login}** approved it
+      {review.html_url}
+
+      {review.body}
+
+  - id: review_changes
+    name: A review asks for changes
+    when:
+      headers.X-GitHub-Event: pull_request_review
+      action: submitted
+      review.state: changes_requested
+    thread: "{repository.full_name}#{pull_request.number}"
+    title: "{repository.full_name}#{pull_request.number} {pull_request.title}"
+    text: |
+      **{sender.login}** asked for changes
+      {review.html_url}
+
+      {review.body}
+
+  - id: comment
+    name: Someone comments on an issue or a pull request
+    when:
+      headers.X-GitHub-Event: issue_comment
+      action: created
+    thread: "{repository.full_name}#{issue.number}"
+    title: "{repository.full_name}#{issue.number} {issue.title}"
+    text: |
+      **{sender.login}** commented
+      {comment.html_url}
+
+      {comment.body}
+
+  - id: code_comment
+    name: Someone comments on a line of code
+    optional: true
+    when:
+      headers.X-GitHub-Event: pull_request_review_comment
+      action: created
+    thread: "{repository.full_name}#{pull_request.number}"
+    title: "{repository.full_name}#{pull_request.number} {pull_request.title}"
+    text: |
+      **{sender.login}** commented on `{comment.path}`
+      {comment.html_url}
+
+      {comment.body}
+
+  - id: issue_opened
+    name: An issue is opened
+    when:
+      headers.X-GitHub-Event: issues
+      action: [opened, reopened]
+    thread: "{repository.full_name}#{issue.number}"
+    title: "{repository.full_name}#{issue.number} {issue.title}"
+    text: |
+      **{sender.login}** opened it
+      {issue.html_url}
+
+      {issue.body}
+
+  - id: issue_closed
+    name: An issue is closed
+    when:
+      headers.X-GitHub-Event: issues
+      action: closed
+    thread: "{repository.full_name}#{issue.number}"
+    title: "{repository.full_name}#{issue.number} {issue.title}"
+    text: |
+      **{sender.login}** closed it
+      {issue.html_url}
+
+  - id: release
+    name: A version is published
+    when:
+      headers.X-GitHub-Event: release
+      action: published
+    thread: "{repository.full_name} release {release.tag_name}"
+    title: "{repository.full_name} {release.tag_name}"
+    text: |
+      **{sender.login}** published it
+      {release.html_url}
+
+      {release.body}
+
+  - id: checks_failed
+    name: GitHub Actions fail
+    when:
+      headers.X-GitHub-Event: workflow_run
+      action: completed
+      workflow_run.conclusion: [failure, timed_out, startup_failure]
+    thread: "{repository.full_name} run {workflow_run.id}"
+    title: "{repository.full_name} {workflow_run.name}"
+    text: |
+      It failed in `{workflow_run.head_branch}`: {workflow_run.display_title}
+      {workflow_run.html_url}
+
+  - id: push
+    name: Commits are pushed
+    optional: true
+    when:
+      headers.X-GitHub-Event: push
+      deleted: false
+    thread: "{repository.full_name} {ref}"
+    title: "{repository.full_name} {ref}"
+    text: |
+      **{sender.login}** pushed: {head_commit.message}
+      {compare}

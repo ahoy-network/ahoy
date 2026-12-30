@@ -33,7 +33,10 @@ func New(commands notice.Commands, queries notice.Queries, connector notice.Conn
 // Register mounts the routes on an authenticated router (e.g. /api/v1).
 func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Get("/rooms/:id/notices", guard(permission.RoomRead), h.list)
+	r.Get("/recipes", guard(permission.RoomRead), h.recipes)
 	r.Post("/rooms/:id/notices", guard(permission.RoomWrite), h.create)
+	r.Post("/rooms/:id/notices/try", guard(permission.RoomWrite), h.try)
+	r.Patch("/rooms/:id/notices/:source", guard(permission.RoomWrite), h.edit)
 	r.Delete("/rooms/:id/notices/:source", guard(permission.RoomWrite), h.remove)
 	r.Post("/rooms/:id/notices/:source/adopt", guard(permission.RoomWrite), h.adopt)
 	r.Put("/rooms/:id/notices/:source/agents/:workspace", guard(permission.RoomWrite), h.link)
@@ -56,6 +59,7 @@ type Source struct {
 	Waiting    int        `json:"waiting"` // messages that it has not sent yet
 	Tools      []Tool     `json:"tools"`   // what it can do for an agent
 	Agents     []Linked   `json:"agents"`  // the ones that hear it
+	Recipe     *Reading   `json:"recipe,omitempty"`
 }
 
 // Tool is something an app can do.
@@ -113,12 +117,19 @@ type Issued struct {
 	Name string `json:"name"`
 	URL  string `json:"url,omitempty"`
 	Key  string `json:"key,omitempty"`
+	// SigningKey is to write in the service, which signs with it.
+	SigningKey string `json:"signing_key,omitempty"`
 }
 
 // CreateRequest is the body of POST /rooms/:id/notices.
 type CreateRequest struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
+
+	Recipe     string   `json:"recipe"`      // one that comes with Ahoy, by its id
+	RecipeText string   `json:"recipe_text"` // or another
+	Events     []string `json:"events"`      // empty for the usual ones
+	SigningKey string   `json:"signing_key"` // when the service makes it
 }
 
 func target(c fiber.Ctx) (identity.Principal, identity.RoomID, error) {
@@ -153,6 +164,7 @@ func (h *Handler) list(c fiber.Ctx) error {
 			by = v.By.Handle
 		}
 		out.Items[i] = Source{ID: v.ID.String(), Name: v.Name, Kind: string(v.Kind), Hint: v.Hint, By: by, Silent: v.Silent, CreatedAt: v.CreatedAt, LastUsedAt: v.LastUsedAt, SeenAt: v.SeenAt, Waiting: v.Waiting, Tools: []Tool{}, Agents: []Linked{}}
+		out.Items[i].Recipe = readingOf(v.Source)
 		for _, t := range v.Offers() {
 			out.Items[i].Tools = append(out.Items[i].Tools, Tool{Name: t.Name, Description: t.Description, For: string(t.For)})
 		}
@@ -172,12 +184,14 @@ func (h *Handler) create(c fiber.Ctx) error {
 	if err := c.Bind().JSON(&body); err != nil {
 		return errx.Validation("request body must be valid JSON")
 	}
-	issued, err := h.commands.Create(c.Context(), p.Tenant, p.User, in, notice.Create{Name: body.Name, Kind: notice.Kind(body.Kind)})
+	issued, err := h.commands.Create(c.Context(), p.Tenant, p.User, in, notice.Create{
+		Name: body.Name, Kind: notice.Kind(body.Kind), Recipe: notice.Written{Known: body.Recipe, Own: body.RecipeText}, Events: body.Events, SignKey: body.SigningKey,
+	})
 	if err != nil {
 		return err
 	}
 	c.Set(fiber.HeaderCacheControl, "no-store")
-	out := Issued{ID: issued.Source.ID.String(), Name: issued.Source.Name}
+	out := Issued{ID: issued.Source.ID.String(), Name: issued.Source.Name, SigningKey: issued.SignKey}
 	if issued.Source.Kind == notice.KindApp {
 		out.Key = issued.Secret
 	} else {
@@ -208,7 +222,7 @@ func (h *Handler) change(c fiber.Ctx, do func(context.Context, identity.TenantID
 // Receive takes a notice at httpx.Hooks + :secret. It answers "ok", as the
 // addresses of Slack do.
 func (h *Handler) Receive(c fiber.Ctx) error {
-	if err := h.commands.Receive(c.Context(), c.Params("secret"), notice.Send{Body: c.Body(), Key: c.Get("Idempotency-Key")}); err != nil {
+	if err := h.commands.Receive(c.Context(), c.Params("secret"), notice.Send{Body: c.Body(), Key: c.Get("Idempotency-Key"), Headers: headersOf(c)}); err != nil {
 		return later(c, err)
 	}
 	return c.SendString("ok")

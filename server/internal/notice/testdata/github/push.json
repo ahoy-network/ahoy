@@ -1,0 +1,12 @@
+{
+  "ref": "refs/tags/simple-tag",
+  "deleted": true,
+  "compare": "https://github.com/Codertocat/Hello-World/compare/6113728f27ae...000000000000",
+  "sender": {
+    "login": "Codertocat"
+  },
+  "repository": {
+    "full_name": "Codertocat/Hello-World",
+    "private": false
+  }
+}
