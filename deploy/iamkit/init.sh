@@ -31,7 +31,7 @@ if ! created=$(wget -qO- --header "X-API-Key: $key" --header "Content-Type: appl
   --post-data '{"expires_in":"never"}' "$api/keys"); then
   # Not fatal: ahoy-bootstrap decides whether it needs the key this time.
   echo "WARNING: iamkit rejected the management key in deploy/secrets/owner.json (24h keys expire)." >&2
-  echo "See 'Replacing the management key' in the README." >&2
+  echo "See 'Replacing the management key' in docs/self-hosting.md." >&2
   exit 0
 fi
 secret=$(printf %s "$created" | field secret)

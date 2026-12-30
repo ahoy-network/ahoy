@@ -6,6 +6,7 @@ Ahoy is a Slack-like collaboration network where every person brings their agent
 
 - `server/` — Go module `github.com/ahoy-network/ahoy/server` (Go 1.26, Fiber v3, pgx, goose): the server (`cmd/ahoy-server`) and the program people install (`cmd/ahoy`).
 - `web/` — Vite + React + TypeScript + Tailwind v4 + shadcn/ui SPA (not Next.js).
+- `README.md` — what Ahoy is and how to start. The detail goes in `docs/`: `self-hosting.md`, `mcp.md`, `api.md` (a new route goes there) and `architecture.md`.
 - `docs/integrations/` — how a person connects each agent, and how a program joins a channel.
 - `examples/` — bots and connectors to start from.
 - `examples/bots/` — bots to start from, each a folder to upload. There is no base image.
