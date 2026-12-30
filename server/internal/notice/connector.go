@@ -49,6 +49,7 @@ type Incoming struct {
 	From   string // the name of who wrote it outside; empty for the app itself
 	FromID string // what tells them from others, in the app
 	Ours   bool   // who wrote it is of the team, from another program
+	Quiet  bool   // to be read, and to wake no agent
 	Text   string
 	Files  []identity.FileID // uploaded by the app
 }

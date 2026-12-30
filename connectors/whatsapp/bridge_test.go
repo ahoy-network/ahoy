@@ -47,7 +47,7 @@ type sentMessage struct {
 	m  *waE2E.Message
 }
 
-func (p *pretendPhone) own() (types.JID, types.JID, string) { return me, types.JID{}, "The shop" }
+func (p *pretendPhone) own() (types.JID, types.JID, string) { return me, meHidden, "The shop" }
 func (p *pretendPhone) numberOf(_ context.Context, hidden types.JID) types.JID {
 	return p.numbers[hidden]
 }
@@ -135,7 +135,7 @@ func (a *pretendAhoy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var m message
 		_ = json.Unmarshal(raw, &m)
 		a.messages = append(a.messages, m)
-		answer(map[string]string{"id": "x"})
+		answer(map[string]string{"id": "in-ahoy-" + m.ID})
 	case r.Method == http.MethodPost && path == "/files":
 		var f file
 		_ = json.Unmarshal(raw, &f)
@@ -150,6 +150,11 @@ func (a *pretendAhoy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		a.looking--
 		answer(wanted{Wanted: a.looking >= 0})
+	case strings.HasPrefix(path, "/calls/"):
+		var said struct{ State, Error string }
+		_ = json.Unmarshal(raw, &said)
+		a.settled[id] = strings.TrimSpace(said.State + " " + said.Error)
+		w.WriteHeader(http.StatusNoContent)
 	case path == "/settings":
 		switch r.Method {
 		case http.MethodPut:

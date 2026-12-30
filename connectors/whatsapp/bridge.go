@@ -130,9 +130,13 @@ func (b *bridge) receive(ctx context.Context, p phone, e *events.Message) error 
 	}
 
 	m, id, before := e.Message, info.ID, ""
+	from := origin{Chat: chat.String(), Sender: info.Sender.ToNonAD().String(), Message: info.ID}
 	if change := m.GetProtocolMessage(); change.GetType() == waE2E.ProtocolMessage_MESSAGE_EDIT && change.GetEditedMessage() != nil {
 		m, before = change.GetEditedMessage(), "[Edited] "
 		id = fmt.Sprintf("%s-%d", id, info.Timestamp.UnixMilli())
+		if first := change.GetKey().GetID(); first != "" {
+			from.Message = first
+		}
 	}
 	text, attached := textOf(m), mediaOf(m)
 	if e.IsViewOnce {
@@ -157,6 +161,7 @@ func (b *bridge) receive(ctx context.Context, p phone, e *events.Message) error 
 			return nil
 		}
 		out.Message.Title = line(p.groupName(ctx, chat), maxTitle)
+		out.Message.Quiet = !allowed.hearAll && !addresses(m, number, hidden)
 	} else {
 		other := []types.JID{chat, info.SenderAlt}
 		if info.IsFromMe {
@@ -186,7 +191,7 @@ func (b *bridge) receive(ctx context.Context, p phone, e *events.Message) error 
 		}
 		out.Message.From = &person{ID: number.User, Name: own}
 	} else {
-		from, number, err := b.who(ctx, p, info.Sender, info.SenderAlt)
+		writer, number, err := b.who(ctx, p, info.Sender, info.SenderAlt)
 		if err != nil {
 			return err
 		}
@@ -197,7 +202,8 @@ func (b *bridge) receive(ctx context.Context, p phone, e *events.Message) error 
 		if name == "" {
 			name = "Someone"
 		}
-		out.Message.From = &person{ID: from, Name: name}
+		out.Message.From = &person{ID: writer, Name: name}
+		out.Origin = &from
 	}
 	if attached != nil {
 		raw, err := proto.Marshal(m)
@@ -265,11 +271,16 @@ func (b *bridge) bring(ctx context.Context, p phone, a arrival) error {
 			a.Message.Text = strings.TrimSpace(a.Message.Text + "\n" + note)
 		}
 	}
-	if err := b.ahoy.post(ctx, a.Message); err != nil {
+	id, err := b.ahoy.post(ctx, a.Message)
+	if err != nil {
 		if final(err) {
 			return err
 		}
 		slog.Error("Ahoy does not take a message, and it is left out", "id", a.Message.ID, "error", err)
+	} else if a.Origin != nil {
+		if err := b.store.markBrought(ctx, id, *a.Origin); err != nil {
+			return err
+		}
 	}
 	return b.store.drop(ctx, a)
 }
@@ -386,11 +397,17 @@ func (b *bridge) answer(ctx context.Context, p phone) error {
 		if err := p.ready(ctx); err != nil {
 			return err
 		}
-		items, err := b.ahoy.outbox(ctx)
+		todo, err := b.ahoy.outbox(ctx)
 		if err != nil {
 			return err
 		}
-		for _, it := range items {
+		// Calls first: an agent waits for them, and not for long.
+		for _, c := range todo.Calls {
+			if err := b.do(ctx, p, c); err != nil {
+				return err
+			}
+		}
+		for _, it := range todo.Items {
 			if err := b.reply(ctx, p, it); err != nil {
 				return err
 			}
@@ -473,17 +490,25 @@ func (b *bridge) sendItem(ctx context.Context, p phone, it item) error {
 				return err
 			}
 		}
-		if wait := time.Until(b.last.Add(b.apart + rand.N(b.apart/2+1))); wait > 0 && !sleep(ctx, wait) {
-			return ctx.Err()
-		}
-		if err := p.send(ctx, to, id, m); err != nil {
+		if err := b.send(ctx, p, to, id, m); err != nil {
 			return err
 		}
-		b.last = time.Now()
 		if err := b.store.markSent(ctx, id); err != nil {
 			return err
 		}
 	}
+	return nil
+}
+
+// send sends a message to WhatsApp, some time after the one before.
+func (b *bridge) send(ctx context.Context, p phone, to types.JID, id string, m *waE2E.Message) error {
+	if wait := time.Until(b.last.Add(b.apart + rand.N(b.apart/2+1))); wait > 0 && !sleep(ctx, wait) {
+		return ctx.Err()
+	}
+	if err := p.send(ctx, to, id, m); err != nil {
+		return err
+	}
+	b.last = time.Now()
 	return nil
 }
 

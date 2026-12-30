@@ -302,6 +302,8 @@ type CallView struct {
 type Requested struct {
 	Call
 	Agent room.Named
+	// Attends is Message when the app brought it from outside; zero otherwise.
+	Attends identity.MessageID
 }
 
 // Ask is the input of an agent to use a tool.

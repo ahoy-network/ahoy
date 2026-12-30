@@ -60,7 +60,8 @@ type Incoming struct {
 	Thread string            `json:"thread"`
 	Title  string            `json:"title"`
 	From   *From             `json:"from"`
-	Team   bool              `json:"team"` // from is of the team, writing from another program
+	Team   bool              `json:"team"`  // from is of the team, writing from another program
+	Quiet  bool              `json:"quiet"` // shown, and wakes no agent
 	Text   string            `json:"text"`
 	Files  []identity.FileID `json:"files"`
 }
@@ -107,6 +108,9 @@ type Caller struct {
 	Agent  string    `json:"agent"`            // its handle: ann/laptop, or helper for a bot
 	Thread string    `json:"thread,omitempty"` // as this connector calls it, when it brought it
 	From   *Customer `json:"from,omitempty"`
+	// Message is the last one that the agent attends to of those that this
+	// connector brought from outside, by the id that it was answered with.
+	Message string `json:"message,omitempty"`
 }
 
 // Call is something that an agent asks the connector to do. It comes once.
@@ -199,7 +203,7 @@ func (h *Handler) say(c fiber.Ctx) error {
 	if err := strict(c, &body); err != nil {
 		return err
 	}
-	in := notice.Incoming{ID: body.ID, Thread: body.Thread, Title: body.Title, Ours: body.Team, Text: body.Text, Files: body.Files}
+	in := notice.Incoming{ID: body.ID, Thread: body.Thread, Title: body.Title, Ours: body.Team, Quiet: body.Quiet, Text: body.Text, Files: body.Files}
 	if body.From != nil {
 		in.From, in.FromID = body.From.Name, body.From.ID
 		if strings.TrimSpace(in.From) == "" || strings.TrimSpace(in.FromID) == "" {
@@ -311,6 +315,9 @@ func callOf(x notice.Requested) Call {
 	out := Call{ID: x.ID.String(), Tool: x.Tool, Arguments: x.Arguments, Caller: Caller{Agent: x.Agent.Handle, Thread: x.Thread}}
 	if x.Customer.ID != "" {
 		out.Caller.From = &Customer{Via: x.Customer.Via.String(), ID: x.Customer.ID, Name: x.Customer.Name}
+	}
+	if !x.Attends.IsZero() {
+		out.Caller.Message = x.Attends.String()
 	}
 	return out
 }

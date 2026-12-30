@@ -16,6 +16,9 @@ import (
 type chats struct {
 	direct, groups bool
 	only           []string
+	// hearAll says that everything of a group is for the agent. Otherwise only
+	// what tags the number or answers to it is, and the rest is to be read.
+	hearAll bool
 }
 
 func (c chats) take(thread string, group bool) bool {
@@ -72,6 +75,10 @@ const (
 	settingDirect = "direct"
 	settingGroups = "groups"
 	settingOnly   = "only"
+	settingHears  = "group_hears"
+
+	hearsTagged = "tagged"
+	hearsAll    = "all"
 )
 
 // declared are the settings that an administrator sees in Ahoy, with what they
@@ -87,6 +94,9 @@ func declared(usual chats) []setting {
 		{ID: settingDirect, Name: "Every conversation with one person", Type: "boolean", Default: strconv.FormatBool(usual.direct),
 			Hint: "Everyone in the channel reads them. Turned off, only the ones below go there."},
 		{ID: settingGroups, Name: "Every group", Type: "boolean", Default: strconv.FormatBool(usual.groups)},
+		{ID: settingHears, Name: "In a group, the agent answers", Type: "select", Default: hearsTagged,
+			Options: []option{{hearsTagged, "Only when it is tagged, or someone replies to it"}, {hearsAll, "Every message"}},
+			Hint:    "Either way everything is shown in the channel, and the agent can read it."},
 		{ID: settingOnly, Name: "Only these", Type: "text", Multiline: true, Default: strings.Join(only, "\n"),
 			Hint: "They go to the channel even with the rest turned off. One in each line: a number with its country, such as +51 999 888 777, or the id of a group."},
 	}
@@ -124,7 +134,7 @@ func (b *bridge) follow(ctx context.Context, revision int64) error {
 // nothing, and is said in Ahoy.
 func (b *bridge) adopt(ctx context.Context, s settings) error {
 	only, wrong := parseOnly(s.Values[settingOnly])
-	b.chats.Store(&chats{direct: s.Values[settingDirect] == "true", groups: s.Values[settingGroups] == "true", only: only})
+	b.chats.Store(&chats{direct: s.Values[settingDirect] == "true", groups: s.Values[settingGroups] == "true", only: only, hearAll: s.Values[settingHears] == hearsAll})
 	problems := map[string]string{}
 	if len(wrong) > 0 {
 		problems[settingOnly] = clip(fmt.Sprintf("%q is not a number with + and its country, nor the id of a group.", wrong[0]), 300)

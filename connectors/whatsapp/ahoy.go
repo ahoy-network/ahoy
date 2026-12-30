@@ -57,6 +57,7 @@ type message struct {
 	Title  string   `json:"title,omitempty"`
 	From   *person  `json:"from,omitempty"`
 	Team   bool     `json:"team,omitempty"`
+	Quiet  bool     `json:"quiet,omitempty"` // shown, and wakes no agent
 	Text   string   `json:"text,omitempty"`
 	Files  []string `json:"files,omitempty"`
 }
@@ -187,17 +188,57 @@ func (a *ahoy) name(ctx context.Context) (string, error) {
 	return out.Name, err
 }
 
-func (a *ahoy) post(ctx context.Context, m message) error {
-	return a.json(ctx, http.MethodPost, "/messages", m, nil)
+// post brings a message, and returns its id in Ahoy.
+func (a *ahoy) post(ctx context.Context, m message) (string, error) {
+	var out struct {
+		ID string `json:"id"`
+	}
+	err := a.json(ctx, http.MethodPost, "/messages", m, &out)
+	return out.ID, err
 }
 
-// outbox waits for something to send, and returns nothing when there was none.
-func (a *ahoy) outbox(ctx context.Context) ([]item, error) {
-	var out struct {
-		Items []item `json:"items"`
-	}
+// work is what Ahoy has for the connector.
+type work struct {
+	Items []item `json:"items"`
+	Calls []call `json:"calls"`
+}
+
+// call is something that an agent asks for. It comes once.
+type call struct {
+	ID        string          `json:"id"`
+	Tool      string          `json:"tool"`
+	Arguments json.RawMessage `json:"arguments"`
+	Caller    struct {
+		Message string `json:"message"` // the one that the agent attends to, as post returned it
+	} `json:"caller"`
+}
+
+// outbox waits for something to do, and returns nothing when there was none.
+func (a *ahoy) outbox(ctx context.Context) (work, error) {
+	var out work
 	err := a.json(ctx, http.MethodGet, "/outbox", nil, &out)
-	return out.Items, err
+	return out, err
+}
+
+// tool is something that an agent may do with the connector.
+type tool struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Input       map[string]any `json:"input"`
+	For         string         `json:"for"`
+}
+
+func (a *ahoy) offer(ctx context.Context, all []tool) error {
+	return a.json(ctx, http.MethodPut, "/tools", map[string]any{"tools": all}, nil)
+}
+
+// done says what became of a call: it was done, unless there is a problem.
+func (a *ahoy) done(ctx context.Context, id, result, problem string) error {
+	body := map[string]string{"state": "done", "result": result}
+	if problem != "" {
+		body = map[string]string{"state": "failed", "error": problem}
+	}
+	return a.json(ctx, http.MethodPost, "/calls/"+url.PathEscape(id), body, nil)
 }
 
 // pairing is how the connector is with its phone.
@@ -237,6 +278,13 @@ type setting struct {
 	Type      string `json:"type"`
 	Multiline bool   `json:"multiline,omitempty"`
 	Default   string `json:"default"`
+
+	Options []option `json:"options,omitempty"`
+}
+
+type option struct {
+	Value string `json:"value"`
+	Name  string `json:"name"`
 }
 
 type settings struct {

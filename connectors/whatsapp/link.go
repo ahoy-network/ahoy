@@ -121,7 +121,7 @@ func (b *bridge) keep(ctx context.Context, keys *sqlstore.Container) error {
 		if end.say != "" {
 			slog.Error(end.say)
 			notice := message{ID: fmt.Sprintf("whatsapp-%d", time.Now().Unix()), Text: end.say}
-			if err := b.ahoy.post(ctx, notice); err != nil && final(err) {
+			if _, err := b.ahoy.post(ctx, notice); err != nil && final(err) {
 				return err
 			}
 		}

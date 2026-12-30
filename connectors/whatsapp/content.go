@@ -5,11 +5,13 @@ import (
 	"mime"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/types"
 )
 
 const (
@@ -155,12 +157,30 @@ func contactOf(c *waE2E.ContactMessage) string {
 	return out
 }
 
-// quoteOf returns what a message answers to, as a quote.
-func quoteOf(m *waE2E.Message) string {
-	for _, c := range []*waE2E.ContextInfo{
+// contextsOf returns what WhatsApp says around a message: what it answers to, and
+// whom it tags.
+func contextsOf(m *waE2E.Message) []*waE2E.ContextInfo {
+	return []*waE2E.ContextInfo{
 		m.GetExtendedTextMessage().GetContextInfo(), m.GetImageMessage().GetContextInfo(), m.GetVideoMessage().GetContextInfo(),
 		m.GetDocumentMessage().GetContextInfo(), m.GetAudioMessage().GetContextInfo(), m.GetStickerMessage().GetContextInfo(),
-	} {
+	}
+}
+
+// addresses reports whether a message tags one of those accounts, or answers to
+// something that it wrote.
+func addresses(m *waE2E.Message, own ...types.JID) bool {
+	is := func(raw string) bool {
+		j, err := types.ParseJID(raw)
+		return err == nil && slices.ContainsFunc(own, func(o types.JID) bool { return same(j.ToNonAD(), o.ToNonAD()) })
+	}
+	return slices.ContainsFunc(contextsOf(m), func(c *waE2E.ContextInfo) bool {
+		return slices.ContainsFunc(c.GetMentionedJID(), is) || c.GetStanzaID() != "" && is(c.GetParticipant())
+	})
+}
+
+// quoteOf returns what a message answers to, as a quote.
+func quoteOf(m *waE2E.Message) string {
+	for _, c := range contextsOf(m) {
 		q := c.GetQuotedMessage()
 		if q == nil {
 			continue

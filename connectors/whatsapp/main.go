@@ -80,6 +80,9 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return known(err)
 	}
+	if err := a.offer(ctx, tools); err != nil {
+		return known(err)
+	}
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	go func() { stop(b.follow(ctx, revision)) }()

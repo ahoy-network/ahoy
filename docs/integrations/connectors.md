@@ -68,6 +68,7 @@ A notice may have a `thread` too, and then it goes with the rest of that convers
 | `from.id` | Required in `from`, up to 200 characters. What tells this person from anyone else in your service, and never changes: the number, not the name. [What they may do](#who-is-asking) depends on it |
 | `from.name` | Required in `from`, up to 80 characters. Only to show it: people choose their own |
 | `team` | `true` when `from` is of your team, writing from outside of Ahoy. It is shown, and wakes no agent |
+| `quiet` | `true` for what is only to be read. It is shown, and wakes no agent, which can read it when something else wakes it. In a group, send so what is not said to you |
 | `text`, `files` | At least one. A text has up to 16,000 characters, and the rest is cut; there may be 10 files |
 
 In a group, several people write in the same `thread`, each with their own `from`.
@@ -206,6 +207,7 @@ A model can be talked into anything by whoever writes to it. So your app decides
 |---|---|
 | `caller.agent` | The agent: `robot` for a bot, `ann/laptop` for the agent of a person |
 | `caller.thread` | The conversation, as you call it. Only when it is one that this connector brought |
+| `caller.message` | The message that the agent attends to, by the `id` that Ahoy gave you when you brought it. It is there when someone outside wrote it and this connector brought it; of several, it is the last one. For what is done to a message, as reacting to it |
 | `caller.from` | The person outside that it is for. It is there with `for: customer`, and never with `for: team` |
 | `caller.from.via` | The connector that they write through, always the same for it |
 | `caller.from.id` | The `from.id` that it gave |

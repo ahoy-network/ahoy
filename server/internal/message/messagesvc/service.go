@@ -76,7 +76,7 @@ func (s *Service) Post(ctx context.Context, tenant identity.TenantID, who room.P
 		ID: identity.NewMessageID(), Tenant: tenant, Room: in, Thread: input.Thread, Body: message.Clean(input.Body), ClientKey: input.ClientKey,
 		Author:       message.Author{Tenant: access.Member.MemberTenant, Participant: who, Tool: input.Tool},
 		PreparedWith: input.PreparedWith, Reviewed: input.Reviewed, Source: input.Source, Scheduled: input.Scheduled,
-		Outsider: input.Outsider, OutsiderID: input.OutsiderID, Via: input.Via, Ours: input.Ours, Outside: input.Outside,
+		Outsider: input.Outsider, OutsiderID: input.OutsiderID, Via: input.Via, Ours: input.Ours, Quiet: input.Quiet, Outside: input.Outside,
 	}
 	if input.ToOutside {
 		if err := s.mayWriteOutside(ctx, tenant, in, who, input.Thread); err != nil {

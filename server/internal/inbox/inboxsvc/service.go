@@ -217,7 +217,7 @@ func (s *Service) linked(ctx context.Context, m, root message.Message) (map[room
 	if source.IsZero() {
 		source = root.Via
 	}
-	if source.IsZero() || m.Ours || !m.Author.Workspace.IsZero() {
+	if source.IsZero() || m.Ours || m.Quiet || !m.Author.Workspace.IsZero() {
 		return nil, nil
 	}
 	links, err := s.notices.Listening(ctx, m.Tenant, source)

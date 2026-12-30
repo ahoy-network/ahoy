@@ -120,6 +120,9 @@ func (s *Service) Listening(ctx context.Context, tenant identity.TenantID, id id
 // scene is where an agent uses a tool: who is outside there, if anybody.
 type scene struct {
 	message message.Message // zero when it is about no message
+	// lately is the last message of each app, of those attended to that someone
+	// outside wrote.
+	lately  map[identity.NoticeSourceID]message.Message
 	thread  identity.MessageID
 	outside bool // what the agent reads there may be of someone outside
 	// Who began the thread, as its app calls it; empty in any other.
@@ -140,7 +143,7 @@ func (s *Service) sceneOf(ctx context.Context, tenant identity.TenantID, agent r
 	if len(found) == 0 {
 		return scene{}, notice.ErrNoTool()
 	}
-	at := scene{message: found[0], thread: threadOf(found[0])}
+	at := scene{message: found[0], thread: threadOf(found[0]), lately: map[identity.NoticeSourceID]message.Message{}}
 	if can, err := s.mayPost(ctx, tenant, agent, at.message.Room); err != nil || !can {
 		return scene{}, either(err, notice.ErrNoTool())
 	}
@@ -155,6 +158,9 @@ func (s *Service) sceneOf(ctx context.Context, tenant identity.TenantID, agent r
 		if m.Outsider != "" && !m.Ours {
 			at.customer = notice.Customer{Via: m.Via, ID: m.OutsiderID, Name: m.Outsider}
 			wrote[notice.Customer{Via: m.Via, ID: m.OutsiderID}] = true
+			if m.Seq > at.lately[m.Via].Seq {
+				at.lately[m.Via] = m
+			}
 		}
 	}
 	if several {
@@ -320,6 +326,9 @@ func (s *Service) UseTool(ctx context.Context, tenant identity.TenantID, agent r
 	if tool.Tool.For == notice.ForCustomer {
 		call.Customer = at.customer
 	}
+	if last, ok := at.lately[tool.Source.ID]; ok {
+		call.Message = last.ID
+	}
 	if at.opener.Source == tool.Source.ID {
 		call.Thread = at.opener.Name
 	}
@@ -407,9 +416,26 @@ func (s *Service) requested(ctx context.Context, app notice.Source) ([]notice.Re
 	if err != nil {
 		return nil, err
 	}
+	about := make([]identity.MessageID, 0, len(calls))
+	for _, c := range calls {
+		if !c.Message.IsZero() {
+			about = append(about, c.Message)
+		}
+	}
+	said, err := s.said.GetMany(ctx, app.Tenant, about)
+	if err != nil {
+		return nil, err
+	}
+	brought := map[identity.MessageID]bool{}
+	for _, m := range said {
+		brought[m.ID] = m.Via == app.ID && m.Outsider != "" && !m.Ours && m.DeletedAt == nil
+	}
 	out := make([]notice.Requested, len(calls))
 	for i, c := range calls {
 		out[i] = notice.Requested{Call: c, Agent: names[agentOf(c)]}
+		if brought[c.Message] {
+			out[i].Attends = c.Message
+		}
 	}
 	return out, nil
 }

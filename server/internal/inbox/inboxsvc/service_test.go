@@ -326,6 +326,7 @@ func TestAConnectorReachesTheAgentsItWasGivenTo(t *testing.T) {
 	}
 	ana := say("ann", message.Post{Body: "hi", Source: "WhatsApp", Via: via, Outsider: "Ana", OutsiderID: "1", Outside: "Ana"})
 	say("ann", message.Post{Body: "from my phone", Thread: ana.ID, Source: "WhatsApp", Via: via, Outsider: "Luis", OutsiderID: "2", Ours: true})
+	say("ann", message.Post{Body: "between us", Thread: ana.ID, Source: "WhatsApp", Via: via, Outsider: "Leo", OutsiderID: "3", Quiet: true})
 	say("bob", message.Post{Body: "attend to her", Thread: ana.ID})
 	say("server", message.Post{Body: "I am a bot", Thread: ana.ID})
 	say("ann", message.Post{Body: "of another", Source: "CI", Via: identity.NewNoticeSourceID()})

@@ -66,6 +66,9 @@ type Message struct {
 	Via identity.NoticeSourceID
 	// Ours says that the outsider is of the team, who wrote from another program.
 	Ours bool
+	// Quiet says that Via brought it to be read, and that no agent has to do
+	// anything about it.
+	Quiet bool
 	// Outside is who is at the other end of its thread, outside of Ahoy; empty
 	// when nobody is. The message that begins the thread decides it.
 	Outside string
@@ -139,10 +142,11 @@ func (m Message) By(who room.Participant) bool { return m.Author.Participant == 
 // Reaches reports whether the rule that the owner of a gave it in the channel
 // brings it m, which replies to root. What an agent writes never does: two
 // agents that hear everything would answer each other without end. Neither does
-// what one of the team already answered from another program.
+// what one of the team already answered from another program, or what came only
+// to be read.
 func (m Message) Reaches(a room.Member, root Message) bool {
 	switch {
-	case !m.Author.Workspace.IsZero(), m.Ours:
+	case !m.Author.Workspace.IsZero(), m.Ours, m.Quiet:
 		return false
 	case a.Hears == room.HearsAll:
 		return true
@@ -154,7 +158,7 @@ func (m Message) Reaches(a room.Member, root Message) bool {
 // a person wrote it, and to nobody in particular.
 func (m Message) GoesOn() bool {
 	written := !m.Notice() || m.Outsider != "" && !m.Ours
-	return !m.Thread.IsZero() && m.Author.Workspace.IsZero() && written && len(m.Mentions) == 0
+	return !m.Thread.IsZero() && m.Author.Workspace.IsZero() && written && !m.Quiet && len(m.Mentions) == 0
 }
 
 // Stream holds the counters of a room's conversation. Seq is the position of
@@ -241,12 +245,13 @@ type Post struct {
 	// Source and Scheduled are the ones of the message. No request sets them.
 	Source    string
 	Scheduled bool
-	// Outsider, OutsiderID, Via, Ours and Outside are too. Outside is only of a
-	// message that begins a thread: a reply has the one of its thread.
+	// Outsider, OutsiderID, Via, Ours, Quiet and Outside are too. Outside is only
+	// of a message that begins a thread: a reply has the one of its thread.
 	Outsider   string
 	OutsiderID string
 	Via        identity.NoticeSourceID
 	Ours       bool
+	Quiet      bool
 	Outside    string
 	// ToOutside sends it to whoever is outside in its thread. Without it nothing
 	// leaves Ahoy.

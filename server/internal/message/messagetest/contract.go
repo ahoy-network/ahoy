@@ -105,7 +105,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		m.PreparedWith, m.Reviewed = identity.NewWorkspaceID(), true
 		m.Source, m.Scheduled = "Sentry", true
 		m.OutsiderID, m.Via = "519", identity.NewNoticeSourceID()
-		m.Outsider, m.Ours, m.Outside, m.Delivery = "Ana", true, "Ana Pérez", message.DeliveryWaiting
+		m.Outsider, m.Ours, m.Quiet, m.Outside, m.Delivery = "Ana", true, true, "Ana Pérez", message.DeliveryWaiting
 		m.Files = []file.Info{{ID: identity.NewFileID(), Name: "b.png", Size: 9, Type: "image/png", Width: 2, Height: 3}, {ID: identity.NewFileID(), Name: "a.pdf", Size: 7}}
 		m.Mentions = []message.Mention{{Participant: bot, Handle: "ann/laptop"}, {Participant: ann, Handle: "ann"}}
 		ok(t, repo.Add(ctx, m))

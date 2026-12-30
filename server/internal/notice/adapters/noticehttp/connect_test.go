@@ -174,6 +174,12 @@ func TestTheContractOfConnectors(t *testing.T) {
 			t.Errorf("%s: %d %s", body, res.StatusCode, raw)
 		}
 	}
+	quiet := chat.want(200, "POST", "/messages", `{"id":"q","thread":"519","quiet":true,"from":{"id":"700","name":"Leo"},"text":"between us"}`)
+	if id, err := identity.ParseMessageID(quiet["id"].(string)); err != nil {
+		t.Error(err)
+	} else if got, err := messages.GetMany(ctx, tenant, []identity.MessageID{id}); err != nil || len(got) != 1 || !got[0].Quiet || got[0].GoesOn() {
+		t.Errorf("quiet: %+v %v", got, err)
+	}
 	photo := chat.want(201, "POST", "/files", `{"name":"shoe.txt","size":5}`)
 	if got := chat.want(200, "PUT", "/files/"+photo["id"].(string)+"?offset=0", "shoes"); got["ready"] != true {
 		t.Fatalf("file: %v", got)

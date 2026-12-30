@@ -30,6 +30,13 @@ CREATE TABLE IF NOT EXISTS people (
 CREATE TABLE IF NOT EXISTS sent (
 	id TEXT PRIMARY KEY,
 	at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE TABLE IF NOT EXISTS brought (
+	id      TEXT PRIMARY KEY,
+	chat    TEXT NOT NULL,
+	sender  TEXT NOT NULL,
+	message TEXT NOT NULL,
+	at      INTEGER NOT NULL DEFAULT (unixepoch())
 );`
 
 // address of a database in dir. Several goroutines of the library write at once.
@@ -58,6 +65,15 @@ type arrival struct {
 	Message message `json:"message"`
 	// Media is the message as it came, when it has a file to download.
 	Media []byte `json:"media,omitempty"`
+	// Origin is where it is in WhatsApp, of one that may be reacted to.
+	Origin *origin `json:"origin,omitempty"`
+}
+
+// origin is a message that someone else wrote, as WhatsApp finds it.
+type origin struct {
+	Chat    string `json:"chat"`
+	Sender  string `json:"sender"`
+	Message string `json:"message"`
 }
 
 // keep writes down an arrival. The same one again changes nothing.
@@ -124,6 +140,26 @@ func (s *store) identify(ctx context.Context, addresses []string, otherwise stri
 		}
 	}
 	return id, tx.Commit()
+}
+
+// markBrought remembers for a month where a message of Ahoy is in WhatsApp.
+func (s *store) markBrought(ctx context.Context, id string, o origin) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM brought WHERE at < unixepoch() - 30 * 86400`); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO brought (id, chat, sender, message) VALUES (?,?,?,?) ON CONFLICT (id) DO NOTHING`, id, o.Chat, o.Sender, o.Message)
+	return err
+}
+
+// originOf returns where a message of Ahoy is in WhatsApp, or false when that is
+// not known.
+func (s *store) originOf(ctx context.Context, id string) (origin, bool, error) {
+	var o origin
+	err := s.db.QueryRowContext(ctx, `SELECT chat, sender, message FROM brought WHERE id = ?`, id).Scan(&o.Chat, &o.Sender, &o.Message)
+	if errors.Is(err, sql.ErrNoRows) {
+		return o, false, nil
+	}
+	return o, err == nil, err
 }
 
 func (s *store) wasSent(ctx context.Context, id string) (bool, error) {

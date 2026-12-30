@@ -195,6 +195,33 @@ func TestInAGroupACallIsForWhoWroteWhatIsAnswered(t *testing.T) {
 	}
 }
 
+func TestAnAppIsToldWhichOfItsMessagesACallIsAbout(t *testing.T) {
+	s := newScene(t, notice.Grants{"cancel_mine": notice.GrantFree})
+	react := notice.Tool{Name: "react", Description: "React", For: notice.ForCustomer}
+	s.ok(s.svc.Declare(ctx, s.whatsapp, notice.Tools{react}))
+	s.ok(s.svc.LinkAgent(ctx, s.tenant, s.ann, s.room, s.whatsapp.ID, s.bot.Workspace, notice.Grants{"react": notice.GrantFree}))
+	later := s.say(s.whatsapp, notice.Incoming{ID: "4", Thread: "519", FromID: "519", From: "Ana", Text: "are you there?"})
+	inside := s.write(s.ann, s.ana.ID, "thank her", false)
+	s.outbox(s.whatsapp) // it is connected
+	for name, x := range map[string]struct {
+		app  notice.Source
+		tool string
+		of   []identity.MessageID
+		want identity.MessageID
+	}{
+		"the last one":         {s.whatsapp, "whatsapp_react", []identity.MessageID{later.ID, s.ana.ID}, later.ID},
+		"of the team":          {s.whatsapp, "whatsapp_react", []identity.MessageID{inside.ID}, identity.MessageID{}},
+		"of another connector": {s.bookings, "bookings_cancel_mine", []identity.MessageID{later.ID}, identity.MessageID{}},
+	} {
+		served := s.serve(x.app, notice.Outcome{Done: true})
+		_, err := s.svc.UseTool(ctx, s.tenant, s.bot, notice.Ask{Name: x.tool, Messages: x.of, ClientKey: strings.ReplaceAll(name, " ", "-")})
+		s.ok(err)
+		if got := <-served; got.Attends != x.want {
+			t.Errorf("%s: got %v, want %v", name, got.Attends, x.want)
+		}
+	}
+}
+
 func TestACallIsGivenOnceAndNobodyGuessesWhatBecameOfIt(t *testing.T) {
 	s := newScene(t, notice.Grants{"cancel_mine": notice.GrantFree})
 	s.svc.WithPatience(80*time.Millisecond, 5*time.Millisecond)
