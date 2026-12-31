@@ -28,7 +28,7 @@ export function Header({ lead, title, badge, status, tabs, children }: Props) {
   const back = topUnder(useLocation().key) ?? '/chats'
   return (
     <header className="shrink-0 border-b short:flex short:h-11 short:items-center short:gap-2.5 short:px-2">
-      <div className={cn('flex h-12 items-center gap-2.5 px-2 short:contents', !narrow && 'pl-5')}>
+      <div className={cn('flex h-12 items-center gap-2.5 px-2 finger:h-14 short:contents', !narrow && 'pl-5')}>
         {narrow && (
           <BackLink
             to={back}
@@ -36,17 +36,20 @@ export function Header({ lead, title, badge, status, tabs, children }: Props) {
             aria-label={back === '/chats' ? 'Back to chats' : back.startsWith('/activity') ? 'Back to activity' : 'Back'}
             className="-mr-1 grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-hover active:bg-selected"
           >
-            <ChevronLeft className="size-5" aria-hidden />
+            <ChevronLeft className="size-6" aria-hidden />
           </BackLink>
         )}
         {lead}
-        <div className="flex min-w-0 flex-1 items-baseline gap-2.5">
-          <h1 className="truncate font-semibold">{title}</h1>
-          {badge}
+        {/* With a finger, how it is goes under its name: beside it there is no place for both. */}
+        <div className="flex min-w-0 flex-1 items-baseline gap-2.5 finger:flex-col finger:items-stretch finger:gap-0 finger:leading-tight short:flex-row short:items-baseline short:gap-2.5">
+          <div className="contents finger:flex finger:min-w-0 finger:items-baseline finger:gap-1.5">
+            <h1 className="truncate font-semibold finger:text-base">{title}</h1>
+            {badge}
+          </div>
           {status && (
             <p
               className={cn(
-                'min-w-0 flex-1 truncate text-[13px] text-muted-foreground',
+                'min-w-0 flex-1 truncate text-[13px] text-muted-foreground finger:flex-none finger:text-xs short:flex-1',
                 status.tone === 'attention' && 'text-attention',
               )}
             >

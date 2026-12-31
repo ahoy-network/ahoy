@@ -22,12 +22,15 @@ import { cn } from '@/lib/utils'
 
 const row = (active: boolean, extra?: string | false) =>
   cn(
-    'flex h-7 w-full items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground select-none [-webkit-touch-callout:none] hover:bg-hover hover:text-foreground active:bg-selected finger:h-11 finger:text-[15px]',
+    'flex h-7 w-full items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground select-none [-webkit-touch-callout:none] hover:bg-hover hover:text-foreground active:bg-selected finger:h-12 finger:gap-3 finger:rounded-[10px] finger:text-base',
     active && 'bg-selected text-foreground hover:bg-selected',
     extra,
   )
 
 const tool = 'grid size-7 shrink-0 place-items-center rounded-md text-faint hover:bg-hover hover:text-foreground active:bg-selected finger:size-10'
+
+// What goes before a name: as wide as a face.
+const mark = 'grid w-[18px] shrink-0 place-items-center finger:w-[27px]'
 
 // How far down it was, for the next one: a phone has another on each screen.
 let down = 0
@@ -35,7 +38,10 @@ const restore = (nav: HTMLElement | null) => {
   if (nav) nav.scrollTop = down
 }
 
-/** Everything the caller has in the server, each in one place. On a phone it is a page of its own: `full`. */
+/**
+ * Everything the caller has in the server, each in one place. On a phone it is a page of its own, `full`, and what the bar
+ * at the bottom opens is only there.
+ */
 export function Sidebar({ full = false }: { full?: boolean }) {
   const { me, can, logout } = useAuth()
   const { pathname } = useLocation()
@@ -105,20 +111,20 @@ export function Sidebar({ full = false }: { full?: boolean }) {
     <aside
       className={cn(
         'flex shrink-0 flex-col bg-sidebar px-2 pt-2 [--ring:var(--bg-app)]',
-        full ? 'min-h-0 w-full flex-1' : 'w-[248px]',
+        full ? 'min-h-0 w-full flex-1 px-3' : 'w-[248px]',
       )}
     >
-      <div className="flex h-8 items-center gap-2 finger:h-10">
+      <div className="flex h-8 items-center gap-2 finger:h-11">
         <ServerMenu />
         <ThemeButton />
       </div>
       {reads && (
         <button
           type="button"
-          className="mt-2 mb-2.5 flex h-[30px] w-full shrink-0 items-center gap-2 rounded-md border bg-background px-2 text-[13px] text-faint hover:border-input finger:h-10 finger:text-[15px]"
+          className="mt-2 mb-2.5 flex h-[30px] w-full shrink-0 items-center gap-2 rounded-md border bg-background px-2 text-[13px] text-faint hover:border-input finger:h-11 finger:gap-2.5 finger:rounded-full finger:border-transparent finger:bg-selected finger:px-4 finger:text-base"
           onClick={search}
         >
-          <Search className="size-3.5" aria-hidden />
+          <Search className="size-3.5 finger:size-[18px]" aria-hidden />
           Go to…
           <kbd className="ml-auto font-sans text-[11px] font-medium finger:hidden" aria-label="Command K">
             ⌘K
@@ -128,14 +134,14 @@ export function Sidebar({ full = false }: { full?: boolean }) {
       <nav
         ref={restore}
         aria-label="Main"
-        className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-3"
+        className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-3 finger:[--face:1.5]"
         onScroll={(e) => (down = e.currentTarget.scrollTop)}
       >
-        {reads && <Activity />}
-        {reads && (
-          <NavLink to="/team" className={({ isActive }) => row(isActive || (!full && pathname === '/chats'))}>
-            <span className="grid w-[18px] shrink-0 place-items-center">
-              <UsersRound className="size-[15px]" aria-hidden />
+        {reads && !full && <Activity />}
+        {reads && !full && (
+          <NavLink to="/team" className={({ isActive }) => row(isActive || pathname === '/chats')}>
+            <span className={mark}>
+              <UsersRound className="size-[15px] finger:size-5" aria-hidden />
             </span>
             People
           </NavLink>
@@ -147,7 +153,7 @@ export function Sidebar({ full = false }: { full?: boolean }) {
                 key={r.id}
                 to={pathOf(r)}
                 lead={
-                  <span aria-hidden className="w-[18px] shrink-0 text-center text-[15px] text-faint">
+                  <span aria-hidden className={cn(mark, 'text-[15px] text-faint finger:text-lg')}>
                     #
                   </span>
                 }
@@ -179,8 +185,8 @@ export function Sidebar({ full = false }: { full?: boolean }) {
           >
             {connect && agents.data && mine.length === 0 && (
               <button type="button" className={row(false)} onClick={connect}>
-                <span className="grid w-[18px] shrink-0 place-items-center">
-                  <Plus className="size-3.5" aria-hidden />
+                <span className={mark}>
+                  <Plus className="size-3.5 finger:size-5" aria-hidden />
                 </span>
                 Connect your agent
               </button>
@@ -190,16 +196,18 @@ export function Sidebar({ full = false }: { full?: boolean }) {
         )}
       </nav>
       {connecting && <ConnectAgent onClose={() => setConnecting(false)} />}
-      <div className="-mx-2 flex items-center gap-1 border-t p-2">
-        <Avatar user={user} name={name} size={24} className="ml-1.5" />
-        <span className="ml-1 min-w-0 flex-1 truncate text-[13px] font-medium">{name}</span>
-        <Link to="/me" aria-label="Settings" title="Settings" className={tool}>
-          <Settings className="size-4" aria-hidden />
-        </Link>
-        <button type="button" aria-label="Sign out" title="Sign out" className={tool} onClick={() => void logout()}>
-          <LogOut className="size-4" aria-hidden />
-        </button>
-      </div>
+      {!full && (
+        <div className="-mx-2 flex items-center gap-1 border-t p-2">
+          <Avatar user={user} name={name} size={24} className="ml-1.5" />
+          <span className="ml-1 min-w-0 flex-1 truncate text-[13px] font-medium">{name}</span>
+          <Link to="/me" aria-label="Settings" title="Settings" className={tool}>
+            <Settings className="size-4" aria-hidden />
+          </Link>
+          <button type="button" aria-label="Sign out" title="Sign out" className={tool} onClick={() => void logout()}>
+            <LogOut className="size-4" aria-hidden />
+          </button>
+        </div>
+      )}
     </aside>
   )
 }
@@ -215,7 +223,7 @@ function ThemeButton() {
       className={tool}
       onClick={() => setTheme(toggleTheme())}
     >
-      <Icon className="size-4" aria-hidden />
+      <Icon className="size-4 finger:size-5" aria-hidden />
     </button>
   )
 }
@@ -225,8 +233,8 @@ function Activity() {
   const count = useActivityCount()
   return (
     <NavLink to="/activity" className={({ isActive }) => row(isActive, count > 0 && 'font-semibold text-foreground')}>
-      <span className="grid w-[18px] shrink-0 place-items-center">
-        <Bell className="size-[15px]" aria-hidden />
+      <span className={mark}>
+        <Bell className="size-[15px] finger:size-5" aria-hidden />
       </span>
       Activity {count > 0 && <Count value={count} />}
     </NavLink>
@@ -243,7 +251,7 @@ function Section({ title, add, children }: { title: string; add?: Add; children:
   const plus = 'grid size-6 place-items-center rounded-md hover:bg-hover hover:text-foreground finger:size-10'
   return (
     <section aria-label={title}>
-      <h2 className="mt-4 flex h-6 items-center justify-between pr-1 pl-2 text-xs font-medium text-faint">
+      <h2 className="mt-4 flex h-6 items-center justify-between pr-1 pl-2 text-xs font-medium text-faint finger:mt-5 finger:h-8 finger:text-sm finger:font-semibold finger:text-foreground">
         {title}
         {add &&
           ('to' in add ? (

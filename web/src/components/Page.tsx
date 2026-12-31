@@ -21,9 +21,9 @@ export function Page({
   return (
     <div className="flex h-full flex-col">
       <header className="shrink-0 border-b">
-        <div className="flex h-12 items-center gap-3 px-5">
+        <div className="flex h-12 items-center gap-3 px-5 finger:h-14 short:h-11">
           <div className="flex min-w-0 flex-1 items-baseline gap-2.5">
-            <h1 className="shrink-0 font-semibold">{title}</h1>
+            <h1 className="shrink-0 font-semibold finger:text-2xl finger:font-bold short:text-lg">{title}</h1>
             {about && <p className="min-w-0 truncate text-[13px] text-muted-foreground">{about}</p>}
           </div>
           {actions}

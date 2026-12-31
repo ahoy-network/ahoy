@@ -12,7 +12,7 @@ import { serverPath } from '@/lib/server'
 import { ROLE, useMembers, useServers } from '@/lib/servers'
 
 const item =
-  'flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover focus-visible:bg-hover focus-visible:outline-none finger:h-11 finger:text-[15px]'
+  'flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover focus-visible:bg-hover focus-visible:outline-none finger:h-12 finger:gap-3 finger:text-base'
 
 type Asking = 'other' | 'invite' | 'leave'
 
@@ -50,11 +50,11 @@ export function ServerMenu() {
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        className="flex h-8 max-w-full items-center gap-2 rounded-md px-1.5 hover:bg-hover aria-expanded:bg-hover finger:h-10"
+        className="flex h-8 max-w-full items-center gap-2 rounded-md px-1.5 hover:bg-hover aria-expanded:bg-hover finger:h-11 finger:gap-2.5 finger:[--face:1.5]"
         onClick={() => setOpen(!open)}
       >
         <ServerLogo id={me?.tenant.id} name={name} />
-        <b className="min-w-0 truncate font-semibold">{name}</b>
+        <b className="min-w-0 truncate font-semibold finger:text-lg finger:font-bold">{name}</b>
         <ChevronDown className="size-3.5 shrink-0 text-faint" aria-hidden />
         {invited > 0 && (
           <>

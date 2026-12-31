@@ -31,8 +31,13 @@
  * The structure is neutral and the main action is ink. Blue is only for links,
  * the focus and what is unread. A state is a small dot and a word, never a
  * colour alone. Type: 14 text, 13 navigation, 12 detail. Radius: 6 controls,
- * 8 surfaces.
+ * 8 surfaces. These sizes are those of a computer: what each one is with a
+ * finger is said once, in "Letters for a finger" below.
  */
+@theme {
+  /* Not in rem: larger letters leave the gaps as they are. */
+  --spacing: 4px;
+}
 @theme inline {
   --font-sans: 'Inter Variable', -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, Menlo, monospace;
@@ -207,7 +212,55 @@
     textarea,
     select,
     .cm-content {
-      font-size: 16px !important;
+      font-size: max(16px, var(--letter)) !important;
+    }
+  }
+}
+
+/*
+ * Letters for a finger: those of the phone, in the size its owner chose for all of its apps. --letter is what a message
+ * has, and the rest follows it. The names are the sizes of a computer, so whoever writes a class says only that one.
+ */
+@media (max-width: 767px), (pointer: coarse) and (min-height: 500px) {
+  :root {
+    --letter: 17px;
+    --face: 1.2;
+    --text-xs: calc(var(--letter) * 0.8);
+    --text-sm: calc(var(--letter) * 0.94);
+    --text-base: var(--letter);
+    --text-lg: calc(var(--letter) * 1.1);
+    --text-2xl: calc(var(--letter) * 1.6);
+  }
+  /* Only an iPhone or an iPad: there 1rem becomes the size chosen in its settings. */
+  @supports (-webkit-touch-callout: none) {
+    :root {
+      font: -apple-system-body;
+      --letter: clamp(15px, 1rem, 23px);
+    }
+  }
+  @layer base {
+    body {
+      font-family: -apple-system, system-ui, Roboto, 'Segoe UI', sans-serif;
+      font-size: var(--text-sm);
+      line-height: 1.38;
+      letter-spacing: normal;
+    }
+  }
+  @layer utilities {
+    .text-\[10px\]:not([class*='finger:text-']) {
+      font-size: calc(var(--letter) * 0.7);
+    }
+    .text-\[11px\]:not([class*='finger:text-']) {
+      font-size: calc(var(--letter) * 0.74);
+    }
+    .text-\[13px\]:not([class*='finger:text-']) {
+      font-size: calc(var(--letter) * 0.88);
+    }
+    .text-\[15px\]:not([class*='finger:text-']) {
+      font-size: var(--letter);
+    }
+    .text-\[17px\]:not([class*='finger:text-']) {
+      font-size: calc(var(--letter) * 1.15);
     }
   }
 }

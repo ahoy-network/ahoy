@@ -47,10 +47,10 @@ function Item({ to, icon: Icon, label, count = 0 }: ItemProps) {
         )
       }
     >
-      <Icon className="size-5" aria-hidden />
+      <Icon className="size-6" aria-hidden />
       {label}
       {count > 0 && (
-        <span className="absolute top-1.5 left-[calc(50%+6px)] grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums">
+        <span className="absolute top-1.5 left-[calc(50%+6px)] grid h-[18px] min-w-[18px] place-items-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums">
           {count > 99 ? '99+' : count}
         </span>
       )}

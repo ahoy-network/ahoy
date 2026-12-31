@@ -46,9 +46,10 @@ export function Avatar({ user, name, agent, kind = 'person', size = 32, presence
         className,
       )}
       style={{
-        width: size,
-        height: size,
-        fontSize: size * (kind === 'person' || kind === 'outside' ? 0.38 : 0.46),
+        // Larger where the letters are: index.css.
+        width: `calc(${size}px * var(--face, 1))`,
+        height: `calc(${size}px * var(--face, 1))`,
+        fontSize: `calc(${size * (kind === 'person' || kind === 'outside' ? 0.38 : 0.46)}px * var(--face, 1))`,
         ['--who' as string]: hueOf(user),
       }}
     >
@@ -91,7 +92,7 @@ export function ServerLogo({ id, name, src, size = 20 }: { id?: string; name: st
         'relative grid shrink-0 place-items-center rounded-[25%] leading-none font-semibold',
         !picture && 'bg-primary text-primary-foreground',
       )}
-      style={{ width: size, height: size, fontSize: size * 0.55 }}
+      style={{ width: `calc(${size}px * var(--face, 1))`, height: `calc(${size}px * var(--face, 1))`, fontSize: `calc(${size * 0.55}px * var(--face, 1))` }}
     >
       <Picture src={picture} className="rounded-[25%]">
         {[...name][0]?.toUpperCase()}

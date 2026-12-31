@@ -167,7 +167,7 @@ export const MessageItem = memo(function MessageItem({
         <time
           dateTime={message.created_at}
           title={full.format(at)}
-          className="flex h-5 w-8 shrink-0 justify-end pt-0.5 text-[11px] whitespace-nowrap text-transparent tabular-nums group-hover:text-faint"
+          className="flex h-5 w-[calc(32px*var(--face,1))] shrink-0 justify-end pt-0.5 text-[11px] whitespace-nowrap text-transparent tabular-nums group-hover:text-faint"
         >
           {clock.format(at)}
         </time>
@@ -374,7 +374,7 @@ function EditForm({
       <TextBox
         aria-label="Edit message"
         autoFocus
-        className="max-h-60 w-full rounded-md border border-input bg-background text-[15px] leading-[22px] finger:leading-6 focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 [&_.cm-content]:px-3! [&_.cm-content]:py-1.5!"
+        className="max-h-60 w-full rounded-md border border-input bg-background text-[15px] leading-[22px] finger:leading-[1.35] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 [&_.cm-content]:px-3! [&_.cm-content]:py-1.5!"
         value={text}
         mentions={message.mentions}
         onWrite={setText}
@@ -401,7 +401,7 @@ function EditForm({
 /** A message that is not in the room yet. */
 export function OutgoingItem({ conversation, item }: { conversation: Conversation; item: Outgoing }) {
   return (
-    <li className="mt-2 py-1 pr-5 pl-[62px]">
+    <li className="mt-2 py-1 pr-5 pl-[calc(30px+32px*var(--face,1))]">
       {item.body && <Markdown text={item.body} className={cn(!item.error && 'text-muted-foreground')} />}
       {item.files.map((f) => (
         <p key={f.id} className="flex items-center gap-2 text-[13px] text-muted-foreground">

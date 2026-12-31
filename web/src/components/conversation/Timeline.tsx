@@ -279,7 +279,7 @@ export function Timeline({
           })}
           {writing && who && <Writing text={writing} follows={!!last && byOf(last) === 'agent'} who={who} />}
           {loose.map((d) => (
-            <li key={d.id} className="mt-2 pr-5 pl-[62px]">
+            <li key={d.id} className="mt-2 pr-5 pl-[calc(30px+32px*var(--face,1))]">
               <DraftCard draft={d} />
             </li>
           ))}
