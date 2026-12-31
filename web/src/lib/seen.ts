@@ -7,7 +7,7 @@ import { isApp } from '@/lib/install'
 import { isTouch } from '@/lib/media'
 import { myPersonKey } from '@/lib/people'
 import { picturesKey } from '@/lib/pictures'
-import { roomKeys, unreadKey } from '@/lib/rooms'
+import { latestKey, roomKeys, unreadKey } from '@/lib/rooms'
 import { currentServer, lastServer, serverPath } from '@/lib/server'
 
 // What a phone keeps of what was last seen, so that Ahoy opens with it while it
@@ -37,7 +37,7 @@ let changed = new Map<string, (() => unknown) | null>()
 let timer: ReturnType<typeof setTimeout> | undefined
 
 const ME: QueryKey = ['me']
-const KEPT = [ME, accountKey, glancesKey, roomKeys.joined, roomKeys.dms, unreadKey, teamAgentsKey, everyoneKey, myPersonKey, picturesKey].map((k) =>
+const KEPT = [ME, accountKey, glancesKey, roomKeys.joined, roomKeys.dms, unreadKey, latestKey, teamAgentsKey, everyoneKey, myPersonKey, picturesKey].map((k) =>
   JSON.stringify(k),
 )
 

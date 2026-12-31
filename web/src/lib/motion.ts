@@ -2,8 +2,8 @@ import { flushSync } from 'react-dom'
 
 import { isNarrow } from '@/lib/media'
 
-/** The sections of the bottom bar of a phone, with the views of the last one. Nothing is under them. */
-const SECTIONS = ['/chats', '/activity', '/me', '/connections', '/inbox']
+/** The sections of the bar of a phone. Nothing is under them. */
+const SECTIONS = ['/chats', '/messages', '/activity']
 
 export const isSection = (pathname: string) => SECTIONS.includes(pathname)
 
@@ -101,6 +101,7 @@ let alone = false
 export function begin(key: string, place: Place): void {
   entries = [{ key, address: place.pathname + place.search }]
   alone = window.history.length === 1
+  left.clear()
 }
 
 /** Follows the history: each change of it goes through here. */
@@ -132,6 +133,30 @@ export const sectionUnder = (key: string) =>
     .map((e) => new URL(e.address, 'http://ahoy').pathname)
     .filter(isSection)
     .at(-1)
+
+/** The section of the bar that a place is in. */
+export const barOf = (key: string, pathname: string) => (isSection(pathname) ? pathname : (sectionUnder(key) ?? '/chats'))
+
+/** The state of a link of the bar: the section opens as it was left. */
+export const RESUME = { resume: true }
+export type Resume = typeof RESUME
+
+// What was open in each section when it was left for another, the first one at the bottom.
+const left = new Map<string, string[]>()
+
+/** Keeps what is open in a section, to find it there again. */
+export function leave(key: string): void {
+  const at = entries.findIndex((e) => e.key === key)
+  const open = entries.slice(0, at + 1).map((e) => e.address)
+  const last = open.at(-1)
+  if (!last) return
+  const path = (address: string) => new URL(address, 'http://ahoy').pathname
+  // Loaded in the middle, as by a notification, what is under it is not known.
+  left.set(barOf(key, path(last)), isSection(path(open[0]!)) ? open : ['/chats', ...open])
+}
+
+/** What was open in a section, or nothing if it was not left with anything. */
+export const leftIn = (section: string) => left.get(section)
 
 /** The place right under an entry. */
 export const cameFrom = (key: string) => under(key).at(-1)?.address

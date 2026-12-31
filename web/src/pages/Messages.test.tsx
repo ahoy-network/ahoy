@@ -1,0 +1,124 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+
+import type { Latest, Room, RoomMember } from '@/lib/api'
+import type { Side } from '@/lib/strip'
+import { whenOf } from '@/lib/talks'
+import { FakeRoom } from '@/test/room'
+import { json, makeMe, renderApp } from '@/test/utils'
+
+let strip: Side | undefined
+let narrow = true
+vi.mock('@/lib/strip', () => ({ useStrip: () => strip, useDocked: () => !narrow && !!strip }))
+
+const at = '2026-01-02T12:00:00Z'
+const person = (id: string, name: string) => ({ kind: 'person', user_id: id, handle: name.toLowerCase(), name, role: 'member' }) as unknown as RoomMember
+const agent = (id: string, owner: string, name: string, bot = false) =>
+  ({ kind: 'agent', user_id: owner, workspace_id: id, handle: bot ? name.toLowerCase() : `x/${name.toLowerCase()}`, name, role: 'member', bot }) as unknown as RoomMember
+const dm = (id: string, ...who: RoomMember[]) =>
+  ({ id, kind: 'dm', slug: '', name: '', topic: '', visibility: 'private', role: 'member', actions: ['post'], with: who, people: 2, agents: 0, created_at: at, updated_at: at }) as unknown as Room
+const said = (room_id: string, author: RoomMember, text: string, created_at: string, files = 0) =>
+  ({ room_id, author, last: { id: `m-${room_id}`, seq: 1, text, files, created_at } }) as unknown as Latest
+
+const ann = person('u-1', 'Ann')
+const bob = person('u-2', 'Bob')
+const cleo = person('u-3', 'Cleo')
+const launch = { ...dm('r-1'), kind: 'room', slug: 'launch', name: 'Launch', visibility: 'team', with: undefined }
+const list = (...items: unknown[]) => json({ items, page: { total: items.length, limit: 200, offset: 0 } })
+
+function serve({ latest = [] as Latest[], dms = [] as Room[], unread = [] as unknown[] } = {}) {
+  vi.stubGlobal('matchMedia', (media: string) => ({ matches: narrow, media, addEventListener: () => {}, removeEventListener: () => {} }))
+  const talk = new FakeRoom()
+  const routes: Record<string, () => Response> = {
+    '/api/v1/me': () => json(makeMe({ permissions: ['ahoy:workspace:read', 'ahoy:room:read', 'ahoy:team:read', 'ahoy:message:send'] })),
+    '/api/v1/rooms': () => list(launch),
+    '/api/v1/rooms/r-1': () => json(launch),
+    '/api/v1/dms': () => list(...dms),
+    '/api/v1/dms/latest': () => json({ items: latest }),
+    '/api/v1/unread': () => json({ items: unread }),
+    '/api/v1/activity': () => json({ items: [], page: { more: false } }),
+  }
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
+    const bare = path.split('?')[0]!
+    return talk.answer(init?.method ?? 'GET', path, undefined) ?? routes[bare]?.() ?? (/\/(people|team\/agents|workspaces|members|drafts|panels)$/.test(bare) ? list() : json({ error: { message: 'none' } }, 404))
+  }))
+}
+
+beforeEach(() => {
+  strip = undefined
+  narrow = true
+})
+
+describe('the messages', () => {
+  it('are the direct ones with others, the newest first, with the last thing said', async () => {
+    serve({
+      dms: [dm('d-1', bob), dm('d-2', cleo), dm('d-3', agent('w-1', 'u-1', 'Desk')), dm('d-4', agent('w-2', 'u-1', 'Helper', true)), dm('d-5', bob, cleo)],
+      latest: [
+        said('d-2', ann, '', '2026-01-04T12:00:00Z', 2),
+        said('d-1', bob, 'see **this**', '2026-01-03T12:00:00Z'),
+        said('d-5', cleo, 'all of us', '2026-01-02T12:00:00Z'),
+        said('d-4', agent('w-2', 'u-1', 'Helper', true), 'done', '2026-01-01T12:00:00Z'),
+      ],
+      unread: [{ room_id: 'd-1', messages: 3, mentions: 0 }, { room_id: 'd-3', messages: 5, mentions: 0 }],
+    })
+    renderApp('/messages')
+    const lines = within(await screen.findByRole('list', { name: 'Direct messages' })).getAllByRole('link')
+    expect(lines.map((l) => l.getAttribute('href'))).toEqual(['/dms/d-2', '/dms/d-1', '/dms/d-5', '/dms/d-4'])
+    expect(lines[0]).toHaveTextContent('You: Sent 2 files')
+    expect(lines[1]).toHaveTextContent('see this')
+    expect(lines[1]).toHaveTextContent('3 unread')
+    expect(lines[2]).toHaveTextContent('Cleo: all of us')
+    expect(lines[3]).toHaveTextContent('Helper · bot')
+    // Those of the caller's own agent are in Home.
+    expect(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: /Messages/ })).toHaveTextContent('3')
+  })
+
+  it('say so when there are none', async () => {
+    serve()
+    renderApp('/messages')
+    expect(await screen.findByText('No messages yet')).toBeInTheDocument()
+  })
+
+  it('tell the time of today, the day of this week or the date', () => {
+    const now = new Date(2026, 5, 17, 15, 0).getTime()
+    expect(whenOf(new Date(2026, 5, 17, 9, 5).toISOString(), now)).toMatch(/9:05/)
+    expect(whenOf(new Date(2026, 5, 16, 23, 59).toISOString(), now)).toBe('Yesterday')
+    expect(whenOf(new Date(2026, 5, 13, 9, 0).toISOString(), now)).toBe('Saturday')
+    expect(whenOf(new Date(2026, 5, 10, 9, 0).toISOString(), now)).toBe('Jun 10')
+    expect(whenOf(new Date(2025, 5, 10, 9, 0).toISOString(), now)).toBe('Jun 10, 2025')
+  })
+})
+
+describe('with a strip for the clock', () => {
+  it('the face of the caller is there and not over the list', async () => {
+    strip = 'right'
+    serve()
+    renderApp('/chats')
+    expect(await screen.findAllByRole('link', { name: 'You' })).toHaveLength(1)
+    expect(within(screen.getByRole('navigation', { name: 'Main' })).queryByRole('link', { name: 'You' })).not.toBeInTheDocument()
+  })
+
+  it('open, a section changes the list and what is open stays', async () => {
+    strip = 'right'
+    narrow = false
+    serve({ dms: [dm('d-1', bob)], latest: [said('d-1', bob, 'hello', at)] })
+    renderApp('/rooms/r-1')
+    const title = { level: 1, name: '#launch' }
+    expect(await screen.findByRole('heading', title)).toBeInTheDocument()
+    const sections = screen.getByRole('navigation', { name: 'Sections' })
+    expect(within(sections).getByRole('button', { name: 'Home' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('region', { name: 'Channels' })).toBeInTheDocument()
+
+    await userEvent.click(within(sections).getByRole('button', { name: 'Messages' }))
+    expect(await screen.findByRole('list', { name: 'Direct messages' })).toHaveTextContent('hello')
+    expect(screen.queryByRole('region', { name: 'Channels' })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', title)).toBeInTheDocument()
+
+    await userEvent.click(within(sections).getByRole('button', { name: 'Activity' }))
+    expect(await screen.findByRole('heading', { name: 'Activity' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', title)).toBeInTheDocument()
+
+    await userEvent.click(within(sections).getByRole('button', { name: 'Home' }))
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Channels' })).toBeInTheDocument())
+  })
+})

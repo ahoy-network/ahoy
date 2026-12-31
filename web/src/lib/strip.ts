@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
+import { useNarrow } from '@/lib/media'
+
 export type Side = 'left' | 'right'
 
 const WIDE = 64 // pixels: a corner or a camera takes less
@@ -43,3 +45,9 @@ function subscribe(listener: () => void) {
 
 /** Where there is place for the bar beside the page. Not every version of iOS gives it to a web app. */
 export const useStrip = () => useSyncExternalStore(subscribe, () => side)
+
+/** Whether the bar is in the strip with the list beside the page, as in an iPhone Duo that is open. */
+export function useDocked(): boolean {
+  const strip = useStrip()
+  return !useNarrow() && !!strip
+}

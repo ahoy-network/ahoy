@@ -477,11 +477,13 @@
   animation-name: screen-back;
 }
 
-/* The bar beside the page stays where it is while a screen slides. */
-::view-transition-old(sections) {
+/* The bar beside the page, and the face over it, stay where they are while a screen slides. */
+::view-transition-old(sections),
+::view-transition-old(you) {
   display: none;
 }
-::view-transition-new(sections) {
+::view-transition-new(sections),
+::view-transition-new(you) {
   animation-name: none;
 }
 

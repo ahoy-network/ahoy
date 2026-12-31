@@ -179,6 +179,28 @@ func TestReadAndUnread(t *testing.T) {
 	}
 }
 
+func TestLatest(t *testing.T) {
+	a := newAPI(t)
+	a.must(201, "ann", "POST", a.base+"/messages", `{"body":"hi"}`)
+	a.must(201, "bob", "POST", a.base+"/messages", fmt.Sprintf(`{"body":%q}`, strings.Repeat("ñ", 300)))
+	a.must(201, "ann", "POST", a.open+"/messages", `{"body":"in the channel"}`)
+	for _, who := range []string{"ann", "bob"} {
+		got := a.must(200, who, "GET", "/dms/latest", "")["items"].([]any)
+		if len(got) != 1 {
+			t.Fatalf("%s: %v", who, got)
+		}
+		one := got[0].(map[string]any)
+		author, last := one["author"].(map[string]any), one["last"].(map[string]any)
+		if one["room_id"] != strings.TrimPrefix(a.base, "/rooms/") || author["handle"] != "bob" || last["text"] != strings.Repeat("ñ", 200) {
+			t.Fatalf("%s: %v", who, one)
+		}
+	}
+	if got := a.must(200, "eve", "GET", "/dms/latest", "")["items"].([]any); len(got) != 0 {
+		t.Fatalf("someone who is in none: %v", got)
+	}
+	a.must(403, "ann", "GET", "/dms/latest", "", "ahoy:team:read")
+}
+
 func TestThreadsOfSomeone(t *testing.T) {
 	a := newAPI(t)
 	root := a.must(201, "bob", "POST", a.base+"/messages", `{"body":"who comes?"}`)["id"]

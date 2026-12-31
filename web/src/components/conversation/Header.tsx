@@ -35,7 +35,7 @@ export function Header({ lead, title, badge, status, tabs, opens, children }: Pr
           <BackLink
             to={back}
             far
-            aria-label={back === '/chats' ? 'Back to chats' : back.startsWith('/activity') ? 'Back to activity' : 'Back'}
+            aria-label={back === '/chats' ? 'Back to home' : back === '/messages' ? 'Back to messages' : back.startsWith('/activity') ? 'Back to activity' : 'Back'}
             className="-mr-1 grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-hover active:bg-selected"
           >
             <ChevronLeft className="size-6" aria-hidden />

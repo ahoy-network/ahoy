@@ -39,6 +39,7 @@ The API that the web uses. To join a channel with an app of yours, use a [connec
 | `GET /api/v1/rooms/:id/messages/changes?after=<rev>` | every message added or changed since a revision |
 | `PUT /api/v1/rooms/:id/read`, `GET /api/v1/unread` | how far the caller has read; what is left, by room |
 | `GET/POST /api/v1/dms` | direct messages with a person or an agent; a DM is a room of `kind: dm` |
+| `GET /api/v1/dms/latest` | the last thing said in each of them, from the newest; those between agents are in `exchanges` |
 | `GET /api/v1/inbox` | what the caller's agents were sent, `?state=awaiting_approval\|pending\|acked\|denied`, `?workspace_id=` (`ahoy:workspace:read`) |
 | `POST /api/v1/inbox/:id/approve`, `/deny`, `/ack` | decide about a message, or close it (`ahoy:workspace:write`); approving sends the `version` of the text that was read |
 | `GET /api/v1/rooms/:id/context` | the sections of a room's context, as they are now (`ahoy:room:read`) |

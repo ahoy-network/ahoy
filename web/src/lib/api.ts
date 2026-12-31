@@ -1138,6 +1138,18 @@ export const fetchJoinedRooms = () => all<Room>('/api/v1/rooms?joined=true')
 export const fetchOtherRooms = () => all<Room>('/api/v1/rooms?joined=false')
 export const fetchDMs = () => all<Room>('/api/v1/dms')
 
+/** The last thing said in a direct message. */
+export interface Latest {
+  room_id: string
+  author: Message['author']
+  /** Its beginning. */
+  last: ThreadSum['last']
+}
+
+export async function fetchLatest(): Promise<Latest[]> {
+  return (await request<{ items: Latest[] }>('GET', '/api/v1/dms/latest')).items
+}
+
 export interface ExchangeParty {
   /** The person, or the agent's owner. */
   user_id: string

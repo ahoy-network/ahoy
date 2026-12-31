@@ -33,6 +33,7 @@ func New(commands message.Commands, queries message.Queries) *Handler {
 // Register mounts the routes on an authenticated router (e.g. /api/v1).
 func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Get("/unread", guard(permission.RoomRead), h.unread)
+	r.Get("/dms/latest", guard(permission.RoomRead), h.latest)
 	r.Get("/activity", guard(permission.RoomRead), h.activity)
 	r.Put("/activity/read", guard(permission.RoomRead), h.readActivity)
 	r.Get("/exchanges", guard(permission.RoomRead), h.exchanges)
@@ -148,6 +149,13 @@ type Unread struct {
 	Threads  int    `json:"threads"` // replies in threads of the caller
 }
 
+// Latest is the last thing said in a direct message.
+type Latest struct {
+	RoomID string `json:"room_id"`
+	Author Author `json:"author"`
+	Last   Reply  `json:"last"`
+}
+
 // Activity is the wire representation of something said that is for the caller.
 type Activity struct {
 	Kind    message.ActivityKind `json:"kind"`
@@ -183,16 +191,16 @@ func authorOf(m message.Message, by room.Named) Author {
 	return out
 }
 
+func replyOf(m message.Message) Reply {
+	text := []rune(m.Body)
+	return Reply{ID: m.ID.String(), Seq: m.Seq, Text: string(text[:min(len(text), replyLen)]), Files: len(m.Files), CreatedAt: m.CreatedAt}
+}
+
 func threadOf(t *message.Talk) *Thread {
 	if t == nil {
 		return nil
 	}
-	last := t.Authors[0].Message
-	text := []rune(last.Body)
-	out := &Thread{
-		Unread: t.Unread,
-		Last:   Reply{ID: last.ID.String(), Seq: last.Seq, Text: string(text[:min(len(text), replyLen)]), Files: len(last.Files), CreatedAt: last.CreatedAt},
-	}
+	out := &Thread{Unread: t.Unread, Last: replyOf(t.Authors[0].Message)}
 	for _, a := range t.Authors {
 		out.Authors = append(out.Authors, authorOf(a.Message, a.By))
 	}
@@ -535,6 +543,22 @@ func (h *Handler) exchanges(c fiber.Ctx) error {
 		}
 	}
 	return c.JSON(fiber.Map{"items": items, "page": fiber.Map{"more": found.More}})
+}
+
+func (h *Handler) latest(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	found, err := h.queries.Latest(c.Context(), p.Tenant, p.User)
+	if err != nil {
+		return err
+	}
+	items := make([]Latest, len(found))
+	for i, x := range found {
+		items[i] = Latest{RoomID: x.Room.String(), Author: authorOf(x.Message, x.By), Last: replyOf(x.Message)}
+	}
+	return c.JSON(fiber.Map{"items": items})
 }
 
 func (h *Handler) unread(c fiber.Ctx) error {

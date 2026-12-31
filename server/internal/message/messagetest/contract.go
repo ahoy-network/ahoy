@@ -419,6 +419,33 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		same(t, "in no room", len(none), 0)
 	})
 
+	t.Run("latest", func(t *testing.T) {
+		repo, addRoom := newRepo(t)
+		early, late, empty := identity.NewRoomID(), identity.NewRoomID(), identity.NewRoomID()
+		for _, in := range []identity.RoomID{early, late, empty} {
+			addRoom(tenant, in)
+			_, err := repo.Lock(ctx, tenant, in)
+			ok(t, err)
+		}
+		gone := at.Add(time.Hour)
+		root, deleted, only := say(early, 1, ann, "first"), say(early, 3, ann, ""), say(empty, 1, ann, "")
+		deleted.DeletedAt, only.DeletedAt = &gone, &gone
+		reply := say(early, 2, bob, "in a thread")
+		reply.Thread = root.ID
+		for _, m := range []message.Message{root, reply, deleted, only, say(late, 8, ann, "older"), say(late, 9, bot, "newest")} {
+			ok(t, repo.Add(ctx, m))
+		}
+		got, err := repo.Latest(ctx, tenant, []identity.RoomID{early, late, empty})
+		ok(t, err)
+		same(t, "the last of each", bodies(got), []string{"newest", "in a thread"})
+		got, err = repo.Latest(ctx, other, []identity.RoomID{early, late})
+		ok(t, err)
+		same(t, "of another tenant", bodies(got), []string{})
+		got, err = repo.Latest(ctx, tenant, nil)
+		ok(t, err)
+		same(t, "in no room", bodies(got), []string{})
+	})
+
 	t.Run("threads", func(t *testing.T) {
 		repo, addRoom := newRepo(t)
 		in, dm := identity.NewRoomID(), identity.NewRoomID()

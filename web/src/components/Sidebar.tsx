@@ -8,17 +8,20 @@ import { Avatar } from '@/components/Avatar'
 import { ConnectAgent } from '@/components/ConnectAgent'
 import { NewMessage } from '@/components/NewMessage'
 import { ServerMenu } from '@/components/ServerMenu'
+import { TalkFace, TalkName } from '@/components/Talk'
+import { YouLink } from '@/components/YouLink'
 import { fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type RoomMember, type TeamAgent, type Unread } from '@/lib/api'
 import { useActivityCount } from '@/lib/activity'
-import { firstName, presenceOf, useEveryone, useTeamAgents, type Presence } from '@/lib/agents'
+import { presenceOf, useEveryone, useTeamAgents, type Presence } from '@/lib/agents'
 import { useOpenDM, type DMWith } from '@/lib/dm'
 import { isReady, useDrafts } from '@/lib/drafts'
 import { arrange } from '@/lib/exchanges'
 import { usePalette } from '@/lib/palette'
 import { hereOf, useMyName } from '@/lib/people'
 import { Permission } from '@/lib/permissions'
-import { isBot, nameOf, onlyIn, othersIn, ownAgentIn, ownerOf, pathOf, roomKeys, titleOf, unreadKey } from '@/lib/rooms'
-import { currentTheme, toggleTheme } from '@/lib/theme'
+import { nameOf, onlyIn, ownAgentIn, pathOf, roomKeys, unreadKey } from '@/lib/rooms'
+import { usePresenceIn } from '@/lib/talks'
+import { toggleTheme, useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
 const row = (active: boolean, extra?: string | false) =>
@@ -40,10 +43,10 @@ const restore = (nav: HTMLElement | null) => {
 }
 
 /**
- * Everything the caller has in the server, each in one place. On a phone it is a page of its own, `full`, and what the bar
- * at the bottom opens is only there.
+ * Everything the caller has in the server, each in one place. With the bar of a phone it is one of its sections, `full`,
+ * and what the bar opens is only there. `you` is the face of the caller on top, unless it is somewhere else.
  */
-export function Sidebar({ full = false }: { full?: boolean }) {
+export function Sidebar({ full = false, you = full }: { full?: boolean; you?: boolean }) {
   const { me, can, logout } = useAuth()
   const { pathname } = useLocation()
   const reads = can(Permission.RoomRead)
@@ -118,7 +121,7 @@ export function Sidebar({ full = false }: { full?: boolean }) {
     >
       <div className="flex h-8 items-center gap-2 finger:h-11">
         <ServerMenu />
-        <ThemeButton />
+        {full ? you && <YouLink className="-mr-1 size-11" /> : <ThemeButton />}
       </div>
       {reads && (
         <button
@@ -208,7 +211,7 @@ export function Sidebar({ full = false }: { full?: boolean }) {
 }
 
 function ThemeButton() {
-  const [theme, setTheme] = useState(currentTheme)
+  const theme = useTheme()
   const Icon = theme === 'dark' ? Sun : Moon
   return (
     <button
@@ -216,7 +219,7 @@ function ThemeButton() {
       aria-label={theme === 'dark' ? 'Use the light theme' : 'Use the dark theme'}
       title="Theme"
       className={tool}
-      onClick={() => setTheme(toggleTheme())}
+      onClick={toggleTheme}
     >
       <Icon className="size-4 finger:size-5" aria-hidden />
     </button>
@@ -351,24 +354,7 @@ function PersonEntry({ person, talk, unread }: { person: RoomMember; talk: Room;
   return <NewEntry to={{ user_id: person.user_id }} {...says} />
 }
 
-/** A person, someone's agent as "backend · Ana", or several. */
 function DirectEntry({ dm, unread, draft }: { dm: Room; unread?: Unread; draft?: boolean }) {
-  const others = othersIn(dm)
-  const [first] = others
-  // Of several, or of an agent, it would not say who.
-  const presence = useHere(others.length === 1 && first?.kind === 'person' ? first.user_id : undefined)
-  const lead = first ? (
-    <Avatar user={first.user_id} agent={first.workspace_id} name={nameOf(first)} kind={first.kind} size={18} presence={presence} />
-  ) : (
-    <Avatar user="" name="?" size={18} />
-  )
-  const owner = others.length === 1 && first?.kind === 'agent' ? ownerOf(dm, first) : undefined
-  const label = owner ? (
-    <>
-      {nameOf(first)} <span className="font-normal text-faint">· {first && isBot(first) ? 'bot' : firstName(nameOf(owner))}</span>
-    </>
-  ) : (
-    titleOf(dm)
-  )
-  return <Entry to={pathOf(dm)} lead={lead} label={label} unread={unread} draft={draft} here={presence === 'online'} direct />
+  const here = usePresenceIn(dm) === 'online'
+  return <Entry to={pathOf(dm)} lead={<TalkFace dm={dm} size={18} />} label={<TalkName dm={dm} />} unread={unread} draft={draft} here={here} direct />
 }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { currentTheme, startTheme, toggleTheme } from '@/lib/theme'
+import { chooseTheme, currentTheme, startTheme, toggleTheme } from '@/lib/theme'
 
 function systemPrefers(dark: boolean) {
   vi.stubGlobal('matchMedia', (q: string) => ({
@@ -20,11 +20,16 @@ describe('theme', () => {
     expect(currentTheme()).toBe('dark')
     expect(document.documentElement).toHaveClass('dark')
 
-    expect(toggleTheme()).toBe('light')
+    toggleTheme()
+    expect(currentTheme()).toBe('light')
     expect(document.documentElement).not.toHaveClass('dark')
 
     systemPrefers(true)
     expect(currentTheme()).toBe('light')
+
+    chooseTheme(null)
+    expect(currentTheme()).toBe('dark')
+    expect(document.documentElement).toHaveClass('dark')
   })
 
   it('is light when the system says nothing', () => {

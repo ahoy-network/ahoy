@@ -16,7 +16,7 @@ import { doorKey, serverInvitationsKey } from '@/lib/invitations'
 import { Permission } from '@/lib/permissions'
 import { picturesKey } from '@/lib/pictures'
 import { clearNotices } from '@/lib/push'
-import { activityKey, unreadKey } from '@/lib/rooms'
+import { activityKey, latestKey, unreadKey } from '@/lib/rooms'
 import { shelf } from '@/lib/seen'
 import { membersKey } from '@/lib/servers'
 import type { SeenSession } from '@/lib/session'
@@ -28,6 +28,7 @@ class Hub {
   private readonly client: QueryClient
   private readonly refreshRooms: () => void
   private readonly refreshUnread: () => void
+  private readonly refreshLatest: () => void
   private readonly refreshForMe: () => void
   private readonly refreshInbox: () => void
   private readonly refreshContext: () => void
@@ -41,6 +42,7 @@ class Hub {
     this.client = client
     this.refreshRooms = coalesce(() => client.invalidateQueries({ queryKey: ['rooms'] }))
     this.refreshUnread = coalesce(() => client.invalidateQueries({ queryKey: unreadKey }))
+    this.refreshLatest = coalesce(() => client.invalidateQueries({ queryKey: latestKey }))
     this.refreshForMe = coalesce(() => client.invalidateQueries({ queryKey: activityKey }))
     this.refreshInbox = coalesce(() => client.invalidateQueries({ queryKey: inboxKeys.all }))
     this.refreshContext = coalesce(() => client.invalidateQueries({ queryKey: contextKeys.all }))
@@ -96,6 +98,7 @@ class Hub {
       sync: () => {
         this.refreshRooms()
         this.refreshUnread()
+        this.refreshLatest()
         this.refreshForMe()
         this.refreshInbox()
         this.refreshContext()
@@ -108,6 +111,7 @@ class Hub {
       rooms: () => {
         this.refreshRooms()
         this.refreshUnread()
+        this.refreshLatest()
         this.refreshForMe()
         this.refreshInbox() // leaving a room hides what was said in it
         this.refreshContext() // as a new role changes who may write
@@ -129,6 +133,7 @@ class Hub {
       },
       messages: (room, rev) => {
         this.refreshUnread()
+        this.refreshLatest()
         this.refreshForMe()
         this.refreshExchanges()
         this.conversations.get(room)?.hear(rev)

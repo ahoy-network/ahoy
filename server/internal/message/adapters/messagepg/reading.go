@@ -71,6 +71,15 @@ func (r *Repository) ReadUpTo(ctx context.Context, tenant identity.TenantID, in 
 	return seq, errx.Wrap(err, "find what was read", errx.TypeInternal)
 }
 
+// Latest implements message.Repository.
+func (r *Repository) Latest(ctx context.Context, tenant identity.TenantID, rooms []identity.RoomID) ([]message.Message, error) {
+	return r.all(ctx, "find the last messages", tenantMessages+` AND m.id IN (
+			SELECT l.id FROM unnest($2::uuid[]) AS j(room_id) CROSS JOIN LATERAL (
+				SELECT x.id FROM messages x WHERE x.tenant_id = $1 AND x.room_id = j.room_id AND x.deleted_at IS NULL
+				ORDER BY x.seq DESC LIMIT 1) l)
+		ORDER BY m.created_at DESC, m.id`, tenant, identity.Strings(rooms))
+}
+
 // Unread implements message.Repository.
 func (r *Repository) Unread(ctx context.Context, tenant identity.TenantID, user identity.UserID, rooms []message.Membership) ([]message.Unread, error) {
 	rows, err := database.Q(ctx, r.pool).Query(ctx, `WITH outside AS (

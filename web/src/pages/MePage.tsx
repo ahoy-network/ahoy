@@ -5,16 +5,20 @@ import { InstallCard } from '@/components/InstallCard'
 import { NotificationsCard } from '@/components/NotificationsCard'
 import { PresenceCard } from '@/components/PresenceCard'
 import { ProfileCard } from '@/components/ProfileCard'
-import { Row, Rows } from '@/components/Rows'
+import { Row, Rows, SelectRow } from '@/components/Rows'
 import { Section } from '@/components/Section'
 import { Button } from '@/components/ui/button'
 import { useNarrow } from '@/lib/media'
 import { Permission } from '@/lib/permissions'
+import { useDocked } from '@/lib/strip'
+import { chooseTheme, useChosenTheme, type Theme } from '@/lib/theme'
 
 /** The caller: what others see of them, and their agents. */
 export function MePage() {
   const { me, can, logout } = useAuth()
   const narrow = useNarrow()
+  const docked = useDocked()
+  const theme = useChosenTheme()
   if (!me) return null
 
   return (
@@ -24,6 +28,21 @@ export function MePage() {
       <HandleCard />
       {can(Permission.WorkspaceRead) && <AgentsCard />}
       <PresenceCard />
+      <Section title="Appearance">
+        <Rows label="Appearance">
+          <SelectRow<Theme | 'system'>
+            title="Theme"
+            hint="On this device."
+            value={theme ?? 'system'}
+            options={[
+              { value: 'system', label: 'As the device' },
+              { value: 'light', label: 'Light' },
+              { value: 'dark', label: 'Dark' },
+            ]}
+            onChange={(next) => chooseTheme(next === 'system' ? null : next)}
+          />
+        </Rows>
+      </Section>
       <NotificationsCard />
       <InstallCard />
       <Section title="Account" about="If you ask for help, whoever runs the server may need these.">
@@ -33,8 +52,8 @@ export function MePage() {
           <Row title="Server" hint={<>{me.tenant.name} · <code className="break-all">{me.tenant.id}</code></>} />
           <Row title="Edition" hint={me.edition} />
         </Rows>
-        {/* Where there is the list beside it, it is there. */}
-        {narrow && (
+        {/* On a computer it is under the list. */}
+        {(narrow || docked) && (
           <Button variant="outline" size="lg" className="w-full text-destructive" onClick={() => void logout()}>
             Sign out
           </Button>

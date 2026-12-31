@@ -8,10 +8,12 @@ import { Rest } from '@/components/Rest'
 import { ServerSettingsLayout, SettingsLayout } from '@/components/SettingsLayout'
 import { Sidebar } from '@/components/Sidebar'
 import { useNarrow } from '@/lib/media'
+import { useDocked, useStrip } from '@/lib/strip'
 import { Permission } from '@/lib/permissions'
 import { rememberServer } from '@/lib/server'
 import { LiveProvider } from '@/live/LiveProvider'
 import { LoginPage } from '@/pages/LoginPage'
+import { MessagesPage } from '@/pages/MessagesPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { RoomContextPage, RoomPanelPage, RoomPage, RoomSettingsPage } from '@/pages/RoomPage'
 
@@ -48,12 +50,19 @@ function Home() {
  */
 function Chats() {
   const narrow = useNarrow()
+  const strip = useStrip()
   if (!narrow) return <Rest part="ActivityPage" />
   return (
     <div className="flex min-h-80 flex-1">
-      <Sidebar full />
+      <Sidebar full you={!strip} />
     </div>
   )
+}
+
+/** A section of the bar. Where its list is beside the page, here goes what is opened from it. */
+function Listed() {
+  if (!useDocked()) return <Outlet />
+  return <p className="grid h-full place-items-center p-5 text-center text-muted-foreground">Choose a conversation.</p>
 }
 
 export function AppRoutes() {
@@ -94,7 +103,6 @@ export function AppRoutes() {
           </Route>
           <Route element={<RequirePermission permission={Permission.RoomRead} />}>
             <Route path="rooms" element={<Rest part="RoomsPage" />} />
-            <Route path="activity" element={<Rest part="ActivityPage" />} />
             {/* Where notices sent before there was an activity go. */}
             <Route path="waiting" element={<Navigate to="/activity" replace />} />
             <Route path="threads" element={<Navigate to="/activity?show=threads" replace />} />
@@ -103,7 +111,11 @@ export function AppRoutes() {
             <Route path="rooms/:id/context" element={<RoomContextPage />} />
             <Route path="rooms/:id/panels/:source/:page" element={<RoomPanelPage />} />
             <Route path="dms/:id" element={<RoomPage />} />
-            <Route path="chats" element={<Chats />} />
+            <Route element={<Listed />}>
+              <Route path="chats" element={<Chats />} />
+              <Route path="messages" element={<MessagesPage />} />
+              <Route path="activity" element={<Rest part="ActivityPage" />} />
+            </Route>
           </Route>
           <Route element={<RequirePermission permission={Permission.WorkspaceWrite} />}>
             <Route path="agents/new" element={<Rest part="NewAgentPage" />} />

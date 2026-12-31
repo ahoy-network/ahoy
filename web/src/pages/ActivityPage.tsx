@@ -31,9 +31,10 @@ const EMPTY: Record<Exclude<Show, 'needs'>, [string, string]> = {
 }
 
 /** What waits for the caller's decision and, under it, what others said to them. */
-export function ActivityPage() {
+export function ActivityPage({ beside }: { /** Another page is open, and the address is of that one. */ beside?: boolean }) {
   const [params, setParams] = useSearchParams()
-  const show = SHOWS.find((s) => s === params.get('show')) ?? 'all'
+  const [here, setHere] = useState<Show>('all')
+  const show = beside ? here : (SHOWS.find((s) => s === params.get('show')) ?? 'all')
   const waiting = useWaitingCount()
   const unseen = useUnseen()
   const { sawActivity } = useLive()
@@ -59,7 +60,7 @@ export function ActivityPage() {
             label="Show"
             className="w-max flex-nowrap"
             value={show}
-            onChange={(next) => setParams(next === 'all' ? {} : { show: next }, { replace: true })}
+            onChange={(next) => beside ? setHere(next) : setParams(next === 'all' ? {} : { show: next }, { replace: true })}
             options={[
               { value: 'all', label: 'All' },
               {

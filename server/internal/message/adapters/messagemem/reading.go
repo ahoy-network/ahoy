@@ -69,6 +69,21 @@ func (r *Repository) unread(tenant identity.TenantID, user identity.UserID, x me
 	})
 }
 
+// Latest implements message.Repository.
+func (r *Repository) Latest(_ context.Context, tenant identity.TenantID, rooms []identity.RoomID) ([]message.Message, error) {
+	out := []message.Message{}
+	for _, in := range rooms {
+		left := r.filter(tenant, in, func(m message.Message) bool { return m.DeletedAt == nil })
+		if len(left) > 0 {
+			out = append(out, slices.MaxFunc(left, func(a, b message.Message) int { return cmp.Compare(a.Seq, b.Seq) }))
+		}
+	}
+	slices.SortFunc(out, func(a, b message.Message) int {
+		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), strings.Compare(a.ID.String(), b.ID.String()))
+	})
+	return out, nil
+}
+
 // Unread implements message.Repository.
 func (r *Repository) Unread(_ context.Context, tenant identity.TenantID, user identity.UserID, rooms []message.Membership) ([]message.Unread, error) {
 	out := []message.Unread{}

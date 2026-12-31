@@ -1,62 +1,70 @@
-import { Bell, MessagesSquare, type LucideIcon } from 'lucide-react'
+import { Bell, House, MessagesSquare, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
-import { Avatar } from '@/components/Avatar'
 import { useActivityCount } from '@/lib/activity'
-import { isSection, sectionUnder } from '@/lib/motion'
-import { useMyName } from '@/lib/people'
+import { barOf, RESUME } from '@/lib/motion'
 import { Permission } from '@/lib/permissions'
 import type { Side } from '@/lib/strip'
+import { useTalksUnread } from '@/lib/talks'
 import { cn } from '@/lib/utils'
 
 const icon = (Icon: LucideIcon) => <Icon className="size-6" strokeWidth={1.9} aria-hidden />
 
+// In the middle of the clock, which is not that of the strip.
+export function InStrip({ side, className, children }: { side: Side; className: string; children: ReactNode }) {
+  return (
+    <div
+      className={cn(
+        'absolute z-40 w-12 in-data-keyboard:hidden',
+        side === 'right' ? 'right-[calc(env(safe-area-inset-right)*0.571-24px)]' : 'left-[calc(env(safe-area-inset-left)*0.571-24px)]',
+        className,
+      )}
+    >
+      {children}
+    </div>
+  )
+}
+
+interface Props {
+  side?: Side
+  /** The section whose list is beside the page, and how to change it. Without it, each section is a page. */
+  list?: { open: string; onOpen: (section: string) => void }
+}
+
 /**
- * On a phone: the conversations, what is for the caller and the caller's own. It floats over the page or, with `side`,
- * under the clock in the strip beside it.
+ * On a phone: everything the caller has, their direct messages and what is for them. It floats over the page or, with
+ * `side`, under the clock in the strip beside it.
  */
-export function BottomBar({ side }: { side?: Side }) {
-  const { me, can } = useAuth()
+export function BottomBar({ side, list }: Props) {
+  const { can } = useAuth()
   const { key, pathname } = useLocation()
   const count = useActivityCount()
-  const name = useMyName()
-  const you = { to: '/me', label: 'You', mark: <Avatar user={me?.user.id ?? ''} name={name} size={20} /> }
-  const items: Omit<ItemProps, 'on'>[] = can(Permission.RoomRead)
-    ? [
-        { to: '/chats', label: 'Chats', mark: icon(MessagesSquare) },
-        { to: '/activity', label: 'Activity', mark: icon(Bell), count },
-        you,
-      ]
-    : [you]
-  // The other views of the caller's own are among its tabs, and the rest is opened from the chats.
-  const section = isSection(pathname) ? pathname : (sectionUnder(key) ?? '/chats')
-  const open = items.some((i) => i.to === section) ? section : '/me'
+  const unread = useTalksUnread()
+  if (!can(Permission.RoomRead)) return null
+  const items = [
+    { to: '/chats', label: 'Home', mark: icon(House) },
+    { to: '/messages', label: 'Messages', mark: icon(MessagesSquare), count: unread },
+    { to: '/activity', label: 'Activity', mark: icon(Bell), count },
+  ]
+  const open = list?.open ?? barOf(key, pathname)
   const at = items.findIndex((i) => i.to === open)
+  const each = items.map((i, n) => <Item key={i.to} {...i} on={n === at} bare={!!side} onOpen={list && (() => list.onOpen(i.to))} />)
   if (side) {
     return (
-      <nav
-        aria-label="Sections"
-        className={cn(
-          // In the middle of the clock, which is not that of the strip.
-          'glass absolute bottom-[max(24px,var(--below))] z-40 w-12 rounded-full p-1 [view-transition-name:sections] in-data-keyboard:hidden',
-          side === 'right' ? 'right-[calc(env(safe-area-inset-right)*0.571-24px)]' : 'left-[calc(env(safe-area-inset-left)*0.571-24px)]',
-        )}
-      >
-        <div className="relative flex flex-col">
-          {at >= 0 && (
+      <InStrip side={side} className="bottom-[max(24px,var(--below))]">
+        <nav aria-label="Sections" className="glass rounded-full p-1 [view-transition-name:sections]">
+          <div className="relative flex flex-col">
             <span
               aria-hidden
               className="absolute inset-x-0 top-0 h-[52px] rounded-full bg-selected transition-transform duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)]"
               style={{ transform: `translateY(${at * 100}%)` }}
             />
-          )}
-          {items.map((i, n) => (
-            <Item key={i.to} {...i} on={n === at} bare />
-          ))}
-        </div>
-      </nav>
+            {each}
+          </div>
+        </nav>
+      </InStrip>
     )
   }
   return (
@@ -68,16 +76,12 @@ export function BottomBar({ side }: { side?: Side }) {
     >
       <nav aria-label="Sections" className="glass pointer-events-auto h-(--bar-tall) w-full max-w-[340px] rounded-full p-1">
         <div className="relative flex h-full">
-          {at >= 0 && (
-            <span
-              aria-hidden
-              className="absolute inset-y-0 left-0 rounded-full bg-selected transition-transform duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)]"
-              style={{ width: `${100 / items.length}%`, transform: `translateX(${at * 100}%)` }}
-            />
-          )}
-          {items.map((i, n) => (
-            <Item key={i.to} {...i} on={n === at} />
-          ))}
+          <span
+            aria-hidden
+            className="absolute inset-y-0 left-0 rounded-full bg-selected transition-transform duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)]"
+            style={{ width: `${100 / items.length}%`, transform: `translateX(${at * 100}%)` }}
+          />
+          {each}
         </div>
       </nav>
     </div>
@@ -91,20 +95,18 @@ interface ItemProps {
   count?: number
   on: boolean
   /** Without its name in sight. */
-  bare?: boolean
+  bare: boolean
+  onOpen?: () => void
 }
 
-function Item({ to, label, mark, count = 0, on, bare }: ItemProps) {
-  return (
-    <Link
-      to={to}
-      aria-current={on ? 'page' : undefined}
-      className={cn(
-        'relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] leading-tight font-medium text-muted-foreground transition-transform select-none [-webkit-touch-callout:none] active:scale-95 short:flex-row short:gap-2',
-        bare && 'h-[52px] flex-none',
-        on && 'font-semibold text-foreground',
-      )}
-    >
+function Item({ to, label, mark, count = 0, on, bare, onOpen }: ItemProps) {
+  const className = cn(
+    'relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] leading-tight font-medium text-muted-foreground transition-transform select-none [-webkit-touch-callout:none] active:scale-95 short:flex-row short:gap-2',
+    bare && 'h-[52px] flex-none',
+    on && 'font-semibold text-foreground',
+  )
+  const inside = (
+    <>
       <span className="relative">
         {mark}
         {count > 0 && (
@@ -114,6 +116,19 @@ function Item({ to, label, mark, count = 0, on, bare }: ItemProps) {
         )}
       </span>
       <span className={cn(bare && 'sr-only')}>{label}</span>
+    </>
+  )
+  if (onOpen) {
+    return (
+      <button type="button" aria-pressed={on} className={className} onClick={onOpen}>
+        {inside}
+      </button>
+    )
+  }
+  return (
+    // As it was left; pressed again, its list.
+    <Link to={to} state={on ? undefined : RESUME} aria-current={on ? 'page' : undefined} className={className}>
+      {inside}
     </Link>
   )
 }

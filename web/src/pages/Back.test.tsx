@@ -71,18 +71,59 @@ describe('the way back on a phone', () => {
   it('has nothing to go back to from any section', async () => {
     open(true)
     const first = window.history.length
-    for (const [name, address] of [['Activity', '/activity'], ['You', '/me']] as const) {
+    for (const [name, address] of [['Activity', '/activity'], ['Messages', '/messages']] as const) {
       await tap(name, 'Sections')
       await reach(address)
       expect(under()).toBe(0)
     }
-    await tap('Connections', 'Settings')
-    await reach('/connections')
-    expect(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'You' })).toHaveAttribute('aria-current', 'page')
-    await tap('Chats', 'Sections')
+    await tap('Home', 'Sections')
     await reach('/chats')
     expect(under()).toBe(0)
     expect(window.history.length).toBe(first)
+  })
+
+  it('finds each section as it was left, and its list when pressed again', async () => {
+    open(true)
+    await tap('Find or create a channel')
+    await reach('/rooms')
+    await tap('Activity', 'Sections')
+    await reach('/activity')
+    expect(under()).toBe(0)
+    await tap('Home', 'Sections')
+    await reach('/rooms')
+    expect(under()).toBe(1)
+    expect(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
+    await tap('Home', 'Sections')
+    await reach('/chats')
+    expect(under()).toBe(0)
+    // It was left with its list.
+    await tap('Activity', 'Sections')
+    await reach('/activity')
+    await tap('Home', 'Sections')
+    await reach('/chats')
+    // What came back has its list under it.
+    await tap('Find or create a channel')
+    await reach('/rooms')
+    await tap('Messages', 'Sections')
+    await reach('/messages')
+    await tap('Home', 'Sections')
+    await reach('/rooms')
+    swipeBack()
+    await reach('/chats')
+    expect(await screen.findByRole('region', { name: 'Channels' })).toBeInTheDocument()
+  })
+
+  it('leaves what is of the caller for the section where they were, whatever view of it is open', async () => {
+    open(true)
+    await tap('You')
+    await reach('/me')
+    expect(under()).toBe(1)
+    await tap('Connections', 'Settings')
+    await reach('/connections')
+    expect(under()).toBe(1)
+    await tap('Back')
+    await reach('/chats')
+    expect(under()).toBe(0)
   })
 
   it('goes back to the section that a screen was opened from, and leaves what is over it for another', async () => {
@@ -110,7 +151,7 @@ describe('the way back on a phone', () => {
     await tap('Details')
     await reach('/rooms/r-1?details')
     expect(window.history.length).toBe(first + 2)
-    await tap('Back to chats')
+    await tap('Back to home')
     await reach('/chats')
     await tap('Activity', 'Sections')
     await reach('/activity')

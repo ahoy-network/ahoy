@@ -42,6 +42,9 @@ type Queries interface {
 	// Unread returns the rooms where user has something to read. What was said
 	// before they joined, or by themselves, does not count.
 	Unread(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]Unread, error)
+	// Latest returns the last thing said in each direct message of user, in a
+	// thread or not, from the newest. Those between agents are Exchanges.
+	Latest(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]Reply, error)
 	// HasRead reports whether user has read a message.
 	HasRead(ctx context.Context, user identity.UserID, m Message) (bool, error)
 	// Activity returns the threads of user and what calls them, from the newest.
@@ -124,6 +127,9 @@ type Repository interface {
 	Activity(ctx context.Context, tenant identity.TenantID, user identity.UserID, rooms []Membership, kind ActivityKind, page query.Pagination) ([]Activity, bool, error)
 	// SumUp skips the threads where nothing is left, and those of other rooms.
 	SumUp(ctx context.Context, tenant identity.TenantID, user identity.UserID, rooms []Membership, roots []identity.MessageID) ([]ThreadSum, error)
+	// Latest returns the last message of each of those rooms, from the newest. It
+	// skips the deleted ones, and the rooms where nothing is left.
+	Latest(ctx context.Context, tenant identity.TenantID, rooms []identity.RoomID) ([]Message, error)
 	// Unread skips the rooms with nothing to read.
 	Unread(ctx context.Context, tenant identity.TenantID, user identity.UserID, rooms []Membership) ([]Unread, error)
 }

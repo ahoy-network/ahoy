@@ -1,24 +1,27 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Outlet, useLocation } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
-import { BottomBar } from '@/components/BottomBar'
+import { BottomBar, InStrip } from '@/components/BottomBar'
 import { CommandPalette } from '@/components/CommandPalette'
 import { Hello } from '@/components/Hello'
 import { OfferNotices } from '@/components/OfferNotices'
 import { PicturesProvider } from '@/components/PicturesProvider'
+import { Rest } from '@/components/Rest'
 import { ServerRail } from '@/components/ServerRail'
 import { Sidebar } from '@/components/Sidebar'
+import { YouLink } from '@/components/YouLink'
 import { useEdge } from '@/lib/back'
 import { useBadge } from '@/lib/badge'
 import { useNarrow } from '@/lib/media'
-import { PANELS, TOP } from '@/lib/motion'
+import { barOf, isSection, PANELS, TOP } from '@/lib/motion'
 import { isPaletteKey, PaletteContext } from '@/lib/palette'
 import { Permission } from '@/lib/permissions'
 import { usePushHere } from '@/lib/push'
 import { useStrip } from '@/lib/strip'
 import { cn } from '@/lib/utils'
 import { useLive } from '@/live/context'
+import { MessagesPage } from '@/pages/MessagesPage'
 
 // Where someone lands, and so where a server greets them.
 const START = '/chats'
@@ -26,7 +29,8 @@ const START = '/chats'
 export function AppShell() {
   const { lost } = useLive()
   const narrow = useNarrow()
-  const { pathname, search: params } = useLocation()
+  const { key, pathname, search: params } = useLocation()
+  const navigate = useNavigate()
   useEdge(useAuth().can(Permission.RoomRead) && narrow)
   usePushHere()
   useBadge()
@@ -35,8 +39,17 @@ export function AppShell() {
   const whole = /^\/rooms\/[^/]+\/panels\//.test(pathname)
   // Beside the page it takes nothing from it, so there it is always in sight.
   const strip = useStrip()
-  const side = narrow ? strip : undefined
-  const bar = narrow && !side && TOP.includes(pathname)
+  const docked = !narrow && !!strip
+  const bar = narrow && !strip && TOP.includes(pathname)
+  // The section whose list is beside the page. It changes by itself, and what is open stays.
+  const [list, setList] = useState({ key, open: barOf(key, pathname) })
+  if (list.key !== key) setList({ key, open: narrow || isSection(pathname) ? barOf(key, pathname) : list.open })
+  const column = useRef<HTMLDivElement>(null)
+  const openList = (open: string) => {
+    setList({ key, open })
+    // What is beside the conversation has the place of the list.
+    if (column.current && !column.current.getClientRects().length) void navigate(pathname.replace(/\/panels\/.*/, ''))
+  }
   const [searching, setSearching] = useState(false)
   const search = useCallback(() => setSearching(true), [])
   const done = useCallback(() => setSearching(false), [])
@@ -64,7 +77,12 @@ export function AppShell() {
           !narrow && 'pb-[max(0px,calc(var(--below)-8px))]',
         )}
       >
-        {!narrow && (
+        {docked && (
+          <div ref={column} className={cn('flex w-[320px] shrink-0 flex-col', beside && 'split:hidden', whole && 'pointer-coarse:max-lg:hidden')}>
+            {list.open === '/messages' ? <MessagesPage /> : list.open === '/activity' ? <Rest part="ActivityPage" beside /> : <Sidebar full />}
+          </div>
+        )}
+        {!narrow && !docked && (
           // It gives its place to what is open beside a conversation, and keeps its own.
           <div className={cn('contents', beside && 'split:hidden', whole && 'pointer-coarse:max-lg:hidden')}>
             <ServerRail />
@@ -96,7 +114,13 @@ export function AppShell() {
           </div>
           {bar && <BottomBar />}
         </main>
-        {side && <BottomBar side={side} />}
+        {strip && <BottomBar side={strip} list={docked ? { open: list.open, onOpen: openList } : undefined} />}
+        {strip && narrow && (
+          // Under the clock, also when a call moves it down.
+          <InStrip side={strip} className="top-[min(236px,calc(100%-248px))] [view-transition-name:you]">
+            <YouLink className="glass size-12" />
+          </InStrip>
+        )}
       </div>
       {searching && <CommandPalette onClose={done} />}
       </PicturesProvider>

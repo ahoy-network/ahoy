@@ -72,6 +72,37 @@ func (s *Service) Unread(ctx context.Context, tenant identity.TenantID, user ide
 	return s.repo.Unread(ctx, tenant, user, in)
 }
 
+// Latest returns the last thing said in each direct message of user.
+func (s *Service) Latest(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]message.Reply, error) {
+	joined, err := s.memberships(ctx, tenant, user)
+	if err != nil {
+		return nil, err
+	}
+	var in []identity.RoomID
+	for _, m := range joined {
+		if m.Direct && !m.OnlyPeople {
+			in = append(in, m.Room)
+		}
+	}
+	found, err := s.repo.Latest(ctx, tenant, in)
+	if err != nil {
+		return nil, err
+	}
+	who := make([]room.Participant, len(found))
+	for i, m := range found {
+		who[i] = m.Author.Participant
+	}
+	names, err := s.rooms.Names(ctx, tenant, who)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]message.Reply, len(found))
+	for i, m := range found {
+		out[i] = message.Reply{Message: m, By: m.Signed(names[m.Author.Participant])}
+	}
+	return out, nil
+}
+
 // Activity returns the threads of user and what calls them.
 func (s *Service) Activity(ctx context.Context, tenant identity.TenantID, user identity.UserID, kind message.ActivityKind, page query.Pagination) (message.ActivityPage, error) {
 	out := message.ActivityPage{Items: []message.ActivityView{}}
