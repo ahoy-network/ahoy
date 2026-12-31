@@ -386,6 +386,7 @@ Two checks, both required: the team permission from the token (the route's guard
 - WebKit keeps no cookie for a page inside of another site's, so there is none. The web asks for a token (`/rooms/:id/panels/:source/:page/open`), of one person, room and page, for five minutes, and gives it to the frame with `postMessage`. The script of Ahoy (`panel.js`, at `/.ahoy/panel.js`) sends it in `Ahoy-Panel`, and `botpageweb` asks `See` again on each request and tells the connector who looks in `Ahoy-Viewer`. The connector never gets the token, and what the browser writes in either header goes no further.
 - Without a token, only `GET` and `HEAD` pass, and the connector is told nobody: what the browser loads by itself cannot carry a header. So the page has nothing private, and the guide says so.
 - A panel gets the CSP `frame-ancestors` with Ahoy's address, added to its own. It is code of others: the frame is sandboxed without `allow-top-navigation`, and the web always says above it whose it is. It may open windows, because no service lets its sign-in be framed.
+- Its address may have no certificate until somebody asks for it, and a frame does not tell that it failed. So the web asks the address first (`reachPanel`), and says that it waits; showing a panel in the settings asks for it already.
 - `Ahoy-Viewer` and `window.Ahoy` are a contract as `/connect/v1` is: fields are only added.
 - A change here is tried in Chrome and in WebKit, with a connector that runs for real.
 

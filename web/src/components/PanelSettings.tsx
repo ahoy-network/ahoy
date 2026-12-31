@@ -5,7 +5,7 @@ import { Rows, SelectRow } from '@/components/Rows'
 import { Section } from '@/components/Section'
 import type { Option } from '@/components/ui/select'
 import { fetchPanels, setPanel, type Panel, type Room } from '@/lib/api'
-import { idOfPanel } from '@/lib/panels'
+import { idOfPanel, warmPanel } from '@/lib/panels'
 import { roomKeys } from '@/lib/rooms'
 
 type Who = 'nobody' | 'members' | 'everyone'
@@ -26,8 +26,10 @@ export function PanelSettings({ room }: { room: Room }) {
   const change = useMutation({
     mutationFn: ({ panel, who }: { panel: Panel; who: Who }) =>
       setPanel(room.id, { source: panel.source, page: panel.page, shown: who !== 'nobody', guests: who === 'everyone' }),
-    onSuccess: (now) =>
-      client.setQueryData<Panel[]>(key, (before) => before?.map((p) => (idOfPanel(p) === idOfPanel(now) ? now : p))),
+    onSuccess: (now) => {
+      client.setQueryData<Panel[]>(key, (before) => before?.map((p) => (idOfPanel(p) === idOfPanel(now) ? now : p)))
+      if (now.shown) void warmPanel(room.id, now)
+    },
   })
   if (!all.data?.length) return null
   return (

@@ -91,17 +91,37 @@ describe('panels', () => {
     )
   })
 
+  it('waits for an address that does not answer yet, and says so', async () => {
+    let ready = false
+    open('/rooms/r-1/panels/s-1/today', [today], {
+      [`GET ${address}.ahoy/panel.js`]: () => (ready ? new Response('') : Promise.reject(new TypeError('no certificate'))),
+    })
+    expect(await screen.findByText(/does not answer yet/)).toBeInTheDocument()
+    expect(screen.queryByTitle('Bookings of today')).toBeNull()
+    ready = true
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    const frame = await screen.findByTitle('Bookings of today')
+    expect(screen.queryByText(/does not answer yet/)).toBeNull()
+    fireEvent.load(frame)
+    expect(screen.queryByText('Opening…')).toBeNull()
+  })
+
   it('says so when it is not there', async () => {
     open('/rooms/r-1/panels/s-1/past', [today, other])
     expect(await screen.findByText(/This panel is not in the channel/)).toBeInTheDocument()
   })
 
   it('is shown by whoever manages the channel, and to whom', async () => {
-    const { fetch } = open('/rooms/r-1/settings', [other], { [`PUT ${at}/s-1/past`]: json({ ...other, shown: true, guests: true }) })
+    const { fetch, calls } = open('/rooms/r-1/settings', [other], {
+      [`PUT ${at}/s-1/past`]: json({ ...other, shown: true, guests: true }),
+      [`POST ${at}/s-1/past/open`]: () => seen(),
+    })
     const who = await screen.findByRole('combobox', { name: 'Past bookings' })
     await choose(who, 'Members and guests')
     expect(await screen.findByText(/Everyone here opens it beside/)).toBeInTheDocument()
     const sent = fetch.mock.calls.find(([, init]) => init?.method === 'PUT')?.[1]?.body
     expect(JSON.parse(sent as string)).toEqual({ shown: true, guests: true })
+    // Its address is ready before anyone opens it.
+    await waitFor(() => expect(calls).toContain(`GET ${address}.ahoy/panel.js`))
   })
 })

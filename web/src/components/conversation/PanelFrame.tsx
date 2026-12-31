@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { Maximize2, PanelRight } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { FormError } from '@/components/Field'
 import { Button } from '@/components/ui/button'
 import { fetchPanels, openPanel, type Panel, type Room } from '@/lib/api'
-import { idOfPanel } from '@/lib/panels'
+import { idOfPanel, reachPanel } from '@/lib/panels'
 import { pathOf, roomKeys } from '@/lib/rooms'
 import { currentTheme } from '@/lib/theme'
 
@@ -26,6 +26,17 @@ export function PanelFrame({ room, panel, wider }: { room: Room; panel: Panel; /
     retry: false,
   })
   const address = opened.data?.address
+  const reached = useQuery({
+    queryKey: ['panel-address', address],
+    queryFn: () => reachPanel(address!),
+    enabled: !!address,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+    refetchInterval: (q) => (q.state.data ? false : 3000),
+  })
+  const late = !reached.data && reached.errorUpdateCount > 0
+  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
     if (!address) return
@@ -34,7 +45,10 @@ export function PanelFrame({ room, panel, wider }: { room: Room; panel: Panel; /
     const dress = () => say({ type: 'ahoy:theme', theme: currentTheme() })
     const onMessage = (e: MessageEvent<{ type?: unknown } | null>) => {
       if (!frame.current || e.source !== frame.current.contentWindow || e.origin !== origin) return
-      if (e.data?.type === 'ahoy:ready') dress()
+      if (e.data?.type === 'ahoy:ready') {
+        setLoaded(true)
+        dress()
+      }
       if (e.data?.type !== 'ahoy:who') return
       openPanel(room.id, { source, page }).then(
         ({ token, viewer, expires_in }) => say({ type: 'ahoy:viewer', token, viewer, expires_in }),
@@ -51,7 +65,7 @@ export function PanelFrame({ room, panel, wider }: { room: Room; panel: Panel; /
   }, [address, room.id, source, page])
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-10 shrink-0 items-center gap-2 border-b pr-2 pl-5 text-[13px] text-muted-foreground">
         <p className="min-w-0 flex-1 truncate">
           {panel.name} · by {panel.connector}, not by Ahoy
@@ -76,8 +90,29 @@ export function PanelFrame({ room, panel, wider }: { room: Room; panel: Panel; /
           </Button>
         </div>
       )}
-      {address && (
-        <iframe ref={frame} title={panel.name} src={address} sandbox={SANDBOX} referrerPolicy="no-referrer" className="min-h-0 w-full flex-1 border-0" />
+      {!opened.error && late && (
+        <div role="status" className="space-y-3 p-5 text-sm text-muted-foreground">
+          <p>{panel.name} does not answer yet. The first time, it may take a minute or two. It opens by itself when it is ready.</p>
+          <Button variant="outline" size="sm" disabled={reached.isFetching} onClick={() => void reached.refetch()}>
+            Try again
+          </Button>
+        </div>
+      )}
+      {!opened.error && !loaded && !late && (
+        <p role="status" className="absolute inset-x-0 top-10 p-5 text-sm text-muted-foreground">
+          Opening…
+        </p>
+      )}
+      {address && reached.data && (
+        <iframe
+          ref={frame}
+          title={panel.name}
+          src={address}
+          onLoad={() => setLoaded(true)}
+          sandbox={SANDBOX}
+          referrerPolicy="no-referrer"
+          className="relative min-h-0 w-full flex-1 border-0"
+        />
       )}
     </div>
   )
