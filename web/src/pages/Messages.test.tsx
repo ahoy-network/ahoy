@@ -52,8 +52,9 @@ beforeEach(() => {
 describe('the messages', () => {
   it('are the direct ones with others, the newest first, with the last thing said', async () => {
     serve({
-      dms: [dm('d-1', bob), dm('d-2', cleo), dm('d-3', agent('w-1', 'u-1', 'Desk')), dm('d-4', agent('w-2', 'u-1', 'Helper', true)), dm('d-5', bob, cleo)],
+      dms: [dm('d-1', bob), dm('d-2', cleo), dm('d-3', agent('w-1', 'u-1', 'Desk')), dm('d-4', agent('w-2', 'u-1', 'Helper', true)), dm('d-5', bob, cleo), dm('d-6', agent('w-3', 'u-1', 'Never used'))],
       latest: [
+        said('d-3', agent('w-1', 'u-1', 'Desk'), 'on it', '2026-01-05T12:00:00Z'),
         said('d-2', ann, '', '2026-01-04T12:00:00Z', 2),
         said('d-1', bob, 'see **this**', '2026-01-03T12:00:00Z'),
         said('d-5', cleo, 'all of us', '2026-01-02T12:00:00Z'),
@@ -63,14 +64,40 @@ describe('the messages', () => {
     })
     renderApp('/messages')
     const lines = within(await screen.findByRole('list', { name: 'Direct messages' })).getAllByRole('link')
-    expect(lines.map((l) => l.getAttribute('href'))).toEqual(['/dms/d-2', '/dms/d-1', '/dms/d-5', '/dms/d-4'])
-    expect(lines[0]).toHaveTextContent('You: Sent 2 files')
-    expect(lines[1]).toHaveTextContent('see this')
-    expect(lines[1]).toHaveTextContent('3 unread')
-    expect(lines[2]).toHaveTextContent('Cleo: all of us')
-    expect(lines[3]).toHaveTextContent('Helper · bot')
-    // Those of the caller's own agent are in Home.
-    expect(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: /Messages/ })).toHaveTextContent('3')
+    expect(lines.map((l) => l.getAttribute('href'))).toEqual(['/agents/w-1', '/dms/d-2', '/dms/d-1', '/dms/d-5', '/agents/w-2'])
+    expect(lines[0]).toHaveTextContent('Desk')
+    expect(lines[0]).toHaveTextContent('5 unread')
+    expect(lines[1]).toHaveTextContent('You: Sent 2 files')
+    expect(lines[2]).toHaveTextContent('see this')
+    expect(lines[2]).toHaveTextContent('3 unread')
+    expect(lines[3]).toHaveTextContent('Cleo: all of us')
+    expect(lines[4]).toHaveTextContent('Helper · bot')
+    expect(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: /Messages/ })).toHaveTextContent('8')
+  })
+
+  it('are found by name, or by what they are', async () => {
+    serve({
+      dms: [dm('d-1', bob), dm('d-2', cleo), dm('d-3', agent('w-1', 'u-1', 'Desk')), dm('d-4', bob, agent('w-4', 'u-2', 'Laptop'))],
+      latest: ['d-1', 'd-2', 'd-3', 'd-4'].map((id, i) => said(id, bob, 'hello', `2026-01-0${5 - i}T12:00:00Z`)),
+      unread: [{ room_id: 'd-2', messages: 2, mentions: 0 }],
+    })
+    renderApp('/messages')
+    const names = () => within(screen.getByRole('list', { name: 'Direct messages' })).getAllByRole('link').map((l) => l.getAttribute('href'))
+    const show = async (name: string) => userEvent.click(await within(await screen.findByRole('group', { name: 'Show' })).findByRole('button', { name }))
+    await show('Unread 1')
+    expect(names()).toEqual(['/dms/d-2'])
+    await show('People')
+    expect(names()).toEqual(['/dms/d-1', '/dms/d-2'])
+    await show('Agents')
+    expect(names()).toEqual(['/agents/w-1', '/dms/d-4'])
+    // Whatever is shown, and also by whose agent it is.
+    const search = screen.getByRole('textbox', { name: 'Search by name' })
+    await userEvent.type(search, 'bob')
+    expect(names()).toEqual(['/dms/d-1', '/dms/d-4'])
+    await userEvent.type(search, 'x')
+    expect(screen.getByText('Nobody here is called “bobx”.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(names()).toEqual(['/agents/w-1', '/dms/d-4'])
   })
 
   it('say so when there are none', async () => {
