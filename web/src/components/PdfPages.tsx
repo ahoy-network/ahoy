@@ -8,7 +8,7 @@ const WIDEST = 900
 const LETTER = 1.294 // height over width, until the first page tells
 
 const round =
-  'grid size-9 place-items-center rounded-full hover:bg-white/15 focus-visible:outline-white disabled:opacity-40 max-md:size-11 [&_svg]:size-4'
+  'grid size-9 place-items-center rounded-full hover:bg-white/15 focus-visible:outline-white disabled:opacity-40 finger:size-11 [&_svg]:size-4'
 
 /** The pages of a PDF, one under another. They are drawn as one gets to them. */
 export default function PdfPages({ src, name }: { src: string; name: string }) {

@@ -22,7 +22,7 @@ export function ExchangeLine({ exchange: x, open }: { exchange: Exchange; open: 
         to={open ? '?' : `?exchange=${idOf(x)}`}
         aria-expanded={open}
         className={cn(
-          'flex min-h-9 items-center gap-2.5 rounded-md border px-2.5 py-1.5 text-[13px] text-muted-foreground hover:bg-hover max-md:min-h-11',
+          'flex min-h-9 items-center gap-2.5 rounded-md border px-2.5 py-1.5 text-[13px] text-muted-foreground hover:bg-hover finger:min-h-11',
           open && 'bg-selected',
         )}
       >

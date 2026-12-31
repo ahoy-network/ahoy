@@ -95,7 +95,12 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
       <div className="flex h-full">
         <section
           aria-label="Conversation"
-          className={cn('flex min-w-0 flex-1 flex-col', (thread || exchange) && 'hidden lg:flex')}
+          className={cn(
+            'flex min-w-0 flex-1 flex-col',
+            (thread || exchange) && 'hidden split:flex lg:flex',
+            // Up to the middle of the screen, where it may fold.
+            (thread || exchange || details) && 'split:w-[calc(50vw-9px-env(safe-area-inset-left))] split:flex-none',
+          )}
         >
           <ConversationHeader room={room} subject={subject} tabs={tabs}>
             <Button asChild variant="ghost" size="icon" className={cn(details && 'bg-selected')}>

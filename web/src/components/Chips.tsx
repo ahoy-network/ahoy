@@ -30,7 +30,7 @@ export function RoomChips({
             disabled={disabled || always}
             title={always ? 'Everyone starts in this channel' : undefined}
             className={cn(
-              'h-7 max-w-full truncate rounded-md border border-input bg-raised px-2.5 text-[13px] text-muted-foreground hover:bg-hover disabled:opacity-60 max-md:h-10',
+              'h-7 max-w-full truncate rounded-md border border-input bg-raised px-2.5 text-[13px] text-muted-foreground hover:bg-hover disabled:opacity-60 finger:h-10',
               on && 'border-foreground font-medium text-foreground',
             )}
             onClick={() => onToggle(r)}

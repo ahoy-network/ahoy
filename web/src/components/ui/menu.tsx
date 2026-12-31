@@ -74,7 +74,7 @@ function Items({ label, items, onSelect }: { label: string; items: MenuItem[]; o
             type="button"
             role="menuitem"
             className={cn(
-              'flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left hover:bg-hover focus-visible:bg-hover focus-visible:outline-none max-md:h-11',
+              'flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left hover:bg-hover focus-visible:bg-hover focus-visible:outline-none finger:h-11',
               item.danger && 'text-destructive',
             )}
             onClick={() => onSelect(item)}

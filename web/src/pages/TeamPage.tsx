@@ -42,7 +42,7 @@ export function TeamPage() {
   return (
     <Page title="People" about={agents.data && `${online} ${online === 1 ? 'agent' : 'agents'} online`} wide>
       <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3">
-        <label className="flex h-8 min-w-52 flex-1 items-center gap-2 rounded-md border border-input px-2.5 text-faint focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 max-md:h-10 sm:max-w-[360px]">
+        <label className="flex h-8 min-w-52 flex-1 items-center gap-2 rounded-md border border-input px-2.5 text-faint focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 finger:h-10 sm:max-w-[360px]">
           <Search className="size-3.5" aria-hidden />
           <input
             type="search"
@@ -60,7 +60,7 @@ export function TeamPage() {
               type="button"
               aria-pressed={filter === f}
               className={cn(
-                'h-8 rounded-md px-2.5 text-[13px] font-medium text-muted-foreground hover:bg-hover max-md:h-10',
+                'h-8 rounded-md px-2.5 text-[13px] font-medium text-muted-foreground hover:bg-hover finger:h-10',
                 filter === f && 'bg-selected text-foreground hover:bg-selected',
               )}
               onClick={() => setFilter(f)}
@@ -152,7 +152,7 @@ function AgentRow({ agent, people }: { agent: TeamAgent; people?: Person[] }) {
   const status = agentStatus(agent, ownerName(agent, people))
   const to = 'truncate text-left text-[13px] font-medium underline-offset-4 hover:underline'
   return (
-    <div className="flex min-h-8 items-center gap-2 max-md:min-h-10">
+    <div className="flex min-h-8 items-center gap-2 finger:min-h-10">
       <Avatar user={agent.owner_id} agent={agent.id} name={name} kind="agent" size={20} presence={presenceOf(agent)} />
       <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
         {agent.mine ? (

@@ -6,7 +6,7 @@ import { RequireAuth, RequirePermission } from '@/auth/guards'
 import { AppShell } from '@/components/AppShell'
 import { ServerSettingsLayout, SettingsLayout } from '@/components/SettingsLayout'
 import { Sidebar } from '@/components/Sidebar'
-import { useNarrow } from '@/lib/media'
+import { useNarrow, useTouch } from '@/lib/media'
 import { Permission } from '@/lib/permissions'
 import { rememberServer } from '@/lib/server'
 import { LiveProvider } from '@/live/LiveProvider'
@@ -50,17 +50,21 @@ function Padded() {
   )
 }
 
-/** Where someone lands: among the team, or their conversations on a phone, if they may see them. */
+/** Where someone lands: among the team, or their conversations with a phone, if they may see them. */
 function Home() {
   const { can } = useAuth()
   const narrow = useNarrow()
-  return <Navigate to={!can(Permission.RoomRead) ? '/me' : narrow ? '/chats' : '/team'} replace />
+  const touch = useTouch()
+  return <Navigate to={!can(Permission.RoomRead) ? '/me' : narrow || touch ? '/chats' : '/team'} replace />
 }
 
-/** On a phone, the conversations are a page of their own; elsewhere they are always beside. */
+/**
+ * On a phone, the conversations are a page of their own; elsewhere they are always beside, and this is the team. The
+ * address stays, so that a phone that unfolds has the list again when it is closed.
+ */
 function Chats() {
   const narrow = useNarrow()
-  if (!narrow) return <Navigate to="/team" replace />
+  if (!narrow) return <TeamPage />
   return (
     <div className="flex min-h-80 flex-1">
       <Sidebar full />

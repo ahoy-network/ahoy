@@ -119,7 +119,7 @@ export function Composer({
 
   return (
     <form
-      className="relative mx-auto w-full max-w-[840px] px-3 pt-2 pb-3 sm:px-5 sm:pb-4"
+      className="relative mx-auto w-full max-w-[840px] px-3 pt-2 pb-3 sm:px-5 sm:pb-4 short:pt-1 short:pb-2"
       onSubmit={(e) => {
         e.preventDefault()
         send()
@@ -217,7 +217,7 @@ export function Composer({
             aria-autocomplete="list"
             aria-controls={active && listId}
             aria-activedescendant={active && `${listId}-${options.indexOf(active)}`}
-            className="max-h-60 min-w-0 flex-1 text-[15px] leading-[22px] max-md:leading-6 [&_.cm-content]:px-1.5! [&_.cm-content]:py-1! max-md:[&_.cm-content]:py-2.5!"
+            className="max-h-60 min-w-0 flex-1 text-[15px] leading-[22px] finger:leading-6 [&_.cm-content]:px-1.5! [&_.cm-content]:py-1! finger:[&_.cm-content]:py-2.5!"
             value={text}
             mentions={members.data}
             onWrite={write}

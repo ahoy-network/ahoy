@@ -152,7 +152,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
               role="option"
               aria-selected={i === at}
               className={cn(
-                'flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-[13px] text-muted-foreground max-md:h-11',
+                'flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-[13px] text-muted-foreground finger:h-11',
                 i === at && 'bg-hover text-foreground',
               )}
               onMouseMove={() => i !== at && setSelected(i)}

@@ -24,8 +24,8 @@ interface Props {
 export function Header({ lead, title, badge, status, tabs, children }: Props) {
   const narrow = useNarrow()
   return (
-    <header className="shrink-0 border-b">
-      <div className="flex h-12 items-center gap-2.5 px-2 md:pl-5">
+    <header className="shrink-0 border-b short:flex short:h-11 short:items-center short:gap-2.5 short:px-2">
+      <div className={cn('flex h-12 items-center gap-2.5 px-2 short:contents', !narrow && 'pl-5')}>
         {narrow && (
           <BackLink
             to="/chats"
@@ -50,9 +50,9 @@ export function Header({ lead, title, badge, status, tabs, children }: Props) {
             </p>
           )}
         </div>
-        {children}
+        <div className="contents short:order-2 short:flex">{children}</div>
       </div>
-      {tabs && <div className="-mb-px px-5">{tabs}</div>}
+      {tabs && <div className="-mb-px px-5 short:order-1 short:mb-0 short:max-w-1/2 short:px-1">{tabs}</div>}
     </header>
   )
 }

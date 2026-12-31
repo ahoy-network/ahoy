@@ -15,7 +15,7 @@ export function ServerRail() {
   const [asking, setAsking] = useState(false)
   if (servers.length < 2) return null
   return (
-    <nav aria-label="Servers" className="flex w-14 shrink-0 flex-col items-center gap-3 overflow-y-auto border-r bg-sidebar py-3.5">
+    <nav aria-label="Servers" className="hidden w-14 shrink-0 flex-col items-center gap-3 overflow-y-auto border-r bg-sidebar py-3.5 md:flex">
       {servers.map((s) => (
         <a
           key={s.id}

@@ -12,7 +12,7 @@ import { serverPath } from '@/lib/server'
 import { ROLE, useMembers, useServers } from '@/lib/servers'
 
 const item =
-  'flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover focus-visible:bg-hover focus-visible:outline-none max-md:h-11 max-md:text-[15px]'
+  'flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover focus-visible:bg-hover focus-visible:outline-none finger:h-11 finger:text-[15px]'
 
 type Asking = 'other' | 'invite' | 'leave'
 
@@ -50,7 +50,7 @@ export function ServerMenu() {
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        className="flex h-8 max-w-full items-center gap-2 rounded-md px-1.5 hover:bg-hover aria-expanded:bg-hover max-md:h-10"
+        className="flex h-8 max-w-full items-center gap-2 rounded-md px-1.5 hover:bg-hover aria-expanded:bg-hover finger:h-10"
         onClick={() => setOpen(!open)}
       >
         <ServerLogo id={me?.tenant.id} name={name} />
@@ -103,7 +103,7 @@ function Menu({ invited, onClose, onAsk }: { invited: number; onClose: () => voi
       ref={list}
       role="menu"
       aria-label="Server"
-      className="absolute top-9 left-0 z-30 w-64 rounded-lg bg-raised p-1 shadow-overlay max-md:top-11 max-md:w-72"
+      className="absolute top-9 left-0 z-30 w-64 rounded-lg bg-raised p-1 shadow-overlay finger:top-11 finger:w-72"
       onKeyDown={(e) => {
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
         e.preventDefault()

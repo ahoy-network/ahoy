@@ -3,6 +3,28 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
+ * The place there is and what one points with say how Ahoy looks, never which device it is.
+ * finger: controls for a finger. A phone on its side has no height for them.
+ * split: there is place for a conversation and what is beside it, in two halves, but not for the list too.
+ * short: a phone on its side.
+ */
+@custom-variant finger {
+  @media (max-width: 767px), (pointer: coarse) and (min-height: 500px) {
+    @slot;
+  }
+}
+@custom-variant split {
+  @media (min-width: 768px) and (max-width: 1023px) and (min-height: 500px) and (pointer: coarse) {
+    @slot;
+  }
+}
+@custom-variant short {
+  @media (max-height: 499px) and (pointer: coarse) {
+    @slot;
+  }
+}
+
+/*
  * Ahoy design tokens. Semantic names first (what a colour is for); the shadcn
  * names map onto them so the copied components keep working.
  *
@@ -172,11 +194,14 @@
   :root {
     --above: env(safe-area-inset-top, 0px);
   }
-  @media (max-width: 767px) {
+  /* One screen at a time: the same as NARROW in lib/media.ts. */
+  @media (max-width: 639px), (max-width: 767px) and (pointer: fine), (max-width: 767px) and (pointer: none), (max-width: 767px) and (max-height: 499px) {
     /* An iPhone paints behind its clock with the colour of the body. */
     body:has([data-shell='page']):not(:has([data-search])) {
       background-color: var(--bg-main);
     }
+  }
+  @media (max-width: 767px), (pointer: coarse) and (min-height: 500px) {
     /* A phone zooms into a field whose text is smaller than this. */
     input,
     textarea,
@@ -191,7 +216,7 @@
  * iOS 27 blurs what is under its clock in an installed web, unless something opaque and fixed is at the top: over 10px
  * high and as wide as the screen.
  */
-@media (max-width: 767px) and (display-mode: standalone) {
+@media (max-width: 767px) and (display-mode: standalone), (pointer: coarse) and (min-height: 500px) and (display-mode: standalone) {
   :root {
     --above: max(env(safe-area-inset-top, 0px), 12px);
   }

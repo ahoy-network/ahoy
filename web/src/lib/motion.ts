@@ -19,7 +19,7 @@ export const TOP = [
 // Beside some of those, among the same tabs.
 const BESIDE = ['/connections', '/admin/connectors']
 
-const PANELS = ['thread', 'exchange', 'details']
+export const PANELS = ['thread', 'exchange', 'details']
 const EDGE = 40 // pixels from the side where a phone has its own gesture to go back
 const RECENT = 1_000 // milliseconds
 

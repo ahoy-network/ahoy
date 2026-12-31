@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 const PdfPages = lazy(() => import('@/components/PdfPages'))
 
 const button =
-  'grid size-10 shrink-0 place-items-center rounded-full hover:bg-white/15 focus-visible:outline-white max-md:size-11 [&_svg]:size-5'
+  'grid size-10 shrink-0 place-items-center rounded-full hover:bg-white/15 focus-visible:outline-white finger:size-11 [&_svg]:size-5'
 
 /** A PDF, or pictures one goes through with the arrows or a finger, over the whole screen. Pulling it down closes it. */
 export function Viewer({

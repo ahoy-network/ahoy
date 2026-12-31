@@ -39,7 +39,7 @@ export const Markdown = memo(function Markdown({
   className?: string
 }) {
   const parsed = useMemo(() => parse(text), [text])
-  const all = cn('space-y-2 text-[15px] leading-[22px] break-words max-md:text-base max-md:leading-6', className)
+  const all = cn('space-y-2 text-[15px] leading-[22px] break-words finger:text-base finger:leading-6', className)
   if (!parsed) {
     return (
       <div className={all}>

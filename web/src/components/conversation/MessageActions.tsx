@@ -136,7 +136,7 @@ export function HoldHint() {
   const known = useKnowsHold()
   if (!touch || known) return null
   return (
-    <p className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-lg bg-sunk pl-3 text-[13px] text-muted-foreground">
+    <p className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-lg bg-sunk pl-3 text-[13px] text-muted-foreground short:hidden">
       Hold a message to see what you can do with it.
       <Button variant="ghost" size="icon" aria-label="Got it" onClick={learnHold}>
         <X aria-hidden />

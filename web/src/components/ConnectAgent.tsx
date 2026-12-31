@@ -162,7 +162,7 @@ function OtherWays({ agent, onClose }: { agent?: TeamAgent; onClose: () => void 
 function Fold({ title, children }: { title: string; children: ReactNode }) {
   return (
     <details name="other-ways" className="group border-b last:border-b-0">
-      <summary className="flex h-10 cursor-pointer list-none items-center justify-between px-5 text-[13px] text-muted-foreground group-open:font-medium group-open:text-foreground hover:text-foreground max-md:h-11 [&::-webkit-details-marker]:hidden">
+      <summary className="flex h-10 cursor-pointer list-none items-center justify-between px-5 text-[13px] text-muted-foreground group-open:font-medium group-open:text-foreground hover:text-foreground finger:h-11 [&::-webkit-details-marker]:hidden">
         {title}
         <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden />
       </summary>

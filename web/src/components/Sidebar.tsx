@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Inbox, LogOut, Moon, Plus, Search, Settings, Sun, UsersRound } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { Link, NavLink } from 'react-router-dom'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
@@ -22,16 +22,23 @@ import { useWaitingCount } from '@/lib/waiting'
 
 const row = (active: boolean, extra?: string | false) =>
   cn(
-    'flex h-7 w-full items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground select-none [-webkit-touch-callout:none] hover:bg-hover hover:text-foreground active:bg-selected max-md:h-11 max-md:text-[15px]',
+    'flex h-7 w-full items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground select-none [-webkit-touch-callout:none] hover:bg-hover hover:text-foreground active:bg-selected finger:h-11 finger:text-[15px]',
     active && 'bg-selected text-foreground hover:bg-selected',
     extra,
   )
 
-const tool = 'grid size-7 shrink-0 place-items-center rounded-md text-faint hover:bg-hover hover:text-foreground active:bg-selected max-md:size-10'
+const tool = 'grid size-7 shrink-0 place-items-center rounded-md text-faint hover:bg-hover hover:text-foreground active:bg-selected finger:size-10'
+
+// How far down it was, for the next one: a phone has another on each screen.
+let down = 0
+const restore = (nav: HTMLElement | null) => {
+  if (nav) nav.scrollTop = down
+}
 
 /** Everything the caller has in the server, each in one place. On a phone it is a page of its own: `full`. */
 export function Sidebar({ full = false }: { full?: boolean }) {
   const { me, can, logout } = useAuth()
+  const { pathname } = useLocation()
   const reads = can(Permission.RoomRead)
   const agents = useTeamAgents(reads)
   const rooms = useQuery({ queryKey: roomKeys.joined, queryFn: fetchJoinedRooms, enabled: reads })
@@ -100,27 +107,32 @@ export function Sidebar({ full = false }: { full?: boolean }) {
         full ? 'min-h-0 w-full flex-1' : 'w-[248px]',
       )}
     >
-      <div className="flex h-8 items-center gap-2 max-md:h-10">
+      <div className="flex h-8 items-center gap-2 finger:h-10">
         <ServerMenu />
         <ThemeButton />
       </div>
       {reads && (
         <button
           type="button"
-          className="mt-2 mb-2.5 flex h-[30px] w-full shrink-0 items-center gap-2 rounded-md border bg-background px-2 text-[13px] text-faint hover:border-input max-md:h-10 max-md:text-[15px]"
+          className="mt-2 mb-2.5 flex h-[30px] w-full shrink-0 items-center gap-2 rounded-md border bg-background px-2 text-[13px] text-faint hover:border-input finger:h-10 finger:text-[15px]"
           onClick={search}
         >
           <Search className="size-3.5" aria-hidden />
           Go to…
-          <kbd className="ml-auto font-sans text-[11px] font-medium max-md:hidden" aria-label="Command K">
+          <kbd className="ml-auto font-sans text-[11px] font-medium finger:hidden" aria-label="Command K">
             ⌘K
           </kbd>
         </button>
       )}
-      <nav aria-label="Main" className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+      <nav
+        ref={restore}
+        aria-label="Main"
+        className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-3"
+        onScroll={(e) => (down = e.currentTarget.scrollTop)}
+      >
         {reads && <Waiting />}
         {reads && (
-          <NavLink to="/team" className={({ isActive }) => row(isActive)}>
+          <NavLink to="/team" className={({ isActive }) => row(isActive || (!full && pathname === '/chats'))}>
             <span className="grid w-[18px] shrink-0 place-items-center">
               <UsersRound className="size-[15px]" aria-hidden />
             </span>
@@ -228,7 +240,7 @@ function Count({ value }: { value: number }) {
 type Add = { label: string } & ({ to: string } | { onClick: () => void })
 
 function Section({ title, add, children }: { title: string; add?: Add; children: ReactNode }) {
-  const plus = 'grid size-6 place-items-center rounded-md hover:bg-hover hover:text-foreground max-md:size-10'
+  const plus = 'grid size-6 place-items-center rounded-md hover:bg-hover hover:text-foreground finger:size-10'
   return (
     <section aria-label={title}>
       <h2 className="mt-4 flex h-6 items-center justify-between pr-1 pl-2 text-xs font-medium text-faint">

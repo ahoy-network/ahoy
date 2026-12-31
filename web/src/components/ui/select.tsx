@@ -46,7 +46,7 @@ export function Select<T extends string | number>({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? list : undefined}
-        className="flex h-8 w-full items-center gap-2 rounded-md border border-input bg-raised px-2.5 text-left text-[13px] outline-none hover:border-faint focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-expanded:border-ring max-md:h-10 max-md:text-base"
+        className="flex h-8 w-full items-center gap-2 rounded-md border border-input bg-raised px-2.5 text-left text-[13px] outline-none hover:border-faint focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-expanded:border-ring finger:h-10 finger:text-base"
         onClick={() => setOpen(!open)}
         onKeyDown={(e) => {
           if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return

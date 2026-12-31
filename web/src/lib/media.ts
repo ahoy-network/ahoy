@@ -1,13 +1,18 @@
 import { useSyncExternalStore } from 'react'
 
-const NARROW = '(max-width: 767px)'
+const SLIM = '(max-width: 767px)'
+// With a finger there is place for the list and a conversation from 640, as in a phone that unfolds, unless it is a
+// phone on its side. The same is in index.css.
+const NARROW = `(max-width: 639px), ${SLIM} and (pointer: fine), ${SLIM} and (pointer: none), ${SLIM} and (max-height: 499px)`
 
-const query = () => (typeof window.matchMedia === 'function' ? window.matchMedia(NARROW) : undefined)
+const list = (media: string) => (typeof window.matchMedia === 'function' ? window.matchMedia(media) : undefined)
+
+const query = () => list(NARROW)
 
 function subscribe(listener: () => void) {
-  const list = query()
-  list?.addEventListener('change', listener)
-  return () => list?.removeEventListener('change', listener)
+  const q = query()
+  q?.addEventListener('change', listener)
+  return () => q?.removeEventListener('change', listener)
 }
 
 export const isNarrow = () => query()?.matches ?? false
@@ -17,7 +22,16 @@ export function useNarrow(): boolean {
   return useSyncExternalStore(subscribe, isNarrow)
 }
 
-const touch = () => (typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)') : undefined)
+function subscribeSlim(listener: () => void) {
+  const q = list(SLIM)
+  q?.addEventListener('change', listener)
+  return () => q?.removeEventListener('change', listener)
+}
+
+/** No place for two columns inside of a page, with the list beside it or without. */
+export const useSlim = () => useSyncExternalStore(subscribeSlim, () => list(SLIM)?.matches ?? false)
+
+const touch = () => list('(pointer: coarse)')
 
 /** Whether one points with a finger: nothing can wait for the pointer to pass over it. */
 export const isTouch = () => touch()?.matches ?? false

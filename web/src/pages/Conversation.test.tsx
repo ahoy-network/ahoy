@@ -1091,6 +1091,41 @@ describe('on a phone', () => {
     expect(await screen.findByRole('region', { name: 'Channels' })).toBeInTheDocument()
   })
 
+  it('has the list again when it is closed after it was unfolded there', async () => {
+    let narrow = true
+    const changed = new Set<(e: Event) => void>()
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() {
+        return query.includes('max-width') ? narrow : query.includes('coarse')
+      },
+      addEventListener: (_: string, f: (e: Event) => void) => changed.add(f),
+      removeEventListener: (_: string, f: (e: Event) => void) => changed.delete(f),
+    }))
+    const fold = (closed: boolean) =>
+      act(() => {
+        narrow = closed
+        changed.forEach((f) => f(new Event('change')))
+      })
+    serve()
+    renderApp('/')
+    await screen.findByRole('navigation', { name: 'Sections' })
+    fold(false)
+    expect(await screen.findByRole('heading', { name: 'People' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Channels' })).toBeInTheDocument()
+    fold(true)
+    expect(await screen.findByRole('navigation', { name: 'Sections' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'People' })).not.toBeInTheDocument()
+
+    // What one is writing stays too.
+    await userEvent.click(await screen.findByRole('link', { name: 'launch' }))
+    await userEvent.type(await box(), 'half a thought')
+    fold(false)
+    expect(writtenIn(await box())).toBe('half a thought')
+    expect(screen.queryByRole('link', { name: 'Back to chats' })).not.toBeInTheDocument()
+    fold(true)
+    expect(writtenIn(await box())).toBe('half a thought')
+  })
+
   it('keep the sidebar beside everything on a wider screen, where the chats page is the team', async () => {
     phone(false)
     serve()

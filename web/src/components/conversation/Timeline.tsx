@@ -13,6 +13,7 @@ import { fetchEveryMember, type Exchange, type Message } from '@/lib/api'
 import { useTeamAgents } from '@/lib/agents'
 import type { Conversation, ConversationState } from '@/lib/conversation'
 import { useDrafts } from '@/lib/drafts'
+import { usePlace } from '@/lib/place'
 import { nameOf, roomKeys } from '@/lib/rooms'
 import { byOf, rowsOf, type SessionView } from '@/lib/session'
 
@@ -100,6 +101,7 @@ export function Timeline({
   const openThread = useSearchParams()[0].get('thread')
   const [away, setAway] = useState(false)
   const box = useRef<HTMLDivElement>(null)
+  const hold = usePlace(box)
   const stretch = thread ? state.threads[thread] : state
   const outbox = state.outbox.filter((o) => o.thread === thread)
   const sent = outbox.at(-1)?.key
@@ -155,6 +157,7 @@ export function Timeline({
       onScroll={(e) => {
         const end = Math.abs(e.currentTarget.scrollTop) < NEAR
         setAway(!end)
+        hold(end)
         onEnd?.(end)
       }}
     >

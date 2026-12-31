@@ -8,7 +8,7 @@ import { BackLink } from '@/components/BackLink'
 import { Button } from '@/components/ui/button'
 import { ago } from '@/lib/agents'
 import type { TeamAgent, Workspace } from '@/lib/api'
-import { useNarrow } from '@/lib/media'
+import { useSlim } from '@/lib/media'
 import { lasted, toolName, useSession, type SessionEntry, type SessionView, type Talk } from '@/lib/session'
 import { cn } from '@/lib/utils'
 
@@ -66,7 +66,7 @@ function Notice({ title, children }: { title: string; children: ReactNode }) {
 
 function Talks({ talks, session }: { talks: Talk[]; session: SessionView }) {
   const [params] = useSearchParams()
-  const narrow = useNarrow()
+  const narrow = useSlim()
   const sorted = [...talks].sort(byActivity)
   // The one it opened with stays open when the bot goes to another.
   const [first] = useState(sorted[0]?.id)

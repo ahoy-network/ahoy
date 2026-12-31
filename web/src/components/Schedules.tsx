@@ -128,7 +128,7 @@ function AddDialog({ room, queryKey, onClose }: { room: Room; queryKey: string[]
                   aria-pressed={on}
                   aria-label={d.name}
                   className={cn(
-                    'h-8 rounded-md border border-input bg-raised px-2.5 text-[13px] text-muted-foreground hover:bg-hover max-md:h-10',
+                    'h-8 rounded-md border border-input bg-raised px-2.5 text-[13px] text-muted-foreground hover:bg-hover finger:h-10',
                     on && 'border-foreground font-medium text-foreground',
                   )}
                   onClick={() => setWeekdays(on ? weekdays.filter((x) => x !== d.value) : [...weekdays, d.value].sort())}

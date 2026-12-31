@@ -40,7 +40,7 @@ export function SharedFiles({ room, count }: { room: string; count: number }) {
             type="button"
             aria-pressed={show === s}
             className={cn(
-              'h-8 rounded-md px-2.5 text-[13px] font-medium text-muted-foreground hover:bg-hover max-md:h-10',
+              'h-8 rounded-md px-2.5 text-[13px] font-medium text-muted-foreground hover:bg-hover finger:h-10',
               show === s && 'bg-selected text-foreground hover:bg-selected',
             )}
             onClick={() => setShow(s)}

@@ -25,7 +25,7 @@ export function Tabs({ label, tabs }: { label: string; tabs: Tab[] }) {
           end={i === 0}
           className={({ isActive }) =>
             cn(
-              'inline-flex h-[34px] shrink-0 items-center gap-1.5 border-b-2 border-transparent text-[13px] font-medium text-muted-foreground hover:text-foreground max-md:h-[42px]',
+              'inline-flex h-[34px] shrink-0 items-center gap-1.5 border-b-2 border-transparent text-[13px] font-medium text-muted-foreground hover:text-foreground finger:h-[42px]',
               isActive && 'border-foreground text-foreground',
             )
           }

@@ -55,7 +55,7 @@ export function OptionSearch({
   ...props
 }: { list: string; active: number; label: string } & ComponentProps<'input'>) {
   return (
-    <label className={cn('flex h-9 shrink-0 items-center gap-2 px-2 text-faint max-md:h-11', className)}>
+    <label className={cn('flex h-9 shrink-0 items-center gap-2 px-2 text-faint finger:h-11', className)}>
       <Search className="size-3.5 shrink-0" aria-hidden />
       <input
         role="combobox"
@@ -66,7 +66,7 @@ export function OptionSearch({
         placeholder={label}
         autoComplete="off"
         spellCheck={false}
-        className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-faint max-md:text-base"
+        className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-faint finger:text-base"
         {...props}
       />
     </label>
@@ -123,7 +123,7 @@ export function OptionList<T extends string | number>({
               aria-labelledby={`${own}-label`}
               aria-describedby={o.hint && `${own}-hint`}
               className={cn(
-                'flex min-h-8 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 max-md:min-h-11',
+                'flex min-h-8 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 finger:min-h-11',
                 i === active && 'bg-hover',
                 o.disabled && 'cursor-default opacity-50',
               )}
@@ -136,7 +136,7 @@ export function OptionList<T extends string | number>({
                   {o.label}
                 </span>
                 {o.hint && (
-                  <span id={`${own}-hint`} className="block text-xs text-muted-foreground max-md:text-[13px]">
+                  <span id={`${own}-hint`} className="block text-xs text-muted-foreground finger:text-[13px]">
                     {o.hint}
                   </span>
                 )}

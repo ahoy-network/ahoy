@@ -70,7 +70,7 @@ export function AgentChoice({ message, onDone }: { message: Message; onDone: () 
           key={a.id}
           type="button"
           disabled={ask.isPending}
-          className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-hover focus-visible:bg-hover focus-visible:outline-none max-md:min-h-12"
+          className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-hover focus-visible:bg-hover focus-visible:outline-none finger:min-h-12"
           onClick={() => ask.mutate(a.id, { onSuccess: onDone })}
         >
           <Avatar user={a.owner_id} agent={a.id} name={a.name || a.handle} kind="agent" size={18} />
