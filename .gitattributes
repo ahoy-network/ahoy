@@ -1,0 +1,2 @@
+# What the server gives and the scripts keep their line ends on Windows too.
+* text=auto eol=lf

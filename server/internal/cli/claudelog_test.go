@@ -27,7 +27,7 @@ func (d *claudeDesk) move(name string) {
 	d.t.Helper()
 	d.log = filepath.Join(d.Home, ".claude", "projects", "work", name+".jsonl")
 	d.put(d.log, "")
-	d.hook("idle", `{"hook_event_name":"SessionStart","transcript_path":"`+d.log+`"}`)
+	d.hook("idle", `{"hook_event_name":"SessionStart","transcript_path":`+strconv.Quote(d.log)+`}`)
 }
 
 func (d *claudeDesk) hook(state, input string) {

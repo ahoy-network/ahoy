@@ -183,7 +183,7 @@ func TestMCPLeavesANoteWhileTheChatIsOpen(t *testing.T) {
 	if !known {
 		t.Fatalf("the server does not know the chat %q", raw)
 	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(path); err != nil || !windows && info.Mode().Perm() != 0o600 {
 		t.Fatalf("others can read it: %v %v", info.Mode(), err)
 	}
 	if err := s.Close(); err != nil {

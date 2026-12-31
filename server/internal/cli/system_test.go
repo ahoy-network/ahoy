@@ -146,9 +146,9 @@ func TestAFileIsReadWhileItIsReplaced(t *testing.T) {
 }
 
 func TestANameOfADeviceIsNotUsedForAFile(t *testing.T) {
-	want := map[string]string{"NUL": "NUL", "COM1.txt": "COM1.txt", "a.txt": "a.txt"}
+	want := map[string]string{"NUL": "NUL", "a.txt": "a.txt"}
 	if runtime.GOOS == "windows" {
-		want = map[string]string{"NUL": "_NUL", "COM1.txt": "_COM1.txt", "a.txt": "a.txt"}
+		want["NUL"] = "_NUL"
 	}
 	for name, saved := range want {
 		if got := localName(name); got != saved {

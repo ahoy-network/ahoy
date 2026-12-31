@@ -285,7 +285,7 @@ func localName(name string) string {
 		return "file"
 	}
 	if !filepath.IsLocal(name) {
-		return "_" + name // on Windows, NUL or COM1.txt is a device
+		return "_" + name // on Windows, NUL is a device
 	}
 	return name
 }

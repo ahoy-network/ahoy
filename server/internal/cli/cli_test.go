@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -86,6 +87,15 @@ func newAhoy(t *testing.T, polls ...answer) *ahoy {
 	return a
 }
 
+const windows = runtime.GOOS == "windows"
+
+func onUnix(t *testing.T) {
+	t.Helper()
+	if windows {
+		t.Skip("not on Windows")
+	}
+}
+
 type machine struct {
 	*cli.CLI
 	out, err bytes.Buffer
@@ -141,7 +151,7 @@ func TestLoginKeepsTheCredentialForThisUserOnly(t *testing.T) {
 		t.Fatalf("opened %v as %q", m.opened, a.name)
 	}
 	info, err := os.Stat(filepath.Join(m.Dir, "credentials.json"))
-	if err != nil || info.Mode().Perm() != 0o600 {
+	if err != nil || !windows && info.Mode().Perm() != 0o600 {
 		t.Fatalf("credential file: %v %v", info, err)
 	}
 	if left, _ := os.ReadDir(m.Dir); len(left) != 1 {
@@ -200,6 +210,7 @@ func TestLoginThatDoesNotFinishKeepsNothing(t *testing.T) {
 }
 
 func TestLoginThatCannotBeStoredIsRevoked(t *testing.T) {
+	onUnix(t) // the mode of a folder does not close it on Windows
 	a, m := newAhoy(t), newMachine(t)
 	if err := os.Mkdir(m.Dir, 0o500); err != nil { // nothing can be written in it
 		t.Fatal(err)
