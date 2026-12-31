@@ -873,6 +873,49 @@ describe('preparing an answer with an agent', () => {
     ...over,
   })
 
+  it('shows under a message what an agent asks a connector about it, and what came of it', async () => {
+    const { talk } = serve({ agents: [desk] })
+    talk.say('cancel my table')
+    const rest = globalThis.fetch
+    let calls: object[] = [
+      {
+        id: 'c-1', connector: 'Bookings', tool: 'cancel_table', arguments: { hour: '20:00' }, room_id: 'r-1', state: 'asked', attends: { message_id: 'msg-1', room_id: 'r-1' },
+        agent: { workspace_id: 'w-1', handle: 'ann/desk', name: 'Desk' }, created_at: '2026-01-02T12:00:00Z',
+      },
+    ]
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
+      if (path === '/api/v1/connector-calls') return Promise.resolve(json({ items: calls }))
+      if (path !== '/api/v1/connector-calls/c-1') return rest(path, init)
+      const [call] = calls
+      calls = []
+      return Promise.resolve(json({ ...call, state: 'done', result: 'Cancelled.' }))
+    })
+    renderApp('/rooms/r-1')
+    const card = await screen.findByRole('article', { name: 'Desk in Bookings' })
+    expect(card.closest('li')).toHaveTextContent('cancel my table')
+    await userEvent.click(within(card).getByRole('button', { name: 'Approve' }))
+    expect(await screen.findByText('Done: cancel table in Bookings. Cancelled.')).toBeInTheDocument()
+    expect(screen.queryByRole('article', { name: 'Desk in Bookings' })).not.toBeInTheDocument()
+  })
+
+  it('stops asking in a conversation when I say so as I send', async () => {
+    const review = draft({ origin: 'review', state: 'ready', body: 'Going well.' })
+    const direct = { ...dm('r-1', bob), between: 'people' as const }
+    const { talk } = drafting({ room: direct, dms: [direct] }, [review])
+    const rest = globalThis.fetch
+    const order: string[] = []
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
+      if (init?.method === 'PUT' || init?.method === 'POST') order.push(`${init.method} ${path}`)
+      return path.endsWith('/trusted') ? Promise.resolve(new Response(null, { status: 204 })) : rest(path, init)
+    })
+    talk.say('how is it going?')
+    renderApp('/dms/r-1')
+    const card = await screen.findByRole('group', { name: 'Draft of Desk' })
+    await userEvent.click(within(card).getByRole('checkbox', { name: 'Don’t ask again in this conversation' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(order.filter((c) => /draft|trusted/.test(c))).toEqual(['PUT /api/v1/rooms/r-1/agents/w-1/trusted', 'POST /api/v1/drafts/d-1/send']))
+  })
+
   /** The server with its drafts, which the test changes. */
   function drafting(setup: Setup, drafts: Draft[] = []) {
     const served = serve({ agents: [desk], ...setup })

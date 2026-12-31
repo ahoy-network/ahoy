@@ -105,6 +105,9 @@ var guestRoutes = map[string]struct {
 	"POST /rooms/:id/members":                             {want: missing, body: `{"user_id":"` + someID + `"}`},
 	"PATCH /rooms/:id/members/:member":                    {want: missing, body: `{"role":"member"}`},
 	"DELETE /rooms/:id/members/:member":                   {want: missing},
+	"PUT /rooms/:id/agents/:workspace/trusted":            {want: missing},
+	"DELETE /rooms/:id/agents/:workspace/trusted":         {want: missing},
+	"GET /workspaces/:id/trusted":                         {want: works},
 	"PUT /rooms/:id/members/:member/hears":                {want: missing, body: `{"hears":"all"}`},
 	"GET /rooms/:id/notices":                              {want: missing},
 	"POST /rooms/:id/notices":                             {want: missing, body: `{"name":"CI"}`},
@@ -402,7 +405,7 @@ func TestAGuestAgainstRealIamkit(t *testing.T) {
 
 	// ── Every route, naming what they do not see ───────────────────────
 	params := strings.NewReplacer(":team", "SLUG", ":user", stranger, ":kind", "agents", ":member", someID, ":invitation", someID, ":message", message,
-		":section", "goal", ":version", "1", ":proposal", someID, ":file", someID, ":key", someID)
+		":section", "goal", ":version", "1", ":proposal", someID, ":file", someID, ":key", someID, ":workspace", someID)
 	idOf := func(route string) string {
 		switch {
 		case strings.HasPrefix(route, "/rooms/") || strings.HasPrefix(route, "/admin/rooms/"):

@@ -119,6 +119,41 @@ describe('the settings of an agent of mine', () => {
     ])
   })
 
+  it('say what waited when it stops being reviewed, and send it only when told to', async () => {
+    const waits = (id: string, body: string, more: object = {}) => ({
+      id, origin: 'review', state: 'ready', body, agent: { workspace_id: 'w-1', handle: 'ann/laptop', name: 'Laptop' },
+      room: { id: 'r-1', kind: 'room', slug: 'launch', name: 'Launch' }, created_at: '2026-01-02T12:00:00Z', updated_at: '2026-01-02T12:00:00Z', ...more,
+    })
+    const { fetch } = serve(writer, { ...laptop, review_answers: true }, {
+      'GET /api/v1/drafts?limit=200&offset=0': list(waits('d-2', 'The demo is at four'), waits('d-3', 'a file', { origin: 'file' }), waits('d-1', 'Doors open at nine')),
+      'GET /api/v1/workspaces/w-1/trusted': json({ items: [] }),
+      'POST /api/v1/drafts/d-1/send': json({ room_id: 'r-1', message_id: 'm-1' }),
+      'POST /api/v1/drafts/d-2/send': json({ room_id: 'r-1', message_id: 'm-2' }),
+    })
+    renderApp('/agents/w-1/settings')
+    await choose(await screen.findByRole('combobox', { name: 'Before it writes to others' }), 'Sends it directly')
+    const asks = await screen.findByRole('dialog', { name: '2 messages were waiting for you' })
+    expect(within(asks).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['For #launchDoors open at nine', 'For #launchThe demo is at four'])
+    expect(sent(fetch, 'POST')).toEqual([])
+    await userEvent.click(within(asks).getByRole('button', { name: 'Send all 2' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(sent(fetch, 'POST')).toEqual([{ body: 'Doors open at nine' }, { body: 'The demo is at four' }])
+  })
+
+  it('show where it writes without review, to take it back', async () => {
+    let places = [{ id: 'r-1', kind: 'room', slug: 'launch', name: 'Launch' }]
+    serve({ ...writer, permissions: [...writer.permissions, 'ahoy:message:send'] }, { ...laptop, review_answers: true }, {
+      'GET /api/v1/workspaces/w-1/trusted': () => json({ items: places }),
+      'DELETE /api/v1/rooms/r-1/agents/w-1/trusted': () => {
+        places = []
+        return new Response(null, { status: 204 })
+      },
+    })
+    renderApp('/agents/w-1/settings')
+    await userEvent.click(await screen.findByRole('button', { name: 'Review again in #launch' }))
+    await waitFor(() => expect(screen.queryByText('#launch')).not.toBeInTheDocument())
+  })
+
   it('ask nothing about others when only its owner can use it', async () => {
     const { fetch } = serve(writer, { ...laptop, visibility: 'team' })
     renderApp('/agents/w-1/settings')

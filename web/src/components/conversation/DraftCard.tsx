@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
+import { DontAskAgain } from '@/components/DontAskAgain'
 import { FormError } from '@/components/Field'
 import { Files } from '@/components/Files'
 import { Preview, PreviewButton } from '@/components/Preview'
@@ -56,6 +57,7 @@ function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => vo
   const { text: kept, keep, send, drop } = useDraft(draft)
   const [text, setText] = useState(kept)
   const [refusing, setRefusing] = useState(false)
+  const [always, setAlways] = useState(false)
   const preview = usePreview(text)
   const input = useRef<EditorView>(null)
   const name = nameOf(draft.agent)
@@ -66,6 +68,8 @@ function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => vo
   const fits = (body.length > 0 || files.length > 0) && [...body].length <= MAX
   // Sending was cut short: what was decided then is what goes.
   const decided = draft.state === 'sending'
+  // Files, and what goes outside of the server, are asked about each time.
+  const lasting = draft.origin === 'review' && !draft.to_outside && !decided
   // One's own answer may go to the team or to who is outside.
   const choice = draft.origin === 'asked' && !!draft.outside && !decided && can(Permission.TeamRead)
 
@@ -115,8 +119,15 @@ function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => vo
           />
         </div>
       )}
+      {can(Permission.MessageSend) && !refusing && lasting && (
+        <div className="border-t px-3 pt-2">
+          <DontAskAgain checked={always} disabled={busy} onChange={setAlways}>
+            Don’t ask again {draft.room.kind === 'dm' ? 'in this conversation' : `in #${draft.room.slug}`}
+          </DontAskAgain>
+        </div>
+      )}
       {can(Permission.MessageSend) && !refusing && (
-        <div className="flex flex-wrap items-center justify-end gap-1.5 border-t p-2 pl-3">
+        <div className={cn('flex flex-wrap items-center justify-end gap-1.5 p-2 pl-3', !lasting && 'border-t')}>
           <p className="min-w-0 flex-1 text-xs text-faint">
             {noteOf(draft, refused)}
           </p>
@@ -136,7 +147,7 @@ function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => vo
               size="sm"
               variant={choice ? 'outline' : undefined}
               disabled={busy || !fits}
-              onClick={() => send.mutate({ body }, { onSuccess: () => onDone?.(true) })}
+              onClick={() => send.mutate({ body, always: lasting && always }, { onSuccess: () => onDone?.(true) })}
             >
               {draft.to_outside ? `Send to ${goesTo(draft)}` : choice ? 'Send to your team' : 'Send'}
             </Button>

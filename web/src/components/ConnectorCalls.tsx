@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
+import { DontAskAgain } from '@/components/DontAskAgain'
 import { FormError } from '@/components/Field'
 import { Refuse } from '@/components/Refuse'
 import { Button } from '@/components/ui/button'
@@ -37,8 +38,9 @@ export function ConnectorAsk({ call, onDecided }: { call: ConnectorCall; onDecid
   const me = useAuth().me?.user.id ?? ''
   const client = useQueryClient()
   const [refusing, setRefusing] = useState(false)
+  const [always, setAlways] = useState(false)
   const decide = useMutation({
-    mutationFn: ({ approve, reason }: { approve: boolean; reason?: string }) => decideConnectorCall(call.id, approve, reason),
+    mutationFn: (decision: { approve: boolean; reason?: string; always?: boolean }) => decideConnectorCall(call.id, decision),
     onSuccess: (made) => onDecided(outcome(made)),
     // Also after a refusal of the server: it may have been decided elsewhere.
     onSettled: () => client.invalidateQueries({ queryKey: inboxKeys.calls }),
@@ -77,16 +79,44 @@ export function ConnectorAsk({ call, onDecided }: { call: ConnectorCall; onDecid
           onCancel={() => setRefusing(false)}
         />
       ) : (
-        <div className="flex gap-2">
-          <Button size="sm" disabled={decide.isPending} onClick={() => decide.mutate({ approve: true })}>
-            {decide.isPending ? 'Waiting for it…' : 'Approve'}
-          </Button>
-          <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => setRefusing(true)}>
-            Don’t allow
-          </Button>
-        </div>
+        <>
+          {call.always && (
+            <DontAskAgain checked={always} disabled={decide.isPending} onChange={setAlways}>
+              Don’t ask again to {call.tool.replaceAll('_', ' ')} in {call.connector}
+            </DontAskAgain>
+          )}
+          <div className="flex gap-2">
+            <Button size="sm" disabled={decide.isPending} onClick={() => decide.mutate({ approve: true, always: always || undefined })}>
+              {decide.isPending ? 'Waiting for it…' : 'Approve'}
+            </Button>
+            <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => setRefusing(true)}>
+              Don’t allow
+            </Button>
+          </div>
+        </>
       )}
       <FormError error={decide.error} />
     </article>
+  )
+}
+
+/** What agents of the caller ask to do about a message, under it. Only the caller sees it. */
+export function AskedHere({ calls }: { calls: ConnectorCall[] }) {
+  const [notes, setNotes] = useState<string[]>([])
+  if (calls.length === 0 && notes.length === 0) return null
+  return (
+    <div data-no-hold className="my-1.5 max-w-[600px] space-y-1.5 select-text">
+      {calls.map((c) => (
+        <div key={c.id} className="rounded-lg border bg-card p-3">
+          <p className="mb-2 text-xs text-faint">Only you see it</p>
+          <ConnectorAsk call={c} onDecided={(note) => setNotes((now) => [...now, note])} />
+        </div>
+      ))}
+      {notes.map((n, i) => (
+        <p key={i} role="status" className="text-[13px] text-muted-foreground">
+          {n}
+        </p>
+      ))}
+    </div>
   )
 }

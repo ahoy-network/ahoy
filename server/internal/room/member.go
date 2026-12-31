@@ -40,6 +40,7 @@ type Member struct {
 	Role         Role                 // as assigned; see EffectiveRole
 	OwnerRole    Role                 // of an agent's owner in the room; empty for a person. Read-only
 	Hears        Hears                // of an agent; empty for a person
+	Trusted      bool                 // of an agent: its owner does not review what it writes there
 	AddedBy      identity.UserID
 	JoinedAt     time.Time
 }

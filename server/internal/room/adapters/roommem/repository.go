@@ -397,6 +397,18 @@ func (r *Repository) UpdateHears(_ context.Context, tenant identity.TenantID, id
 	return nil
 }
 
+// UpdateTrusted implements room.Repository.
+func (r *Repository) UpdateTrusted(_ context.Context, tenant identity.TenantID, id identity.MemberID, trusted bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	i := r.member(tenant, id)
+	if i < 0 {
+		return errx.NotFound("member not found")
+	}
+	r.members[i].Trusted = trusted
+	return nil
+}
+
 // RemoveMember implements room.Repository.
 func (r *Repository) RemoveMember(_ context.Context, tenant identity.TenantID, id identity.MemberID) error {
 	r.mu.Lock()

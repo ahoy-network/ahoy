@@ -335,6 +335,49 @@ func TestOnlyItsOwnerDecidesWhatReachesAnAgent(t *testing.T) {
 	}
 }
 
+func TestOnlyItsOwnerLetsAnAgentWriteWithoutReview(t *testing.T) {
+	w := newWorld(t, platformoss.UnlimitedPlans{}, everyone...)
+	v := w.room(room.VisibilityTeam)
+	bot, me := w.agent("member"), w.users["member"]
+	_, err := w.svc.AddAgent(ctx, w.tenant, me, v.ID, room.AddAgent{Workspace: bot})
+	w.ok(err)
+	dm, err := w.svc.OpenDM(ctx, w.tenant, w.users["owner"], room.OpenDM{Workspace: bot})
+	w.ok(err)
+	if err := w.svc.Trust(ctx, w.tenant, w.users["owner"], v.ID, bot, true); code(err) != "FORBIDDEN" {
+		t.Fatalf("who manages the channel: %v", err)
+	}
+	if err := w.svc.Trust(ctx, w.tenant, me, v.ID, w.agent("member"), true); code(err) != "NOT_FOUND" {
+		t.Fatalf("one that is not there: %v", err)
+	}
+	where := func(who string) []identity.RoomID {
+		t.Helper()
+		got, err := w.svc.Trusting(ctx, w.tenant, w.users[who], bot)
+		w.ok(err)
+		out := []identity.RoomID{}
+		for _, x := range got {
+			out = append(out, x.ID)
+		}
+		return out
+	}
+	w.ok(w.svc.Trust(ctx, w.tenant, me, v.ID, bot, true))
+	before := len(w.types())
+	w.ok(w.svc.Trust(ctx, w.tenant, me, v.ID, bot, true))
+	if len(w.types()) != before {
+		t.Error("saying it again changes nothing")
+	}
+	w.ok(w.svc.Trust(ctx, w.tenant, me, dm.ID, bot, true))
+	if got := where("member"); len(got) != 2 {
+		t.Fatalf("the channel and the direct message: %v", got)
+	}
+	if got := where("owner"); len(got) != 0 {
+		t.Fatalf("it is told to its owner only: %v", got)
+	}
+	w.ok(w.svc.Trust(ctx, w.tenant, me, v.ID, bot, false))
+	if got := where("member"); len(got) != 1 || got[0] != dm.ID {
+		t.Fatalf("reviewed again in the channel: %v", got)
+	}
+}
+
 func TestJoinedAgentListsTheRoomsOfThatAgentForItsOwner(t *testing.T) {
 	w := newWorld(t, platformoss.UnlimitedPlans{}, everyone...)
 	v := w.room(room.VisibilityPrivate)

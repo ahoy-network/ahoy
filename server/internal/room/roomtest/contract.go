@@ -395,6 +395,24 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) room.Reposit
 		hears(room.HearsAll)
 	})
 
+	t.Run("where an agent writes without review", func(t *testing.T) {
+		repo, r, _ := setup(t)
+		m := agent(r, ann, room.RoleMember)
+		ok(t, repo.AddMember(ctx, m))
+		trusted := func(want bool) {
+			t.Helper()
+			got, err := repo.FindAgent(ctx, tenant, r.ID, m.Workspace)
+			if err != nil || got.Trusted != want {
+				t.Fatalf("got %+v %v, want %v", got, err, want)
+			}
+		}
+		trusted(false)
+		ok(t, repo.UpdateTrusted(ctx, tenant, m.ID, true))
+		trusted(true)
+		want(t, errx.TypeNotFound, repo.UpdateTrusted(ctx, other, m.ID, false))
+		trusted(true)
+	})
+
 	t.Run("members are ordered and agents know their owner's role", func(t *testing.T) {
 		repo, r, owner := setup(t)
 		bot, b := agent(r, bob, room.RoleMember), person(r, bob, room.RoleObserver)

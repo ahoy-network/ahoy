@@ -16,6 +16,7 @@ import { useDrafts } from '@/lib/drafts'
 import { called, capital } from '@/lib/exchanges'
 import { Permission } from '@/lib/permissions'
 import { nameOf, roomKeys } from '@/lib/rooms'
+import { useCallsAbout } from '@/lib/waiting'
 import { useLive } from '@/live/context'
 
 /** An exchange beside the conversation it is shown in. Its place in the address is `id`. */
@@ -70,6 +71,7 @@ export function ExchangePanel({ id, exchange }: { id: string; exchange?: Exchang
   const first = root ? state.messages.find((m) => m.id === root) : undefined
   const owner = members.data?.find((m) => m.kind === 'person' && m.user_id === first?.author.user_id)
   const drafts = useDrafts().data?.filter((d) => d.message?.id === root)
+  const callsAbout = useCallsAbout()
   const answer = [...state.messages].reverse().find((m) => m.thread_id === root && !!root && m.author.workspace_id === exchange?.to[0]?.workspace_id)
   const canPost = can(Permission.MessageSend) && !!room.data?.actions.includes('post')
   const reader = members.data?.find((m) => m.kind === 'person' && m.user_id !== user)
@@ -133,6 +135,7 @@ export function ExchangePanel({ id, exchange }: { id: string; exchange?: Exchang
                 canPost={canPost}
                 apart
                 drafts={drafts}
+                calls={callsAbout(first.id)}
               />
             </ul>
           )}

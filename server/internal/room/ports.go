@@ -35,6 +35,9 @@ type Commands interface {
 	// ChangeHears changes what reaches one of user's own agents in a channel.
 	// Nobody else may, whatever their role.
 	ChangeHears(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, member identity.MemberID, input ChangeHears) (Profile, error)
+	// Trust says whether one of user's own agents, which they review, writes in a
+	// room or direct message by itself. Nobody else may, whatever their role.
+	Trust(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, workspace identity.WorkspaceID, on bool) error
 	// RemoveMember removes a person with their agents, or one agent. Anyone may
 	// remove their own agents.
 	RemoveMember(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, member identity.MemberID) error
@@ -129,6 +132,10 @@ type Queries interface {
 	// not found.
 	JoinedAgent(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID) ([]Member, error)
 
+	// Trusting returns the rooms and direct messages where user lets one of their
+	// own agents write by itself. There are none of another person's agent.
+	Trusting(ctx context.Context, tenant identity.TenantID, user identity.UserID, workspace identity.WorkspaceID) ([]View, error)
+
 	// The rest is for other domains, which answer for who may see the result.
 
 	// GetMany skips the ones it does not have.
@@ -196,6 +203,7 @@ type Repository interface {
 	// UpdateRole returns Conflict for a second owner.
 	UpdateRole(ctx context.Context, tenant identity.TenantID, id identity.MemberID, role Role) error
 	UpdateHears(ctx context.Context, tenant identity.TenantID, id identity.MemberID, hears Hears) error
+	UpdateTrusted(ctx context.Context, tenant identity.TenantID, id identity.MemberID, trusted bool) error
 	RemoveMember(ctx context.Context, tenant identity.TenantID, id identity.MemberID) error
 	// OwnersExcept returns the owners who are not among users.
 	OwnersExcept(ctx context.Context, tenant identity.TenantID, users []identity.UserID) ([]Member, error)

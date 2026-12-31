@@ -272,7 +272,7 @@ function Ask({ item, onDecided }: { item: InboxItem; onDecided: (note: string) =
             Approve
           </Button>
           <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => act.mutate('deny')}>
-            Deny
+            Don’t allow
           </Button>
         </div>
       )}
@@ -361,7 +361,7 @@ function Proposal({ proposal, onDecided }: { proposal: WaitingProposal; onDecide
             Approve
           </Button>
           <ConfirmButton
-            label="Reject"
+            label="Don’t allow"
             question="Throw away what it proposes?"
             disabled={busy}
             onConfirm={() => reject.mutate()}

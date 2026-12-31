@@ -17,6 +17,7 @@ import { HandOverBot } from '@/components/HandOverBot'
 import { InboxList } from '@/components/InboxList'
 import { Page } from '@/components/Page'
 import { PictureField } from '@/components/PictureField'
+import { LetGo, WritesAlone } from '@/components/Reviewing'
 import { Row, Rows, SelectRow, SwitchRow } from '@/components/Rows'
 import { Section } from '@/components/Section'
 import { Tabs } from '@/components/Tabs'
@@ -39,6 +40,7 @@ import {
 } from '@/lib/api'
 import { useDeleteAgent, useTeamAgents } from '@/lib/agents'
 import { botRunKey } from '@/lib/bots'
+import { useDrafts } from '@/lib/drafts'
 import { AGENT_FILES, stricter, useFilePolicy } from '@/lib/files'
 import { Permission } from '@/lib/permissions'
 import { isBot, roomKeys } from '@/lib/rooms'
@@ -263,6 +265,8 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
   const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
   const [keys, setKeys] = useState(false)
+  const [letting, setLetting] = useState(false)
+  const waiting = useDrafts().data?.filter((d) => d.agent.workspace_id === w.id && d.origin === 'review' && d.state === 'ready') ?? []
   const remove = useDeleteAgent(w.id, () => navigate('/team'))
   const change = useMutation({
     mutationFn: (input: Parameters<typeof updateWorkspace>[1]) => updateWorkspace(w.id, input),
@@ -337,9 +341,15 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
               {...row}
               value={w.review_answers ? 'review' : 'alone'}
               options={REVIEW}
-              onChange={(how) => change.mutate({ review_answers: how === 'review' })}
+              onChange={(how) =>
+                change.mutate(
+                  { review_answers: how === 'review' },
+                  { onSuccess: () => setLetting(how === 'alone' && waiting.length > 0) },
+                )
+              }
             />
           )}
+          {w.review_answers && <WritesAlone agent={w.id} readOnly={!can(Permission.MessageSend)} />}
           <SendingFiles own={w.files} {...row} onChange={(files) => change.mutate({ files })} />
           {(!w.bot || elsewhere || w.paused) && (
             <SwitchRow
@@ -352,6 +362,7 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
           )}
         </Rows>
         <FormError error={change.error} />
+        {letting && <LetGo name={name} drafts={waiting} onClose={() => setLetting(false)} />}
       </Section>
       <Section title="Connection">
         <Rows label="Connection">

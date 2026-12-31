@@ -151,6 +151,23 @@ describe('inbox page', () => {
     expect(JSON.parse(sent?.[1]?.body as string)).toEqual({ approve: true })
   })
 
+  it('lets an agent do again what is harmless, and offers it for nothing else', async () => {
+    const { inbox, fetch } = serve([])
+    const call: ConnectorCall = {
+      id: 'c-1', connector: 'Bookings', tool: 'book', arguments: {}, room_id: 'r-1', state: 'asked', always: true,
+      agent: { workspace_id: 'w-1', handle: 'ann/laptop', name: 'Laptop' }, created_at: '2026-01-02T12:00:00Z',
+    }
+    inbox.calls = [call, { ...call, id: 'c-2', connector: 'Shop', tool: 'pay', always: undefined }]
+    renderApp('/waiting')
+    const card = await screen.findByRole('article', { name: 'Laptop in Bookings' })
+    expect(within(screen.getByRole('article', { name: 'Laptop in Shop' })).queryByRole('checkbox')).not.toBeInTheDocument()
+    await userEvent.click(within(card).getByRole('checkbox', { name: 'Don’t ask again to book in Bookings' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Approve' }))
+    await screen.findByText(/^Done: book in Bookings/)
+    const sent = fetch.mock.calls.find(([path]) => path === '/api/v1/connector-calls/c-1')
+    expect(JSON.parse(sent?.[1]?.body as string)).toEqual({ approve: true, always: true })
+  })
+
   it('says why not to an agent that wants to use a connector', async () => {
     const { inbox, fetch } = serve([])
     inbox.calls = [

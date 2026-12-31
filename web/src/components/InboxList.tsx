@@ -22,7 +22,7 @@ const STATES: { state: InboxState; label: string; empty: string }[] = [
   { state: 'denied', label: 'Denied', empty: 'You have not denied anything.' },
 ]
 
-const ACTIONS: Record<InboxAction, string> = { approve: 'Approve', deny: 'Deny', ack: 'Mark as done' }
+const ACTIONS: Record<InboxAction, string> = { approve: 'Approve', deny: 'Don’t allow', ack: 'Mark as done' }
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 

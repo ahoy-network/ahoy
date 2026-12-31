@@ -18,6 +18,7 @@ const (
 	EventMemberRemoved     = "room.member_removed"
 	EventMemberRoleChanged = "room.member_role_changed"
 	EventAgentHearsChanged = "room.agent_hears_changed"
+	EventAgentTrustChanged = "room.agent_trust_changed"
 	EventInvitationCreated = "room.invitation_created"
 	EventInvitationRevoked = "room.invitation_revoked"
 	EventInvitationUsed    = "room.invitation_used"
@@ -96,6 +97,15 @@ type AgentHearsChanged struct {
 	Workspace identity.WorkspaceID `json:"workspace"`
 	From      Hears                `json:"from"`
 	To        Hears                `json:"to"`
+}
+
+// AgentTrustChanged v1.
+type AgentTrustChanged struct {
+	Room      identity.RoomID      `json:"room"`
+	Member    identity.MemberID    `json:"member"`
+	User      identity.UserID      `json:"user"`
+	Workspace identity.WorkspaceID `json:"workspace"`
+	Trusted   bool                 `json:"trusted"`
 }
 
 // InvitationCreated v1.
@@ -218,6 +228,17 @@ func NewMemberRoleChanged(r Room, m Member, to Role, by identity.UserID, at time
 func NewAgentHearsChanged(r Room, m Member, to Hears, at time.Time) event.Event {
 	return newEvent(EventAgentHearsChanged, r, m.User, "Changed what reaches an agent in "+r.Label(), at,
 		AgentHearsChanged{Room: r.ID, Member: m.ID, User: m.User, Workspace: m.Workspace, From: m.Hears, To: to})
+}
+
+// NewAgentTrustChanged is published when the owner of m, an agent, says whether
+// it writes there without their review.
+func NewAgentTrustChanged(r Room, m Member, on bool, at time.Time) event.Event {
+	summary := "Reviews again what an agent writes in "
+	if on {
+		summary = "Lets an agent write without review in "
+	}
+	return newEvent(EventAgentTrustChanged, r, m.User, summary+r.Label(), at,
+		AgentTrustChanged{Room: r.ID, Member: m.ID, User: m.User, Workspace: m.Workspace, Trusted: on})
 }
 
 func noun(m Member) string {

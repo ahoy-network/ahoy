@@ -158,6 +158,7 @@ function Give({
                   ) : (
                     <>
                       {t.description} {t.for === 'customer' ? 'Only while it attends to someone outside.' : 'Never while it attends to someone outside.'}
+                      {t.delicate && ' It cannot be undone, or matters to someone: better with your approval.'}
                     </>
                   )
                 }

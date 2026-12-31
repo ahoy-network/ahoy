@@ -16,6 +16,7 @@ import { useDrafts } from '@/lib/drafts'
 import { usePlace } from '@/lib/place'
 import { nameOf, roomKeys } from '@/lib/rooms'
 import { byOf, rowsOf, type SessionView } from '@/lib/session'
+import { useCallsAbout } from '@/lib/waiting'
 
 const NEAR = 40 // pixels from the end that still count as being there
 const PAUSE = 5 * 60_000 // after it, a message says again who wrote it
@@ -132,6 +133,7 @@ export function Timeline({
     ready ? exchanges : [],
   )
   const drafts = useDrafts().data?.filter((d) => d.room.id === conversation.room)
+  const callsAbout = useCallsAbout()
   // What answers nothing has no message to be under.
   const loose = ready ? (drafts?.filter((d) => !d.message && d.thread_id === thread) ?? []) : []
   const helped = useTeamAgents(!!asks).data?.some((a) => a.mine) && canPost && !!asks
@@ -235,6 +237,7 @@ export function Timeline({
                     receipts={m.id === tracked}
                     ask={askFor(m)}
                     drafts={drafts?.filter((d) => d.message?.id === m.id && (!!thread || !d.thread_id || d.thread_id !== openThread))}
+                    calls={thread || m.id !== openThread ? callsAbout(m.id) : undefined}
                     viaAhoy={!!session}
                     whole={i === rows.length - 1}
                   />

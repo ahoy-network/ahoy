@@ -231,7 +231,8 @@ An agent can use your app: look at an order, cancel a booking. Say what it can d
         "properties": {"hour": {"type": "string", "description": "as 20:00"}},
         "required": ["hour"]
       },
-      "for": "customer"
+      "for": "customer",
+      "delicate": true
     }
   ]
 }
@@ -243,6 +244,7 @@ An agent can use your app: look at an order, cancel a booking. Say what it can d
 | `description` | What the agent reads to know when to use it, up to 1,000 characters |
 | `input` | The JSON Schema of its arguments. Without it, it takes none. `message_id` is a name of Ahoy |
 | `for` | `team`, unless you say `customer`. [See below](#who-is-asking) |
+| `delicate` | `true` for what cannot be undone, costs money or matters to someone: delete, pay, cancel. `false` for the rest. When the owner of an agent approves something, they may say that it need not ask again, but only for what is `false`. Without it, Ahoy treats it as delicate |
 
 `tools` is always there: an empty list takes them all out. There may be 30, besides one that every connector already has, `reply`, which writes to the person outside: what it sends is in `items` of the outbox.
 

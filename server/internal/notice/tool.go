@@ -51,7 +51,13 @@ type Tool struct {
 	Description string          `json:"description"`
 	Input       json.RawMessage `json:"input"` // the JSON Schema of an object
 	For         Audience        `json:"for"`
+	// Delicate is whether it does what cannot be undone, costs money or matters to
+	// someone. Nil when the app does not say, and then it may be.
+	Delicate *bool `json:"delicate,omitempty"`
 }
+
+// Harmless reports whether the app says that nothing serious comes of it.
+func (t Tool) Harmless() bool { return t.Delicate != nil && !*t.Delicate }
 
 var toolName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,29}$`)
 
@@ -312,12 +318,18 @@ const (
 type Decision struct {
 	Approve bool
 	Reason  string // why not; the agent reads it
+	// Always lets the agent use that tool by itself from now on, as its owner
+	// may choose in the channel. Only a harmless one.
+	Always bool
 }
 
 // Validate checks the input.
 func (d Decision) Validate() error {
 	if len([]rune(d.Reason)) > 500 {
 		return errx.Validation("a reason has at most 500 characters").WithDetail("field", "reason")
+	}
+	if d.Always && !d.Approve {
+		return errx.Validation("only what is approved may go on without asking").WithDetail("field", "always")
 	}
 	return nil
 }
@@ -327,8 +339,10 @@ type CallView struct {
 	Call
 	Source string // the name of the app
 	Agent  room.Named
-	// Of one that was decided: the message the agent attended to, and where it is.
-	// Empty when it attended to none, or that is gone.
+	// Always is whether its owner may say that it need not ask again.
+	Always bool
+	// The message the agent attended to, and where it is. Empty when it attended
+	// to none, or that is gone.
 	Attended message.Message
 	Where    room.Room
 }

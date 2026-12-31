@@ -384,6 +384,8 @@ export interface ConnectorTool {
   description: string
   /** With team, no agent has it in the thread of someone outside. */
   for: 'customer' | 'team'
+  /** What it does cannot be undone, costs money or matters to someone. Missing when the connector does not say. */
+  delicate?: boolean
 }
 
 /** How an agent uses a tool: by itself, or with the approval of its owner. */
@@ -412,6 +414,10 @@ export interface ConnectorCall {
   for_id?: string
   state: 'asked' | 'queued' | 'taken' | 'done' | 'failed' | 'unknown' | 'refused' | 'expired'
   result?: string
+  /** The caller may say that it need not ask again. */
+  always?: boolean
+  /** The message that the agent was attending to. */
+  attends?: { message_id: string; room_id: string; thread_id?: string }
   created_at: string
 }
 
@@ -1350,8 +1356,8 @@ export async function fetchConnectorCalls(): Promise<ConnectorCall[]> {
 }
 
 /** Answers once the connector did it, or it is known that nobody can tell. */
-export function decideConnectorCall(id: string, approve: boolean, reason?: string): Promise<ConnectorCall> {
-  return request('POST', `/api/v1/connector-calls/${encodeURIComponent(id)}`, { approve, reason })
+export function decideConnectorCall(id: string, decision: { approve: boolean; reason?: string; always?: boolean }): Promise<ConnectorCall> {
+  return request('POST', `/api/v1/connector-calls/${encodeURIComponent(id)}`, decision)
 }
 
 /** Asks a connector for a code, which it goes on giving while this is asked again. */
@@ -1529,6 +1535,18 @@ export function askForDraft(room: string, message: string, agent: string): Promi
 /** outside sends an answer the caller asked for to who is outside too. */
 export function sendDraft(id: string, body: string, outside?: boolean): Promise<{ room_id: string; message_id: string }> {
   return request('POST', `/api/v1/drafts/${encodeURIComponent(id)}/send`, { body, outside })
+}
+
+const trustedPath = (room: string, agent: string) => `${roomPath(room)}/agents/${encodeURIComponent(agent)}/trusted`
+
+/** Lets an agent of the caller write in a conversation without their review. */
+export const trustAgent = (room: string, agent: string): Promise<void> => request('PUT', trustedPath(room, agent))
+
+export const reviewAgain = (room: string, agent: string): Promise<void> => request('DELETE', trustedPath(room, agent))
+
+/** The conversations where an agent of the caller writes without their review. */
+export async function fetchTrusting(agent: string): Promise<Room[]> {
+  return (await request<{ items: Room[] }>('GET', `/api/v1/workspaces/${encodeURIComponent(agent)}/trusted`)).items
 }
 
 export const dropDraft = (id: string): Promise<void> => request('DELETE', `/api/v1/drafts/${encodeURIComponent(id)}`)

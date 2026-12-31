@@ -56,7 +56,7 @@ function Row({
             Approve
           </Button>
           <ConfirmButton
-            label="Reject"
+            label="Don’t allow"
             question="Throw away what it proposes?"
             disabled={busy}
             onConfirm={() => reject.mutate()}

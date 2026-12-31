@@ -35,7 +35,7 @@ const (
 		(SELECT count(*) FROM room_members m WHERE m.room_id = r.id AND m.kind = 'agent')` + viewFrom
 
 	memberSelect = `SELECT m.id, m.tenant_id, m.room_id, m.kind, m.member_tenant_id, m.user_id, m.workspace_id, m.role,
-		coalesce(o.role, ''), m.hears, m.added_by, m.joined_at
+		coalesce(o.role, ''), m.hears, m.trusted, m.added_by, m.joined_at
 		FROM room_members m
 		LEFT JOIN room_members o ON m.kind = 'agent' AND o.room_id = m.room_id AND o.kind = 'person' AND o.user_id = m.user_id
 		WHERE m.tenant_id = $1`
@@ -63,7 +63,7 @@ func scanView(row pgx.CollectableRow) (room.View, error) {
 func scanMember(row pgx.CollectableRow) (room.Member, error) {
 	var m room.Member
 	err := row.Scan(&m.ID, &m.Tenant, &m.Room, &m.Kind, &m.MemberTenant, &m.User, &m.Workspace, &m.Role,
-		&m.OwnerRole, &m.Hears, &m.AddedBy, &m.JoinedAt)
+		&m.OwnerRole, &m.Hears, &m.Trusted, &m.AddedBy, &m.JoinedAt)
 	return m, err
 }
 
@@ -204,9 +204,9 @@ func (r *Repository) List(ctx context.Context, tenant identity.TenantID, viewer 
 // AddMember implements room.Repository.
 func (r *Repository) AddMember(ctx context.Context, m room.Member) error {
 	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO room_members
-		(id, tenant_id, room_id, kind, member_tenant_id, user_id, workspace_id, role, added_by, joined_at, hears)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-		m.ID, m.Tenant, m.Room, string(m.Kind), m.MemberTenant, m.User, m.Workspace, string(m.Role), m.AddedBy, m.JoinedAt, string(m.Hears))
+		(id, tenant_id, room_id, kind, member_tenant_id, user_id, workspace_id, role, added_by, joined_at, hears, trusted)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		m.ID, m.Tenant, m.Room, string(m.Kind), m.MemberTenant, m.User, m.Workspace, string(m.Role), m.AddedBy, m.JoinedAt, string(m.Hears), m.Trusted)
 	if violates(err, "room_members_person_key") || violates(err, "room_members_agent_key") {
 		return errx.Conflict("already in the conversation")
 	}
@@ -322,6 +322,15 @@ func (r *Repository) UpdateHears(ctx context.Context, tenant identity.TenantID, 
 	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE room_members SET hears = $3 WHERE tenant_id = $1 AND id = $2`, tenant, id, string(hears))
 	if err != nil {
 		return errx.Wrap(err, "update what reaches a member", errx.TypeInternal)
+	}
+	return found(tag, "member")
+}
+
+// UpdateTrusted implements room.Repository.
+func (r *Repository) UpdateTrusted(ctx context.Context, tenant identity.TenantID, id identity.MemberID, trusted bool) error {
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE room_members SET trusted = $3 WHERE tenant_id = $1 AND id = $2`, tenant, id, trusted)
+	if err != nil {
+		return errx.Wrap(err, "update what a member writes by itself", errx.TypeInternal)
 	}
 	return found(tag, "member")
 }

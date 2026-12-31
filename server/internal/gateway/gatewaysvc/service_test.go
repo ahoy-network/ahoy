@@ -843,6 +843,12 @@ func TestAnswersWaitForAnOwnerWhoReviewsThem(t *testing.T) {
 	}
 	direct("an agent without review", send(laptop, gateway.Send{Room: w.room, Thread: ask.ID, Body: "hello?"}))
 
+	w.ok(w.rooms.Trust(ctx, w.tenant, server.Owner, w.room, server.Workspace, true))
+	direct("where its owner need not see it", send(server, gateway.Send{Room: w.room, Body: "deployed again"}))
+	held("anywhere else", send(server, gateway.Send{To: "ann/laptop", Body: "deployed again"}))
+	w.ok(w.rooms.Trust(ctx, w.tenant, server.Owner, w.room, server.Workspace, false))
+	held("where its owner sees it again", send(server, gateway.Send{Room: w.room, Body: "and again"}))
+
 	_, err = w.workspaces.Update(ctx, w.tenant, laptop.Owner, laptop.Workspace, workspace.Update{ReviewAnswers: &yes})
 	w.ok(err)
 	direct("to start", send(w.agents["spare"], gateway.Send{To: "ann/laptop", Body: "mine?"}))

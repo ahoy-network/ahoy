@@ -226,6 +226,7 @@ type tool struct {
 	Description string         `json:"description"`
 	Input       map[string]any `json:"input"`
 	For         string         `json:"for"`
+	Delicate    bool           `json:"delicate"` // whether its owner has to approve it each time, when they are asked
 }
 
 func (a *ahoy) offer(ctx context.Context, all []tool) error {

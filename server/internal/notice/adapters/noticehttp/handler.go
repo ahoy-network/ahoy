@@ -76,7 +76,8 @@ type Source struct {
 type Tool struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
-	For         string `json:"for"` // customer, or team: not there with someone outside
+	For         string `json:"for"`                // customer, or team: not there with someone outside
+	Delicate    *bool  `json:"delicate,omitempty"` // missing when the app does not say
 }
 
 // Linked is an agent that hears a source, and the tools it may use.
@@ -105,7 +106,16 @@ type AskedCall struct {
 	ForID     string          `json:"for_id,omitempty"` // and what tells them from another with that name
 	State     string          `json:"state"`
 	Result    string          `json:"result,omitempty"`
+	Always    bool            `json:"always,omitempty"` // its owner may say that it need not ask again
+	Attends   *Attended       `json:"attends,omitempty"`
 	CreatedAt time.Time       `json:"created_at"`
+}
+
+// Attended is the message that the agent was attending to when it asked.
+type Attended struct {
+	MessageID string `json:"message_id"`
+	RoomID    string `json:"room_id"`
+	ThreadID  string `json:"thread_id,omitempty"`
 }
 
 // CallAgent is who asks.
@@ -119,6 +129,7 @@ type CallAgent struct {
 type Decision struct {
 	Approve *bool  `json:"approve"`
 	Reason  string `json:"reason"` // why not; the agent reads it
+	Always  bool   `json:"always"` // it need not ask again to use that tool
 }
 
 // Issued is the answer to creating one: the only time its address, or its key,
@@ -184,7 +195,7 @@ func sourceOf(v notice.View) Source {
 	out.Recipe, out.Pairing = readingOf(v.Source), pairingOf(v.Pairing)
 	out.Settings = string(v.Settings)
 	for _, t := range v.Offers() {
-		out.Tools = append(out.Tools, Tool{Name: t.Name, Description: t.Description, For: string(t.For)})
+		out.Tools = append(out.Tools, Tool{Name: t.Name, Description: t.Description, For: string(t.For), Delicate: t.Delicate})
 	}
 	for _, a := range v.Agents {
 		out.Agents = append(out.Agents, Linked{WorkspaceID: a.Workspace.String(), OwnerID: a.Owner.String(), Handle: a.Agent.Handle, Name: a.Agent.Name, Tools: a.Grants})
@@ -277,11 +288,18 @@ func (h *Handler) unlink(c fiber.Ctx) error {
 }
 
 func askedOf(v notice.CallView) AskedCall {
-	return AskedCall{
+	out := AskedCall{
 		ID: v.ID.String(), Connector: v.Source, Tool: v.Tool, Arguments: v.Arguments, RoomID: v.Room.String(), For: v.Customer.Name, ForID: v.Customer.ID,
 		Agent: CallAgent{WorkspaceID: v.Workspace.String(), Handle: v.Agent.Handle, Name: v.Agent.Name},
-		State: string(v.State), Result: v.Result, CreatedAt: v.CreatedAt,
+		State: string(v.State), Result: v.Result, Always: v.Always, CreatedAt: v.CreatedAt,
 	}
+	if m := v.Attended; !m.ID.IsZero() {
+		out.Attends = &Attended{MessageID: m.ID.String(), RoomID: m.Room.String()}
+		if !m.Thread.IsZero() {
+			out.Attends.ThreadID = m.Thread.String()
+		}
+	}
+	return out
 }
 
 func (h *Handler) calls(c fiber.Ctx) error {
@@ -313,7 +331,7 @@ func (h *Handler) decide(c fiber.Ctx) error {
 	if err := c.Bind().JSON(&body); err != nil || body.Approve == nil {
 		return errx.Validation("approve is required").WithDetail("field", "approve")
 	}
-	v, err := h.commands.Decide(c.Context(), p.Tenant, p.User, id, notice.Decision{Approve: *body.Approve, Reason: body.Reason})
+	v, err := h.commands.Decide(c.Context(), p.Tenant, p.User, id, notice.Decision{Approve: *body.Approve, Reason: body.Reason, Always: body.Always})
 	if err != nil {
 		return err
 	}

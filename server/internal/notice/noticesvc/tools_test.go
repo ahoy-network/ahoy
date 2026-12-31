@@ -348,6 +348,54 @@ func TestTheOwnerDecidesACallThatAsks(t *testing.T) {
 	}
 }
 
+func TestAHarmlessCallNeedNotAskAgain(t *testing.T) {
+	s := newScene(t, notice.Grants{"cancel_mine": notice.GrantAsk})
+	yes, no := true, false
+	declare := func(delicate *bool) {
+		t.Helper()
+		tools := slices.Clone(booking)
+		tools[0].Delicate = delicate
+		s.ok(s.svc.Declare(ctx, s.bookings, tools))
+	}
+	use := func(key string) notice.Call {
+		t.Helper()
+		used, err := s.svc.UseTool(ctx, s.tenant, s.bot, notice.Ask{Name: "bookings_cancel_mine", Messages: []identity.MessageID{s.ana.ID}, ClientKey: key})
+		s.ok(err)
+		return used.Call
+	}
+	asked := use("1")
+	for name, delicate := range map[string]*bool{"it does not say": nil, "delicate": &yes} {
+		declare(delicate)
+		got, err := s.svc.Asked(ctx, s.tenant, s.ann)
+		s.ok(err)
+		if len(got) != 1 || got[0].Always || got[0].Attended.ID != s.ana.ID || got[0].Where.ID != s.room {
+			t.Fatalf("%s: %+v", name, got)
+		}
+		if _, err := s.svc.Decide(ctx, s.tenant, s.ann, asked.ID, notice.Decision{Approve: true, Always: true}); code(err) != "FORBIDDEN" {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	declare(&no)
+	if got, err := s.svc.Asked(ctx, s.tenant, s.ann); err != nil || len(got) != 1 || !got[0].Always {
+		t.Fatalf("harmless, and still waiting: %+v %v", got, err)
+	}
+	if _, err := s.svc.Decide(ctx, s.tenant, s.ann, asked.ID, notice.Decision{Always: true}); code(err) != "VALIDATION" {
+		t.Fatalf("a refusal is for once: %v", err)
+	}
+	served := s.serve(s.bookings, notice.Outcome{Done: true, Text: "cancelled"})
+	_, err := s.svc.Decide(ctx, s.tenant, s.ann, asked.ID, notice.Decision{Approve: true, Always: true})
+	s.ok(err)
+	<-served
+	served = s.serve(s.bookings, notice.Outcome{Done: true, Text: "cancelled"})
+	if got := use("2"); got.State != notice.CallDone {
+		t.Fatalf("it asks no more: %+v", got)
+	}
+	<-served
+	if got := s.offered(s.bot, s.ana.ID); got != "bookings_cancel_mine whatsapp_reply" {
+		t.Errorf("the rest stays as it was: %q", got)
+	}
+}
+
 func TestAnAgentHearsOfACallThatWasNotApproved(t *testing.T) {
 	s := newScene(t, notice.Grants{"cancel_mine": notice.GrantAsk})
 	ask := func(key string) notice.Call {

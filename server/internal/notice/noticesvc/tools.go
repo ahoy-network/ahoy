@@ -2,6 +2,7 @@ package noticesvc
 
 import (
 	"context"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -503,7 +504,11 @@ func (s *Service) Asked(ctx context.Context, tenant identity.TenantID, user iden
 			waiting = append(waiting, c)
 		}
 	}
-	return s.callViews(ctx, tenant, waiting)
+	out, err := s.callViews(ctx, tenant, waiting)
+	if err != nil {
+		return nil, err
+	}
+	return out, s.attended(ctx, tenant, out)
 }
 
 // expire ends what waited too long. Nothing looks at it by itself: it is done
@@ -526,15 +531,23 @@ func (s *Service) Decided(ctx context.Context, tenant identity.TenantID, agent r
 	if err != nil {
 		return nil, err
 	}
+	return out, s.attended(ctx, tenant, out)
+}
+
+// attended says of each call which message it was about, and where that is.
+func (s *Service) attended(ctx context.Context, tenant identity.TenantID, out []notice.CallView) error {
 	ids := []identity.MessageID{}
 	for _, c := range out {
 		if !c.Message.IsZero() {
 			ids = append(ids, c.Message)
 		}
 	}
+	if len(ids) == 0 {
+		return nil
+	}
 	said, err := s.said.GetMany(ctx, tenant, ids)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	places := []identity.RoomID{}
 	for _, m := range said {
@@ -542,7 +555,7 @@ func (s *Service) Decided(ctx context.Context, tenant identity.TenantID, agent r
 	}
 	rooms, err := s.rooms.GetMany(ctx, tenant, places)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for i, c := range out {
 		m := slices.IndexFunc(said, func(m message.Message) bool { return m.ID == c.Message && m.DeletedAt == nil })
@@ -553,7 +566,7 @@ func (s *Service) Decided(ctx context.Context, tenant identity.TenantID, agent r
 			out[i].Attended, out[i].Where = said[m], rooms[r]
 		}
 	}
-	return out, nil
+	return nil
 }
 
 // Heard notes what agent was told of its calls.
@@ -589,9 +602,54 @@ func (s *Service) callViews(ctx context.Context, tenant identity.TenantID, calls
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, notice.CallView{Call: c, Source: linked.Name, Agent: names[agentOf(c)]})
+		view := notice.CallView{Call: c, Source: linked.Name, Agent: names[agentOf(c)]}
+		if c.State == notice.CallAsked {
+			if view.Always, err = s.mayAlways(ctx, linked, c); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, view)
 	}
 	return out, nil
+}
+
+// mayAlways reports whether the owner of an agent may stop being asked about what
+// a call does: it is harmless, and they choose there what their agents may do.
+func (s *Service) mayAlways(ctx context.Context, source notice.Source, call notice.Call) (bool, error) {
+	if !slices.ContainsFunc(source.Tools, func(t notice.Tool) bool { return t.Name == call.Tool && t.Harmless() }) {
+		return false, nil
+	}
+	err := s.manages(ctx, call.Tenant, call.Owner, source.Room)
+	if isType(err, errx.TypeNotFound) || isType(err, errx.TypeAuthorization) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// always gives the agent of a call its tool without asking.
+func (s *Service) always(ctx context.Context, call notice.Call, in identity.RoomID) error {
+	source, err := s.repo.Lock(ctx, call.Tenant, in, call.Source)
+	if err != nil {
+		return err
+	}
+	if may, err := s.mayAlways(ctx, source, call); err != nil || !may {
+		return either(err, errx.Forbidden("this one has to be asked each time"))
+	}
+	links, err := s.repo.Links(ctx, call.Tenant, source.ID)
+	if err != nil {
+		return err
+	}
+	at := slices.IndexFunc(links, func(l notice.Link) bool { return l.Workspace == call.Workspace && l.Owner == call.Owner })
+	if at < 0 {
+		return errx.Conflict("the agent no longer has this tool")
+	}
+	link := links[at]
+	link.Grants = maps.Clone(link.Grants)
+	link.Grants[call.Tool] = notice.GrantFree
+	if err := s.repo.Link(ctx, link); err != nil {
+		return err
+	}
+	return s.events.Publish(ctx, notice.NewAgentLinked(source, link, s.now()))
 }
 
 // Decide is what the owner of an agent says about a call.
@@ -652,6 +710,11 @@ func (s *Service) decide(ctx context.Context, source notice.Source, call notice.
 		}
 	}
 	err := s.tx.Do(ctx, func(ctx context.Context) error {
+		if input.Always {
+			if err := s.always(ctx, call, source.Room); err != nil {
+				return err
+			}
+		}
 		moved, err := s.repo.Move(ctx, call, notice.CallAsked)
 		if err != nil {
 			return err

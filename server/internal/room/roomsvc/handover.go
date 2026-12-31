@@ -95,7 +95,7 @@ func (s *Service) moveTo(ctx context.Context, r room.Room, agent room.Member, ow
 	if err := s.events.Publish(ctx, room.NewMemberRemoved(r, agent, owner, s.now())); err != nil || !in {
 		return err
 	}
-	agent.Hears = room.HearsRoom // what reaches it was the former owner's choice
+	agent.Hears, agent.Trusted = room.HearsRoom, false // those were the former owner's choices
 	agent.ID, agent.User, agent.MemberTenant, agent.AddedBy = identity.NewMemberID(), owner, person.MemberTenant, owner
 	return s.add(ctx, r, &agent)
 }

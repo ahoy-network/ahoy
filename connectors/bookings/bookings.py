@@ -24,10 +24,10 @@ TABLES = int(os.environ.get("TABLES", "10"))
 
 HOUR = {"type": "object", "properties": {"hour": {"type": "string", "description": "as 20:00"}}, "required": ["hour"]}
 TOOLS = [
-    {"name": "book", "description": "Books a table today for the person in this conversation.", "input": HOUR, "for": "customer"},
-    {"name": "my_bookings", "description": "The bookings of the person in this conversation.", "for": "customer"},
-    {"name": "cancel_my_booking", "description": "Cancels a booking of the person in this conversation.", "input": HOUR, "for": "customer"},
-    {"name": "all_bookings", "description": "Every booking of today, with the name of each person.", "for": "team"},
+    {"name": "book", "description": "Books a table today for the person in this conversation.", "input": HOUR, "for": "customer", "delicate": False},
+    {"name": "my_bookings", "description": "The bookings of the person in this conversation.", "for": "customer", "delicate": False},
+    {"name": "cancel_my_booking", "description": "Cancels a booking of the person in this conversation.", "input": HOUR, "for": "customer", "delicate": True},
+    {"name": "all_bookings", "description": "Every booking of today, with the name of each person.", "for": "team", "delicate": False},
 ]
 
 db = sqlite3.connect(os.environ.get("BOOKINGS_DB", "bookings.db"))

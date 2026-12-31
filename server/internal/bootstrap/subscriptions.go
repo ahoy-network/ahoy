@@ -563,6 +563,9 @@ func subscribe(bus *event.Bus, r reactors) {
 	event.Subscribe(bus, room.EventAgentHearsChanged, 1, "live.room_agent_hears_changed", func(ctx context.Context, e event.Event, p room.AgentHearsChanged) error {
 		return changed(ctx, e, p.Room, p.User)
 	})
+	event.Subscribe(bus, room.EventAgentTrustChanged, 1, "live.room_agent_trust_changed", func(ctx context.Context, e event.Event, p room.AgentTrustChanged) error {
+		return changed(ctx, e, p.Room, p.User)
+	})
 	// Its members are gone with it, so the whole team hears that some room
 	// changed. The guests in it are told apart.
 	event.Subscribe(bus, room.EventDeleted, 1, "live.room_deleted", func(ctx context.Context, e event.Event, p room.Deleted) error {

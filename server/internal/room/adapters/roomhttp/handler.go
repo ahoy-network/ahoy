@@ -44,6 +44,9 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Patch("/rooms/:id/members/:member", guard(permission.RoomWrite), h.changeRole)
 	r.Put("/rooms/:id/members/:member/hears", guard(permission.RoomWrite), h.changeHears)
 	r.Delete("/rooms/:id/members/:member", guard(permission.RoomWrite), h.removeMember)
+	r.Put("/rooms/:id/agents/:workspace/trusted", guard(permission.MessageSend), h.trust(true))
+	r.Delete("/rooms/:id/agents/:workspace/trusted", guard(permission.MessageSend), h.trust(false))
+	r.Get("/workspaces/:id/trusted", guard(permission.RoomRead), h.trusting)
 	h.registerInvitations(r, guard)
 }
 
@@ -430,6 +433,44 @@ func (h *Handler) changeRole(c fiber.Ctx) error {
 		return err
 	}
 	return c.JSON(memberToWire(m))
+}
+
+// trust lets an agent of the caller write in a room without their review, or not.
+func (h *Handler) trust(on bool) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		p, id, err := target(c)
+		if err != nil {
+			return err
+		}
+		workspace, err := identity.ParseWorkspaceID(c.Params("workspace"))
+		if err != nil {
+			return errx.NotFound("agent not found")
+		}
+		if err := h.commands.Trust(c.Context(), p.Tenant, p.User, id, workspace, on); err != nil {
+			return err
+		}
+		return c.SendStatus(fiber.StatusNoContent)
+	}
+}
+
+func (h *Handler) trusting(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	workspace, err := identity.ParseWorkspaceID(c.Params("id"))
+	if err != nil {
+		return errx.NotFound("agent not found")
+	}
+	found, err := h.queries.Trusting(c.Context(), p.Tenant, p.User, workspace)
+	if err != nil {
+		return err
+	}
+	out := make([]Room, len(found))
+	for i, v := range found {
+		out[i] = toWire(v)
+	}
+	return c.JSON(fiber.Map{"items": out})
 }
 
 func (h *Handler) changeHears(c fiber.Ctx) error {

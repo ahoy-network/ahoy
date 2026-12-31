@@ -30,6 +30,7 @@ import { canLook, useSession } from '@/lib/session'
 import { useSubject, type Subject } from '@/lib/subject'
 import { useMyName } from '@/lib/people'
 import { cn } from '@/lib/utils'
+import { useCallsAbout } from '@/lib/waiting'
 import { useLive } from '@/live/context'
 
 const onVisibility = (listener: () => void) => {
@@ -335,6 +336,7 @@ function Thread({
   // The server refuses a guest who writes outside.
   const outside = can(Permission.TeamRead) ? root?.outside : undefined
   const drafts = useDrafts().data?.filter((d) => d.message?.id === id)
+  const callsAbout = useCallsAbout()
   // Only once the room is followed: what is said from then on is not missed.
   const open = state.status === 'ready' && !state.threads[id]
   const visible = useSyncExternalStore(onVisibility, isVisible)
@@ -387,6 +389,7 @@ function Thread({
               canPost={canPost}
               apart={apart}
               drafts={drafts}
+              calls={callsAbout(id)}
             />
           </ul>
         )}

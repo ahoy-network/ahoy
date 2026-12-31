@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { useAuth } from '@/auth/context'
 import { presenceOf, useTeamAgents } from '@/lib/agents'
-import { countWaiting, countWaitingProposals, fetchConnectorCalls, type TeamAgent } from '@/lib/api'
+import { countWaiting, countWaitingProposals, fetchConnectorCalls, type ConnectorCall, type TeamAgent } from '@/lib/api'
 import { contextKeys } from '@/lib/context'
 import { isReady, useDrafts } from '@/lib/drafts'
 import { useProposed } from '@/lib/invitations'
@@ -25,6 +25,15 @@ export function useNeedy(): { needy: TeamAgent[]; settled: boolean; error: Error
 export function useConnectorCalls() {
   const { can } = useAuth()
   return useQuery({ queryKey: inboxKeys.calls, queryFn: fetchConnectorCalls, enabled: can(Permission.RoomRead) })
+}
+
+/** What those asked while attending to a message, to show it there too. */
+export function useCallsAbout(): (message: string) => ConnectorCall[] | undefined {
+  const calls = useConnectorCalls().data
+  return (message) => {
+    const about = calls?.filter((c) => c.attends?.message_id === message)
+    return about?.length ? about : undefined
+  }
 }
 
 /** How many things wait for the caller: answers to send, what agents ask connectors to do, messages to their agents, proposals for a context, people proposed for the server and agents that stopped. */

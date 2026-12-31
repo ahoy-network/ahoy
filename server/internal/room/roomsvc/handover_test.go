@@ -21,6 +21,7 @@ func TestAHandedOverBotFollowsItsNewOwnerThroughTheRooms(t *testing.T) {
 	w.ok(err)
 	_, err = w.svc.ChangeHears(ctx, w.tenant, from, in.ID, joined.ID, room.ChangeHears{Hears: room.HearsAll})
 	w.ok(err)
+	w.ok(w.svc.Trust(ctx, w.tenant, from, in.ID, bot, true))
 	out, err := w.svc.Create(ctx, w.tenant, w.users["owner"], room.Settings{Slug: "other", Name: "Other", Visibility: room.VisibilityPrivate})
 	w.ok(err)
 	_, err = w.svc.AddPerson(ctx, w.tenant, w.users["owner"], out.ID, room.AddPerson{User: from, Role: room.RoleMember})
@@ -45,6 +46,9 @@ func TestAHandedOverBotFollowsItsNewOwnerThroughTheRooms(t *testing.T) {
 	w.ok(err)
 	if kept.Hears != room.HearsRoom {
 		t.Errorf("what reaches it is for the new owner to choose: %q", kept.Hears)
+	}
+	if kept.Trusted {
+		t.Error("the new owner has not said that it may write without review")
 	}
 	if kept.User != to {
 		t.Fatalf("in the channel the new owner is in, it has them as owner: %+v", kept)

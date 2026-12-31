@@ -222,6 +222,7 @@ func eventSamples() []event.Event {
 		schedule.NewDeleted(standup, at),
 		schedule.NewStopped(standup, at),
 		room.NewAgentHearsChanged(launch, agent, room.HearsNotices, at),
+		room.NewAgentTrustChanged(launch, agent, true, at),
 	}
 }
 

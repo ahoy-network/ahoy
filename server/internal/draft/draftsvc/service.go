@@ -412,7 +412,17 @@ func (s *Service) Hold(ctx context.Context, tenant identity.TenantID, agent room
 		}
 		files = rule == file.AgentsAsk && !own
 	}
-	if !files && !ask && (own || !w.ReviewAnswers) {
+	review := w.ReviewAnswers && !own
+	// Its owner may have said that they need not see what it writes there. Who is
+	// outside is not there.
+	if review && !input.ToOutside {
+		access, err := s.rooms.Access(ctx, tenant, agent, in)
+		if err != nil {
+			return draft.Draft{}, false, err
+		}
+		review = !access.Member.Trusted
+	}
+	if !files && !ask && !review {
 		return draft.Draft{}, false, nil
 	}
 	answer, _, err := s.messages.Answering(ctx, tenant, agent, in, input)

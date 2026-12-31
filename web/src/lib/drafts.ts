@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { useAuth } from '@/auth/context'
-import { askForDraft, declineDraft, dropDraft, fetchEveryDraft, sendDraft, type Draft } from '@/lib/api'
+import { askForDraft, declineDraft, dropDraft, fetchEveryDraft, sendDraft, trustAgent, type Draft } from '@/lib/api'
 import { inboxKeys } from '@/lib/inbox'
 import { Permission } from '@/lib/permissions'
 import { nameOf } from '@/lib/rooms'
@@ -42,7 +42,15 @@ export function useDraft(draft: Draft) {
   return {
     text: conversation.drafts.get(place) ?? draft.body,
     keep: (text: string) => void conversation.drafts.set(place, text),
-    send: useMutation({ mutationFn: ({ body, outside }: { body: string; outside?: boolean }) => sendDraft(draft.id, body, outside), onSuccess: done, onError: settle }),
+    send: useMutation({
+      mutationFn: async ({ body, outside, always }: { body: string; outside?: boolean; always?: boolean }) => {
+        // First: if it fails nothing was sent, and trying again repeats nothing.
+        if (always) await trustAgent(draft.room.id, draft.agent.workspace_id)
+        return sendDraft(draft.id, body, outside)
+      },
+      onSuccess: done,
+      onError: settle,
+    }),
     drop: useMutation({
       mutationFn: (reason?: string) => (draft.origin === 'asked' ? dropDraft(draft.id) : declineDraft(draft.id, reason || undefined)),
       onSuccess: done,

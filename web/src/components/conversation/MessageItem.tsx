@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom'
 
 import { AgentBadge, Avatar, GuestBadge } from '@/components/Avatar'
 import { ConfirmDialog } from '@/components/ConfirmButton'
+import { AskedHere } from '@/components/ConnectorCalls'
 import { AskAgent } from '@/components/conversation/AskAgent'
 import { DraftCard } from '@/components/conversation/DraftCard'
 import { ActionBar, ActionSheet, MORE } from '@/components/conversation/MessageActions'
@@ -18,7 +19,7 @@ import { TextBox } from '@/components/TextBox'
 import { Button } from '@/components/ui/button'
 import type { MenuItem } from '@/components/ui/menu'
 import { firstName } from '@/lib/agents'
-import { deleteMessage, editMessage, type Draft, type Message } from '@/lib/api'
+import { deleteMessage, editMessage, type ConnectorCall, type Draft, type Message } from '@/lib/api'
 import type { Conversation, Outgoing } from '@/lib/conversation'
 import { useCopy } from '@/lib/copy'
 import { useSwipe } from '@/lib/drag'
@@ -52,6 +53,8 @@ interface Props {
   ask?: 'offer' | 'show'
   /** An answer to it that only the caller sees. */
   drafts?: Draft[]
+  /** What agents of the caller ask to do about it. */
+  calls?: ConnectorCall[]
   /** It is among what was said elsewhere, so it says that it came through Ahoy. */
   viaAhoy?: boolean
   /** It starts unfolded, however long it is. */
@@ -73,6 +76,7 @@ export const MessageItem = memo(function MessageItem({
   whole,
   ask,
   drafts = [],
+  calls,
 }: Props) {
   const [sheet, setSheet] = useState<'actions' | 'agents'>()
   const [editing, setEditing] = useState(false)
@@ -236,6 +240,7 @@ export const MessageItem = memo(function MessageItem({
             ))}
           </div>
         )}
+        <AskedHere calls={calls ?? []} />
         {!message.deleted_at && <Delivery message={message} />}
         {receipts && !message.deleted_at && <Receipts message={message} />}
         {!inThread && replies > 0 && (
