@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -82,6 +83,7 @@ func (s *Sender) PublicKey() string { return s.public }
 type payload struct {
 	WebPush      int          `json:"web_push"`
 	Notification notification `json:"notification"`
+	AppBadge     string       `json:"app_badge"` // where WebKit reads it now
 }
 
 type notification struct {
@@ -89,11 +91,15 @@ type notification struct {
 	Body     string `json:"body"`
 	Navigate string `json:"navigate"`
 	Tag      string `json:"tag"`
+	AppBadge string `json:"app_badge"` // where its first versions did
 }
 
 // Send implements push.Sender.
 func (s *Sender) Send(ctx context.Context, to push.Address, text push.Text) error {
-	body, err := json.Marshal(payload{WebPush: 8030, Notification: notification{Title: text.Title, Body: text.Body, Navigate: text.URL, Tag: text.Tag}})
+	badge := strconv.Itoa(max(0, text.Pending))
+	body, err := json.Marshal(payload{WebPush: 8030, AppBadge: badge, Notification: notification{
+		Title: text.Title, Body: text.Body, Navigate: text.URL, Tag: text.Tag, AppBadge: badge,
+	}})
 	if err != nil {
 		return errx.Wrap(err, "write a notice", errx.TypeInternal)
 	}

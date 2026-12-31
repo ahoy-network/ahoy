@@ -25,6 +25,7 @@ The API that the web uses. To join a channel with an app of yours, use a [connec
 | `GET/POST /api/v1/rooms/:id/messages`, `GET/PATCH/DELETE /api/v1/rooms/:id/messages/:message` | the conversation, `?thread=`, `?before=<seq>` (read: `ahoy:room:read`, write: `ahoy:message:send`) |
 | `POST /api/v1/files`, `PUT /api/v1/files/:id/content?offset=`, `DELETE /api/v1/files/:id` | upload a file in parts, before the message whose `files` has its id; cancel it (`ahoy:message:send`) |
 | `GET /api/v1/files/:id/content` | a file of a message, for whoever can read the message (`ahoy:room:read`) |
+| `GET /api/v1/files/:id/thumbnail` | the same, as a small copy when it is a heavy PNG, JPEG or WebP (`ahoy:room:read`) |
 | `POST /api/v1/bots/packages`, `PUT /api/v1/bots/packages/:id/content?offset=`, `PUT /api/v1/workspaces/:id/package` | upload the zip of a bot or a connector in parts, and give it to a bot (`ahoy:admin:access`) |
 | `GET/PATCH /api/v1/workspaces/:id/setup`, `GET/POST /api/v1/workspaces/:id/run`, `GET /api/v1/workspaces/:id/run/log` | the settings of a bot, whether it is on, and its log, for its person in charge (`ahoy:workspace:read/write`) |
 | `GET /api/v1/catalog/connectors`, `GET …/:known/content`, `POST …/:known/package` | the connectors with code that come with Ahoy, the zip of one, and taking it as if it had been uploaded (`ahoy:admin:access`) |

@@ -39,6 +39,7 @@ type Deps struct {
 	Contexts   contextdoc.Queries
 	Calls      notice.Queries
 	Places     team.Places
+	Pending    push.Pending
 	Tx         txn.Runner
 	Events     event.Publisher
 	PublicURL  string
@@ -200,7 +201,11 @@ func (s *Service) Test(ctx context.Context, tenant identity.TenantID, user ident
 	if !in {
 		return team.ErrNoTeam()
 	}
-	return s.send(ctx, d, push.Text{Title: "Notifications work", Body: "This is how Ahoy tells you.", URL: s.address(place, "/me"), Tag: "test"})
+	pending, err := s.Pending.Pending(ctx, user)
+	if err != nil {
+		return err
+	}
+	return s.send(ctx, d, push.Text{Title: "Notifications work", Body: "This is how Ahoy tells you.", URL: s.address(place, "/me"), Tag: "test", Pending: pending})
 }
 
 // send forgets a device that no longer wants notices.

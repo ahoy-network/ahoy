@@ -190,6 +190,9 @@ type Text struct {
 	Body  string
 	URL   string // what opens when it is touched
 	Tag   string // a notice takes the place of the one with the same tag
+	// Pending is what the person has not read or decided, in every team of
+	// theirs. It is the number on the icon of Ahoy.
+	Pending int
 }
 
 // Overview is what a person has in their settings.

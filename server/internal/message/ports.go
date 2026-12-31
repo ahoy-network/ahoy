@@ -54,6 +54,8 @@ type Queries interface {
 	// File returns a file of a message to whoever may read the message. To
 	// anyone else it is NotFound.
 	File(ctx context.Context, tenant identity.TenantID, who room.Participant, id identity.FileID) (file.Info, io.ReadSeekCloser, error)
+	// Thumbnail is File, small when it is an image that has a smaller copy.
+	Thumbnail(ctx context.Context, tenant identity.TenantID, who room.Participant, id identity.FileID) (file.Info, io.ReadSeekCloser, error)
 	// GetMany is for other domains, which answer for who may see the result.
 	// It skips the ones it does not have.
 	GetMany(ctx context.Context, tenant identity.TenantID, ids []identity.MessageID) ([]Message, error)

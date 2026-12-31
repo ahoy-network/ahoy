@@ -6,9 +6,13 @@ self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
 
 self.addEventListener('push', (event) => {
-  const { title, body, tag, navigate } = event.data.json().notification
+  const { title, body, tag, navigate, app_badge } = event.data.json().notification
   event.waitUntil(
-    self.registration.showNotification(title, { body, tag, renotify: true, icon: '/icon-192.png', data: navigate }),
+    Promise.all([
+      self.registration.showNotification(title, { body, tag, renotify: true, icon: '/icon-192.png', data: navigate }),
+      // The number on the icon. Where there is none, the notice is enough.
+      self.navigator.setAppBadge?.(Number(app_badge) || 0)?.catch(() => {}),
+    ]),
   )
 })
 

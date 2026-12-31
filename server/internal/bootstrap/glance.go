@@ -29,37 +29,70 @@ func teamLogo(pictures picture.Queries) team.Logo {
 	}
 }
 
-// glance sums up a team for someone who is looking at another one: what they
-// have not read and what waits for their decision.
-func glance(messages message.Queries, drafts draft.Queries, inboxes inbox.Queries, contexts contextdoc.Queries, pictures picture.Queries) authhttp.Glancer {
+// pending counts what someone has not read and what waits for their decision.
+type pending struct {
+	places   team.Places
+	messages message.Queries
+	drafts   draft.Queries
+	inboxes  inbox.Queries
+	contexts contextdoc.Queries
+}
+
+func (p pending) in(ctx context.Context, tenant identity.TenantID, user identity.UserID) (int, error) {
+	unread, err := p.messages.Unread(ctx, tenant, user)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, u := range unread {
+		n += u.Messages
+	}
+	written, err := p.drafts.List(ctx, tenant, user, query.Pagination{Limit: query.MaxLimit})
+	if err != nil {
+		return 0, err
+	}
+	for _, d := range written.Items {
+		if d.State != draft.StateAsked {
+			n++
+		}
+	}
+	one := query.Pagination{Limit: 1}
+	held, err := p.inboxes.List(ctx, tenant, user, inbox.Filter{State: inbox.StateAwaiting}, one)
+	if err != nil {
+		return 0, err
+	}
+	proposed, err := p.contexts.Waiting(ctx, tenant, user, one)
+	if err != nil {
+		return 0, err
+	}
+	return n + held.Page.Total + proposed.Page.Total, nil
+}
+
+// Pending implements push.Pending: it adds up every team of the person.
+func (p pending) Pending(ctx context.Context, user identity.UserID) (int, error) {
+	mine, err := p.places.Mine(ctx, user)
+	if err != nil {
+		return 0, err
+	}
+	all := 0
+	for _, t := range mine {
+		n, err := p.in(ctx, t.Tenant, user)
+		if err != nil {
+			return 0, err
+		}
+		all += n
+	}
+	return all, nil
+}
+
+// glance sums up a team for someone who is looking at another one.
+func glance(waits pending, pictures picture.Queries) authhttp.Glancer {
 	return func(ctx context.Context, tenant identity.TenantID, user identity.UserID) (authhttp.Glance, error) {
 		var out authhttp.Glance
-		unread, err := messages.Unread(ctx, tenant, user)
-		if err != nil {
+		var err error
+		if out.Pending, err = waits.in(ctx, tenant, user); err != nil {
 			return out, err
 		}
-		for _, u := range unread {
-			out.Pending += u.Messages
-		}
-		written, err := drafts.List(ctx, tenant, user, query.Pagination{Limit: query.MaxLimit})
-		if err != nil {
-			return out, err
-		}
-		for _, d := range written.Items {
-			if d.State != draft.StateAsked {
-				out.Pending++
-			}
-		}
-		one := query.Pagination{Limit: 1}
-		held, err := inboxes.List(ctx, tenant, user, inbox.Filter{State: inbox.StateAwaiting}, one)
-		if err != nil {
-			return out, err
-		}
-		proposed, err := contexts.Waiting(ctx, tenant, user, one)
-		if err != nil {
-			return out, err
-		}
-		out.Pending += held.Page.Total + proposed.Page.Total
 		seen, err := pictures.List(ctx, tenant, user)
 		if err != nil {
 			return out, err

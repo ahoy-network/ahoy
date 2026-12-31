@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"io"
+	"sync"
 	"testing"
 	"time"
 
@@ -131,6 +133,59 @@ func TestAFileArrivesInParts(t *testing.T) {
 	if raw, _ := io.ReadAll(in); string(raw) != "abcdef" {
 		t.Fatalf("content: %q", raw)
 	}
+}
+
+func TestThumbnail(t *testing.T) {
+	w := newWorld(t)
+	noise := image.NewRGBA(image.Rect(0, 0, 900, 700))
+	for i := range noise.Pix {
+		noise.Pix[i] = byte(i * i >> 3)
+		if i%4 == 3 {
+			noise.Pix[i] = 255
+		}
+	}
+	var picture bytes.Buffer
+	w.ok((&png.Encoder{CompressionLevel: png.NoCompression}).Encode(&picture, noise))
+	whole := picture.Bytes()
+	f, err := w.svc.Start(t.Context(), w.tenant, w.ann, file.Upload{Name: "photo.png", Size: int64(len(whole))})
+	w.ok(err)
+	_, _, err = w.svc.Thumbnail(t.Context(), w.tenant, f.ID)
+	w.refused("half a file", err, errx.TypeNotFound)
+	for at := 0; at < len(whole); at += file.PartBytes {
+		_, err = w.svc.Append(t.Context(), w.tenant, w.ann, f.ID, file.Part{Offset: int64(at), Data: whole[at:min(at+file.PartBytes, len(whole))]})
+		w.ok(err)
+	}
+	read := func(id identity.FileID) (file.Info, []byte) {
+		t.Helper()
+		info, in, err := w.svc.Thumbnail(t.Context(), w.tenant, id)
+		w.ok(err)
+		raw, err := io.ReadAll(in)
+		w.ok(errors.Join(err, in.Close()))
+		if int64(len(raw)) != info.Size {
+			t.Fatalf("said %d bytes and gave %d", info.Size, len(raw))
+		}
+		return info, raw
+	}
+	// Many who open a conversation at once get the same one.
+	var all sync.WaitGroup
+	for range 4 {
+		all.Go(func() { _, _, _ = w.svc.Thumbnail(t.Context(), w.tenant, f.ID) })
+	}
+	all.Wait()
+	small, raw := read(f.ID)
+	if c, err := jpeg.DecodeConfig(bytes.NewReader(raw)); err != nil || c.Width != 771 || c.Height != 600 || small.Type != "image/jpeg" {
+		t.Fatalf("%dx%d %+v %v", c.Width, c.Height, small, err)
+	}
+
+	light := w.upload(w.ann, "notes.txt", []byte("hello"))
+	if info, raw := read(light.ID); string(raw) != "hello" || info.Type != "" {
+		t.Fatalf("a file without one is itself: %+v", info)
+	}
+	_, _, err = w.svc.Thumbnail(t.Context(), identity.NewTenantID(), f.ID)
+	w.refused("another tenant", err, errx.TypeNotFound)
+	w.ok(w.svc.Cancel(t.Context(), w.tenant, w.ann, f.ID))
+	_, _, err = w.svc.Thumbnail(t.Context(), w.tenant, f.ID)
+	w.refused("a deleted one", err, errx.TypeNotFound)
 }
 
 func TestOnlyARealImageIsShown(t *testing.T) {

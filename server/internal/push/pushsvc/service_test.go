@@ -56,6 +56,10 @@ func (p *places) Recent(_ context.Context, _ identity.TenantID, user identity.Us
 	return team.Standing{Active: !p.away[user], Permissions: []permission.Permission{permission.RoomRead}}, nil
 }
 
+type pending int
+
+func (p pending) Pending(context.Context, identity.UserID) (int, error) { return int(p), nil }
+
 // waiting is what waits for ann.
 type drafts struct {
 	draft.Queries
@@ -151,7 +155,7 @@ func newWorld(t *testing.T) *world {
 	w.messages = messagesvc.New(messagesvc.Deps{Repository: messagemem.New(), Rooms: w.rooms, Tx: txn.Inline{}, Events: quiet})
 	w.svc = pushsvc.New(pushsvc.Deps{
 		Repository: w.repo, Finder: w.repo, Sender: w.sender, Rooms: w.rooms, Messages: w.messages, Drafts: w.drafts, Inboxes: w.inboxes,
-		Contexts: w.contexts, Places: w.places, Tx: txn.Inline{}, Events: w.events, PublicURL: "https://ahoy.test",
+		Contexts: w.contexts, Places: w.places, Pending: pending(7), Tx: txn.Inline{}, Events: w.events, PublicURL: "https://ahoy.test",
 	}).WithClock(func() time.Time { return w.now })
 	for _, h := range []string{"ann", "bob", "carol"} {
 		w.phones[h] = w.register(h, h)
@@ -258,7 +262,7 @@ func TestWhoIsTold(t *testing.T) {
 	w.want("an agent answers someone", "carol: Laptop wrote to you")
 	w.say("bob", w.dm("bob", "laptop"), message.Post{Body: "run it"})
 	w.say("laptop", w.dm("bob", "laptop"), message.Post{Body: "done"})
-	w.want("one's own agent")
+	w.want("one's own agent", "bob: Laptop wrote to you")
 	w.say("robot", w.dm("ann", "robot"), message.Post{Body: "done"})
 	w.want("one's own bot", "ann: Robot wrote to you")
 	w.say("laptop", w.dm("laptop", "helper"), message.Post{Body: "agent to agent"})

@@ -155,6 +155,7 @@ var guestRoutes = map[string]struct {
 	"PUT /files/:id/content":                    {want: missing, body: `x`, query: "?offset=0"},
 	"DELETE /files/:id":                         {want: works},
 	"GET /files/:file/content":                  {want: missing},
+	"GET /files/:file/thumbnail":                {want: missing},
 	"GET /inbox":                                {want: works},
 	"POST /inbox/:id/approve":                   {want: missing, body: `{"version":"2026-01-02T03:04:05Z"}`},
 	"POST /inbox/:id/deny":                      {want: missing},

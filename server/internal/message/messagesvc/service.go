@@ -281,26 +281,43 @@ func (s *Service) Get(ctx context.Context, tenant identity.TenantID, who room.Pa
 
 // File returns a file of a message.
 func (s *Service) File(ctx context.Context, tenant identity.TenantID, who room.Participant, id identity.FileID) (file.Info, io.ReadSeekCloser, error) {
-	m, err := s.repo.FindByFile(ctx, tenant, id)
-	if isNotFound(err) {
-		return file.Info{}, nil, file.NotFound()
-	}
+	f, err := s.readable(ctx, tenant, who, id)
 	if err != nil {
 		return file.Info{}, nil, err
+	}
+	content, err := s.files.Open(ctx, tenant, id)
+	return f, content, err
+}
+
+// Thumbnail returns a file of a message, small if it can be.
+func (s *Service) Thumbnail(ctx context.Context, tenant identity.TenantID, who room.Participant, id identity.FileID) (file.Info, io.ReadSeekCloser, error) {
+	if _, err := s.readable(ctx, tenant, who, id); err != nil {
+		return file.Info{}, nil, err
+	}
+	return s.files.Thumbnail(ctx, tenant, id)
+}
+
+// readable is NotFound unless who may read the message that has the file.
+func (s *Service) readable(ctx context.Context, tenant identity.TenantID, who room.Participant, id identity.FileID) (file.Info, error) {
+	m, err := s.repo.FindByFile(ctx, tenant, id)
+	if isNotFound(err) {
+		return file.Info{}, file.NotFound()
+	}
+	if err != nil {
+		return file.Info{}, err
 	}
 	if _, err := s.rooms.Access(ctx, tenant, who, m.Room); err != nil {
 		var ex *errx.Error
 		if errx.As(err, &ex) && (ex.Type == errx.TypeAuthorization || ex.Type == errx.TypeNotFound) {
 			err = file.NotFound()
 		}
-		return file.Info{}, nil, err
+		return file.Info{}, err
 	}
 	i := slices.IndexFunc(m.Files, func(f file.Info) bool { return f.ID == id })
 	if i < 0 {
-		return file.Info{}, nil, file.NotFound()
+		return file.Info{}, file.NotFound()
 	}
-	content, err := s.files.Open(ctx, tenant, id)
-	return m.Files[i], content, err
+	return m.Files[i], nil
 }
 
 // List returns part of the conversation, or of a thread.

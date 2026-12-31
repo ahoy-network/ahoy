@@ -3,6 +3,8 @@
 package messagehttp
 
 import (
+	"context"
+	"io"
 	"strconv"
 	"time"
 
@@ -38,6 +40,7 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Get("/rooms/:id/messages/changes", guard(permission.RoomRead), h.changes)
 	r.Get("/rooms/:id/messages/:message", guard(permission.RoomRead), h.get)
 	r.Get("/files/:file/content", guard(permission.RoomRead), h.file)
+	r.Get("/files/:file/thumbnail", guard(permission.RoomRead), h.thumbnail)
 	r.Patch("/rooms/:id/messages/:message", guard(permission.MessageSend), h.edit)
 	r.Delete("/rooms/:id/messages/:message", guard(permission.MessageSend), h.delete)
 }
@@ -337,7 +340,11 @@ func (h *Handler) delete(c fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
-func (h *Handler) file(c fiber.Ctx) error {
+func (h *Handler) file(c fiber.Ctx) error { return h.send(c, h.queries.File) }
+
+func (h *Handler) thumbnail(c fiber.Ctx) error { return h.send(c, h.queries.Thumbnail) }
+
+func (h *Handler) send(c fiber.Ctx, open func(context.Context, identity.TenantID, room.Participant, identity.FileID) (file.Info, io.ReadSeekCloser, error)) error {
 	p, err := httpx.PrincipalOf(c)
 	if err != nil {
 		return err
@@ -346,7 +353,7 @@ func (h *Handler) file(c fiber.Ctx) error {
 	if err != nil {
 		return file.NotFound()
 	}
-	f, content, err := h.queries.File(c.Context(), p.Tenant, room.Participant{User: p.User}, id)
+	f, content, err := open(c.Context(), p.Tenant, room.Participant{User: p.User}, id)
 	if err != nil {
 		return err
 	}

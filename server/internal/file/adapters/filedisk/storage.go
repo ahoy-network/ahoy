@@ -66,7 +66,11 @@ func failed(err error) error {
 
 // Open implements file.Storage.
 func (s *Storage) Open(_ context.Context, tenant identity.TenantID, id identity.FileID) (io.ReadSeekCloser, error) {
-	in, err := os.Open(s.path(tenant, id))
+	return open(s.path(tenant, id))
+}
+
+func open(path string) (io.ReadSeekCloser, error) {
+	in, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, file.NotFound()
 	}
@@ -76,13 +80,43 @@ func (s *Storage) Open(_ context.Context, tenant identity.TenantID, id identity.
 	return in, nil
 }
 
+func (s *Storage) thumbnail(tenant identity.TenantID, id identity.FileID) string {
+	return s.path(tenant, id) + ".small"
+}
+
+// WriteThumbnail implements file.Storage.
+func (s *Storage) WriteThumbnail(_ context.Context, tenant identity.TenantID, id identity.FileID, data []byte) error {
+	path := s.thumbnail(tenant, id)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return failed(err)
+	}
+	part, err := os.CreateTemp(filepath.Dir(path), ".small-*")
+	if err != nil {
+		return failed(err)
+	}
+	_, err = part.Write(data)
+	if err = errors.Join(err, part.Close()); err == nil {
+		err = os.Rename(part.Name(), path)
+	}
+	if err != nil {
+		err = errors.Join(err, os.Remove(part.Name()))
+	}
+	return failed(err)
+}
+
+// OpenThumbnail implements file.Storage.
+func (s *Storage) OpenThumbnail(_ context.Context, tenant identity.TenantID, id identity.FileID) (io.ReadSeekCloser, error) {
+	return open(s.thumbnail(tenant, id))
+}
+
 // Delete implements file.Storage.
 func (s *Storage) Delete(_ context.Context, tenant identity.TenantID, id identity.FileID) error {
-	err := os.Remove(s.path(tenant, id))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+	for _, path := range []string{s.thumbnail(tenant, id), s.path(tenant, id)} {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return errx.Wrap(err, "delete file", errx.TypeInternal)
+		}
 	}
-	return errx.Wrap(err, "delete file", errx.TypeInternal)
+	return nil
 }
 
 // DeleteAll implements file.Storage.

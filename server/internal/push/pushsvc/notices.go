@@ -87,7 +87,8 @@ func (s *Service) message(ctx context.Context, tenant identity.TenantID, id iden
 }
 
 // audience says whom a message is for, and why. What the agent of a person
-// writes is theirs, so it never tells them; a bot speaks for itself.
+// writes in a channel is theirs, so it does not tell them; a bot speaks for
+// itself.
 func (s *Service) audience(ctx context.Context, m message.Message) (map[identity.UserID]push.Kind, error) {
 	told := map[identity.UserID]push.Kind{}
 	r, there, err := s.room(ctx, m.Tenant, m.Room)
@@ -124,8 +125,8 @@ func (s *Service) audience(ctx context.Context, m message.Message) (map[identity
 }
 
 // addressees adds the people a direct message is with. The owner of an agent
-// reads what others say to it, but it is not for them. A bot speaks for itself,
-// so alone with its owner it does tell them.
+// reads what others say to it, but it is not for them. Alone with its owner,
+// what the agent says is for them.
 func (s *Service) addressees(ctx context.Context, r room.Room, m message.Message, told map[identity.UserID]push.Kind) error {
 	if r.BetweenAgents() {
 		return nil
@@ -137,8 +138,7 @@ func (s *Service) addressees(ctx context.Context, r room.Room, m message.Message
 	people := slices.DeleteFunc(slices.Clone(members), func(p room.Profile) bool { return p.Kind != room.KindPerson })
 	for _, p := range people {
 		owns := slices.ContainsFunc(members, func(a room.Profile) bool { return a.Kind == room.KindAgent && a.User == p.User })
-		byBot := slices.ContainsFunc(members, func(a room.Profile) bool { return a.Bot && m.By(a.Participant()) })
-		if owns && (len(people) > 1 || !byBot) || m.By(p.Participant()) {
+		if owns && len(people) > 1 || m.By(p.Participant()) {
 			continue
 		}
 		told[p.User] = push.KindDirect
@@ -192,7 +192,11 @@ func (s *Service) write(ctx context.Context, n push.Notice) (push.Text, bool, er
 	if err != nil || title == "" {
 		return none, false, err
 	}
-	return push.Text{Title: title, Body: place.Name, URL: s.address(place, path), Tag: n.Tenant.String() + ":" + tag}, true, nil
+	pending, err := s.Pending.Pending(ctx, n.User)
+	if err != nil {
+		return none, false, err
+	}
+	return push.Text{Title: title, Body: place.Name, URL: s.address(place, path), Tag: n.Tenant.String() + ":" + tag, Pending: pending}, true, nil
 }
 
 // aboutMessage and the ones below return an empty title when there is nothing

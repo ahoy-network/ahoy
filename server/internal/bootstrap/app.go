@@ -440,9 +440,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Files: fileMod.Queries, Sending: fileMod.Commands,
 	})
 	contextMod := contextdocmodule.New(contextdocmodule.Deps{Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries})
+	waits := pending{places: teamMod.Places, messages: messageMod.Queries, drafts: draftMod.Queries, inboxes: inboxMod.Queries, contexts: contextMod.Queries}
 	pushMod, err := pushmodule.New(pushmodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Box: box, Secret: cfg.SessionSecret, PublicURL: cfg.PublicURL, Rooms: roomMod.Queries, Messages: messageMod.Queries,
-		Drafts: draftMod.Queries, Inboxes: inboxMod.Queries, Contexts: contextMod.Queries, Calls: noticeMod.Queries, Places: teamMod.Places, Log: log,
+		Drafts: draftMod.Queries, Inboxes: inboxMod.Queries, Contexts: contextMod.Queries, Calls: noticeMod.Queries, Places: teamMod.Places, Pending: waits, Log: log,
 	})
 	if err != nil {
 		return nil, err
@@ -496,7 +497,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Runner:  runMod.HTTP,
 		Connect: noticeMod.HTTP,
 		Domains: []server.Registrar{teamMod.HTTP, wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries, roomMod.Queries), personMod.HTTP, personhttp.NewDirectory(personMod.Queries, roomMod.Queries), pictureMod.HTTP, roomMod.HTTP, messageMod.HTTP, noticeMod.HTTP, scheduleMod.HTTP, packMod.HTTP, runMod.HTTP, pageMod.HTTP, fileMod.HTTP, inboxMod.HTTP, draftMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, appMod.HTTP, sessionMod.HTTP, liveMod.HTTP, viewMod.HTTP, pushMod.HTTP},
-		Glance:  glance(messageMod.Queries, draftMod.Queries, inboxMod.Queries, contextMod.Queries, pictureMod.Queries),
+		Glance:  glance(waits, pictureMod.Queries),
 		Logo:    logo,
 		Public:  []server.PublicRegistrar{teamMod.HTTP, machineMod.HTTP},
 	})

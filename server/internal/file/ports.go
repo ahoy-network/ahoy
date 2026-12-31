@@ -48,6 +48,9 @@ type Queries interface {
 	// Open returns the content. It is for other domains, which answer for who
 	// may read it.
 	Open(ctx context.Context, tenant identity.TenantID, id identity.FileID) (io.ReadSeekCloser, error)
+	// Thumbnail returns a small copy of an image, with its type and size, or
+	// the file itself when it has none. It answers for nobody, like Open.
+	Thumbnail(ctx context.Context, tenant identity.TenantID, id identity.FileID) (Info, io.ReadSeekCloser, error)
 }
 
 // Repository persists what is known of files. Another tenant's are NotFound.
@@ -80,7 +83,12 @@ type Storage interface {
 	Write(ctx context.Context, tenant identity.TenantID, id identity.FileID, offset int64, data []byte) error
 	// Open returns NotFound when there is none.
 	Open(ctx context.Context, tenant identity.TenantID, id identity.FileID) (io.ReadSeekCloser, error)
-	// Delete is safe to repeat, and so is DeleteAll.
+	// WriteThumbnail keeps the small copy of a file, whole or not at all.
+	WriteThumbnail(ctx context.Context, tenant identity.TenantID, id identity.FileID, data []byte) error
+	// OpenThumbnail returns NotFound when there is none.
+	OpenThumbnail(ctx context.Context, tenant identity.TenantID, id identity.FileID) (io.ReadSeekCloser, error)
+	// Delete takes the thumbnail along. It is safe to repeat, and so is
+	// DeleteAll.
 	Delete(ctx context.Context, tenant identity.TenantID, id identity.FileID) error
 	// DeleteAll deletes everything of a tenant.
 	DeleteAll(ctx context.Context, tenant identity.TenantID) error

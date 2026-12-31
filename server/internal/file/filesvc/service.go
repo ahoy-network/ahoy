@@ -26,6 +26,8 @@ type Service struct {
 	tx      txn.Runner
 	events  event.Publisher
 	now     func() time.Time
+
+	shrinking chan struct{} // holds whoever makes a thumbnail
 }
 
 var (
@@ -35,7 +37,10 @@ var (
 
 // New builds the service.
 func New(repo file.Repository, storage file.Storage, tx txn.Runner, events event.Publisher) *Service {
-	return &Service{repo: repo, storage: storage, tx: tx, events: events, now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }}
+	return &Service{
+		repo: repo, storage: storage, tx: tx, events: events, shrinking: make(chan struct{}, 1),
+		now: func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
+	}
 }
 
 // WithClock replaces the clock (tests).
@@ -340,6 +345,83 @@ func (s *Service) Open(ctx context.Context, tenant identity.TenantID, id identit
 		return nil, file.NotFound()
 	}
 	return s.storage.Open(ctx, tenant, id)
+}
+
+// Thumbnail returns the small copy of an image. The first who asks for it waits
+// for it to be made: many are never seen.
+func (s *Service) Thumbnail(ctx context.Context, tenant identity.TenantID, id identity.FileID) (file.Info, io.ReadSeekCloser, error) {
+	f, err := s.repo.Find(ctx, tenant, id)
+	if err != nil {
+		return file.Info{}, nil, err
+	}
+	if !f.Ready() {
+		return file.Info{}, nil, file.NotFound()
+	}
+	if f.HasThumbnail() {
+		small, err := s.storage.OpenThumbnail(ctx, tenant, id)
+		if isNotFound(err) {
+			small, err = s.shrink(ctx, f)
+		}
+		if err == nil {
+			return thumbnail(f.Info, small)
+		}
+		if isNotFound(err) || ctx.Err() != nil {
+			return file.Info{}, nil, err
+		}
+		// The image itself is as good, only heavier.
+	}
+	content, err := s.storage.Open(ctx, tenant, id)
+	return f.Info, content, err
+}
+
+func thumbnail(of file.Info, content io.ReadSeekCloser) (file.Info, io.ReadSeekCloser, error) {
+	head := make([]byte, 4)
+	_, err := io.ReadFull(content, head)
+	if err == nil {
+		of.Size, err = content.Seek(0, io.SeekEnd)
+	}
+	if err == nil {
+		_, err = content.Seek(0, io.SeekStart)
+	}
+	if err != nil {
+		return file.Info{}, nil, errx.Wrap(errors.Join(err, content.Close()), "read thumbnail", errx.TypeInternal)
+	}
+	of.Type = file.TypeOfThumbnail(head)
+	return of, content, nil
+}
+
+// shrink makes a thumbnail and keeps it. One at a time: a photo takes a hundred
+// times more memory than disk.
+func (s *Service) shrink(ctx context.Context, f file.File) (io.ReadSeekCloser, error) {
+	select {
+	case s.shrinking <- struct{}{}:
+		defer func() { <-s.shrinking }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	// Someone else may have asked for it meanwhile.
+	if done, err := s.storage.OpenThumbnail(ctx, f.Tenant, f.ID); !isNotFound(err) {
+		return done, err
+	}
+	content, err := s.storage.Open(ctx, f.Tenant, f.ID)
+	if err != nil {
+		return nil, err
+	}
+	small, err := f.Shrink(content)
+	if err = errors.Join(err, content.Close()); err != nil {
+		return nil, err
+	}
+	// Under its lock, so that none is left of a file that was deleted.
+	err = s.tx.Do(ctx, func(ctx context.Context) error {
+		if _, err := s.repo.Lock(ctx, f.Tenant, f.ID); err != nil {
+			return err
+		}
+		return s.storage.WriteThumbnail(ctx, f.Tenant, f.ID, small.Data)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.storage.OpenThumbnail(ctx, f.Tenant, f.ID)
 }
 
 // ForgetTeam deletes the content of every file of a deleted team.

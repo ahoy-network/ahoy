@@ -103,20 +103,24 @@ func TestSend(t *testing.T) {
 	}
 	to := pushtest.Address("")
 	to.Endpoint = service.URL + "/secret-address"
-	text := push.Text{Title: "Bób wrote to you", Body: "Acme", URL: "https://ahoy.test/s/acme/dms/1", Tag: "a:b"}
+	text := push.Text{Title: "Bób wrote to you", Body: "Acme", URL: "https://ahoy.test/s/acme/dms/1", Tag: "a:b", Pending: 3}
 	if err := sender.Send(t.Context(), to, text); err != nil {
 		t.Fatal(err)
 	}
 
 	var said struct {
-		WebPush      int `json:"web_push"`
-		Notification struct{ Title, Body, Navigate, Tag string }
+		WebPush      int    `json:"web_push"`
+		AppBadge     string `json:"app_badge"`
+		Notification struct {
+			Title, Body, Navigate, Tag string
+			AppBadge                   string `json:"app_badge"`
+		}
 	}
 	if err := json.Unmarshal(open(t, body), &said); err != nil {
 		t.Fatal(err)
 	}
 	n := said.Notification
-	if said.WebPush != 8030 || n.Title != text.Title || n.Body != text.Body || n.Navigate != text.URL || n.Tag != text.Tag {
+	if said.WebPush != 8030 || n.Title != text.Title || n.Body != text.Body || n.Navigate != text.URL || n.Tag != text.Tag || n.AppBadge != "3" || said.AppBadge != "3" {
 		t.Fatalf("said %+v", said)
 	}
 	h := got.Header

@@ -151,12 +151,13 @@ type key struct {
 type Storage struct {
 	mu      sync.Mutex
 	content map[key][]byte
+	small   map[key][]byte
 }
 
 var _ file.Storage = (*Storage)(nil)
 
 // NewStorage returns an empty storage.
-func NewStorage() *Storage { return &Storage{content: map[key][]byte{}} }
+func NewStorage() *Storage { return &Storage{content: map[key][]byte{}, small: map[key][]byte{}} }
 
 // Write implements file.Storage.
 func (s *Storage) Write(_ context.Context, tenant identity.TenantID, id identity.FileID, offset int64, data []byte) error {
@@ -176,13 +177,30 @@ func (reader) Close() error { return nil }
 
 // Open implements file.Storage.
 func (s *Storage) Open(_ context.Context, tenant identity.TenantID, id identity.FileID) (io.ReadSeekCloser, error) {
+	return s.open(s.content, key{tenant, id})
+}
+
+func (s *Storage) open(in map[key][]byte, k key) (io.ReadSeekCloser, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	data, ok := s.content[key{tenant, id}]
+	data, ok := in[k]
 	if !ok {
 		return nil, file.NotFound()
 	}
 	return reader{bytes.NewReader(data)}, nil
+}
+
+// WriteThumbnail implements file.Storage.
+func (s *Storage) WriteThumbnail(_ context.Context, tenant identity.TenantID, id identity.FileID, data []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.small[key{tenant, id}] = bytes.Clone(data)
+	return nil
+}
+
+// OpenThumbnail implements file.Storage.
+func (s *Storage) OpenThumbnail(_ context.Context, tenant identity.TenantID, id identity.FileID) (io.ReadSeekCloser, error) {
+	return s.open(s.small, key{tenant, id})
 }
 
 // Delete implements file.Storage.
@@ -190,6 +208,7 @@ func (s *Storage) Delete(_ context.Context, tenant identity.TenantID, id identit
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.content, key{tenant, id})
+	delete(s.small, key{tenant, id})
 	return nil
 }
 
@@ -197,6 +216,8 @@ func (s *Storage) Delete(_ context.Context, tenant identity.TenantID, id identit
 func (s *Storage) DeleteAll(_ context.Context, tenant identity.TenantID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	maps.DeleteFunc(s.content, func(k key, _ []byte) bool { return k.tenant == tenant })
+	for _, of := range []map[key][]byte{s.content, s.small} {
+		maps.DeleteFunc(of, func(k key, _ []byte) bool { return k.tenant == tenant })
+	}
 	return nil
 }

@@ -53,6 +53,11 @@ type Sender interface {
 	PublicKey() string
 }
 
+// Pending counts what a person has not read or decided, in every team of theirs.
+type Pending interface {
+	Pending(ctx context.Context, user identity.UserID) (int, error)
+}
+
 // Finder looks in every team.
 type Finder interface {
 	// Devices returns those of a person opened after since, the last one first.
