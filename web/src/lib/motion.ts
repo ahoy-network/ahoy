@@ -6,8 +6,7 @@ import { isNarrow } from '@/lib/media'
 export const TOP = [
   '/chats',
   '/team',
-  '/waiting',
-  '/threads',
+  '/activity',
   '/rooms',
   '/me',
   '/inbox',
@@ -94,8 +93,37 @@ export function move(from: Place, to: Place, popped: boolean, show: () => void):
   current = moving
 }
 
-// Which place each entry of the history was opened from.
-const from = new Map<string, string>()
+// The entries of the history that this page knows, the first one at the bottom.
+let entries: { key: string; address: string }[] = []
 
-export const cameFrom = (key: string) => from.get(key)
-export const remember = (key: string, place: Place) => from.set(key, place.pathname + place.search)
+/** Starts from the place where the page was loaded. What is under it is not known. */
+export function begin(key: string, place: Place): void {
+  entries = [{ key, address: place.pathname + place.search }]
+}
+
+/** Follows the history: each change of it goes through here. */
+export function follow(action: 'PUSH' | 'REPLACE' | 'POP', before: string, key: string, place: Place): void {
+  const entry = { key, address: place.pathname + place.search }
+  const known = entries.findIndex((e) => e.key === (action === 'POP' ? key : before))
+  if (action === 'POP') {
+    // One of before the page was loaded again: what is under it is not known.
+    if (known < 0) entries = [entry]
+  } else entries = [...entries.slice(0, action === 'PUSH' ? known + 1 : Math.max(known, 0)), entry]
+}
+
+const under = (key: string) => entries.slice(0, Math.max(entries.findIndex((e) => e.key === key), 0))
+
+/** The place right under an entry. */
+export const cameFrom = (key: string) => under(key).at(-1)?.address
+
+/** How many entries there are from one back to the last time a place was open under it. */
+export function stepsTo(key: string, address: string): number | undefined {
+  const all = under(key)
+  const at = all.map((e) => e.address).lastIndexOf(address)
+  return at < 0 ? undefined : all.length - at
+}
+
+const isTop = (address: string) => depth(new URL(address, 'http://ahoy')) === 0
+
+/** The last list, or other place without anything under it, that was open under an entry. */
+export const topUnder = (key: string) => under(key).filter((e) => isTop(e.address)).at(-1)?.address

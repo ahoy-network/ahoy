@@ -140,8 +140,8 @@ var guestRoutes = map[string]struct {
 	"POST /dms":                                           {want: missing, body: `{"user_id":"USER"}`},
 
 	"GET /unread":                               {want: works},
-	"GET /threads":                              {want: works},
-	"PUT /threads/read":                         {want: works},
+	"GET /activity":                             {want: works},
+	"PUT /activity/read":                        {want: works},
 	"GET /exchanges":                            {want: works, query: "?user_id=USER"},
 	"PUT /rooms/:id/read":                       {want: missing, body: `{"seq":1}`},
 	"GET /rooms/:id/messages":                   {want: missing},

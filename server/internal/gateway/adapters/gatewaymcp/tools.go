@@ -389,8 +389,9 @@ func peerOf(p gateway.Peer, a gateway.Agent) peerOut {
 		Handle: p.Handle(), Name: w.Name, Description: w.Description, You: w.ID == a.Workspace,
 		Paused: w.Paused, NeedsApproval: w.WakePolicy == workspace.WakeApproval,
 	}
-	if p.Session != nil {
-		out.Online, out.LastSeenAt = p.Session.Online, stamp(p.Session.LastSeen())
+	out.Online = p.Session != nil && p.Session.Online
+	if !p.LastSeen.IsZero() {
+		out.LastSeenAt = stamp(p.LastSeen)
 	}
 	return out
 }

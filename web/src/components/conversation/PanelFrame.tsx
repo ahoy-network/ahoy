@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom'
 import { FormError } from '@/components/Field'
 import { Button } from '@/components/ui/button'
 import { fetchPanels, openPanel, type Panel, type Room } from '@/lib/api'
+import { useNarrow } from '@/lib/media'
 import { idOfPanel, reachPanel } from '@/lib/panels'
 import { pathOf, roomKeys } from '@/lib/rooms'
 import { currentTheme } from '@/lib/theme'
@@ -18,6 +19,8 @@ const SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-popups allow-
 export function PanelFrame({ room, panel, wider }: { room: Room; panel: Panel; /** It is beside the conversation. */ wider?: boolean }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const { source, page } = panel
+  // On a phone both fill the screen: one takes the place of the other.
+  const narrow = useNarrow()
   const opened = useQuery({
     queryKey: ['panel', room.id, source, page],
     queryFn: () => openPanel(room.id, { source, page }),
@@ -72,11 +75,11 @@ export function PanelFrame({ room, panel, wider }: { room: Room; panel: Panel; /
         </p>
         <Button asChild variant="ghost" size="icon">
           {wider ? (
-            <Link to={`${pathOf(room)}/panels/${idOfPanel(panel)}`} aria-label={`Open ${panel.name} in the whole page`}>
+            <Link to={`${pathOf(room)}/panels/${idOfPanel(panel)}`} replace={narrow} aria-label={`Open ${panel.name} in the whole page`}>
               <Maximize2 aria-hidden />
             </Link>
           ) : (
-            <Link to={`${pathOf(room)}?details=${idOfPanel(panel)}`} aria-label={`Open ${panel.name} beside the conversation`}>
+            <Link to={`${pathOf(room)}?details=${idOfPanel(panel)}`} replace={narrow} aria-label={`Open ${panel.name} beside the conversation`}>
               <PanelRight aria-hidden />
             </Link>
           )}

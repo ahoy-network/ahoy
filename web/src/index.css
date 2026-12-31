@@ -318,6 +318,17 @@
   }
 }
 
+@keyframes sought {
+  0%,
+  40% {
+    background-color: var(--link-soft);
+  }
+}
+
+@utility animate-sought {
+  animation: sought 2.4s ease-out;
+}
+
 @utility animate-appear {
   animation: appear 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }

@@ -246,7 +246,7 @@ function Settings({ room }: { room: Room }) {
 
   const goBack = async () => {
     if (last) return visit()
-    await navigate('/rooms')
+    await navigate('/rooms', { replace: true })
     client.removeQueries({ queryKey: roomKeys.detail(room.id) })
     void client.invalidateQueries({ queryKey: roomKeys.lists })
   }

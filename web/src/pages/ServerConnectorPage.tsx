@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 
+import { BackLink } from '@/components/BackLink'
 import { BotPages } from '@/components/BotPages'
 import { BotRun } from '@/components/BotRun'
 import { BotSetup } from '@/components/BotSetup'
@@ -25,9 +26,9 @@ export function ServerConnectorPage() {
     void all.refetch()
   }
   const back = (
-    <Link to="/admin/connectors" className="text-[13px] text-link underline-offset-4 hover:underline">
+    <BackLink to="/admin/connectors" className="text-[13px] text-link underline-offset-4 hover:underline">
       All connectors
-    </Link>
+    </BackLink>
   )
   if (!c) {
     return (

@@ -33,8 +33,8 @@ func New(commands message.Commands, queries message.Queries) *Handler {
 // Register mounts the routes on an authenticated router (e.g. /api/v1).
 func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Get("/unread", guard(permission.RoomRead), h.unread)
-	r.Get("/threads", guard(permission.RoomRead), h.threads)
-	r.Put("/threads/read", guard(permission.RoomRead), h.readThreads)
+	r.Get("/activity", guard(permission.RoomRead), h.activity)
+	r.Put("/activity/read", guard(permission.RoomRead), h.readActivity)
 	r.Get("/exchanges", guard(permission.RoomRead), h.exchanges)
 	r.Put("/rooms/:id/read", guard(permission.RoomRead), h.markRead)
 	r.Get("/rooms/:id/messages", guard(permission.RoomRead), h.list)
@@ -146,6 +146,13 @@ type Unread struct {
 	Messages int    `json:"messages"` // outside of threads
 	Mentions int    `json:"mentions"`
 	Threads  int    `json:"threads"` // replies in threads of the caller
+}
+
+// Activity is the wire representation of something said that is for the caller.
+type Activity struct {
+	Kind    message.ActivityKind `json:"kind"`
+	Unread  bool                 `json:"unread"`
+	Message Message              `json:"message"` // the one that calls them, or that began the thread
 }
 
 // PostRequest is the body of POST /rooms/:id/messages.
@@ -421,7 +428,7 @@ func (h *Handler) markRead(c fiber.Ctx) error {
 }
 
 // threads returns the threads of the caller.
-func (h *Handler) threads(c fiber.Ctx) error {
+func (h *Handler) activity(c fiber.Ctx) error {
 	p, err := httpx.PrincipalOf(c)
 	if err != nil {
 		return err
@@ -430,23 +437,27 @@ func (h *Handler) threads(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	found, err := h.queries.Threads(c.Context(), p.Tenant, p.User, page)
+	kind, err := message.ParseActivityKind(c.Query("kind"))
 	if err != nil {
 		return err
 	}
-	items := make([]Message, len(found.Items))
-	for i, v := range found.Items {
-		items[i] = toWire(v)
+	found, err := h.queries.Activity(c.Context(), p.Tenant, p.User, kind, page)
+	if err != nil {
+		return err
+	}
+	items := make([]Activity, len(found.Items))
+	for i, a := range found.Items {
+		items[i] = Activity{Kind: a.Kind, Unread: a.Unread, Message: toWire(a.View)}
 	}
 	return c.JSON(fiber.Map{"items": items, "page": fiber.Map{"more": found.More}})
 }
 
-func (h *Handler) readThreads(c fiber.Ctx) error {
+func (h *Handler) readActivity(c fiber.Ctx) error {
 	p, err := httpx.PrincipalOf(c)
 	if err != nil {
 		return err
 	}
-	if err := h.commands.ReadThreads(c.Context(), p.Tenant, p.User); err != nil {
+	if err := h.commands.ReadActivity(c.Context(), p.Tenant, p.User); err != nil {
 		return err
 	}
 	return c.SendStatus(fiber.StatusNoContent)

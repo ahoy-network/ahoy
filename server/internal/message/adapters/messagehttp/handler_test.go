@@ -37,6 +37,7 @@ type api struct {
 	app   *fiber.App
 	users map[string]identity.UserID
 	base  string // of the messages in the direct message between ann and bob
+	open  string // and of those in a channel of the two
 }
 
 func newAPI(t *testing.T) *api {
@@ -59,6 +60,14 @@ func newAPI(t *testing.T) *api {
 		t.Fatal(err)
 	}
 	a.base = "/rooms/" + dm.ID.String()
+	launch, err := rooms.Create(t.Context(), tenant, a.users["ann"], room.Settings{Slug: "launch", Name: "Launch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rooms.AddPerson(t.Context(), tenant, a.users["ann"], launch.ID, room.AddPerson{User: a.users["bob"], Role: room.RoleMember}); err != nil {
+		t.Fatal(err)
+	}
+	a.open = "/rooms/" + launch.ID.String()
 	svc := messagesvc.New(messagesvc.Deps{Repository: messagemem.New(), Rooms: rooms, Tx: txn.Inline{}, Events: events})
 	a.app = fiber.New(fiber.Config{Immutable: true, ErrorHandler: httpx.ErrorHandler(slog.New(slog.NewTextHandler(io.Discard, nil)))})
 	r := a.app.Group("/api/v1", func(c fiber.Ctx) error {
@@ -91,7 +100,7 @@ func (a *api) must(status int, user, method, path, body string, permissions ...s
 	if res.StatusCode != status {
 		a.t.Fatalf("%s %s %s as %s: got %d %s, want %d", method, path, body, user, res.StatusCode, raw, status)
 	}
-	if status == 201 && !strings.HasPrefix(res.Header.Get("Location"), "/api/v1"+a.base+"/messages/") {
+	if status == 201 && !strings.HasPrefix(res.Header.Get("Location"), "/api/v1"+strings.TrimSuffix(path, "/messages")+"/messages/") {
 		a.t.Errorf("Location: %q", res.Header.Get("Location"))
 	}
 	out := map[string]any{}
@@ -160,7 +169,7 @@ func TestConversation(t *testing.T) {
 func TestReadAndUnread(t *testing.T) {
 	a := newAPI(t)
 	a.must(201, "ann", "POST", a.base+"/messages", `{"body":"hi @bob"}`)
-	want := []any{map[string]any{"room_id": strings.TrimPrefix(a.base, "/rooms/"), "messages": 1.0, "mentions": 1.0, "threads": 0.0}}
+	want := []any{map[string]any{"room_id": strings.TrimPrefix(a.base, "/rooms/"), "messages": 1.0, "mentions": 0.0, "threads": 0.0}}
 	if got := a.must(200, "bob", "GET", "/unread", "")["items"]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("unread: %v", got)
 	}
@@ -177,9 +186,9 @@ func TestThreadsOfSomeone(t *testing.T) {
 	a.must(201, "ann", "POST", a.base+"/messages", fmt.Sprintf(`{"body":%q,"thread_id":%q}`, long, root))
 	threads := func() map[string]any {
 		t.Helper()
-		found := a.must(200, "bob", "GET", "/threads", "")
+		found := a.must(200, "bob", "GET", "/activity?kind=thread", "")
 		if items := found["items"].([]any); len(items) == 1 && found["page"].(map[string]any)["more"] == false {
-			return items[0].(map[string]any)["thread"].(map[string]any)
+			return items[0].(map[string]any)["message"].(map[string]any)["thread"].(map[string]any)
 		}
 		t.Fatalf("threads: %v", found)
 		return nil
@@ -194,12 +203,37 @@ func TestThreadsOfSomeone(t *testing.T) {
 		t.Fatalf("after reading it: %v", got)
 	}
 	a.must(201, "ann", "POST", a.base+"/messages", fmt.Sprintf(`{"body":"me","thread_id":%q}`, root))
-	a.must(204, "bob", "PUT", "/threads/read", "")
+	a.must(204, "bob", "PUT", "/activity/read", "")
 	if got := threads(); got["unread"] != 0.0 {
 		t.Fatalf("after reading all: %v", got)
 	}
 	a.must(400, "bob", "PUT", a.base+"/read", `{"seq":2,"thread_id":"nope"}`)
 	a.must(404, "eve", "PUT", a.base+"/read", fmt.Sprintf(`{"seq":2,"thread_id":%q}`, root))
+}
+
+func TestActivity(t *testing.T) {
+	a := newAPI(t)
+	a.must(201, "ann", "POST", a.base+"/messages", `{"body":"in private @bob"}`)
+	a.must(201, "ann", "POST", a.open+"/messages", `{"body":"hi @bob"}`)
+	item := func() map[string]any {
+		t.Helper()
+		items := a.must(200, "bob", "GET", "/activity", "")["items"].([]any)
+		if len(items) != 1 {
+			t.Fatalf("activity: %v", items)
+		}
+		return items[0].(map[string]any)
+	}
+	if got := item(); got["kind"] != "mention" || got["unread"] != true || got["message"].(map[string]any)["body"] != "hi @bob" {
+		t.Fatalf("mention: %v", got)
+	}
+	a.must(204, "bob", "PUT", "/activity/read", "")
+	if got := item(); got["unread"] != false {
+		t.Fatalf("after reading it: %v", got)
+	}
+	if got := a.must(200, "ann", "GET", "/activity", "")["items"].([]any); len(got) != 0 {
+		t.Fatalf("of who wrote it: %v", got)
+	}
+	a.must(400, "bob", "GET", "/activity?kind=all", "")
 }
 
 func TestRefusals(t *testing.T) {

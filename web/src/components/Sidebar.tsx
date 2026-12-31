@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Inbox, LogOut, MessageSquareReply, Moon, Plus, Search, Settings, Sun, UsersRound } from 'lucide-react'
+import { Bell, LogOut, Moon, Plus, Search, Settings, Sun, UsersRound } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 
@@ -8,6 +8,7 @@ import { Avatar } from '@/components/Avatar'
 import { ConnectAgent } from '@/components/ConnectAgent'
 import { ServerMenu } from '@/components/ServerMenu'
 import { fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type RoomMember, type TeamAgent, type Unread } from '@/lib/api'
+import { useActivityCount } from '@/lib/activity'
 import { firstName, presenceOf, useTeamAgents, type Presence } from '@/lib/agents'
 import { useOpenDM, type DMWith } from '@/lib/dm'
 import { isReady, useDrafts } from '@/lib/drafts'
@@ -18,7 +19,6 @@ import { Permission } from '@/lib/permissions'
 import { isBot, nameOf, onlyIn, othersIn, ownAgentIn, ownerOf, pathOf, roomKeys, titleOf, unreadKey } from '@/lib/rooms'
 import { currentTheme, toggleTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
-import { useWaitingCount } from '@/lib/waiting'
 
 const row = (active: boolean, extra?: string | false) =>
   cn(
@@ -44,9 +44,8 @@ export function Sidebar({ full = false }: { full?: boolean }) {
   const rooms = useQuery({ queryKey: roomKeys.joined, queryFn: fetchJoinedRooms, enabled: reads })
   const dms = useQuery({ queryKey: roomKeys.dms, queryFn: fetchDMs, enabled: reads })
   const unread = useQuery({ queryKey: unreadKey, queryFn: fetchUnread, enabled: reads })
-  // What is new in a thread is told in Threads, and by the message that began it.
+  // What is new in a thread is told in the activity, and by the message that began it.
   const pending = new Map(unread.data?.filter((u) => u.messages > 0).map((u) => [u.room_id, u]))
-  const replies = unread.data?.reduce((n, u) => n + (u.threads ?? 0), 0) ?? 0
   const user = me?.user.id ?? ''
 
   const mine = agents.data?.filter((a) => a.mine && !a.bot) ?? []
@@ -132,15 +131,7 @@ export function Sidebar({ full = false }: { full?: boolean }) {
         className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-3"
         onScroll={(e) => (down = e.currentTarget.scrollTop)}
       >
-        {reads && <Waiting />}
-        {reads && (
-          <NavLink to="/threads" className={({ isActive }) => row(isActive, replies > 0 && 'font-semibold text-foreground')}>
-            <span className="grid w-[18px] shrink-0 place-items-center">
-              <MessageSquareReply className="size-[15px]" aria-hidden />
-            </span>
-            Threads {replies > 0 && <Count value={replies} />}
-          </NavLink>
-        )}
+        {reads && <Activity />}
         {reads && (
           <NavLink to="/team" className={({ isActive }) => row(isActive || (!full && pathname === '/chats'))}>
             <span className="grid w-[18px] shrink-0 place-items-center">
@@ -229,16 +220,15 @@ function ThemeButton() {
   )
 }
 
-/** What waits for the caller's decision; only there when something does. */
-function Waiting() {
-  const count = useWaitingCount()
-  if (!count) return null
+/** What waits for the caller's decision, and what others said to them. */
+function Activity() {
+  const count = useActivityCount()
   return (
-    <NavLink to="/waiting" className={({ isActive }) => row(isActive, 'font-semibold text-foreground')}>
+    <NavLink to="/activity" className={({ isActive }) => row(isActive, count > 0 && 'font-semibold text-foreground')}>
       <span className="grid w-[18px] shrink-0 place-items-center">
-        <Inbox className="size-[15px]" aria-hidden />
+        <Bell className="size-[15px]" aria-hidden />
       </span>
-      <span className="truncate">Waiting for you</span> <Count value={count} />
+      Activity {count > 0 && <Count value={count} />}
     </NavLink>
   )
 }

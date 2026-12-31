@@ -10,6 +10,7 @@ import { useNarrow, useTouch } from '@/lib/media'
 import { Permission } from '@/lib/permissions'
 import { rememberServer } from '@/lib/server'
 import { LiveProvider } from '@/live/LiveProvider'
+import { ActivityPage } from '@/pages/ActivityPage'
 import { AdminPage } from '@/pages/AdminPage'
 import { AgentInboxPage, AgentPage, AgentSettingsPage, BotActivityPage, NewAgentPage } from '@/pages/AgentPage'
 import { ConnectionsPage } from '@/pages/ConnectionsPage'
@@ -27,8 +28,6 @@ import { ServerInvitationsPage } from '@/pages/ServerInvitationsPage'
 import { ServerMachinesPage } from '@/pages/ServerMachinesPage'
 import { ServerMembersPage } from '@/pages/ServerMembersPage'
 import { TeamPage } from '@/pages/TeamPage'
-import { ThreadsPage } from '@/pages/ThreadsPage'
-import { WaitingPage } from '@/pages/WaitingPage'
 
 function Shell() {
   const { me } = useAuth()
@@ -109,8 +108,10 @@ export function AppRoutes() {
           </Route>
           <Route element={<RequirePermission permission={Permission.RoomRead} />}>
             <Route path="rooms" element={<RoomsPage />} />
-            <Route path="waiting" element={<WaitingPage />} />
-            <Route path="threads" element={<ThreadsPage />} />
+            <Route path="activity" element={<ActivityPage />} />
+            {/* Where notices sent before there was an activity go. */}
+            <Route path="waiting" element={<Navigate to="/activity" replace />} />
+            <Route path="threads" element={<Navigate to="/activity?show=threads" replace />} />
             <Route path="rooms/:id" element={<RoomPage />} />
             <Route path="rooms/:id/settings" element={<RoomSettingsPage />} />
             <Route path="rooms/:id/context" element={<RoomContextPage />} />

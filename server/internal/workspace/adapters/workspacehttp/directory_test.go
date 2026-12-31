@@ -135,6 +135,11 @@ func TestTheDirectoryTellsWhoIsThereAndOnlyWhatTheCallerMayKnow(t *testing.T) {
 		t.Fatalf("a private agent of someone else is listed: %s", raw)
 	}
 
+	for handle, item := range got {
+		if at, has := item["last_seen_at"]; has {
+			t.Fatalf("%s was last seen %v, and has a session or never had one", handle, at)
+		}
+	}
 	if body, raw := get("bob", "/api/v1/team/agents"); len(byHandle(body)) != 3 || byHandle(body)["secret"]["mine"] != true {
 		t.Fatalf("bob sees %s", raw)
 	}
@@ -147,5 +152,13 @@ func TestTheDirectoryTellsWhoIsThereAndOnlyWhatTheCallerMayKnow(t *testing.T) {
 	body, raw = get("alice", "/api/v1/team/agents")
 	if p := byHandle(body)["seen"]["session"].(map[string]any); p["online"] != false || p["state"] != "" {
 		t.Fatalf("an offline one does nothing: %s", raw)
+	}
+
+	if _, err := sessions.Detach(ctx, chat, agentsession.ReasonClosed); err != nil {
+		t.Fatal(err)
+	}
+	body, raw = get("alice", "/api/v1/team/agents")
+	if s := byHandle(body)["seen"]; s["session"] != nil || s["last_seen_at"] != now.Add(-time.Hour).Format(time.RFC3339) {
+		t.Fatalf("once its session has ended: %s", raw)
 	}
 }

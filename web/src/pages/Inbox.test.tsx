@@ -74,11 +74,11 @@ describe('inbox page', () => {
     const waiting = await entry()
     expect(waiting).toHaveTextContent('to Laptop in #launch')
     expect(within(waiting).getByRole('link', { name: '#launch' })).toHaveAttribute('href', '/rooms/r-1')
-    expect(await screen.findByRole('link', { name: 'Waiting for you 1' })).toHaveAttribute('href', '/waiting')
+    expect(await screen.findByRole('link', { name: 'Activity 1' })).toHaveAttribute('href', '/activity')
 
     await userEvent.click(within(waiting).getByRole('button', { name: 'Approve' }))
     expect(await screen.findByText('Nothing is waiting for your approval.')).toBeInTheDocument()
-    await waitFor(() => expect(screen.queryByRole('link', { name: /Waiting for you/ })).not.toBeInTheDocument())
+    expect(await screen.findByRole('link', { name: 'Activity' })).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Pending' }))
     expect(await entry()).toHaveTextContent('It did not read it: agents are paused in the channel.')
@@ -87,9 +87,8 @@ describe('inbox page', () => {
 
   it('waits for you with why it asks, and says what you decided', async () => {
     serve([asked])
-    renderApp('/waiting')
+    renderApp('/activity?show=needs')
     const card = await entry()
-    expect(card).toHaveTextContent('In your agent Laptop')
     expect(card).toHaveTextContent('Bob wants to write to Laptop in #launch')
     expect(card).toHaveTextContent('It asks because Laptop only answers whoever you approve.')
     expect(within(card).getByRole('link', { name: 'its settings' })).toHaveAttribute('href', '/agents/w-1/settings')
@@ -113,12 +112,17 @@ describe('inbox page', () => {
     }
     let open = [draft, { ...draft, id: 'd-2', state: 'asked' as const, body: '' }]
     const { fetch } = serve([], makeMe({ permissions: [...READ, 'ahoy:message:send'] }), page([]), () => open)
-    renderApp('/waiting')
+    renderApp('/activity?show=needs')
     const card = await screen.findByRole('article', { name: 'Answer to Bob' })
-    expect(card).toHaveTextContent('Bob wrote to you in a direct message')
+    expect(card).toHaveTextContent('Laptop prepared your answer for Bob')
+    expect(card).toHaveTextContent('Bob: how is the launch?')
     expect(card).toHaveTextContent('Sent as you, with Laptop.')
-    expect(await screen.findByRole('link', { name: 'Waiting for you 1' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Activity 1' })).toBeInTheDocument()
 
+    // One reads it first, and writes in it only to change it.
+    expect(card).toHaveTextContent('On time.')
+    expect(within(card).queryByRole('textbox')).not.toBeInTheDocument()
+    await userEvent.click(within(card).getByRole('button', { name: 'Edit' }))
     const text = within(card).getByRole('textbox', { name: 'Answer' })
     await writeIn(text, '{Backspace}', { over: true })
     expect(within(card).getByRole('button', { name: 'Send' })).toBeDisabled()
@@ -139,11 +143,11 @@ describe('inbox page', () => {
         agent: { workspace_id: 'w-1', handle: 'ann/laptop', name: 'Laptop' }, created_at: '2026-01-02T12:00:00Z',
       },
     ]
-    renderApp('/waiting')
+    renderApp('/activity?show=needs')
     const card = await screen.findByRole('article', { name: 'Laptop in Bookings' })
     expect(card).toHaveTextContent('Laptop wants to cancel mine in Bookings for Ana (519)')
     expect(card).toHaveTextContent('20:00')
-    expect(await screen.findByRole('link', { name: 'Waiting for you 1' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Activity 1' })).toBeInTheDocument()
     await userEvent.click(within(card).getByRole('button', { name: 'Approve' }))
     expect(await screen.findByText('Done: cancel mine in Bookings. Cancelled.')).toBeInTheDocument()
     expect(await screen.findByText('All caught up')).toBeInTheDocument()
@@ -158,7 +162,7 @@ describe('inbox page', () => {
       agent: { workspace_id: 'w-1', handle: 'ann/laptop', name: 'Laptop' }, created_at: '2026-01-02T12:00:00Z',
     }
     inbox.calls = [call, { ...call, id: 'c-2', connector: 'Shop', tool: 'pay', always: undefined }]
-    renderApp('/waiting')
+    renderApp('/activity?show=needs')
     const card = await screen.findByRole('article', { name: 'Laptop in Bookings' })
     expect(within(screen.getByRole('article', { name: 'Laptop in Shop' })).queryByRole('checkbox')).not.toBeInTheDocument()
     await userEvent.click(within(card).getByRole('checkbox', { name: 'Don’t ask again to book in Bookings' }))
@@ -176,9 +180,9 @@ describe('inbox page', () => {
         agent: { workspace_id: 'w-1', handle: 'ann/laptop', name: 'Laptop' }, created_at: '2026-01-02T12:00:00Z',
       },
     ]
-    renderApp('/waiting')
+    renderApp('/activity?show=needs')
     const card = await screen.findByRole('article', { name: 'Laptop in Bookings' })
-    expect(card).toHaveTextContent(/If you do not decide before Saturday.*, it is not done\./)
+    expect(card).toHaveTextContent(/Until Sat/)
     await userEvent.click(within(card).getByRole('button', { name: 'Don’t allow' }))
     await userEvent.type(within(card).getByRole('textbox', { name: 'Why not' }), 'ask her first{Enter}')
     await screen.findByText('All caught up')
@@ -194,9 +198,10 @@ describe('inbox page', () => {
       },
     ]
     const { fetch } = serve([], makeMe({ permissions: [...READ, 'ahoy:message:send'] }), page([]), () => open)
-    renderApp('/waiting')
+    renderApp('/activity?show=needs')
     const card = await screen.findByRole('article', { name: 'Message of Laptop' })
-    expect(card).toHaveTextContent('Draft of Laptop for Bob')
+    expect(card).toHaveTextContent('Laptop wrote a message for Bob')
+    expect(card).toHaveTextContent('Shall we meet?')
     await userEvent.click(within(card).getByRole('button', { name: 'Don’t send' }))
     await userEvent.type(within(card).getByRole('textbox', { name: 'Why not' }), 'he is away')
     open = []
@@ -208,7 +213,7 @@ describe('inbox page', () => {
 
   it('does not say that nothing waits when it could not look at the agents', async () => {
     serve([], writer, json({ error: { code: 'INTERNAL', message: 'the agents could not be read' } }, 500))
-    renderApp('/waiting')
+    renderApp('/activity?show=needs')
     expect(await screen.findByText('the agents could not be read')).toBeInTheDocument()
     expect(screen.queryByText('All caught up')).not.toBeInTheDocument()
   })

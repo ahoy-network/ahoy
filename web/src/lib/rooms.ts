@@ -15,7 +15,7 @@ export const roomKeys = {
 }
 
 export const unreadKey = ['unread'] as const
-export const threadsKey = ['threads'] as const
+export const activityKey = ['activity'] as const
 
 export const nameOf = (who?: { name: string; handle: string; deleted?: boolean }) =>
   (who?.name || who?.handle || 'Unknown') + (who?.deleted ? ' · deleted' : '')

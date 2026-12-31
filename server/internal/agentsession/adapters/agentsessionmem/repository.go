@@ -19,12 +19,18 @@ import (
 type Repository struct {
 	mu   sync.Mutex
 	rows []agentsession.Session
+	seen map[place]time.Time
+}
+
+type place struct {
+	tenant    identity.TenantID
+	workspace identity.WorkspaceID
 }
 
 var _ agentsession.Store = (*Repository)(nil)
 
 // New returns an empty repository.
-func New() *Repository { return &Repository{} }
+func New() *Repository { return &Repository{seen: map[place]time.Time{}} }
 
 func (r *Repository) index(tenant identity.TenantID, ref agentsession.Ref) int {
 	return slices.IndexFunc(r.rows, func(x agentsession.Session) bool { return x.Tenant == tenant && x.Ref == ref })
@@ -108,9 +114,25 @@ func (r *Repository) Remove(_ context.Context, s agentsession.Session) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if i := r.index(s.Tenant, s.Ref); i >= 0 {
+		if at := (place{s.Tenant, r.rows[i].Workspace}); s.LastSeen().After(r.seen[at]) {
+			r.seen[at] = s.LastSeen()
+		}
 		r.rows = slices.Delete(r.rows, i, i+1)
 	}
 	return nil
+}
+
+// LastSeen implements agentsession.Repository.
+func (r *Repository) LastSeen(_ context.Context, tenant identity.TenantID, workspaces []identity.WorkspaceID) (map[identity.WorkspaceID]time.Time, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := map[identity.WorkspaceID]time.Time{}
+	for _, w := range workspaces {
+		if at, ok := r.seen[place{tenant, w}]; ok {
+			out[w] = at
+		}
+	}
+	return out, nil
 }
 
 // Renew implements agentsession.Repository.

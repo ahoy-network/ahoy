@@ -110,9 +110,33 @@ func (r *Repository) Add(ctx context.Context, s agentsession.Session) error {
 
 // Remove implements agentsession.Repository.
 func (r *Repository) Remove(ctx context.Context, s agentsession.Session) error {
-	_, err := database.Q(ctx, r.pool).Exec(ctx, `DELETE FROM agent_sessions WHERE `+isRef,
-		s.Credential.Machine, s.Credential.Key, s.Credential.App, s.ID, s.Tenant)
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `WITH gone AS (DELETE FROM agent_sessions WHERE `+isRef+` RETURNING tenant_id, workspace_id)
+		INSERT INTO agent_last_seen (tenant_id, workspace_id, seen_at) SELECT tenant_id, workspace_id, $6::timestamptz FROM gone
+		ON CONFLICT (tenant_id, workspace_id) DO UPDATE SET seen_at = greatest(agent_last_seen.seen_at, excluded.seen_at)`,
+		s.Credential.Machine, s.Credential.Key, s.Credential.App, s.ID, s.Tenant, s.LastSeen())
 	return errx.Wrap(err, "delete agent session", errx.TypeInternal)
+}
+
+// LastSeen implements agentsession.Repository.
+func (r *Repository) LastSeen(ctx context.Context, tenant identity.TenantID, workspaces []identity.WorkspaceID) (map[identity.WorkspaceID]time.Time, error) {
+	out := map[identity.WorkspaceID]time.Time{}
+	if len(workspaces) == 0 {
+		return out, nil
+	}
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT workspace_id, seen_at FROM agent_last_seen
+		WHERE tenant_id = $1 AND workspace_id = ANY($2::uuid[])`, tenant, identity.Strings(workspaces))
+	if err != nil {
+		return nil, errx.Wrap(err, "find when agents were last seen", errx.TypeInternal)
+	}
+	var (
+		id   identity.WorkspaceID
+		seen time.Time
+	)
+	_, err = pgx.ForEachRow(rows, []any{&id, &seen}, func() error {
+		out[id] = seen
+		return nil
+	})
+	return out, errx.Wrap(err, "find when agents were last seen", errx.TypeInternal)
 }
 
 // Renew implements agentsession.Repository.

@@ -175,7 +175,7 @@ func (s *Service) write(ctx context.Context, n push.Notice) (push.Text, bool, er
 	if err != nil || !there {
 		return none, false, err
 	}
-	title, path, tag := "", "/waiting", "waiting"
+	title, path, tag := "", "/activity", "waiting"
 	switch n.Kind {
 	case push.KindDirect, push.KindMention, push.KindReply:
 		tag = n.Room.String()

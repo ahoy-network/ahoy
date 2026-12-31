@@ -69,7 +69,7 @@ export function LetGo({ name, drafts, onClose }: { name: string; drafts: Draft[]
       }
     >
       <p>
-        From now on {name} writes by itself. {one ? 'This one is' : 'These are'} from before, and {one ? 'stays' : 'stay'} in Waiting for you until you decide.
+        From now on {name} writes by itself. {one ? 'This one is' : 'These are'} from before, and {one ? 'stays' : 'stay'} in Activity until you decide.
       </p>
       <ul aria-label="Messages that wait" className="max-h-72 space-y-3 overflow-y-auto">
         {drafts.map((d) => (

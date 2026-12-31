@@ -34,8 +34,8 @@ func (s *Service) MarkRead(ctx context.Context, tenant identity.TenantID, user i
 	return s.repo.MarkRead(ctx, tenant, in, user, input)
 }
 
-// ReadThreads records that user has read every thread.
-func (s *Service) ReadThreads(ctx context.Context, tenant identity.TenantID, user identity.UserID) error {
+// ReadActivity records that user has seen every thread and mention.
+func (s *Service) ReadActivity(ctx context.Context, tenant identity.TenantID, user identity.UserID) error {
 	joined, err := s.rooms.Joined(ctx, tenant, user)
 	if err != nil {
 		return err
@@ -44,7 +44,7 @@ func (s *Service) ReadThreads(ctx context.Context, tenant identity.TenantID, use
 	for i, m := range joined {
 		ids[i] = m.Room
 	}
-	return s.repo.MarkThreadsRead(ctx, tenant, ids, user)
+	return s.repo.MarkActivityRead(ctx, tenant, ids, user)
 }
 
 // HasRead reports whether user has read m.
@@ -72,9 +72,9 @@ func (s *Service) Unread(ctx context.Context, tenant identity.TenantID, user ide
 	return s.repo.Unread(ctx, tenant, user, in)
 }
 
-// Threads returns the threads of user.
-func (s *Service) Threads(ctx context.Context, tenant identity.TenantID, user identity.UserID, page query.Pagination) (message.Threads, error) {
-	out := message.Threads{Items: []message.View{}}
+// Activity returns the threads of user and what calls them.
+func (s *Service) Activity(ctx context.Context, tenant identity.TenantID, user identity.UserID, kind message.ActivityKind, page query.Pagination) (message.ActivityPage, error) {
+	out := message.ActivityPage{Items: []message.ActivityView{}}
 	joined, err := s.memberships(ctx, tenant, user)
 	if err != nil {
 		return out, err
@@ -85,13 +85,13 @@ func (s *Service) Threads(ctx context.Context, tenant identity.TenantID, user id
 			in = append(in, m)
 		}
 	}
-	found, more, err := s.repo.Threads(ctx, tenant, user, in, page.Normalize())
+	found, more, err := s.repo.Activity(ctx, tenant, user, in, kind, page.Normalize())
 	if err != nil {
 		return out, err
 	}
 	byRoom := map[identity.RoomID][]message.Message{}
-	for _, m := range found {
-		byRoom[m.Room] = append(byRoom[m.Room], m)
+	for _, a := range found {
+		byRoom[a.Message.Room] = append(byRoom[a.Message.Room], a.Message)
 	}
 	views := map[identity.MessageID]message.View{}
 	for id, said := range byRoom {
@@ -110,9 +110,10 @@ func (s *Service) Threads(ctx context.Context, tenant identity.TenantID, user id
 			views[v.ID] = v
 		}
 	}
-	for _, m := range found {
-		if v, ok := views[m.ID]; ok {
-			out.Items = append(out.Items, v)
+	for _, a := range found {
+		if v, ok := views[a.Message.ID]; ok {
+			unread := a.Unread || a.Kind == message.ActivityThread && v.Talk != nil && v.Talk.Unread > 0
+			out.Items = append(out.Items, message.ActivityView{Kind: a.Kind, View: v, Unread: unread})
 		}
 	}
 	out.More = more

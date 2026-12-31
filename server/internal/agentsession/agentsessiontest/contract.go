@@ -140,6 +140,33 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 		add(t, r, in(laptop, s.Ref, t0))
 	})
 
+	t.Run("keeps when the last one that left was alive", func(t *testing.T) {
+		r := setup(t)
+		all := []identity.WorkspaceID{backend.ID, laptop.ID, abroad.ID}
+		late, early := in(backend, onMachine(), t0.Add(time.Hour)), in(backend, onKey(), t0)
+		for _, s := range []agentsession.Session{late, early} { // the latest counts, whatever the order
+			add(t, r, s)
+			if err := r.Remove(ctx, s); err != nil {
+				t.Fatal(err)
+			}
+		}
+		add(t, r, in(laptop, onMachine(), t0)) // it is still there
+		if err := r.Remove(ctx, in(laptop, onMachine(), t0)); err != nil {
+			t.Fatal(err)
+		}
+		gone := add(t, r, in(abroad, onMachine(), t0))
+		if err := r.Remove(ctx, gone); err != nil {
+			t.Fatal(err)
+		}
+		got, err := r.LastSeen(ctx, tenantA, all)
+		if err != nil || len(got) != 1 || !got[backend.ID].Equal(late.LastSeen()) {
+			t.Fatalf("last seen: %v %v, want %v", got, err, late.LastSeen())
+		}
+		if got, err := r.LastSeen(ctx, tenantA, nil); err != nil || got == nil || len(got) != 0 {
+			t.Fatalf("no workspaces: %v %v", got, err)
+		}
+	})
+
 	t.Run("lists the owner's, the latest first", func(t *testing.T) {
 		r := setup(t)
 		first := add(t, r, in(backend, onMachine(), t0))

@@ -6,6 +6,8 @@
 package gateway
 
 import (
+	"time"
+
 	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
@@ -76,6 +78,8 @@ type Peer struct {
 	Owner     person.Person
 	// Session is the one that speaks as it; nil when none is attached.
 	Session *agentsession.Presence
+	// LastSeen is when the last session it had was alive; zero when it had none.
+	LastSeen time.Time
 }
 
 // Handle is how the agent is written to: ann/laptop, or helper for a bot.

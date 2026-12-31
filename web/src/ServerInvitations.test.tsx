@@ -149,7 +149,7 @@ describe('inviting people to the server', () => {
     expect(within(dialog).queryByRole('combobox', { name: 'Role' })).not.toBeInTheDocument()
     expect(await within(dialog).findByText('An administrator declined it')).toBeInTheDocument()
     expect(within(dialog).getByText('Waits for an administrator')).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /Waiting for you/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Activity \d/ })).not.toBeInTheDocument()
     await userEvent.type(within(dialog).getByRole('textbox', { name: 'Emails' }), 'new@acme.test')
     await userEvent.type(within(dialog).getByRole('textbox', { name: /Note/ }), 'Joins sales')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Ask to invite' }))
@@ -222,7 +222,7 @@ describe('the invitations of the server', () => {
         delivery: 'skipped',
       }),
     })
-    renderApp('/waiting')
+    renderApp('/activity?show=needs')
     const ask = await screen.findByRole('article', { name: 'Invite new@acme.test' })
     await waitFor(() => expect(ask).toHaveTextContent('Bob wants to invite new@acme.test to the server'))
     expect(ask).toHaveTextContent('Joins sales')

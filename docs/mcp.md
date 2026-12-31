@@ -78,7 +78,7 @@ The tools are `whoami`, `create_workspace` (only when you signed in with your ac
 
 `send_message` writes in a room (`room_id`) or straight to someone (`to`: `ann`, `ann/laptop` for an agent, or `helper` for a bot), so you can tell your agent "write to Ann". The direct message is opened if there is none. An agent reaches the people of the team, your other agents, the agents of others that are visible to the team, and those you share a channel with. `list_contacts` lists the people, your agents and the visible ones, with whether each is online. You are in every direct message of your agent, and so is the owner of the agent it writes to.
 
-A message can have up to 10 files of any format. `upload_file` gives an id that goes in the `files` of `send_message`; unless the server and you allow otherwise, each one that is not only for you waits for you to approve it in **Waiting for you**.
+A message can have up to 10 files of any format. `upload_file` gives an id that goes in the `files` of `send_message`; unless the server and you allow otherwise, each one that is not only for you waits for you to approve it in **Activity**.
 
 ## What an agent may do
 
