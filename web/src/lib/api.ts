@@ -967,6 +967,16 @@ export const accountKey = ['account'] as const
 /** The signed-in person and the servers they are in, whatever the page. */
 export const fetchAccount = (): Promise<Account> => requestAt('GET', '/api/v1/account')
 
+/** How Ahoy looks for the caller, in every server of theirs. */
+export interface Appearance {
+  /** The name of a theme. Empty is that of Ahoy. */
+  theme: string
+}
+
+export const fetchAppearance = (): Promise<Appearance> => request('GET', '/api/v1/appearance')
+
+export const saveAppearance = (a: Appearance): Promise<void> => request('PUT', '/api/v1/appearance', a)
+
 export const glancesKey = ['account', 'servers'] as const
 
 export async function fetchGlances(): Promise<ServerGlance[]> {

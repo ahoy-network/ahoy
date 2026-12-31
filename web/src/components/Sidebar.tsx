@@ -21,7 +21,7 @@ import { hereOf, useMyName } from '@/lib/people'
 import { Permission } from '@/lib/permissions'
 import { nameOf, onlyIn, ownAgentIn, pathOf, roomKeys, unreadKey } from '@/lib/rooms'
 import { usePresenceIn } from '@/lib/talks'
-import { toggleTheme, useTheme } from '@/lib/theme'
+import { toggleMode, useMode } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
 const row = (active: boolean, extra?: string | false) =>
@@ -126,7 +126,7 @@ export function Sidebar({ full = false, you = full }: { full?: boolean; you?: bo
       {reads && (
         <button
           type="button"
-          className="mt-2 mb-2.5 flex h-[30px] w-full shrink-0 items-center gap-2 rounded-md border bg-background px-2 text-[13px] text-faint hover:border-input finger:h-11 finger:gap-2.5 finger:rounded-full finger:border-transparent finger:bg-selected finger:px-4 finger:text-base"
+          className="mt-2 mb-2.5 flex h-[30px] w-full shrink-0 items-center gap-2 rounded-md border bg-background px-2 text-[13px] text-faint hover:border-input finger:h-11 finger:gap-2.5 finger:rounded-full finger:border-transparent finger:bg-field finger:px-4 finger:text-base"
           onClick={search}
         >
           <Search className="size-3.5 finger:size-[18px]" aria-hidden />
@@ -211,7 +211,7 @@ export function Sidebar({ full = false, you = full }: { full?: boolean; you?: bo
 }
 
 function ThemeButton() {
-  const theme = useTheme()
+  const theme = useMode()
   const Icon = theme === 'dark' ? Sun : Moon
   return (
     <button
@@ -219,7 +219,7 @@ function ThemeButton() {
       aria-label={theme === 'dark' ? 'Use the light theme' : 'Use the dark theme'}
       title="Theme"
       className={tool}
-      onClick={toggleTheme}
+      onClick={toggleMode}
     >
       <Icon className="size-4 finger:size-5" aria-hidden />
     </button>

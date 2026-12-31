@@ -117,7 +117,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       >
         {/* A phone has no Escape, and nothing beside this to press. */}
         <div className="flex shrink-0 items-center gap-2.5 border-b max-md:border-0 max-md:pb-2">
-        <label className="flex min-w-0 flex-1 items-center gap-2.5 px-4 text-faint max-md:rounded-full max-md:bg-selected">
+        <label className="flex min-w-0 flex-1 items-center gap-2.5 px-4 text-faint max-md:rounded-full max-md:bg-field">
           <Search className="size-4 shrink-0" aria-hidden />
           <input
             autoFocus
@@ -146,7 +146,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         <button
           type="button"
           aria-label="Close"
-          className="grid size-11 shrink-0 place-items-center rounded-full bg-selected text-foreground active:opacity-60 md:hidden"
+          className="grid size-11 shrink-0 place-items-center rounded-full bg-field text-foreground active:opacity-60 md:hidden"
           onClick={onClose}
         >
           <X className="size-6" aria-hidden />

@@ -11,6 +11,7 @@ import { Rest } from '@/components/Rest'
 import { ServerRail } from '@/components/ServerRail'
 import { Sidebar } from '@/components/Sidebar'
 import { YouLink } from '@/components/YouLink'
+import { useThemeHere } from '@/lib/appearance'
 import { useEdge } from '@/lib/back'
 import { useBadge } from '@/lib/badge'
 import { useNarrow } from '@/lib/media'
@@ -33,6 +34,7 @@ export function AppShell() {
   const navigate = useNavigate()
   useEdge(useAuth().can(Permission.RoomRead) && narrow)
   usePushHere()
+  useThemeHere()
   useBadge()
   const beside = PANELS.some((p) => new URLSearchParams(params).has(p))
   // A panel with the whole page: with the list, on a small screen it would be no larger than beside the conversation.

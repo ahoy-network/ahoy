@@ -63,7 +63,7 @@ export function MessagesPage({ beside }: { /** Another page is open, and the add
       tabs={
         talks.length > 0 && (
           <div className="-mx-5 space-y-2.5 px-3 pb-2.5 short:flex short:items-center short:gap-3 short:space-y-0">
-            <label className="flex h-[30px] items-center gap-2 rounded-md border bg-background px-2 text-[13px] text-faint finger:h-11 finger:gap-2.5 finger:rounded-full finger:border-transparent finger:bg-selected finger:px-4 finger:text-base short:h-9 short:flex-1">
+            <label className="flex h-[30px] items-center gap-2 rounded-md border bg-background px-2 text-[13px] text-faint finger:h-11 finger:gap-2.5 finger:rounded-full finger:border-transparent finger:bg-field finger:px-4 finger:text-base short:h-9 short:flex-1">
               <Search className="size-3.5 shrink-0 finger:size-[18px]" aria-hidden />
               <input
                 aria-label="Search by name"

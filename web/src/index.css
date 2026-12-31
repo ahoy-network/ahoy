@@ -39,6 +39,9 @@
  * colour alone. Type: 14 text, 13 navigation, 12 detail. Radius: 6 controls,
  * 8 surfaces. These sizes are those of a computer: what each one is with a
  * finger is said once, in "Letters for a finger" below.
+ *
+ * These colours are those of the theme of Ahoy. Any other gives its own to the
+ * same names (coloursOf in lib/themes.ts), so a new one goes there too.
  */
 @theme {
   /* Not in rem: larger letters leave the gaps as they are. */
@@ -77,6 +80,8 @@
   --color-faint: var(--fg-faint);
   --color-link: var(--link);
   --color-link-soft: var(--link-soft);
+  --color-unread: var(--unread);
+  --color-field: var(--field);
   --color-info: var(--info);
   --color-attention: var(--attention);
   --color-attention-soft: var(--attention-soft);
@@ -108,6 +113,8 @@
   --ink-fg: oklch(1 0 0);
   --link: oklch(0.48 0.15 258);
   --link-soft: oklch(0.955 0.018 258);
+  --unread: var(--link);
+  --field: var(--selected);
   --info: oklch(0.58 0.13 258);
   --attention: oklch(0.5 0.11 62);
   --attention-soft: oklch(0.97 0.025 85);

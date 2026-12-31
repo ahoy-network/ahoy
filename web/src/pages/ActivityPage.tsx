@@ -182,7 +182,7 @@ function Said({ item: { kind, unread, message }, room }: { item: Activity; room?
               {who.length > 1 ? names.format(who.map((w) => (w === 'You' ? 'you' : w))) : who[0]}
             </span>
             <Brief at={thread?.last.created_at ?? message.created_at} />
-            {unread && <i role="img" aria-label="Unread" className="size-2 shrink-0 rounded-full bg-link" />}
+            {unread && <i role="img" aria-label="Unread" className="size-2 shrink-0 rounded-full bg-unread" />}
           </span>
           <span className={cn('line-clamp-2 break-words', !unread && 'text-muted-foreground')}>
             {thread && says === 'You' && who.length > 1 && 'You: '}

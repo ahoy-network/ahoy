@@ -63,8 +63,8 @@ type reactors struct {
 
 // kept are the tables where a deleted team still has rows: its address, the
 // events on their way, the record of what was done, and where people who are in
-// other teams are signed in.
-var kept = []string{"teams", "outbox", "outbox_deliveries", "audit_events", "auth_sessions", "machines", "push_devices"}
+// other teams are signed in, and how Ahoy looks for them.
+var kept = []string{"teams", "outbox", "outbox_deliveries", "audit_events", "auth_sessions", "machines", "push_devices", "appearances"}
 
 // subscribe is the only place where one domain reacts to another: it turns
 // the emitter's event into a command of the consumer.

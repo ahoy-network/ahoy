@@ -17,6 +17,7 @@ import (
 
 	"github.com/Abraxas-365/iamkit/sdk/resourceserver"
 	"github.com/ahoy-network/ahoy/server/internal/agentsession/agentsessionmodule"
+	"github.com/ahoy-network/ahoy/server/internal/appearance/appearancemodule"
 	"github.com/ahoy-network/ahoy/server/internal/audit/auditmodule"
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authhttp"
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authiamkit"
@@ -500,7 +501,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version, Agents: gatewayMod.MCP.Handle(), Hooks: noticeMod.HTTP.Receive, AppSignIn: appSignIn, Plugins: harnesses, PublicURL: cfg.PublicURL,
 		Runner:  runMod.HTTP,
 		Connect: noticeMod.HTTP,
-		Domains: []server.Registrar{teamMod.HTTP, wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries, roomMod.Queries), personMod.HTTP, personhttp.NewDirectory(personMod.Queries, roomMod.Queries), pictureMod.HTTP, roomMod.HTTP, messageMod.HTTP, noticeMod.HTTP, scheduleMod.HTTP, packMod.HTTP, runMod.HTTP, panelMod.HTTP, pageMod.HTTP, fileMod.HTTP, inboxMod.HTTP, draftMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, appMod.HTTP, sessionMod.HTTP, liveMod.HTTP, viewMod.HTTP, pushMod.HTTP},
+		Domains: []server.Registrar{teamMod.HTTP, wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries, roomMod.Queries), personMod.HTTP, personhttp.NewDirectory(personMod.Queries, roomMod.Queries), pictureMod.HTTP, roomMod.HTTP, messageMod.HTTP, noticeMod.HTTP, scheduleMod.HTTP, packMod.HTTP, runMod.HTTP, panelMod.HTTP, pageMod.HTTP, fileMod.HTTP, inboxMod.HTTP, draftMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, appMod.HTTP, sessionMod.HTTP, liveMod.HTTP, viewMod.HTTP, pushMod.HTTP, appearancemodule.New(pool).HTTP},
 		Glance:  glance(waits, pictureMod.Queries),
 		Logo:    logo,
 		Public:  []server.PublicRegistrar{teamMod.HTTP, machineMod.HTTP},

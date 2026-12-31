@@ -67,7 +67,7 @@ People see a team as a "server": visible text says server, while code, routes, A
 - Who may create a team is `platform.Founders`: in the community edition, whoever administers the first one.
 - `team_members` only closes the door, and does it at once, for the person and for their agents: `left_at` is read on every request (`Admit`, `Enter`, `Standing`, `Recent`). It never lets anyone in; iamkit does.
 - Entering a team for the first time publishes `team.entered`, which gives the person a profile there, as signing in does.
-- A `Finder` takes no tenant because it looks for it: a team by its address, the machines of a person, the session of a credential, the scheduled messages that are due, the devices of a person. No other domain may have one (`tenantlessFinders`).
+- A `Finder` takes no tenant because it looks for it: a team by its address, the machines of a person, the session of a credential, the scheduled messages that are due, the devices of a person, how Ahoy looks for them. No other domain may have one (`tenantlessFinders`).
 - `Location` headers go through `httpx.SetLocation`, which stays in the same team.
 - In the web each server is a page of its own at `/s/<slug>` (`lib/server.ts`): the router has it as `basename`, so links inside do not name it, and going to another server loads another page, so nothing of one stays in the memory of another. An address of the API outside `lib/api.ts` (a stream, a file, a picture) goes through `apiPath`. Without a server in the address, `Entrance` finds one. Creating or leaving a server also loads another page (`visit`).
 

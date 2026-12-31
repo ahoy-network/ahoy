@@ -1,25 +1,30 @@
 import { useSyncExternalStore } from 'react'
 
-// The colour scheme: the system's unless the person chose one on this device.
+import { AHOY, coloursOf, themeOf } from '@/lib/themes'
 
-export type Theme = 'light' | 'dark'
+// How Ahoy looks: light or dark, which is the system's unless the person chose
+// one on this device, and the theme, which is of the person. This device keeps
+// the name of the theme only to open with it.
 
-const KEY = 'ahoy.theme'
+export type Mode = 'light' | 'dark'
+
+const MODE = 'ahoy.theme'
+const THEME = 'ahoy.palette'
 const query = () => window.matchMedia?.('(prefers-color-scheme: dark)')
 
 /** What the person chose on this device, or nothing to follow the system. */
-function chosen(): Theme | null {
-  const saved = localStorage.getItem(KEY)
+function chosen(): Mode | null {
+  const saved = localStorage.getItem(MODE)
   return saved === 'light' || saved === 'dark' ? saved : null
 }
 
-/** The scheme in use now. */
-export function currentTheme(): Theme {
+/** Light or dark, now. */
+export function currentMode(): Mode {
   return chosen() ?? (query()?.matches ? 'dark' : 'light')
 }
 
-// --bg-main of each scheme, for what the phone paints around the page.
-const AROUND: Record<Theme, string> = { light: '#ffffff', dark: '#151618' }
+/** The name of the theme in use now. */
+export const currentTheme = () => localStorage.getItem(THEME) ?? AHOY.id
 
 const listeners = new Set<() => void>()
 
@@ -28,14 +33,29 @@ function subscribe(listener: () => void) {
   return () => void listeners.delete(listener)
 }
 
+export const useMode = () => useSyncExternalStore(subscribe, currentMode)
+export const useChosenMode = () => useSyncExternalStore(subscribe, chosen)
 export const useTheme = () => useSyncExternalStore(subscribe, currentTheme)
-export const useChosenTheme = () => useSyncExternalStore(subscribe, chosen)
+
+const NAMES = Object.keys(coloursOf(AHOY.light, false))
 
 function paint() {
-  const theme = currentTheme()
-  document.documentElement.classList.toggle('dark', theme === 'dark')
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', AROUND[theme])
+  const mode = currentMode()
+  const theme = themeOf(currentTheme())
+  const root = document.documentElement
+  root.classList.toggle('dark', mode === 'dark')
+  // The colours of Ahoy are those of index.css.
+  NAMES.forEach((name) => root.style.removeProperty(name))
+  if (theme !== AHOY) Object.entries(coloursOf(theme[mode], mode === 'dark')).forEach(([name, colour]) => root.style.setProperty(name, colour))
+  // What the phone paints around the page.
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme[mode].background)
   listeners.forEach((l) => l())
+}
+
+function keep(key: string, value: string | null) {
+  if (value) localStorage.setItem(key, value)
+  else localStorage.removeItem(key)
+  paint()
 }
 
 /** Paints the page and follows the system while the person has not chosen. */
@@ -44,11 +64,12 @@ export function startTheme(): void {
   query()?.addEventListener('change', paint)
 }
 
-/** Keeps a scheme on this device, or follows the system again. */
-export function chooseTheme(theme: Theme | null): void {
-  if (theme) localStorage.setItem(KEY, theme)
-  else localStorage.removeItem(KEY)
-  paint()
-}
+/** Keeps light or dark on this device, or follows the system again. */
+export const chooseMode = (mode: Mode | null): void => keep(MODE, mode)
 
-export const toggleTheme = () => chooseTheme(currentTheme() === 'dark' ? 'light' : 'dark')
+export const toggleMode = () => chooseMode(currentMode() === 'dark' ? 'light' : 'dark')
+
+/** Paints with a theme. Saving it for the person is of useThemeChoice. */
+export function showTheme(id: string): void {
+  if (id !== currentTheme()) keep(THEME, id)
+}

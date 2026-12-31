@@ -391,6 +391,7 @@ var tenantlessRepositories = map[string]string{
 var tenantlessFinders = map[string]string{
 	"team":         "a team is looked up by its address, its organization or its people, before the tenant is known",
 	"machine":      "a machine is of a person, in every team of theirs",
+	"appearance":   "how Ahoy looks is of a person, in every team of theirs",
 	"push":         "a device is of a person, in every team of theirs, and notices are sent in any team",
 	"schedule":     "the clock is one for every team: it looks for what has reached its time in any of them",
 	"botpack":      "the address of a page names the bot, before the tenant is known",

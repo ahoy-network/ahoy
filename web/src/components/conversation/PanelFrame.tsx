@@ -10,7 +10,7 @@ import { fetchPanels, openPanel, type Panel, type Room } from '@/lib/api'
 import { useNarrow } from '@/lib/media'
 import { idOfPanel, reachPanel } from '@/lib/panels'
 import { pathOf, roomKeys } from '@/lib/rooms'
-import { currentTheme } from '@/lib/theme'
+import { currentMode } from '@/lib/theme'
 
 // It is code of others in an address of its own, which `allow-same-origin` lets
 // it keep. A window that it opens, as to sign in somewhere, is a common one.
@@ -46,7 +46,7 @@ export function PanelFrame({ room, panel, wider }: { room: Room; panel: Panel; /
     if (!address) return
     const origin = new URL(address).origin
     const say = (what: object) => frame.current?.contentWindow?.postMessage(what, origin)
-    const dress = () => say({ type: 'ahoy:theme', theme: currentTheme() })
+    const dress = () => say({ type: 'ahoy:theme', theme: currentMode() })
     const onMessage = (e: MessageEvent<{ type?: unknown } | null>) => {
       if (!frame.current || e.source !== frame.current.contentWindow || e.origin !== origin) return
       if (e.data?.type === 'ahoy:ready') {

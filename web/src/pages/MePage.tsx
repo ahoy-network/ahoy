@@ -1,24 +1,23 @@
 import { useAuth } from '@/auth/context'
 import { AgentsCard } from '@/components/AgentsCard'
+import { AppearanceCard } from '@/components/AppearanceCard'
 import { HandleCard } from '@/components/HandleCard'
 import { InstallCard } from '@/components/InstallCard'
 import { NotificationsCard } from '@/components/NotificationsCard'
 import { PresenceCard } from '@/components/PresenceCard'
 import { ProfileCard } from '@/components/ProfileCard'
-import { Row, Rows, SelectRow } from '@/components/Rows'
+import { Row, Rows } from '@/components/Rows'
 import { Section } from '@/components/Section'
 import { Button } from '@/components/ui/button'
 import { useNarrow } from '@/lib/media'
 import { Permission } from '@/lib/permissions'
 import { useDocked } from '@/lib/strip'
-import { chooseTheme, useChosenTheme, type Theme } from '@/lib/theme'
 
 /** The caller: what others see of them, and their agents. */
 export function MePage() {
   const { me, can, logout } = useAuth()
   const narrow = useNarrow()
   const docked = useDocked()
-  const theme = useChosenTheme()
   if (!me) return null
 
   return (
@@ -28,21 +27,7 @@ export function MePage() {
       <HandleCard />
       {can(Permission.WorkspaceRead) && <AgentsCard />}
       <PresenceCard />
-      <Section title="Appearance">
-        <Rows label="Appearance">
-          <SelectRow<Theme | 'system'>
-            title="Theme"
-            hint="On this device."
-            value={theme ?? 'system'}
-            options={[
-              { value: 'system', label: 'As the device' },
-              { value: 'light', label: 'Light' },
-              { value: 'dark', label: 'Dark' },
-            ]}
-            onChange={(next) => chooseTheme(next === 'system' ? null : next)}
-          />
-        </Rows>
-      </Section>
+      <AppearanceCard />
       <NotificationsCard />
       <InstallCard />
       <Section title="Account" about="If you ask for help, whoever runs the server may need these.">

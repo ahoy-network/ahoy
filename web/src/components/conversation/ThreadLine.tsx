@@ -44,7 +44,7 @@ export function ThreadLine({ message, to, apart, className }: { message: Message
           <span className="shrink-0 font-medium text-link">{count}</span>
           {unread > 0 && (
             <span className="flex shrink-0 items-center gap-1 font-medium text-foreground">
-              <i aria-hidden className="size-[7px] rounded-full bg-link" />
+              <i aria-hidden className="size-[7px] rounded-full bg-unread" />
               {unread} new
             </span>
           )}

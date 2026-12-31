@@ -214,6 +214,8 @@ var guestRoutes = map[string]struct {
 	"DELETE /admin/bots/:id":                             {want: refused},
 	"POST /admin/bots/:id/transfer":                      {want: refused, body: `{"user_id":"USER"}`},
 	"GET /agent-sessions":                                {want: works},
+	"GET /appearance":                                    {want: works},
+	"PUT /appearance":                                    {want: http.StatusNoContent, body: `{"theme":"gruvbox"}`},
 	"GET /push":                                          {want: works},
 	"PUT /push/preferences":                              {want: http.StatusNoContent, body: `{"direct":true,"mentions":true,"waiting":true}`},
 	"POST /push/devices":                                 {want: http.StatusBadRequest, body: `{}`},

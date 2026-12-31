@@ -58,7 +58,7 @@ export function ServerMenu() {
         <ChevronDown className="size-3.5 shrink-0 text-faint" aria-hidden />
         {invited > 0 && (
           <>
-            <i aria-hidden className="size-2 shrink-0 rounded-full bg-link" />
+            <i aria-hidden className="size-2 shrink-0 rounded-full bg-unread" />
             <span className="sr-only">, you have an invitation</span>
           </>
         )}

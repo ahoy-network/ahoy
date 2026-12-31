@@ -48,5 +48,5 @@ export function ServerRail() {
 }
 
 function Dot() {
-  return <i aria-hidden className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-link shadow-[0_0_0_2px_var(--bg-app)]" />
+  return <i aria-hidden className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-unread shadow-[0_0_0_2px_var(--bg-app)]" />
 }
