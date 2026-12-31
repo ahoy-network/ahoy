@@ -1,20 +1,24 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Fragment, useState } from 'react'
+import { Link } from 'react-router-dom'
 
+import { useAuth } from '@/auth/context'
 import { ConfirmDialog } from '@/components/ConfirmButton'
 import { Dialog } from '@/components/Dialog'
 import { Field, FormError } from '@/components/Field'
+import { MachineKey } from '@/components/MachineKey'
 import { Row, Rows } from '@/components/Rows'
 import { Section } from '@/components/Section'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Menu } from '@/components/ui/menu'
-import { addRunner, changeRunnerKey, removeRunner, renameRunner, type BotRunner, type ListedBot } from '@/lib/api'
-import { sayMachine, useRunners } from '@/lib/bots'
+import { addRunner, changeRunnerKey, fetchBots, removeRunner, renameRunner, type BotRunner, type ListedBot } from '@/lib/api'
+import { botsKey, machineOf, sayMachine, useRunners } from '@/lib/bots'
 
-/** Where the bots of the server, and its connectors with code, run. `bots` are those that Ahoy runs, once they are known. */
-export function BotMachines({ bots }: { bots?: ListedBot[] }) {
+/** The machines where the bots of the server, and its connectors with code, run, and what each one has. */
+export function ServerMachinesPage() {
   const machines = useRunners()
+  const programs = useQuery({ queryKey: botsKey, queryFn: fetchBots, refetchInterval: 10_000 })
   const [adding, setAdding] = useState(false)
   const [issued, setIssued] = useState<BotRunner>()
   const add = (
@@ -24,11 +28,16 @@ export function BotMachines({ bots }: { bots?: ListedBot[] }) {
   )
   return (
     <Section
-      title="Where bots and connectors run"
-      about="Computers with Linux and Docker, for the bots and for the connectors with code. Each runs on one of them. It is code that someone uploaded, so use computers with nothing else of value."
+      title="Machines"
+      about="Where the bots and the connectors with code run: each on one machine, with Linux and Docker. It is code that someone uploaded, so use machines with nothing else of value. The agents of people run on their own computers, not here."
       actions={machines.data?.length ? add : undefined}
     >
-      {issued?.secret && <Command key={issued.secret} name={issued.name} secret={issued.secret} />}
+      {issued?.secret && <MachineKey key={issued.secret} name={issued.name} secret={issued.secret} />}
+      {machines.isPending && (
+        <p role="status" className="text-muted-foreground">
+          Loading…
+        </p>
+      )}
       {machines.data && (
         <Rows label="Machines">
           {machines.data.length === 0 && (
@@ -40,29 +49,31 @@ export function BotMachines({ bots }: { bots?: ListedBot[] }) {
             <Machine
               key={m.id}
               machine={m}
-              bots={bots?.filter((b) => b.runner_id === m.id)}
+              programs={programs.data?.filter((p) => machineOf(p, machines.data) === m)}
               onKey={setIssued}
               onRemoved={() => setIssued((now) => (now?.id === m.id ? undefined : now))}
             />
           ))}
         </Rows>
       )}
-      <FormError error={machines.error} />
-      {adding && (
-        <Naming
-          title="Add a machine"
-          action="Add"
-          first={machines.data?.length ? '' : 'Machine'}
-          save={addRunner}
-          onSaved={setIssued}
-          onClose={() => setAdding(false)}
-        />
-      )}
+      <FormError error={machines.error ?? programs.error} />
+      {adding && <Naming title="Add a machine" action="Add" first="" save={addRunner} onSaved={setIssued} onClose={() => setAdding(false)} />}
     </Section>
   )
 }
 
-function Machine({ machine: m, bots, onKey, onRemoved }: { machine: BotRunner; bots?: ListedBot[]; onKey: (m: BotRunner) => void; onRemoved: () => void }) {
+/** `programs` are those that run on it, once they are known. */
+function Machine({
+  machine: m,
+  programs,
+  onKey,
+  onRemoved,
+}: {
+  machine: BotRunner
+  programs?: ListedBot[]
+  onKey: (m: BotRunner) => void
+  onRemoved: () => void
+}) {
   const client = useQueryClient()
   const [asking, setAsking] = useState<'name' | 'key' | 'remove'>()
   const close = () => setAsking(undefined)
@@ -89,9 +100,18 @@ function Machine({ machine: m, bots, onKey, onRemoved }: { machine: BotRunner; b
     remove.reset()
     setAsking(what)
   }
-  const some = bots && count(bots)
+  // One that was never turned on has nothing there to lose.
+  const settled = programs?.filter((p) => p.runner_id === m.id) ?? []
   return (
-    <Row title={m.name} hint={[m.state === 'online' && 'Connected', sayMachine(m), some].filter(Boolean).join(' · ')}>
+    <Row
+      title={m.name}
+      hint={
+        <>
+          <span className="block">{[m.state === 'online' && 'Connected', sayMachine(m)].filter(Boolean).join(' · ')}</span>
+          {programs && <Has programs={programs} />}
+        </>
+      }
+    >
       <Menu
         label={`More about ${m.name}`}
         disabled={key.isPending || remove.isPending}
@@ -109,8 +129,8 @@ function Machine({ machine: m, bots, onKey, onRemoved }: { machine: BotRunner; b
       )}
       {asking === 'remove' && (
         <ConfirmDialog title={`Remove ${m.name}?`} action="Remove" danger pending={remove.isPending} error={remove.error} onConfirm={() => remove.mutate()} onClose={close}>
-          {bots?.length
-            ? `These are turned off and answer nobody: ${bots.map((b) => b.name).join(', ')}. When they are turned on again they start without their files, also if you add this machine again. `
+          {settled.length > 0
+            ? `These are turned off and answer nobody: ${settled.map((p) => p.name).join(', ')}. When they are turned on again they start without their files, also if you add this machine again. `
             : ''}
           Stop the runner and its containers in the machine yourself: Ahoy cannot do it from here, and what they saved stays there.
         </ConfirmDialog>
@@ -119,13 +139,35 @@ function Machine({ machine: m, bots, onKey, onRemoved }: { machine: BotRunner; b
   )
 }
 
-/** How many of each there are, such as "2 bots, 1 connector". */
-function count(programs: ListedBot[]): string {
-  const some = (['bot', 'connector'] as const).flatMap((kind) => {
-    const n = programs.filter((p) => p.kind === kind).length
-    return n === 0 ? [] : [`${n} ${kind}${n === 1 ? '' : 's'}`]
+/** What runs on a machine, each with a link to its page if the caller may open it. */
+function Has({ programs }: { programs: ListedBot[] }) {
+  const me = useAuth().me?.user.id
+  if (programs.length === 0) return <span className="block">Nothing runs on it</span>
+  return (['bot', 'connector'] as const).map((kind) => {
+    const some = programs.filter((p) => p.kind === kind)
+    if (some.length === 0) return null
+    return (
+      <span key={kind} className="block">
+        {kind === 'bot' ? 'Bots: ' : 'Connectors: '}
+        {some.map((p, i) => {
+          const to = kind === 'connector' ? `/admin/connectors/${p.id}` : p.owner_id === me ? `/agents/${p.id}/settings` : undefined
+          return (
+            <Fragment key={p.id}>
+              {i > 0 && ', '}
+              {to ? (
+                <Link to={to} className="text-link underline-offset-4 hover:underline">
+                  {p.name}
+                </Link>
+              ) : (
+                p.name
+              )}
+              {!p.on && ' (off)'}
+            </Fragment>
+          )
+        })}
+      </span>
+    )
   })
-  return some.join(', ') || 'Nothing on it'
 }
 
 function Naming({
@@ -176,27 +218,5 @@ function Naming({
         </div>
       </form>
     </Dialog>
-  )
-}
-
-/** The only time the key is on screen. */
-function Command({ name, secret }: { name: string; secret: string }) {
-  const [copied, setCopied] = useState(false)
-  const command = [
-    'docker run -d --name ahoy-runner --restart unless-stopped --init',
-    '--add-host host.docker.internal:host-gateway -v /var/run/docker.sock:/var/run/docker.sock',
-    `-e AHOY_URL=${window.location.origin} -e AHOY_RUNNER_KEY=${secret} ghcr.io/ahoy-network/ahoy-runner:0`,
-  ].join(' ')
-  return (
-    <div role="status" className="space-y-2 rounded-lg border border-primary p-3">
-      <p className="text-sm font-medium">Run this on {name}, which only needs Docker. The key is only for that machine, and is not shown again.</p>
-      <code className="block rounded bg-muted p-2 text-sm break-all">{command}</code>
-      <p className="text-[13px] text-muted-foreground">
-        If it is the one where Ahoy runs with its Docker Compose, put <code>AHOY_RUNNER_KEY</code> in <code>deploy/.env</code> and run <code>make up</code> instead.
-      </p>
-      <Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(command).then(() => setCopied(true))}>
-        {copied ? 'Copied' : 'Copy'}
-      </Button>
-    </div>
   )
 }

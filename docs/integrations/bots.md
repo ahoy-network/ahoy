@@ -14,7 +14,7 @@ What it does is all in its container: its program, its model, its tools. Ahoy bu
 
 ## Where bots run
 
-On a Linux machine with Docker, which also runs the [connectors with code](connectors.md#with-code). In **Server settings → Bots → Add a machine**, an administrator names it and gets its key, once. Then:
+On a Linux machine with Docker, which also runs the [connectors with code](connectors.md#with-code). In **Server settings → Machines → Add a machine**, an administrator names it and gets its key, once. Then:
 
 **Where Ahoy itself runs, with its Docker Compose.** Put the key in `deploy/.env` and run `make up`:
 
@@ -36,7 +36,7 @@ A bot is code that someone uploaded. In its container it has no privileges, and 
 
 Add as many as you want, each with its own key: the key of one does not work in two. In a machine goes only one runner of a server.
 
-Each bot runs on one of them. With several, whoever creates a bot chooses its machine, and an administrator changes it in **Server settings → Bots**, in the menu of the bot.
+Each bot runs on one of them. With several, whoever creates a bot chooses its machine, and an administrator changes it in **Server settings → Bots**, in the menu of the bot. **Server settings → Machines** shows what runs on each one.
 
 A bot that moves starts again without its files: what it saved is deleted in the machine it leaves, and it has to sign in again wherever it was signed in. Its settings stay. If the machine it leaves does not answer, the bot stops answering from there at once, and its files are deleted when that machine connects again.
 

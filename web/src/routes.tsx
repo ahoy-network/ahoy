@@ -24,6 +24,7 @@ import { NewBotPage, ServerBotsPage } from '@/pages/ServerBotsPage'
 import { ServerConnectorPage } from '@/pages/ServerConnectorPage'
 import { ServerConnectorsPage } from '@/pages/ServerConnectorsPage'
 import { ServerInvitationsPage } from '@/pages/ServerInvitationsPage'
+import { ServerMachinesPage } from '@/pages/ServerMachinesPage'
 import { ServerMembersPage } from '@/pages/ServerMembersPage'
 import { TeamPage } from '@/pages/TeamPage'
 import { WaitingPage } from '@/pages/WaitingPage'
@@ -90,6 +91,7 @@ export function AppRoutes() {
               <Route path="admin/bots" element={<ServerBotsPage />} />
               <Route path="admin/connectors" element={<ServerConnectorsPage />} />
               <Route path="admin/connectors/:id" element={<ServerConnectorPage />} />
+              <Route path="admin/machines" element={<ServerMachinesPage />} />
             </Route>
             <Route path="admin/bots/new" element={<NewBotPage />} />
           </Route>

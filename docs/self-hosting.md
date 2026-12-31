@@ -23,7 +23,7 @@ Ahoy never opens nor runs a file, and serves it only to be saved, or drawn when 
 
 ## Bots
 
-To run in the same machine the bots that people upload, add a machine in **Server settings → Bots**, put its key in `deploy/.env` as `AHOY_RUNNER_KEY` and run `make up` again. See [Bots](integrations/bots.md).
+To run in the same machine the bots that people upload, add a machine in **Server settings → Machines**, put its key in `deploy/.env` as `AHOY_RUNNER_KEY` and run `make up` again. See [Bots](integrations/bots.md).
 
 ## Using an existing iamkit
 

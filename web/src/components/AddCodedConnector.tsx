@@ -5,12 +5,12 @@ import { useNavigate } from 'react-router-dom'
 import { ChannelField } from '@/components/ChannelField'
 import { Dialog } from '@/components/Dialog'
 import { Field, FormError } from '@/components/Field'
+import { MachineField } from '@/components/MachineField'
 import { PackageButton } from '@/components/PackageButton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Select } from '@/components/ui/select'
 import { createServerConnector, installPackage, moveBot, takeKnownConnector, type BotPackage, type KnownConnector } from '@/lib/api'
-import { machineOption, useRunners } from '@/lib/bots'
+import { useRunners } from '@/lib/bots'
 
 /** Adds a connector that runs on a machine of the server: a `known` one, that comes with Ahoy, or from its zip. */
 export function AddCodedConnector({ known, onBack, onClose }: { known?: KnownConnector; onBack: () => void; onClose: () => void }) {
@@ -99,13 +99,13 @@ export function AddCodedConnector({ known, onBack, onClose }: { known?: KnownCon
             </Field>
             <ChannelField value={channel} onChange={setChannel} hint="Everyone in it reads what the connector brings." />
           </fieldset>
-          {choosing && (
-            <Field label="Machine" hint="Where it runs. If you change it later, it starts there without its files.">
-              {(p) => <Select {...p} value={place} placeholder="Choose a machine…" options={machines.map(machineOption)} onChange={setPlace} />}
-            </Field>
-          )}
-          <p className="text-[13px] text-muted-foreground">It starts off. After this you fill in its settings and turn it on.</p>
         </form>
+      )}
+      {what && (
+        <>
+          <MachineField value={place} onChange={setPlace} />
+          <p className="text-[13px] text-muted-foreground">It starts off. After this you fill in its settings and turn it on.</p>
+        </>
       )}
       <FormError error={create.error} />
     </Dialog>

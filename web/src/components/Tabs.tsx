@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { NavLink } from 'react-router-dom'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { NavLink, useLocation } from 'react-router-dom'
 
 import { cn } from '@/lib/utils'
 
@@ -10,8 +10,14 @@ export interface Tab {
 
 /** The views of one conversation, each at its own address. The first one is the conversation itself. */
 export function Tabs({ label, tabs }: { label: string; tabs: Tab[] }) {
+  const nav = useRef<HTMLElement>(null)
+  const { pathname } = useLocation()
+  // On a phone they may not all fit: the open one is always in sight.
+  useEffect(() => {
+    nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' })
+  }, [pathname])
   return (
-    <nav aria-label={label} className="flex gap-[18px] overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
+    <nav ref={nav} aria-label={label} className="flex gap-[18px] overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
       {tabs.map((t, i) => (
         <NavLink
           key={t.to}

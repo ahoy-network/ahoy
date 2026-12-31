@@ -16,8 +16,8 @@ import { Section } from '@/components/Section'
 import { Button } from '@/components/ui/button'
 import { Menu } from '@/components/ui/menu'
 import { fetchBots, fetchServerConnectors, moveServerConnector, removeServerConnector, type ListedBot, type ServerConnector } from '@/lib/api'
-import { botsKey, stateOf, useRunners } from '@/lib/bots'
-import { unlinked } from '@/lib/connectors'
+import { botsKey, sayPlace, stateOf, useRunners } from '@/lib/bots'
+import { connected, unlinked } from '@/lib/connectors'
 import { usePaged } from '@/lib/paged'
 import { cn } from '@/lib/utils'
 
@@ -39,7 +39,7 @@ export function ServerConnectorsPage() {
       }
     >
       <PagedList query={connectors} label="Connectors" empty="There are no connectors yet.">
-        {(c) => <Entry connector={c} run={runs.data?.find((r) => r.id === c.id)} />}
+        {(c) => <Entry connector={c} run={runs.data?.find((r) => r.id === c.id)} looked={runs.dataUpdatedAt} />}
       </PagedList>
       <FormError error={runs.error} />
       {adding && <AddConnector queryKey={queryKey} onClose={() => setAdding(false)} />}
@@ -47,13 +47,14 @@ export function ServerConnectorsPage() {
   )
 }
 
-/** `run` is of one with code, which Ahoy runs. */
-function Entry({ connector: c, run }: { connector: ServerConnector; run?: ListedBot }) {
+/** `run` is of one with code, which Ahoy runs, as they were at `looked`; that is 0 until they are known. */
+function Entry({ connector: c, run, looked }: { connector: ServerConnector; run?: ListedBot; looked: number }) {
   const client = useQueryClient()
   const navigate = useNavigate()
   const [asking, setAsking] = useState<'link' | 'settings' | 'move' | 'machine' | 'remove'>()
-  const machines = useRunners().data ?? []
-  const place = run && machines.length > 1 ? (machines.find((m) => m.id === run.runner_id)?.name ?? 'No machine chosen') : undefined
+  const machines = useRunners().data
+  const place = c.kind === 'app' && looked && machines ? sayPlace(run, machines, connected(c, looked)) : undefined
+  const state = [run && stateOf(run, false), place].filter(Boolean).join(' · ')
   const close = () => setAsking(undefined)
   const done = () => {
     close()
@@ -77,7 +78,7 @@ function Entry({ connector: c, run }: { connector: ServerConnector; run?: Listed
             )}
           </span>
         </p>
-        {run && <p className={cn('text-[13px]', run.on && run.state === 'failed' ? 'text-attention' : 'text-muted-foreground')}>{[stateOf(run, false), place].filter(Boolean).join(' · ')}</p>}
+        {state && <p className={cn('text-[13px]', run?.on && run.state === 'failed' ? 'text-attention' : 'text-muted-foreground')}>{state}</p>}
         <ConnectorState source={c} />
         {c.silent && (
           <p className="text-[13px] text-attention">
@@ -102,7 +103,7 @@ function Entry({ connector: c, run }: { connector: ServerConnector; run?: Listed
             ...(c.room && c.settings ? [{ label: 'Settings…', onSelect: () => setAsking('settings') }] : []),
             ...(c.room && c.kind === 'app' ? [{ label: run ? 'Its code' : 'Run it here', onSelect: () => void navigate(`/admin/connectors/${c.id}`) }] : []),
             ...(c.room ? [{ label: 'Move to another channel…', onSelect: () => setAsking('move') }] : []),
-            ...(run && machines.length > 1 ? [{ label: run.runner_id ? 'Move to another machine…' : 'Choose a machine…', onSelect: () => setAsking('machine') }] : []),
+            ...(run && machines && machines.length > 1 ? [{ label: run.runner_id ? 'Move to another machine…' : 'Choose a machine…', onSelect: () => setAsking('machine') }] : []),
             { label: 'Remove…', danger: true, onSelect: () => setAsking('remove') },
           ]}
         />
@@ -110,7 +111,7 @@ function Entry({ connector: c, run }: { connector: ServerConnector; run?: Listed
       {asking === 'link' && <LinkPhone source={c} onClose={() => void done()} />}
       {asking === 'settings' && <ConnectorSettings source={c} onClose={() => void done()} />}
       {asking === 'move' && <Move connector={c} onDone={done} onClose={close} />}
-      {asking === 'machine' && run && <MoveBot run={run} machines={machines} onDone={done} onClose={close} />}
+      {asking === 'machine' && run && machines && <MoveBot run={run} machines={machines} onDone={done} onClose={close} />}
       {asking === 'remove' && (
         <ConfirmDialog title={`Remove ${c.name}?`} action="Remove" danger pending={remove.isPending} error={remove.error} onConfirm={() => remove.mutate()} onClose={close}>
           Its {c.kind === 'app' ? 'key' : 'address'} stops working{c.waiting > 0 && ', and what waits to be sent never goes'}. {run && 'Its code, its settings and everything it saved are deleted. '}What it brought stays. This cannot be

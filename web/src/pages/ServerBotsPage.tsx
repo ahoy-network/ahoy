@@ -4,7 +4,6 @@ import { Link, useNavigate } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
-import { BotMachines } from '@/components/BotMachines'
 import { ConfirmDialog } from '@/components/ConfirmButton'
 import { Dialog } from '@/components/Dialog'
 import { FormError } from '@/components/Field'
@@ -18,49 +17,46 @@ import { Button } from '@/components/ui/button'
 import { Menu } from '@/components/ui/menu'
 import { useEveryone, useTeamAgents } from '@/lib/agents'
 import { fetchBots, fetchServerBots, reassignBot, removeBot, turnOffBot, type ListedBot, type ServerBot } from '@/lib/api'
-import { botsKey, serverBotsKey, stateOf, useRunners } from '@/lib/bots'
+import { botsKey, sayPlace, serverBotsKey, stateOf, useRunners } from '@/lib/bots'
 import { nameOf } from '@/lib/rooms'
 import { cn } from '@/lib/utils'
 
-/** The bots of the server, for whoever administers it: which there are, and where they run. */
+/** The bots of the server, for whoever administers it: which there are, and where each one runs. */
 export function ServerBotsPage() {
   const agents = useTeamAgents()
   const bots = useQuery({ queryKey: serverBotsKey, queryFn: fetchServerBots })
   const runs = useQuery({ queryKey: botsKey, queryFn: fetchBots, refetchInterval: 10_000 })
 
   return (
-    <div className="space-y-10">
-      <Section
-        title="Bots"
-        about="They work by themselves and sign their own messages. Only administrators add them. The person in charge of each one configures it."
-        actions={
-          <Button asChild size="sm">
-            <Link to="/admin/bots/new">New bot</Link>
-          </Button>
-        }
-      >
-        {(bots.isPending || runs.isPending) && (
-          <p role="status" className="text-muted-foreground">
-            Loading…
-          </p>
-        )}
-        {bots.data?.length === 0 && <p className="text-muted-foreground">There are no bots yet.</p>}
-        {!!bots.data?.length && runs.data && (
-          <Rows label="Bots">
-            {bots.data.map((b) => (
-              <Entry
-                key={b.id}
-                bot={b}
-                run={runs.data.find((r) => r.id === b.id)}
-                online={!!agents.data?.find((a) => a.id === b.id)?.session?.online}
-              />
-            ))}
-          </Rows>
-        )}
-        <FormError error={bots.error ?? runs.error} />
-      </Section>
-      <BotMachines bots={bots.data && runs.data?.filter((r) => r.kind === 'connector' || bots.data.some((b) => b.id === r.id))} />
-    </div>
+    <Section
+      title="Bots"
+      about="They work by themselves and sign their own messages. Only administrators add them. The person in charge of each one configures it."
+      actions={
+        <Button asChild size="sm">
+          <Link to="/admin/bots/new">New bot</Link>
+        </Button>
+      }
+    >
+      {(bots.isPending || runs.isPending) && (
+        <p role="status" className="text-muted-foreground">
+          Loading…
+        </p>
+      )}
+      {bots.data?.length === 0 && <p className="text-muted-foreground">There are no bots yet.</p>}
+      {!!bots.data?.length && runs.data && (
+        <Rows label="Bots">
+          {bots.data.map((b) => (
+            <Entry
+              key={b.id}
+              bot={b}
+              run={runs.data.find((r) => r.id === b.id)}
+              online={!!agents.data?.find((a) => a.id === b.id)?.session?.online}
+            />
+          ))}
+        </Rows>
+      )}
+      <FormError error={bots.error ?? runs.error} />
+    </Section>
   )
 }
 
@@ -69,9 +65,8 @@ function Entry({ bot, run, online }: { bot: ServerBot; run?: ListedBot; online: 
   const client = useQueryClient()
   const people = useEveryone()
   const [asking, setAsking] = useState<'off' | 'person' | 'machine' | 'remove'>()
-  const machines = useRunners().data ?? []
-  // With one machine there is nothing to choose, and without a package Ahoy does not run it.
-  const place = run && machines.length > 1 ? (machines.find((m) => m.id === run.runner_id)?.name ?? 'No machine chosen') : undefined
+  const machines = useRunners().data
+  const place = machines && sayPlace(run, machines, online)
   const done = () => {
     setAsking(undefined)
     void client.invalidateQueries({ queryKey: ['rooms'] })
@@ -106,7 +101,8 @@ function Entry({ bot, run, online }: { bot: ServerBot; run?: ListedBot; online: 
         label={`More about ${name}`}
         items={[
           { label: 'Change who is in charge…', onSelect: () => setAsking('person') },
-          ...(place ? [{ label: run?.runner_id ? 'Move to another machine…' : 'Choose its machine…', onSelect: () => setAsking('machine') }] : []),
+          // With one machine there is nothing to choose.
+          ...(run && machines && machines.length > 1 ? [{ label: run.runner_id ? 'Move to another machine…' : 'Choose its machine…', onSelect: () => setAsking('machine') }] : []),
           ...(run?.on ? [{ label: 'Turn off…', onSelect: () => setAsking('off') }] : []),
           { label: 'Remove…', danger: true, onSelect: () => setAsking('remove') },
         ]}
@@ -129,7 +125,7 @@ function Entry({ bot, run, online }: { bot: ServerBot; run?: ListedBot; online: 
           It leaves every channel, and its files, its settings and its keys are deleted. What it said stays. This cannot be undone.
         </ConfirmDialog>
       )}
-      {asking === 'machine' && run && <MoveBot run={run} machines={machines} onDone={done} onClose={close} />}
+      {asking === 'machine' && run && machines && <MoveBot run={run} machines={machines} onDone={done} onClose={close} />}
       {asking === 'person' && (
         <Dialog title={`Who is in charge of ${name}`} onClose={close}>
           <p>They configure it from then on. It leaves the channels they are not in, and nobody gets to read what it said in private.</p>

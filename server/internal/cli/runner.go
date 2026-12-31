@@ -144,7 +144,7 @@ func (c *CLI) runner(ctx context.Context, args []string) error {
 	secret := strings.TrimSpace(os.Getenv("AHOY_RUNNER_KEY"))
 	team, _, ok := strings.Cut(strings.TrimPrefix(secret, "ahr_"), "_")
 	if !ok || !strings.HasPrefix(secret, "ahr_") {
-		return errors.New("AHOY_RUNNER_KEY is missing: an administrator gets it in the settings of the server, under Bots")
+		return errors.New("AHOY_RUNNER_KEY is missing: an administrator gets it in the settings of the server, under Machines")
 	}
 	program, err := exec.LookPath("docker")
 	if err != nil {
@@ -197,7 +197,7 @@ func (c *CLI) runBots(ctx context.Context, server *api, place botPlace) error {
 		case ctx.Err() != nil:
 			return nil
 		case isStatus(err, http.StatusUnauthorized):
-			return errors.New("the key of this runner no longer works; an administrator can make another in the settings of the server, under Bots")
+			return errors.New("the key of this runner no longer works; an administrator can make another in the settings of the server, under Machines")
 		case err != nil:
 			c.warn("ahoy: %s; trying again\n", err)
 			if c.Wait(ctx, tryAgain) != nil {

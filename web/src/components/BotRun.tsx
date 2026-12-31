@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { ConfirmButton } from '@/components/ConfirmButton'
@@ -8,12 +9,12 @@ import { FormError } from '@/components/Field'
 import { Row, Rows, SwitchRow } from '@/components/Rows'
 import { Section } from '@/components/Section'
 import { Button } from '@/components/ui/button'
-import { askBot, fetchBotLog, fetchBotRun, fetchBots, fetchRunners, type BotAction, type ProgramKind } from '@/lib/api'
-import { botRunKey, botsKey, crowded, runnersKey, sayRun } from '@/lib/bots'
+import { ApiError, askBot, fetchBotLog, fetchBotRun, fetchBots, fetchRunners, type BotAction, type ProgramKind } from '@/lib/api'
+import { botRunKey, botsKey, crowded, runnersKey, sayPlace, sayRun } from '@/lib/bots'
 import { Permission } from '@/lib/permissions'
 
 /**
- * Turns on and off a bot, or a connector, that Ahoy runs. It shows nothing for one that runs somewhere else.
+ * Turns on and off a bot, or a connector, that Ahoy runs. Of one that runs somewhere else it only says so.
  * `online` is that it is connected to Ahoy.
  */
 export function BotRun({ id, kind = 'bot', online }: { id: string; kind?: ProgramKind; online: boolean }) {
@@ -30,13 +31,24 @@ export function BotRun({ id, kind = 'bot', online }: { id: string; kind?: Progra
     },
   })
   const now = run.data
-  if (!now) return null
+  if (!now) {
+    const outside = run.error instanceof ApiError && run.error.status === 404
+    return (
+      outside && (
+        <Section title="Running">
+          <Rows label="Running">
+            <Row title="Where it runs" hint="Outside Ahoy: in a program of yours, which connects with a key. It is turned on and off there." />
+          </Rows>
+        </Section>
+      )
+    )
+  }
 
   const canWrite = kind === 'connector' || can(Permission.WorkspaceWrite)
   const blocked = !now.on && (now.missing.length > 0 || now.runner === 'none' || now.runner === 'unchosen')
   const why =
     now.runner === 'none'
-      ? 'This server has no machine yet. An administrator adds it in Server settings, under Bots.'
+      ? 'This server has no machine yet. An administrator adds it in Server settings, under Machines.'
       : now.runner === 'unchosen'
         ? `It has no machine to run on yet. An administrator chooses it in Server settings, under ${kind === 'bot' ? 'Bots' : 'Connectors'}.`
         : 'Fill in the settings it needs, below, to turn it on.'
@@ -51,6 +63,7 @@ export function BotRun({ id, kind = 'bot', online }: { id: string; kind?: Progra
           checked={now.on}
           onChange={(on) => ask.mutate(on ? 'on' : 'off')}
         />
+        {can(Permission.AdminAccess) && <Place id={id} online={online} />}
         {canWrite && now.on && (
           <Row
             title="Restart"
@@ -92,6 +105,21 @@ export function BotRun({ id, kind = 'bot', online }: { id: string; kind?: Progra
       <FormError error={ask.error} />
       {reading && <Log id={id} kind={kind} onClose={() => setReading(false)} />}
     </Section>
+  )
+}
+
+/** The machine where it runs, which only administrators may know. */
+function Place({ id, online }: { id: string; online: boolean }) {
+  const programs = useQuery({ queryKey: botsKey, queryFn: fetchBots, retry: false })
+  const machines = useQuery({ queryKey: runnersKey, queryFn: fetchRunners, retry: false })
+  const run = programs.data?.find((p) => p.id === id)
+  if (!run || !machines.data) return null
+  return (
+    <Row title="Where it runs" hint={sayPlace(run, machines.data, online)}>
+      <Button asChild variant="outline" size="sm">
+        <Link to="/admin/machines">Machines</Link>
+      </Button>
+    </Row>
   )
 }
 

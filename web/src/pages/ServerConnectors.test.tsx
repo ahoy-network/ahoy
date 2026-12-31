@@ -313,6 +313,7 @@ describe('a connector with code', () => {
     })
     renderApp('/admin/connectors/n-3')
     const form = await screen.findByRole('form', { name: 'Configuration' })
+    expect(await screen.findByText('Runs on Cellar')).toBeInTheDocument()
     expect(within(form).queryByLabelText('Environments')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'See connector.yaml' })).toBeInTheDocument()
     await userEvent.type(within(form).getByLabelText('Key'), 's3cret')
@@ -323,13 +324,15 @@ describe('a connector with code', () => {
     expect(sent(fetch, 'POST')).toEqual([{ action: 'on' }])
   })
 
-  it('says in the list how it is, and what removing it deletes', async () => {
+  it('says in the list how it is and where it runs, and what removing it deletes', async () => {
     serve({
-      'GET /api/v1/admin/connectors?offset=0': list(bookings, whatsapp),
+      'GET /api/v1/admin/connectors?offset=0': list(bookings, whatsapp, hidden),
       'GET /api/v1/bots/runs': json([{ ...listed, on: true, state: 'failed' }]),
     })
     renderApp('/admin/connectors')
-    expect(await screen.findByText('It does not work')).toBeInTheDocument()
+    expect(await screen.findByText('It does not work · Runs on Cellar')).toBeInTheDocument()
+    // WhatsApp runs somewhere else. Grafana only calls an address, so it runs nowhere.
+    expect(screen.getAllByText('Runs outside Ahoy')).toHaveLength(1)
     await userEvent.click(screen.getByRole('button', { name: 'More about WhatsApp' }))
     expect(screen.getByRole('menuitem', { name: 'Run it here' })).toBeInTheDocument()
     await userEvent.keyboard('{Escape}')

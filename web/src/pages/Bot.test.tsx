@@ -89,7 +89,7 @@ describe('a bot', () => {
     await userEvent.upload(await screen.findByLabelText('Choose a zip: file'), zip)
     const form = await screen.findByRole('form', { name: 'Bot' })
     expect(within(form).getByLabelText('Name')).toHaveValue('Browser')
-    await userEvent.click(within(form).getByRole('button', { name: 'Create bot' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Create bot' }))
     await screen.findByRole('form', { name: 'Configuration' })
     expect(bodies(fetch, 'POST')).toEqual([
       { size: 6 },
@@ -120,9 +120,8 @@ describe('a bot', () => {
     })
     renderApp('/admin/bots/new')
     await userEvent.upload(await screen.findByLabelText('Choose a zip: file'), zip)
-    const form = await screen.findByRole('form', { name: 'Bot' })
-    const create = within(form).getByRole('button', { name: 'Create bot' })
-    const choose = await within(form).findByLabelText('Machine')
+    const create = screen.getByRole('button', { name: 'Create bot' })
+    const choose = await screen.findByLabelText('Machine')
     expect(create).toBeDisabled()
     await userEvent.click(choose)
     await userEvent.click(await screen.findByRole('option', { name: /Attic/ }))
@@ -130,6 +129,31 @@ describe('a bot', () => {
     await screen.findByRole('form', { name: 'Configuration' })
     expect(bodies(fetch, 'PUT')).toEqual([{ package_id: 'p-1' }, { runner_id: 'm-2' }])
     expect(calls.indexOf('PUT /api/v1/workspaces/w-1/package')).toBeLessThan(calls.indexOf('PUT /api/v1/bots/runs/w-1/runner'))
+  })
+
+  it('says that there is no machine for it before it is made, and adds the first one there', async () => {
+    let machines: object[] = []
+    const attic = { id: 'm-1', name: 'Attic', state: 'silent', hint: 'ab12', created_at: '2026-01-02T12:00:00Z' }
+    const { fetch } = mockFetch({
+      'GET /api/v1/me': json(makeMe({ permissions: ADMIN })),
+      'GET /api/v1/bots/runners': () => json(machines),
+      'POST /api/v1/bots/runners': () => {
+        machines = [attic]
+        return json({ ...attic, secret: 'ahr_new' }, 201)
+      },
+      'POST /api/v1/bots/packages': up(6, { ready: true, name: 'Browser' }),
+    })
+    renderApp('/admin/bots/new')
+    await userEvent.upload(await screen.findByLabelText('Choose a zip: file'), zip)
+    const adding = await screen.findByRole('form', { name: 'Add a machine' })
+    expect(adding).toHaveTextContent('This server has no machine to run it')
+    expect(screen.getByRole('button', { name: 'Create bot' })).toBeEnabled()
+    await userEvent.type(within(adding).getByLabelText('Name of the machine'), 'Attic')
+    await userEvent.click(within(adding).getByRole('button', { name: 'Add machine' }))
+    expect(await screen.findByText('Runs on Attic')).toBeInTheDocument()
+    expect(screen.getByText(/AHOY_RUNNER_KEY=ahr_new/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Name')).toHaveValue('Browser')
+    expect(bodies(fetch, 'POST')).toEqual([{ size: 6 }, { name: 'Attic' }])
   })
 
   it('may be made without a zip, to run it somewhere else', async () => {
@@ -144,6 +168,7 @@ describe('a bot', () => {
     await userEvent.type(await screen.findByLabelText('Name'), 'Browser')
     await userEvent.click(screen.getByRole('button', { name: 'Create bot' }))
     await screen.findByRole('heading', { name: 'Answers' })
+    expect(await screen.findByText(/^Outside Ahoy/)).toBeInTheDocument()
     expect(bodies(fetch, 'POST')).toEqual([{ handle: 'browser', name: 'Browser', description: '', visibility: 'team' }])
     expect(calls).not.toContain('PUT /api/v1/workspaces/w-1/package')
   })

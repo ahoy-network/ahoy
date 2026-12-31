@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import type { BotRunner, ListedBot, Room, ServerBot, TeamAgent } from '@/lib/api'
-import { crowded, stateOf } from '@/lib/bots'
+import { crowded, sayPlace, stateOf } from '@/lib/bots'
 import { FakeRoom } from '@/test/room'
 import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
@@ -179,11 +179,27 @@ describe('the bots of the server', () => {
     expect(await screen.findByText('There are no bots yet.')).toBeInTheDocument()
   })
 
-  it('say to an administrator that they have nowhere to run', async () => {
-    serve(ADMIN, { 'GET /api/v1/bots/runners': json([]) })
+  it('says that there is nowhere to run them', async () => {
+    serve(ADMIN, { 'GET /api/v1/bots/runners': json([]), 'GET /api/v1/bots/runs': json([listed({ id: 'w-2', name: 'Helper', on: false, runner_id: undefined })]) })
     renderApp('/admin/bots')
+    const helper = await screen.findByRole('listitem', { name: 'Helper' })
+    await waitFor(() => expect(helper).toHaveTextContent('No machine to run on'))
+    await userEvent.click(screen.getByRole('link', { name: 'Machines' }))
     expect(await screen.findByText('Without one, no bot can be turned on, nor any connector with code.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add a machine' })).toBeEnabled()
+  })
+
+  it('says where each runs', () => {
+    const run = (over: Partial<ListedBot>) => listed({ id: 'w', name: 'B', ...over })
+    const fresh = run({ on: false, runner_id: undefined })
+    expect(sayPlace(run({}), [cellar], true)).toBe('Runs on Cellar')
+    expect(sayPlace(fresh, [cellar], false)).toBe('Runs on Cellar')
+    expect(sayPlace(fresh, [cellar, attic], false)).toBe('No machine chosen')
+    expect(sayPlace(fresh, [], false)).toBe('No machine to run on')
+    expect(sayPlace(run({ runner_id: 'm-2' }), [cellar, attic], false)).toBe('Runs on Attic, which has not connected yet')
+    expect(sayPlace(run({ runner_id: 'm-2' }), [{ ...attic, seen_at: '2026-01-02T12:00:00Z' }], false)).toBe('Runs on Attic, which does not answer')
+    expect(sayPlace(undefined, [cellar], true)).toBe('Runs outside Ahoy')
+    expect(sayPlace(fresh, [cellar], true)).toBe('Runs outside Ahoy')
   })
 
   it('says how each is', () => {
@@ -217,17 +233,22 @@ describe('the machines of the bots', () => {
   })
 
   it('say how they are and what they have', async () => {
-    const connector = listed({ id: 'n-1', name: 'Bookings', kind: 'connector' })
-    serve(ADMIN, { ...two, 'GET /api/v1/bots/runs': json([listed({ id: 'w-2', name: 'Helper' }), connector]) })
-    renderApp('/admin/bots')
+    const more = [listed({ id: 'w-3', name: 'Reports', owner_id: 'u-2', on: false }), listed({ id: 'n-1', name: 'Bookings', kind: 'connector' })]
+    serve(ADMIN, { ...two, 'GET /api/v1/bots/runs': json([listed({ id: 'w-2', name: 'Helper' }), ...more]) })
+    renderApp('/admin/machines')
     const machines = await screen.findByRole('list', { name: 'Machines' })
-    expect(await within(machines).findByText('Connected · 7.6 GB of memory · 4 CPUs · 1 bot, 1 connector')).toBeInTheDocument()
-    expect(within(machines).getByText('Waiting for it to connect · Nothing on it')).toBeInTheDocument()
+    expect(await within(machines).findByText('Connected · 7.6 GB of memory · 4 CPUs')).toBeInTheDocument()
+    await waitFor(() => expect(machines).toHaveTextContent('Bots: Helper, Reports (off)Connectors: Bookings'))
+    expect(within(machines).getByRole('link', { name: 'Helper' })).toHaveAttribute('href', '/agents/w-2/settings')
+    expect(within(machines).getByRole('link', { name: 'Bookings' })).toHaveAttribute('href', '/admin/connectors/n-1')
+    expect(within(machines).queryByRole('link', { name: 'Reports' })).not.toBeInTheDocument()
+    expect(within(machines).getByText('Waiting for it to connect')).toBeInTheDocument()
+    expect(within(machines).getByText('Nothing runs on it')).toBeInTheDocument()
   })
 
   it('are added with a name, and show their key once', async () => {
     const { calls, fetch } = serve(ADMIN, { 'POST /api/v1/bots/runners': json({ ...attic, secret: 'ahr_new' }, 201) })
-    renderApp('/admin/bots')
+    renderApp('/admin/machines')
     await userEvent.click(await screen.findByRole('button', { name: 'Add a machine' }))
     const asking = await screen.findByRole('dialog', { name: 'Add a machine' })
     expect(within(asking).getByRole('button', { name: 'Add' })).toBeDisabled()
@@ -241,7 +262,7 @@ describe('the machines of the bots', () => {
 
   it('get another key only after saying what happens', async () => {
     const { calls } = serve(ADMIN, { 'POST /api/v1/bots/runners/m-1/key': json({ ...cellar, secret: 'ahr_new' }) })
-    renderApp('/admin/bots')
+    renderApp('/admin/machines')
     await menu('Cellar', 'Change its key…')
     const asking = await screen.findByRole('dialog', { name: 'Change the key of Cellar?' })
     expect(asking).toHaveTextContent('stops working at once')
@@ -256,8 +277,8 @@ describe('the machines of the bots', () => {
       'GET /api/v1/bots/runs': json([listed({ id: 'w-2', name: 'Helper' })]),
       'DELETE /api/v1/bots/runners/m-1': new Response(null, { status: 204 }),
     })
-    renderApp('/admin/bots')
-    await screen.findByText(/1 bot$/)
+    renderApp('/admin/machines')
+    await screen.findByRole('link', { name: 'Helper' })
     await menu('Cellar', 'Remove…')
     const asking = await screen.findByRole('dialog', { name: 'Remove Cellar?' })
     expect(asking).toHaveTextContent('turned off and answer nobody: Helper.')
@@ -265,11 +286,12 @@ describe('the machines of the bots', () => {
     await waitFor(() => expect(calls).toContain('DELETE /api/v1/bots/runners/m-1'))
   })
 
-  it('are nothing to choose while there is one', async () => {
+  it('are said also while there is only one, with nothing to choose', async () => {
     serve(ADMIN, { 'GET /api/v1/bots/runs': json([listed({ id: 'w-2', name: 'Helper' })]) })
     renderApp('/admin/bots')
     const helper = await screen.findByRole('listitem', { name: 'Helper' })
-    expect(helper).not.toHaveTextContent('Cellar')
+    await waitFor(() => expect(helper).toHaveTextContent('On · Runs on Cellar'))
+    expect(screen.getByRole('listitem', { name: 'Reports' })).toHaveTextContent('Runs outside Ahoy')
     await userEvent.click(within(helper).getByRole('button', { name: 'More about Helper' }))
     expect(screen.queryByRole('menuitem', { name: /machine/ })).not.toBeInTheDocument()
   })
@@ -281,7 +303,7 @@ describe('the machines of the bots', () => {
       'PUT /api/v1/bots/runs/w-2/runner': new Response(null, { status: 204 }),
     })
     renderApp('/admin/bots')
-    await waitFor(() => expect(screen.getByRole('listitem', { name: 'Helper' })).toHaveTextContent('On · Cellar'))
+    await waitFor(() => expect(screen.getByRole('listitem', { name: 'Helper' })).toHaveTextContent('On · Runs on Cellar'))
     expect(screen.getByRole('listitem', { name: 'Reports' })).toHaveTextContent('No machine chosen')
     await menu('Helper', 'Move to another machine…')
     const asking = await screen.findByRole('dialog', { name: 'Move Helper to another machine' })

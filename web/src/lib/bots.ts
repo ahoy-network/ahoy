@@ -37,6 +37,22 @@ export function sayMachine(m: BotRunner): string {
   return `${((m.memory_mb ?? 0) / 1024).toFixed(1)} GB of memory · ${m.cpus} CPUs`
 }
 
+/** The machine of a bot or a connector: its own or, when it has none, the only one there is, which it takes when it is turned on. */
+export const machineOf = (run: ListedBot, machines: BotRunner[]): BotRunner | undefined =>
+  machines.find((m) => m.id === run.runner_id) ?? (machines.length === 1 ? machines[0] : undefined)
+
+/**
+ * Where a bot or a connector runs. `run` is missing in one that Ahoy does not run: ask only once they are known. `online` is
+ * that it is connected to Ahoy: one that was never turned on here, and is, runs somewhere else.
+ */
+export function sayPlace(run: ListedBot | undefined, machines: BotRunner[], online: boolean): string {
+  if (!run || (online && !run.on && !run.runner_id)) return 'Runs outside Ahoy'
+  const machine = machineOf(run, machines)
+  if (!machine) return machines.length > 0 ? 'No machine chosen' : 'No machine to run on'
+  const silent = machine.state === 'silent' && (machine.seen_at ? ', which does not answer' : ', which has not connected yet')
+  return `Runs on ${machine.name}${silent || ''}`
+}
+
 /** How a bot is, in a word or two. `run` is only for administrators, and missing too in one without a package. */
 export function stateOf(run: ListedBot | undefined, online: boolean): string {
   if (!run || (!run.on && !run.runner_id)) return online ? 'On' : 'Off'
@@ -60,7 +76,7 @@ const gigabytes = (mb: number) => `${(mb / 1024).toFixed(1)} GB`
 /** What to know before turning one on: that what is on in its machine could use more memory than there is. */
 export function crowded(id: string, programs: ListedBot[], machines: BotRunner[]): string | undefined {
   const it = programs.find((p) => p.id === id)
-  const machine = it?.runner_id ? machines.find((m) => m.id === it.runner_id) : machines.length === 1 ? machines[0] : undefined
+  const machine = it && machineOf(it, machines)
   if (!it || !machine?.memory_mb) return undefined
   const used = programs.filter((p) => p.on && p.id !== id && p.runner_id === machine.id).reduce((sum, p) => sum + p.memory_mb, 0)
   if (used + it.memory_mb <= machine.memory_mb) return undefined
