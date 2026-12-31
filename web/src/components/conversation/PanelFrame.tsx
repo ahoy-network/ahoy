@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { Maximize2, PanelRight } from 'lucide-react'
+import { Maximize2, Minimize2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
+import { BackLink } from '@/components/BackLink'
 import { FormError } from '@/components/Field'
 import { Button } from '@/components/ui/button'
 import { fetchPanels, openPanel, type Panel, type Room } from '@/lib/api'
@@ -19,7 +20,7 @@ const SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-popups allow-
 export function PanelFrame({ room, panel, wider }: { room: Room; panel: Panel; /** It is beside the conversation. */ wider?: boolean }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const { source, page } = panel
-  // On a phone both fill the screen: one takes the place of the other.
+  // On a phone it already fills the screen, so there is nothing to choose.
   const narrow = useNarrow()
   const opened = useQuery({
     queryKey: ['panel', room.id, source, page],
@@ -73,17 +74,19 @@ export function PanelFrame({ room, panel, wider }: { room: Room; panel: Panel; /
         <p className="min-w-0 flex-1 truncate">
           {panel.name} · by {panel.connector}, not by Ahoy
         </p>
-        <Button asChild variant="ghost" size="icon">
-          {wider ? (
-            <Link to={`${pathOf(room)}/panels/${idOfPanel(panel)}`} replace={narrow} aria-label={`Open ${panel.name} in the whole page`}>
-              <Maximize2 aria-hidden />
-            </Link>
-          ) : (
-            <Link to={`${pathOf(room)}?details=${idOfPanel(panel)}`} replace={narrow} aria-label={`Open ${panel.name} beside the conversation`}>
-              <PanelRight aria-hidden />
-            </Link>
-          )}
-        </Button>
+        {!narrow && (
+          <Button asChild variant="ghost" size="icon">
+            {wider ? (
+              <Link to={`${pathOf(room)}/panels/${idOfPanel(panel)}`} aria-label={`Open ${panel.name} in the whole page`}>
+                <Maximize2 aria-hidden />
+              </Link>
+            ) : (
+              <BackLink to={`${pathOf(room)}?details=${idOfPanel(panel)}`} aria-label={`Open ${panel.name} beside the conversation`}>
+                <Minimize2 aria-hidden />
+              </BackLink>
+            )}
+          </Button>
+        )}
       </div>
       {opened.error && (
         <div className="space-y-3 p-5">

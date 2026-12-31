@@ -30,6 +30,8 @@ export function AppShell() {
   usePushHere()
   useBadge()
   const beside = PANELS.some((p) => new URLSearchParams(params).has(p))
+  // A panel with the whole page: with the list, on a small screen it would be no larger than beside the conversation.
+  const whole = /^\/rooms\/[^/]+\/panels\//.test(pathname)
   const bar = narrow && TOP.includes(pathname)
   const [searching, setSearching] = useState(false)
   const search = useCallback(() => setSearching(true), [])
@@ -54,12 +56,13 @@ export function AppShell() {
           // Away from the clock, the corners, the keyboard and the line at the bottom of a phone.
           'flex h-[var(--seen,100dvh)] pt-(--above) pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]',
           narrow && pathname !== '/chats' ? 'bg-background' : 'bg-sidebar',
-          !narrow && 'pb-(--below)',
+          // The page has 8px of its own under it.
+          !narrow && 'pb-[max(0px,calc(var(--below)-8px))]',
         )}
       >
         {!narrow && (
           // It gives its place to what is open beside a conversation, and keeps its own.
-          <div className={cn('contents', beside && 'split:hidden')}>
+          <div className={cn('contents', beside && 'split:hidden', whole && 'pointer-coarse:max-lg:hidden')}>
             <ServerRail />
             <Sidebar />
           </div>
@@ -70,6 +73,7 @@ export function AppShell() {
             narrow && pathname === '/chats' ? 'bg-sidebar' : 'bg-background',
             !narrow && 'my-2 mr-2 overflow-hidden rounded-lg border',
             beside && 'split:ml-2',
+            !narrow && whole && 'pointer-coarse:max-lg:ml-2',
             narrow && !bar && 'pb-(--below)',
           )}
         >

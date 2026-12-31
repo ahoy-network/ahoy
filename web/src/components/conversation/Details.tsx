@@ -28,7 +28,7 @@ import { headcount, isBot, nameOf, pathOf, roomKeys, titleOf } from '@/lib/rooms
 import type { Subject } from '@/lib/subject'
 import { cn } from '@/lib/utils'
 
-/** Who is in a conversation, or who it is with: beside it on a wide screen, over it on a narrow one. */
+/** Who is in a conversation, or who it is with: beside it on a wide screen, in its place on a small one. */
 export function Details({ room, subject, files }: { room: Room; subject: Subject; /** How many are known. */ files: number }) {
   const [params] = useSearchParams()
   const { panels, loading } = usePanels(room)
@@ -40,11 +40,12 @@ export function Details({ room, subject, files }: { room: Room; subject: Subject
     <aside
       aria-label="Details"
       className={cn(
-        open || waiting ? 'sm:w-[420px]' : 'sm:w-[312px]',
-        'fixed inset-y-0 right-0 z-30 flex w-full flex-col overflow-y-auto border-l bg-background shadow-overlay max-xl:pt-(--above) max-xl:pr-[env(safe-area-inset-right)] max-xl:pb-(--below) max-sm:pl-[env(safe-area-inset-left)] split:static split:z-auto split:w-auto split:min-w-0 split:flex-1 split:p-0 split:shadow-none xl:static xl:z-auto xl:shrink-0 xl:shadow-none',
+        open || waiting ? 'md:w-[420px]' : 'md:w-[312px]',
+        'fixed inset-y-0 right-0 z-30 flex w-full flex-col overflow-y-auto border-l bg-background shadow-overlay max-xl:pt-(--above) max-xl:pr-[env(safe-area-inset-right)] max-xl:pb-(--below) max-md:pl-[env(safe-area-inset-left)] one:static one:z-auto one:w-auto one:min-w-0 one:flex-1 one:border-l-0 one:p-0 one:shadow-none split:static split:z-auto split:w-auto split:min-w-0 split:flex-1 split:p-0 split:shadow-none xl:static xl:z-auto xl:shrink-0 xl:shadow-none',
       )}
     >
-      <header className="flex h-12 shrink-0 items-center justify-between border-b pr-2 pl-5">
+      {/* As tall as the header of the conversation, with its views or without. */}
+      <header className={cn('flex h-12 shrink-0 items-center justify-between pr-2 pl-5 finger:h-14', panels.length === 0 && 'border-b')}>
         <h2 className="font-semibold">{subject.kind === 'person' ? 'Profile' : 'Details'}</h2>
         <Button asChild variant="ghost" size="icon">
           <BackLink to="?" aria-label="Close details">
@@ -71,7 +72,7 @@ export function Details({ room, subject, files }: { room: Room; subject: Subject
 function Views({ panels, open }: { panels: Panel[]; open?: Panel }) {
   const all = [{ to: '?details', label: 'About', on: !open }, ...panels.map((p) => ({ to: `?details=${idOfPanel(p)}`, label: p.name, on: p === open }))]
   return (
-    <nav aria-label="Beside the conversation" className="flex shrink-0 gap-[18px] overflow-x-auto border-b px-5 [scrollbar-width:none]">
+    <nav aria-label="Beside the conversation" className="-mt-px flex shrink-0 gap-[18px] overflow-x-auto border-b px-5 [scrollbar-width:none]">
       {all.map((v) => (
         <Link
           key={v.to}

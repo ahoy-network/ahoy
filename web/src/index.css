@@ -5,11 +5,17 @@
 /*
  * The place there is and what one points with say how Ahoy looks, never which device it is.
  * finger: controls for a finger. A phone on its side has no height for them.
+ * one: there is place for the list and one thing: what is beside a conversation takes its place.
  * split: there is place for a conversation and what is beside it, in two halves, but not for the list too.
  * short: a phone on its side.
  */
 @custom-variant finger {
   @media (max-width: 767px), (pointer: coarse) and (min-height: 500px) {
+    @slot;
+  }
+}
+@custom-variant one {
+  @media (min-width: 640px) and (max-width: 767px) and (min-height: 500px) and (pointer: coarse) {
     @slot;
   }
 }
