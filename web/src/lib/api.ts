@@ -518,7 +518,8 @@ export interface BotNumber {
 export interface BotPage {
   id: string
   name: string
-  access: 'owner' | 'public'
+  /** Of a connector, `channel`: who manages its channel shows it there. */
+  access: 'owner' | 'public' | 'channel'
   on: boolean
   /** One for each environment. None when this server has no place for pages. */
   addresses: string[]
@@ -1386,6 +1387,38 @@ export function removeNoticeSource(id: string, source: string): Promise<void> {
 export function fetchSchedules(id: string, offset = 0): Promise<Paginated<Schedule>> {
   return request('GET', `${roomPath(id)}/schedules?offset=${offset}`)
 }
+
+/** A page of a connector that opens beside the conversation of a channel. */
+export interface Panel {
+  source: string
+  page: string
+  name: string
+  connector: string
+  shown: boolean
+  /** Guests see it too. */
+  guests: boolean
+}
+
+/** A panel for the caller: who it is told they are, and for how many seconds. */
+export interface OpenPanel {
+  address: string
+  token: string
+  expires_in: number
+  viewer: unknown
+}
+
+const panelPath = (room: string, { source, page }: Pick<Panel, 'source' | 'page'>) =>
+  `${roomPath(room)}/panels/${encodeURIComponent(source)}/${encodeURIComponent(page)}`
+
+/** Whoever manages the channel also gets the ones that are not shown. */
+export const fetchPanels = async (room: string): Promise<Panel[]> =>
+  (await request<{ items: Panel[] }>('GET', `${roomPath(room)}/panels`)).items
+
+export const setPanel = (room: string, panel: Pick<Panel, 'source' | 'page' | 'shown' | 'guests'>): Promise<Panel> =>
+  request('PUT', panelPath(room, panel), { shown: panel.shown, guests: panel.guests })
+
+export const openPanel = (room: string, panel: Pick<Panel, 'source' | 'page'>): Promise<OpenPanel> =>
+  request('POST', `${panelPath(room, panel)}/open`)
 
 export function createSchedule(id: string, schedule: NewSchedule): Promise<Schedule> {
   return request('POST', `${roomPath(id)}/schedules`, schedule)

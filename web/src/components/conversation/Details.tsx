@@ -1,15 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { AgentBadge, Avatar, BotBadge, GuestBadge } from '@/components/Avatar'
+import { PanelFrame } from '@/components/conversation/PanelFrame'
 import { SharedFiles } from '@/components/conversation/SharedFiles'
 import { MessageButton } from '@/components/MessageButton'
 import { BackLink } from '@/components/BackLink'
 import { Button } from '@/components/ui/button'
-import { fetchEveryMember, type Person, type Room, type RoomMember, type TeamAgent } from '@/lib/api'
+import { fetchEveryMember, type Panel, type Person, type Room, type RoomMember, type TeamAgent } from '@/lib/api'
 import {
   agentStatus,
   ago,
@@ -20,6 +21,7 @@ import {
   useTeamAgents,
   type Status,
 } from '@/lib/agents'
+import { idOfPanel, usePanels } from '@/lib/panels'
 import { whereabouts } from '@/lib/people'
 import { Permission } from '@/lib/permissions'
 import { headcount, isBot, nameOf, pathOf, roomKeys, titleOf } from '@/lib/rooms'
@@ -28,10 +30,19 @@ import { cn } from '@/lib/utils'
 
 /** Who is in a conversation, or who it is with: beside it on a wide screen, over it on a narrow one. */
 export function Details({ room, subject, files }: { room: Room; subject: Subject; /** How many are known. */ files: number }) {
+  const [params] = useSearchParams()
+  const { panels, loading } = usePanels(room)
+  const wanted = params.get('details')
+  const open = panels.find((p) => idOfPanel(p) === wanted)
+  // One is on its way: what else goes here would only be seen for a moment.
+  const waiting = !!wanted && loading
   return (
     <aside
       aria-label="Details"
-      className="fixed inset-y-0 right-0 z-30 flex w-full flex-col overflow-y-auto border-l bg-background shadow-overlay max-xl:pt-(--above) max-xl:pr-[env(safe-area-inset-right)] max-xl:pb-(--below) max-sm:pl-[env(safe-area-inset-left)] sm:w-[312px] split:static split:z-auto split:w-auto split:min-w-0 split:flex-1 split:p-0 split:shadow-none xl:static xl:z-auto xl:shrink-0 xl:shadow-none"
+      className={cn(
+        open || waiting ? 'sm:w-[420px]' : 'sm:w-[312px]',
+        'fixed inset-y-0 right-0 z-30 flex w-full flex-col overflow-y-auto border-l bg-background shadow-overlay max-xl:pt-(--above) max-xl:pr-[env(safe-area-inset-right)] max-xl:pb-(--below) max-sm:pl-[env(safe-area-inset-left)] split:static split:z-auto split:w-auto split:min-w-0 split:flex-1 split:p-0 split:shadow-none xl:static xl:z-auto xl:shrink-0 xl:shadow-none',
+      )}
     >
       <header className="flex h-12 shrink-0 items-center justify-between border-b pr-2 pl-5">
         <h2 className="font-semibold">{subject.kind === 'person' ? 'Profile' : 'Details'}</h2>
@@ -41,15 +52,41 @@ export function Details({ room, subject, files }: { room: Room; subject: Subject
           </BackLink>
         </Button>
       </header>
-      {subject.kind === 'agent' ? (
+      {panels.length > 0 && <Views panels={panels} open={open} />}
+      {open ? (
+        <PanelFrame key={idOfPanel(open)} room={room} panel={open} wider />
+      ) : waiting ? null : subject.kind === 'agent' ? (
         <AgentDetails subject={subject} />
       ) : subject.kind === 'person' ? (
         <PersonDetails subject={subject} />
       ) : (
         <Members room={room} />
       )}
-      <SharedFiles room={room.id} count={files} />
+      {!open && !waiting && <SharedFiles room={room.id} count={files} />}
     </aside>
+  )
+}
+
+/** What there is beside the conversation: who is in it, and the panels of its connectors. */
+function Views({ panels, open }: { panels: Panel[]; open?: Panel }) {
+  const all = [{ to: '?details', label: 'About', on: !open }, ...panels.map((p) => ({ to: `?details=${idOfPanel(p)}`, label: p.name, on: p === open }))]
+  return (
+    <nav aria-label="Beside the conversation" className="flex shrink-0 gap-[18px] overflow-x-auto border-b px-5 [scrollbar-width:none]">
+      {all.map((v) => (
+        <Link
+          key={v.to}
+          to={v.to}
+          replace
+          aria-current={v.on ? 'page' : undefined}
+          className={cn(
+            'inline-flex h-[34px] shrink-0 items-center border-b-2 border-transparent text-[13px] font-medium text-muted-foreground hover:text-foreground finger:h-[42px]',
+            v.on && 'border-foreground text-foreground',
+          )}
+        >
+          {v.label}
+        </Link>
+      ))}
+    </nav>
   )
 }
 

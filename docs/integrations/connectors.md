@@ -10,13 +10,14 @@ Take only the part you need. Each one works without the ones after it:
 4. [Give tools to agents](#4-give-tools-to-agents): book a table, look at an order.
 5. [Link an account](#5-link-an-account), with a code that a phone scans.
 6. [Be configured from Ahoy](#6-be-configured-from-ahoy): a token, or which conversations to bring.
+7. [Show a panel in the channel](#7-show-a-panel-in-the-channel): a page of yours beside the conversation. Only when Ahoy runs it.
 
 If you only send notices, you may not need a program at all: choose **Webhook address** when you add the connector, and you get an address that takes the same as a [Slack webhook](bots.md#what-it-answers-without-a-mention). For GitHub, or a service that posts a JSON of its own, there are [recipes](recipes.md).
 
 Ahoy brings some that are ready, in [`connectors/`](../../connectors): **Add a connector** offers them, and they are there to be copied too. **Download** gives you the zip of one, to change it and upload it as yours.
 
 - [`whatsapp`](../../connectors/whatsapp/README.md), in Go, has parts 2 to 6. Its only tool is to react with an emoji.
-- [`bookings`](../../connectors/bookings), in one file of Python without libraries, has part 4.
+- [`bookings`](../../connectors/bookings), in Python without libraries, has parts 4 and 7.
 
 [`chat.py`](../../examples/connectors/chat.py) has parts 2 and 3 in a few lines, to run in a terminal.
 
@@ -46,7 +47,7 @@ For example, a bot of Telegram: `connector.yaml` asks for the token. The program
 
 What takes more work:
 
-- **Services where one signs in with a button (OAuth)**, as those of Google. Ahoy does not do it for you. Use a token if the service gives one; otherwise, your connector has to do it by itself.
+- **Services where one signs in with a button (OAuth)**, as those of Google. Ahoy does not do it for you. Use a token if the service gives one; otherwise, your connector has to do it by itself: [a panel](#sign-in-to-another-service) is a good place for the button.
 - **Services that only send to a public address.** Ahoy does not receive it for a connector. Yours needs an address of its own: where you run it or, if Ahoy does, a `public` page in [`web`](bots.md#botyaml).
 - **Systems in a private network.** Run the connector inside of that network, or have whoever runs the machine [open that address](bots.md#where-bots-run).
 
@@ -88,6 +89,13 @@ settings:
     min: 1
     default: 10
     env: TABLES
+
+web:
+  - id: today
+    name: Bookings of today
+    port: 3000
+    access: channel   # a panel: see part 7
+    env: PANEL_URL
 
 size: {memory: 128m, cpu: 0.2}
 ```
@@ -372,6 +380,50 @@ POST /connect/v1/settings    {"revision": 3, "problems": {"token": "The shop doe
 It takes the place of what you said before, so an empty `problems` says that all is well. A `409` means that they have changed: look at them again.
 
 Whoever has the key of the connector reads its secrets. Write none in a log.
+
+## 7. Show a panel in the channel
+
+A panel is a page of your connector that opens beside the conversation, or in the whole page: the bookings of today, a board, a calendar. It needs a connector that [Ahoy runs](#with-code), in a server that has [an address for pages](bots.md#pages-of-a-bot-on-the-web).
+
+1. Declare it in `web` of `connector.yaml`, with `access: channel`, as in the example of [With code](#with-code).
+2. Serve it in that port, in `127.0.0.1`: only Ahoy reaches it there.
+3. Whoever manages the channel opens **Settings → Panels** in it and chooses who sees it: nobody, which is how it starts, the members, or the guests too.
+
+Load the script of Ahoy in the page, and ask your server through it:
+
+```html
+<script src="/.ahoy/panel.js"></script>
+<script type="module">
+  const res = await Ahoy.fetch('/bookings')   // as fetch, only to your own server
+  const who = await Ahoy.viewer()             // who looks
+</script>
+```
+
+Your server gets who looks in the header `Ahoy-Viewer`, a JSON in ASCII:
+
+```json
+{"id": "6f1c…", "name": "Ana Torres", "role": "member", "guest": false, "channel": {"id": "0b7a…", "name": "restaurant"}}
+```
+
+`role` is `owner`, `admin`, `member` or `observer`, in that channel. Know people by `id`, because a name may change and be repeated. The header is true: Ahoy writes it, takes out any that the browser sends, and asks on each request whether they still see the panel.
+
+- **The page itself is not private.** It, its images and whatever else the browser loads by itself come without `Ahoy-Viewer`, and anyone with the address gets them while the panel is shown. Put nothing of anybody in them, and answer with data only when the header is there.
+- **There are no cookies.** Safari keeps none for a page that is inside of another. Use `Ahoy.fetch`, and keep in your server what you have to remember of someone, by their `id`.
+- **What changes something is a `POST`.** Without `Ahoy.fetch`, Ahoy refuses it. A WebSocket too, because a browser cannot send the header with it: ask again from time to time. One answer lasts five minutes at most.
+- **Decide in your server what each one may do**, not only in the page.
+- **It follows the look of Ahoy**: `<html>` gets `data-theme`, `light` or `dark`.
+- Only Ahoy can have it inside. Above it people always read whose it is.
+
+### Sign in to another service
+
+Microsoft, Google or GitHub do not let anyone put their sign-in inside of a page, so it goes in a window of its own:
+
+1. A button of the panel opens a window with `window.open` at once, while the browser knows that somebody pressed it, and asks your server with `Ahoy.fetch` where to send it. Your server knows who asks, and gives an address that is good once and for a minute.
+2. That address is of another page of yours, with `access: public`, where the window has cookies. It sends the person to the service, and the service sends them back there.
+3. Say which account it is and for whom, and ask before you keep it. Otherwise somebody could send their link to another person, and get their account.
+4. The panel asks your server from time to time whether it is connected. Do not wait for a message of the window: some services cut it.
+
+Keep the token of the service in your server, by the `id` of the person.
 
 ## Errors
 

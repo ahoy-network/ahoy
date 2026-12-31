@@ -83,6 +83,8 @@ type Programs interface {
 	Administered(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.NoticeSourceID) (Source, error)
 	// Apps returns the ones there are.
 	Apps(ctx context.Context, tenant identity.TenantID, ids []identity.NoticeSourceID) ([]Source, error)
+	// In returns the apps of a room, from the newest. It checks nobody.
+	In(ctx context.Context, tenant identity.TenantID, in identity.RoomID) ([]Source, error)
 	// Rekey gives an app another key. The one it had stops working.
 	Rekey(ctx context.Context, tenant identity.TenantID, id identity.NoticeSourceID) (Issued, error)
 	// Unkey leaves an app without a key, if the one it has is still that one.

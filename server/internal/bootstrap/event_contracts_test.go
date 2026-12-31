@@ -29,6 +29,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/notice"
+	"github.com/ahoy-network/ahoy/server/internal/panel"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/picture"
@@ -210,6 +211,7 @@ func eventSamples() []event.Event {
 		notice.NewAgentUnlinked(sentry, linked, bob, at),
 		notice.NewCallRequested(sentry, asked),
 		notice.NewCallDecided(sentry, asked, true),
+		panel.NewChanged(panel.Panel{Ref: panel.Ref{Source: sentry.ID, Page: "today"}, Tenant: tenant, Room: launch.ID, Shown: true, UpdatedBy: user, UpdatedAt: at}),
 		schedule.NewCreated(standup),
 		botpack.NewInstalled(packed, user),
 		botpack.NewConfigured(packed, user, []string{"tone", "conversations"}),

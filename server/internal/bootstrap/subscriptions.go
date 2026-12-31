@@ -20,6 +20,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/machine"
 	"github.com/ahoy-network/ahoy/server/internal/message"
 	"github.com/ahoy-network/ahoy/server/internal/notice"
+	"github.com/ahoy-network/ahoy/server/internal/panel"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/picture"
 	"github.com/ahoy-network/ahoy/server/internal/push"
@@ -55,6 +56,7 @@ type reactors struct {
 	packs      botpack.Commands
 	runs       botrun.Commands
 	sources    notice.Commands
+	panels     panel.Commands
 	// erase deletes what the tables have of a deleted team.
 	erase func(ctx context.Context, tenant identity.TenantID) error
 }
@@ -394,6 +396,9 @@ func subscribe(bus *event.Bus, r reactors) {
 	event.Subscribe(bus, notice.EventSourceRemoved, 1, "botpack.source_removed", func(ctx context.Context, e event.Event, _ notice.SourceRemoved) error {
 		return forgetGone(ctx, e.Tenant)
 	})
+	event.Subscribe(bus, notice.EventSourceMoved, 1, "panel.source_moved", func(ctx context.Context, e event.Event, p notice.SourceMoved) error {
+		return r.panels.Forget(ctx, e.Tenant, p.Source, e.OccurredAt)
+	})
 	event.Subscribe(bus, room.EventDeleted, 1, "botpack.room_deleted", func(ctx context.Context, e event.Event, _ room.Deleted) error {
 		return forgetGone(ctx, e.Tenant)
 	})
@@ -565,6 +570,9 @@ func subscribe(bus *event.Bus, r reactors) {
 	})
 	event.Subscribe(bus, room.EventAgentTrustChanged, 1, "live.room_agent_trust_changed", func(ctx context.Context, e event.Event, p room.AgentTrustChanged) error {
 		return changed(ctx, e, p.Room, p.User)
+	})
+	event.Subscribe(bus, panel.EventChanged, 1, "live.panel_changed", func(ctx context.Context, e event.Event, p panel.Changed) error {
+		return changed(ctx, e, p.Room)
 	})
 	// Its members are gone with it, so the whole team hears that some room
 	// changed. The guests in it are told apart.

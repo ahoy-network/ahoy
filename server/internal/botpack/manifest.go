@@ -39,8 +39,9 @@ type Access string
 
 // Accesses.
 const (
-	AccessOwner  Access = "owner"  // the person in charge, from Ahoy
-	AccessPublic Access = "public" // anyone with the address; the bot decides
+	AccessOwner   Access = "owner"   // the person in charge, from Ahoy
+	AccessPublic  Access = "public"  // anyone with the address; the bot decides
+	AccessChannel Access = "channel" // who is in the channel of a connector, beside the conversation
 )
 
 // Manifest is what bot.yaml or connector.yaml declares.
@@ -276,7 +277,13 @@ func (m *Manifest) readPages(taken map[string]bool) error {
 		if p.Access == "" {
 			p.Access = AccessOwner
 		}
-		if p.Access != AccessOwner && p.Access != AccessPublic {
+		switch {
+		case p.Access == AccessOwner, p.Access == AccessPublic, p.Access == AccessChannel && m.Kind == KindConnector:
+		case p.Access == AccessChannel:
+			return invalid("%s: access channel is for connectors, because a bot is of no channel", where)
+		case m.Kind == KindConnector:
+			return invalid("%s: access must be owner, public or channel", where)
+		default:
 			return invalid("%s: access must be owner or public", where)
 		}
 		if p.Env != "" {

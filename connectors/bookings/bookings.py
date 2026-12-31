@@ -6,14 +6,18 @@ Upload this folder as a zip, or run it yourself:
 
 What it shows is who may touch what. Whoever is outside only reaches their own
 bookings, because the app looks them up by who Ahoy says is asking and never by
-something the agent wrote.
+something the agent wrote. The panel of the channel goes the same way: Ahoy says
+who looks at it.
 """
 
+import http.server
 import json
 import os
+import pathlib
 import signal
 import sqlite3
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -30,7 +34,8 @@ TOOLS = [
     {"name": "all_bookings", "description": "Every booking of today, with the name of each person.", "for": "team", "delicate": False},
 ]
 
-db = sqlite3.connect(os.environ.get("BOOKINGS_DB", "bookings.db"))
+DB = os.environ.get("BOOKINGS_DB", "bookings.db")
+db = sqlite3.connect(DB)
 db.execute("CREATE TABLE IF NOT EXISTS bookings (via TEXT, person TEXT, name TEXT, hour TEXT, PRIMARY KEY (via, person, hour))")
 
 
@@ -89,10 +94,63 @@ def answer(call):
         print(f"{call['tool']}: {e}", file=sys.stderr, flush=True)
 
 
+class Panel(http.server.BaseHTTPRequestHandler):
+    """What the people of the channel see beside the conversation.
+
+    It listens where only Ahoy reaches it, so the header with who looks is true.
+    """
+
+    def do_GET(self):
+        if self.path == "/":
+            self.say(200, pathlib.Path(__file__).with_name("panel.html").read_bytes(), "text/html; charset=utf-8")
+        elif self.path == "/bookings" and self.viewer():
+            with sqlite3.connect(DB) as mine:
+                rows = mine.execute("SELECT hour, name, via, person FROM bookings ORDER BY hour, name").fetchall()
+            # Who only looks does not need to know who each person is outside.
+            fields = ("hour", "name", "via", "person") if self.may_cancel() else ("hour", "name")
+            self.say(200, {"tables": TABLES, "may_cancel": self.may_cancel(), "bookings": [dict(zip(fields, r)) for r in rows]})
+        else:
+            self.say(404, {})
+
+    def do_POST(self):
+        if self.path != "/cancel" or not self.may_cancel():
+            return self.say(403, {})
+        try:
+            asked = json.loads(self.rfile.read(min(int(self.headers["Content-Length"]), 10_000)))
+            which = (str(asked["via"]), str(asked["person"]), str(asked["hour"]))
+        except (ValueError, TypeError, KeyError):
+            return self.say(400, {})
+        with sqlite3.connect(DB) as mine:
+            mine.execute("DELETE FROM bookings WHERE via = ? AND person = ? AND hour = ?", which)
+        self.say(200, {})
+
+    def viewer(self):
+        return json.loads(self.headers.get("Ahoy-Viewer") or "null")
+
+    def may_cancel(self):
+        who = self.viewer()
+        return bool(who) and not who["guest"] and who["role"] != "observer"
+
+    def say(self, status, body, kind="application/json"):
+        body = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_):
+        pass
+
+
 def main():
     # The first process of a container ignores this signal unless it says so, and
     # turning it off would take a minute.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit())
+    # Ahoy gives it when it runs this: outside of there nobody could look.
+    if os.environ.get("PANEL_URL"):
+        panel = http.server.ThreadingHTTPServer(("127.0.0.1", 3000), Panel)
+        threading.Thread(target=panel.serve_forever, daemon=True).start()
     declared = False
     while True:
         try:

@@ -195,6 +195,7 @@ func TestAManifestThatIsNotRight(t *testing.T) {
 		web("{id: a, name: a, port: 8000}, {id: b, name: b, port: 8000}"):                     "port must be",
 		web("{id: a, name: a, port: 8000, path: '//evil.test'}"):                              "path must start",
 		web("{id: a, name: a, port: 8000, access: all}"):                                      "access must be",
+		web("{id: a, name: a, port: 8000, access: channel}"):                                  "is for connectors",
 	} {
 		if _, err := botpack.Read(bot(t, manifest)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s:\n got %v\nwant %q", manifest, err, want)

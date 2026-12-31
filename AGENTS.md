@@ -379,6 +379,16 @@ Two checks, both required: the team permission from the token (the route's guard
 - The same listener tells the proxy which names may have a certificate (`CertificatePath`), only when it is asked by another host than those of the pages.
 - A `public` page is off until the person in charge turns it on, and the bot knows its address only while it is on.
 
+### Panels of connectors (`panel`)
+
+- A page with `access: channel`, which only a connector has, opens beside the conversation of its channel. The package declares it; who manages the channel decides who sees it (`panels`), and until then nobody does. What was decided is of a page in a room: once the connector moves, it says nothing there, and it is forgotten (`panel.source_moved`), so that coming back brings nothing with it.
+- `panel.Queries.See` is the one answer to who sees a panel: in the team now, in the room, and the panel is shown to people like them. Anything else is `NotFound`. A guest sees one only when it was shown to guests.
+- WebKit keeps no cookie for a page inside of another site's, so there is none. The web asks for a token (`/rooms/:id/panels/:source/:page/open`), of one person, room and page, for five minutes, and gives it to the frame with `postMessage`. The script of Ahoy (`panel.js`, at `/.ahoy/panel.js`) sends it in `Ahoy-Panel`, and `botpageweb` asks `See` again on each request and tells the connector who looks in `Ahoy-Viewer`. The connector never gets the token, and what the browser writes in either header goes no further.
+- Without a token, only `GET` and `HEAD` pass, and the connector is told nobody: what the browser loads by itself cannot carry a header. So the page has nothing private, and the guide says so.
+- A panel gets the CSP `frame-ancestors` with Ahoy's address, added to its own. It is code of others: the frame is sandboxed without `allow-top-navigation`, and the web always says above it whose it is. It may open windows, because no service lets its sign-in be framed.
+- `Ahoy-Viewer` and `window.Ahoy` are a contract as `/connect/v1` is: fields are only added.
+- A change here is tried in Chrome and in WebKit, with a connector that runs for real.
+
 ## Adding a feature (follow Workspaces)
 
 1. Entity + `Create`-style input with `Validate()` in `x/`; interfaces in `x/ports.go`.

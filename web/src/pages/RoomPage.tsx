@@ -11,6 +11,8 @@ import { RoomHeader } from '@/components/conversation/Header'
 import { ConversationView } from '@/components/conversation/ConversationView'
 import { FormError } from '@/components/Field'
 import { Notices } from '@/components/Notices'
+import { PanelAlone } from '@/components/conversation/PanelFrame'
+import { PanelSettings } from '@/components/PanelSettings'
 import { RoomForm, type RoomNames } from '@/components/RoomForm'
 import { RoomInvitations } from '@/components/RoomInvitations'
 import { RoomMembers } from '@/components/RoomMembers'
@@ -66,6 +68,25 @@ export function RoomContextPage() {
 /** Who is in a room and how its agents take part. */
 export function RoomSettingsPage() {
   return <Inside>{(room) => <Settings key={room.id} room={room} />}</Inside>
+}
+
+/** A panel of a room with the whole page for itself. */
+export function RoomPanelPage() {
+  const { source = '', page = '' } = useParams()
+  return (
+    <WithRoom>
+      {(room) =>
+        room.kind === 'dm' || !room.role ? (
+          <Navigate to={pathOf(room)} replace />
+        ) : (
+          <div className="flex h-full flex-col">
+            <RoomHeader room={room} tabs={<RoomTabs room={room} />} />
+            <PanelAlone key={`${room.id}/${source}/${page}`} room={room} id={`${source}/${page}`} />
+          </div>
+        )
+      }
+    </WithRoom>
+  )
 }
 
 function RoomTabs({ room }: { room: Room }) {
@@ -297,6 +318,7 @@ function Settings({ room }: { room: Room }) {
       </Section>
       <RoomMembers room={room} />
       {canManage && <Notices room={room} />}
+      {canManage && <PanelSettings room={room} />}
       {can(Permission.MessageSend) && room.actions.includes('post') && <Schedules room={room} />}
       {canManage && <RoomInvitations room={room} />}
       {(room.role !== 'owner' || canDelete) && (

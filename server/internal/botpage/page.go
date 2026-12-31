@@ -9,6 +9,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/botpack"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/panel"
 )
 
 const (
@@ -17,6 +18,9 @@ const (
 	PassLasts = time.Minute
 	// VisitLasts is how long they stay without opening it from Ahoy again.
 	VisitLasts = 12 * time.Hour
+	// ViewLasts is how long a panel may say who looks at it without asking Ahoy
+	// again. Whether they still see it is decided on every request.
+	ViewLasts = 5 * time.Minute
 )
 
 // EnterPath is where a page takes a pass, in the field "pass" of a form. It is
@@ -27,6 +31,9 @@ const EnterPath = "/.ahoy/enter"
 // finds out whether a name, in "domain", is of one. No page has it.
 const CertificatePath = "/.ahoy/certificate"
 
+// PanelScript is the script of Ahoy that a panel loads to know who looks at it.
+const PanelScript = "/.ahoy/panel.js"
+
 // Page is one that is on.
 type Page struct {
 	botpack.PlacePage
@@ -35,6 +42,17 @@ type Page struct {
 	Path   string // where it begins
 	// Public is that anyone with the address gets in, and the bot decides.
 	Public bool
+	// Channel is that it is a panel. The page itself is the same for anyone who
+	// has its address, and says nothing of anybody; what it asks its connector
+	// carries who looks.
+	Channel bool
+}
+
+// Seen is a panel for someone who sees it.
+type Seen struct {
+	Address string // where it begins
+	Token   string // what the panel shows to say who looks
+	Viewer  panel.Viewer
 }
 
 // NotFound is the answer for a page that is not there, that is off, or that the

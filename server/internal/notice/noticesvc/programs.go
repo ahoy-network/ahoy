@@ -7,6 +7,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/notice"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
+	"github.com/ahoy-network/ahoy/server/internal/query"
 )
 
 var _ notice.Programs = (*Service)(nil)
@@ -37,6 +38,25 @@ func (s *Service) Apps(ctx context.Context, tenant identity.TenantID, ids []iden
 		}
 	}
 	return out, err
+}
+
+// In returns the apps of a room.
+func (s *Service) In(ctx context.Context, tenant identity.TenantID, in identity.RoomID) ([]notice.Source, error) {
+	out := []notice.Source{}
+	for page := (query.Pagination{Limit: query.MaxLimit}); ; page.Offset += query.MaxLimit {
+		found, err := s.repo.List(ctx, tenant, in, page)
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range found.Items {
+			if x.Kind == notice.KindApp {
+				out = append(out, x)
+			}
+		}
+		if len(found.Items) < query.MaxLimit {
+			return out, nil
+		}
+	}
 }
 
 // Rekey gives an app another key.

@@ -24,6 +24,17 @@ func (c *Connectors) Administered(_ context.Context, tenant identity.TenantID, u
 	return c.All[i], nil
 }
 
+// In implements notice.Programs.
+func (c *Connectors) In(_ context.Context, tenant identity.TenantID, in identity.RoomID) ([]notice.Source, error) {
+	var out []notice.Source
+	for _, s := range c.All {
+		if s.Tenant == tenant && s.Room == in {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
 // Apps implements notice.Programs.
 func (c *Connectors) Apps(_ context.Context, tenant identity.TenantID, ids []identity.NoticeSourceID) ([]notice.Source, error) {
 	var out []notice.Source

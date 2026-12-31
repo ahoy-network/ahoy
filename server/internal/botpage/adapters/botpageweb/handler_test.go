@@ -30,6 +30,9 @@ type town struct {
 	bot    identity.ProgramID
 	owner  atomic.Pointer[identity.UserID]
 	public atomic.Bool
+	shown  atomic.Bool // the panel
+	owners atomic.Bool // the panel is a page of the owner, as in another version of the package
+	room   identity.RoomID
 	server *httptest.Server
 	dialed atomic.Pointer[string]
 }
@@ -43,12 +46,20 @@ func (w *town) TenantOf(_ context.Context, id identity.ProgramID) (identity.Tena
 	return w.tenant, nil
 }
 
+func (w *town) today() botpack.Access {
+	if w.owners.Load() {
+		return botpack.AccessOwner
+	}
+	return botpack.AccessChannel
+}
+
 func (w *town) Of(_ context.Context, tenant identity.TenantID, id identity.ProgramID) (botpack.Setup, error) {
 	if id != w.bot || tenant != w.tenant {
 		return botpack.Setup{}, missing
 	}
 	return botpack.Setup{Tenant: w.tenant, Program: w.bot, Environments: 2, Published: map[string]bool{"links": w.public.Load()}, Manifest: botpack.Manifest{Pages: []botpack.Page{
 		{ID: "chrome", Port: 6080, Path: "/vnc.html?resize=scale", Access: botpack.AccessOwner}, {ID: "links", Port: 8000, Path: "/", Access: botpack.AccessPublic},
+		{ID: "today", Port: 3000, Path: "/", Access: w.today()},
 	}}}, nil
 }
 
@@ -90,7 +101,7 @@ func newRig(t *testing.T) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &town{tenant: identity.NewTenantID(), bot: identity.ProgramOf(identity.NewWorkspaceID())}
+	w := &town{tenant: identity.NewTenantID(), bot: identity.ProgramOf(identity.NewWorkspaceID()), room: identity.NewRoomID()}
 	r := &rig{town: w, t: t, site: site, ann: identity.NewUserID()}
 	w.owner.Store(&r.ann)
 	// The bot says what it got, or talks over a WebSocket.
@@ -109,10 +120,13 @@ func newRig(t *testing.T) *rig {
 			}
 			return
 		}
-		_ = json.NewEncoder(out).Encode(map[string]string{"host": in.Host, "cookie": in.Header.Get("Cookie"), "path": in.URL.RequestURI(), "proto": in.Header.Get("X-Forwarded-Proto")})
+		out.Header().Set("Content-Security-Policy", "default-src 'self'")
+		_ = json.NewEncoder(out).Encode(map[string]string{
+			"viewer": in.Header.Get("Ahoy-Viewer") + in.Header.Get("Ahoy_Viewer"), "token": in.Header.Get("Ahoy-Panel"),
+			"host": in.Host, "cookie": in.Header.Get("Cookie"), "path": in.URL.RequestURI(), "proto": in.Header.Get("X-Forwarded-Proto")})
 	}))
 	t.Cleanup(w.server.Close)
-	r.svc = botpagesvc.New(w, programs{w: w}, site, box)
+	r.svc = botpagesvc.New(w, programs{w: w}, panels{w: w}, site, box)
 	h := New(r.svc, r.svc, w, site, "https://ahoy.test", slog.New(slog.DiscardHandler))
 	h.every = 20 * time.Millisecond
 	r.web = httptest.NewServer(h)

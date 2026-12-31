@@ -302,6 +302,7 @@ web:
 |---|---|
 | `owner` | Only the person in charge gets in, with **Open** in the settings of the bot. It is the default |
 | `public` | Anyone with the address. The bot decides what they see. It is off until the person in charge turns it on |
+| `channel` | Only for a connector: [a panel](connectors.md#7-show-a-panel-in-the-channel) beside the conversation of its channel |
 
 With `env`, the bot gets the address of the page, only while it is on. Each environment has its own. WebSockets work.
 

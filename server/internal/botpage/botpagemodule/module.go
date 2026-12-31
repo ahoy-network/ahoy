@@ -9,6 +9,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/botpage/adapters/botpageweb"
 	"github.com/ahoy-network/ahoy/server/internal/botpage/botpagesvc"
 	"github.com/ahoy-network/ahoy/server/internal/botrun"
+	"github.com/ahoy-network/ahoy/server/internal/panel"
 	"github.com/ahoy-network/ahoy/server/internal/secretbox"
 )
 
@@ -16,6 +17,7 @@ import (
 type Deps struct {
 	Packages botpack.Queries
 	Programs botpack.Programs
+	Panels   panel.Queries
 	Line     botrun.Line
 	Site     botpack.Site
 	Home     string // the address of Ahoy
@@ -31,6 +33,6 @@ type Module struct {
 
 // New wires the domain.
 func New(d Deps) Module {
-	svc := botpagesvc.New(d.Packages, d.Programs, d.Site, d.Box)
+	svc := botpagesvc.New(d.Packages, d.Programs, d.Panels, d.Site, d.Box)
 	return Module{HTTP: botpagehttp.New(svc), Web: botpageweb.New(svc, svc, d.Line, d.Site, d.Home, d.Log)}
 }

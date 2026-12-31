@@ -100,7 +100,7 @@ type Number struct {
 type Page struct {
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
-	Access    string   `json:"access"` // owner or public
+	Access    string   `json:"access"` // owner, public or channel
 	On        bool     `json:"on"`
 	Addresses []string `json:"addresses"`
 }

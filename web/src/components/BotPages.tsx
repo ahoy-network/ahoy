@@ -39,6 +39,9 @@ export function BotPages({ bot, kind = 'bot' }: { bot: string; kind?: ProgramKin
           if (p.addresses.length === 0) {
             return <Row key={p.id} title={p.name} hint="This server has no web address for these pages yet. Whoever installed it adds one." />
           }
+          if (p.access === 'channel') {
+            return <Row key={p.id} title={p.name} hint="It opens beside the conversation. Whoever manages the channel decides who sees it, in the settings of the channel." />
+          }
           if (p.access === 'public') {
             return (
               <SwitchRow

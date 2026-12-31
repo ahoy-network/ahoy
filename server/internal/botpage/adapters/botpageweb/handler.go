@@ -65,6 +65,11 @@ func New(commands botpage.Commands, queries botpage.Queries, line botrun.Line, s
 			r.Out.Host = r.In.Host
 			r.Out.Header.Set("X-Forwarded-Proto", site.Scheme())
 			without(r.Out, h.cookie())
+			// Only Ahoy says who looks: what the browser wrote there goes out.
+			unsay(r.Out.Header)
+			if v, _ := r.In.Context().Value(viewerKey{}).(string); v != "" {
+				r.Out.Header.Set(viewerHeader, v)
+			}
 		},
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -76,6 +81,10 @@ func New(commands botpage.Commands, queries botpage.Queries, line botrun.Line, s
 		// What only one person may see is not kept by what is in between, and
 		// their browser asks again, so that it is known who asks.
 		ModifyResponse: func(r *http.Response) error {
+			if pageOf(r.Request.Context()).Channel {
+				// Added to what the panel says, so it can only be stricter.
+				r.Header.Add("Content-Security-Policy", "frame-ancestors "+home)
+			}
 			if !pageOf(r.Request.Context()).Public && !strings.Contains(strings.ToLower(r.Header.Get("Cache-Control")), "no-store") {
 				r.Header.Set("Cache-Control", "private, no-cache")
 			}
@@ -83,7 +92,7 @@ func New(commands botpage.Commands, queries botpage.Queries, line botrun.Line, s
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if r.Context().Err() == nil {
-				h.say(w, http.StatusBadGateway, "The bot does not answer", "It may be off or starting. Try again in a moment.")
+				h.say(w, http.StatusBadGateway, "It does not answer", "It may be off or starting. Try again in a moment.")
 			}
 		},
 		ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelDebug),
@@ -126,8 +135,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if page.Public {
-		go h.watch(ctx, cancel, r.Host, "")
+		go h.watch(ctx, cancel, h.visiting(r.Host, ""))
 		h.proxy.ServeHTTP(w, r.WithContext(context.WithValue(ctx, pageKey{}, page)))
+		return
+	}
+	if page.Channel {
+		h.panel(ctx, cancel, w, r, page)
 		return
 	}
 	if r.URL.Path == botpage.EnterPath {
@@ -146,7 +159,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.refuse(w, r, err)
 		return
 	}
-	go h.watch(ctx, cancel, r.Host, visit)
+	go h.watch(ctx, cancel, h.visiting(r.Host, visit))
 	h.proxy.ServeHTTP(w, r.WithContext(context.WithValue(ctx, pageKey{}, page)))
 }
 
@@ -174,8 +187,19 @@ func (h *Handler) own(r *http.Request, page botpage.Page) bool {
 	return r.Method == http.MethodGet && r.Header.Get("Sec-Fetch-Mode") == "navigate" && r.Header.Get("Sec-Fetch-Dest") == "document"
 }
 
+// visiting asks whether a visit to a page goes on.
+func (h *Handler) visiting(host, visit string) func(context.Context) error {
+	return func(ctx context.Context) error {
+		page, err := h.queries.Find(ctx, host)
+		if err != nil {
+			return err
+		}
+		return h.queries.Check(ctx, page, visit)
+	}
+}
+
 // watch ends what lasts, as a WebSocket, once who opened it may not.
-func (h *Handler) watch(ctx context.Context, end context.CancelFunc, host, visit string) {
+func (h *Handler) watch(ctx context.Context, end context.CancelFunc, still func(context.Context) error) {
 	look := time.NewTicker(h.every)
 	defer look.Stop()
 	for {
@@ -184,11 +208,7 @@ func (h *Handler) watch(ctx context.Context, end context.CancelFunc, host, visit
 			return
 		case <-look.C:
 		}
-		page, err := h.queries.Find(ctx, host)
-		if err == nil {
-			err = h.queries.Check(ctx, page, visit)
-		}
-		if err != nil {
+		if still(ctx) != nil {
 			end()
 			return
 		}
@@ -234,10 +254,10 @@ func (h *Handler) say(w http.ResponseWriter, status int, title, text string) {
 	head := w.Header()
 	head.Set("Content-Type", "text/html; charset=utf-8")
 	head.Set("Cache-Control", "no-store")
-	head.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+	head.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors "+h.home)
 	w.WriteHeader(status)
 	_, _ = io.WriteString(w, strings.NewReplacer("{title}", html.EscapeString(title), "{text}", html.EscapeString(text), "{home}", html.EscapeString(h.home)).Replace(
 		`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>{title}</title>`+
 			`<style>body{font:16px system-ui;display:grid;place-content:center;min-height:100vh;margin:0;padding:24px;box-sizing:border-box;text-align:center}h1{font-size:20px}</style>`+
-			`<h1>{title}</h1><p>{text}</p><p><a href="{home}">Go to Ahoy</a></p></html>`))
+			`<h1>{title}</h1><p>{text}</p><p><a href="{home}" target="_blank" rel="noopener">Go to Ahoy</a></p></html>`))
 }

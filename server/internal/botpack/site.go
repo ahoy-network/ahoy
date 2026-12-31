@@ -99,6 +99,7 @@ func (m Manifest) Page(id string) (Page, bool) {
 	return Page{}, false
 }
 
-// Serves reports whether a page is on: one for the person in charge always is,
-// and a public one once they turn it on.
-func (s Setup) Serves(p Page) bool { return p.Access == AccessOwner || s.Published[p.ID] }
+// Serves reports whether a page is on: a public one is once the person in charge
+// turns it on, and the others always are. Who manages a channel decides whether
+// one for its people is seen there.
+func (s Setup) Serves(p Page) bool { return p.Access != AccessPublic || s.Published[p.ID] }

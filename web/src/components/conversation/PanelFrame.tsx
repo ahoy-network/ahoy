@@ -1,0 +1,97 @@
+import { useQuery } from '@tanstack/react-query'
+import { Maximize2, PanelRight } from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { Link } from 'react-router-dom'
+
+import { FormError } from '@/components/Field'
+import { Button } from '@/components/ui/button'
+import { fetchPanels, openPanel, type Panel, type Room } from '@/lib/api'
+import { idOfPanel } from '@/lib/panels'
+import { pathOf, roomKeys } from '@/lib/rooms'
+import { currentTheme } from '@/lib/theme'
+
+// It is code of others in an address of its own, which `allow-same-origin` lets
+// it keep. A window that it opens, as to sign in somewhere, is a common one.
+const SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox'
+
+/** A panel of a connector. Above it, always, whose it is: what is inside may look like anything. */
+export function PanelFrame({ room, panel, wider }: { room: Room; panel: Panel; /** It is beside the conversation. */ wider?: boolean }) {
+  const frame = useRef<HTMLIFrameElement>(null)
+  const { source, page } = panel
+  const opened = useQuery({
+    queryKey: ['panel', room.id, source, page],
+    queryFn: () => openPanel(room.id, { source, page }),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  })
+  const address = opened.data?.address
+
+  useEffect(() => {
+    if (!address) return
+    const origin = new URL(address).origin
+    const say = (what: object) => frame.current?.contentWindow?.postMessage(what, origin)
+    const dress = () => say({ type: 'ahoy:theme', theme: currentTheme() })
+    const onMessage = (e: MessageEvent<{ type?: unknown } | null>) => {
+      if (!frame.current || e.source !== frame.current.contentWindow || e.origin !== origin) return
+      if (e.data?.type === 'ahoy:ready') dress()
+      if (e.data?.type !== 'ahoy:who') return
+      openPanel(room.id, { source, page }).then(
+        ({ token, viewer, expires_in }) => say({ type: 'ahoy:viewer', token, viewer, expires_in }),
+        () => say({ type: 'ahoy:viewer' }),
+      )
+    }
+    window.addEventListener('message', onMessage)
+    const looks = new MutationObserver(dress)
+    looks.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    return () => {
+      window.removeEventListener('message', onMessage)
+      looks.disconnect()
+    }
+  }, [address, room.id, source, page])
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-10 shrink-0 items-center gap-2 border-b pr-2 pl-5 text-[13px] text-muted-foreground">
+        <p className="min-w-0 flex-1 truncate">
+          {panel.name} · by {panel.connector}, not by Ahoy
+        </p>
+        <Button asChild variant="ghost" size="icon">
+          {wider ? (
+            <Link to={`${pathOf(room)}/panels/${idOfPanel(panel)}`} aria-label={`Open ${panel.name} in the whole page`}>
+              <Maximize2 aria-hidden />
+            </Link>
+          ) : (
+            <Link to={`${pathOf(room)}?details=${idOfPanel(panel)}`} aria-label={`Open ${panel.name} beside the conversation`}>
+              <PanelRight aria-hidden />
+            </Link>
+          )}
+        </Button>
+      </div>
+      {opened.error && (
+        <div className="space-y-3 p-5">
+          <FormError error={opened.error} />
+          <Button variant="outline" size="sm" onClick={() => void opened.refetch()}>
+            Try again
+          </Button>
+        </div>
+      )}
+      {address && (
+        <iframe ref={frame} title={panel.name} src={address} sandbox={SANDBOX} referrerPolicy="no-referrer" className="min-h-0 w-full flex-1 border-0" />
+      )}
+    </div>
+  )
+}
+
+/** One with the whole page for itself. */
+export function PanelAlone({ room, id }: { room: Room; id: string }) {
+  const all = useQuery({ queryKey: roomKeys.panels(room.id), queryFn: () => fetchPanels(room.id) })
+  const panel = all.data?.find((p) => p.shown && idOfPanel(p) === id)
+  if (panel) return <PanelFrame room={room} panel={panel} />
+  return (
+    <div className="p-5">
+      {all.data && <p className="text-sm text-muted-foreground">This panel is not in the channel, or you don’t have access to it.</p>}
+      <FormError error={all.error} />
+    </div>
+  )
+}

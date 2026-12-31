@@ -18,7 +18,7 @@ import { InvitePage } from '@/pages/InvitePage'
 import { LoginPage } from '@/pages/LoginPage'
 import { MePage } from '@/pages/MePage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
-import { RoomContextPage, RoomPage, RoomSettingsPage } from '@/pages/RoomPage'
+import { RoomContextPage, RoomPanelPage, RoomPage, RoomSettingsPage } from '@/pages/RoomPage'
 import { RoomsPage } from '@/pages/RoomsPage'
 import { NewBotPage, ServerBotsPage } from '@/pages/ServerBotsPage'
 import { ServerConnectorPage } from '@/pages/ServerConnectorPage'
@@ -114,6 +114,7 @@ export function AppRoutes() {
             <Route path="rooms/:id" element={<RoomPage />} />
             <Route path="rooms/:id/settings" element={<RoomSettingsPage />} />
             <Route path="rooms/:id/context" element={<RoomContextPage />} />
+            <Route path="rooms/:id/panels/:source/:page" element={<RoomPanelPage />} />
             <Route path="dms/:id" element={<RoomPage />} />
             <Route path="team" element={<TeamPage />} />
             <Route path="chats" element={<Chats />} />

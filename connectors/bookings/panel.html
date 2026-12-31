@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bookings of today</title>
+<script src="/.ahoy/panel.js"></script>
+<style>
+  :root { --text: #1d1f23; --soft: #6b7078; --line: #e4e5e8; --back: #fff }
+  [data-theme="dark"] { --text: #eceded; --soft: #9a9fa8; --line: #2c2e33; --back: #151618 }
+  body { font: 14px/20px system-ui, sans-serif; color: var(--text); background: var(--back); margin: 0; padding: 16px 20px }
+  h2 { font-size: 13px; font-weight: 500; color: var(--soft); margin: 20px 0 4px; display: flex; justify-content: space-between }
+  h2:first-child { margin-top: 0 }
+  ul { list-style: none; margin: 0; padding: 0 }
+  li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; border-top: 1px solid var(--line); overflow-wrap: anywhere }
+  button { font: inherit; font-size: 13px; color: inherit; background: none; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer }
+  p { color: var(--soft) }
+</style>
+<main id="main"><p>Loading…</p></main>
+<script>
+  const main = document.getElementById('main')
+  let shown = ''
+
+  // Names come from whoever booked: they are only ever written as text.
+  const make = (tag, text, ...inside) => {
+    const e = document.createElement(tag)
+    e.textContent = text
+    e.append(...inside)
+    return e
+  }
+
+  async function show() {
+    let answer
+    try {
+      const res = await Ahoy.fetch('/bookings')
+      if (!res.ok) throw new Error()
+      answer = await res.json()
+    } catch {
+      shown = ''
+      return main.replaceChildren(make('p', 'The bookings cannot be read now. It tries again by itself.'))
+    }
+    const now = JSON.stringify(answer)
+    if (now === shown) return
+    shown = now
+    const { tables, may_cancel, bookings } = answer
+    if (!bookings.length) return main.replaceChildren(make('p', 'Nobody has booked yet.'))
+    const hours = new Map()
+    for (const b of bookings) hours.set(b.hour, [...(hours.get(b.hour) ?? []), b])
+    main.replaceChildren(...[...hours].flatMap(([hour, all]) => [
+      make('h2', hour, make('span', `${all.length} of ${tables} tables`)),
+      make('ul', '', ...all.map((b) => make('li', b.name, ...(may_cancel ? [cancel(b)] : [])))),
+    ]))
+  }
+
+  // The first press asks, and the second one does it.
+  function cancel(booking) {
+    const button = make('button', 'Cancel')
+    button.setAttribute('aria-label', `Cancel ${booking.name} at ${booking.hour}`)
+    button.onclick = async () => {
+      if (button.textContent === 'Cancel') {
+        button.textContent = 'Sure?'
+        return setTimeout(() => (button.textContent = 'Cancel'), 4000)
+      }
+      button.disabled = true
+      await Ahoy.fetch('/cancel', { method: 'POST', body: JSON.stringify(booking) }).catch(() => {})
+      shown = ''
+      show()
+    }
+    return button
+  }
+
+  show()
+  setInterval(() => document.hidden || show(), 10_000)
+</script>
+</html>

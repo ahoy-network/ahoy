@@ -8,6 +8,7 @@ export const roomKeys = {
   detail: (id: string) => ['rooms', 'detail', id] as const,
   members: (id: string) => ['rooms', 'detail', id, 'members'] as const,
   everyMember: (id: string) => ['rooms', 'detail', id, 'members', 'all'] as const,
+  panels: (id: string) => ['rooms', 'detail', id, 'panels'] as const,
   invitations: (id: string) => ['rooms', 'detail', id, 'invitations'] as const,
   ownerless: ['rooms', 'ownerless'] as const,
   trusting: (agent: string) => ['rooms', 'trusting', agent] as const,

@@ -11,4 +11,11 @@ settings:
     default: 10
     env: TABLES
 
+web:
+  - id: today
+    name: Bookings of today
+    port: 3000
+    access: channel   # beside the conversation, for who is in the channel
+    env: PANEL_URL
+
 size: {memory: 128m, cpu: 0.2}
