@@ -165,6 +165,17 @@ describe('conversation', () => {
       expect(JSON.stringify(shelf.kept)).not.toContain('"one"')
     })
 
+    it('keeps what was sent while the server was still answering', async () => {
+      const { room, shelf } = await visited()
+      room.offline = true
+      const c = new Conversation('r-1', undefined, shelf)
+      c.start('member')
+      c.merge([{ ...room.messages[0]!, id: 'mine', seq: 9, rev: 9, body: 'mine' }])
+      room.say('three')
+      room.offline = false
+      await waitFor(() => expect(bodies(c)).toEqual(['one', 'two', 'three', 'mine']), { timeout: 3000 })
+    })
+
     it('stays readable while the server cannot be reached', async () => {
       const { room, shelf } = await visited()
       room.offline = true

@@ -192,11 +192,7 @@ func (s *Service) write(ctx context.Context, n push.Notice) (push.Text, bool, er
 	if err != nil || title == "" {
 		return none, false, err
 	}
-	pending, err := s.Pending.Pending(ctx, n.User)
-	if err != nil {
-		return none, false, err
-	}
-	return push.Text{Title: title, Body: place.Name, URL: s.address(place, path), Tag: n.Tenant.String() + ":" + tag, Pending: pending}, true, nil
+	return push.Text{Title: title, Body: place.Name, URL: s.address(place, path), Tag: n.Tenant.String() + ":" + tag, Pending: s.pending(ctx, n.User)}, true, nil
 }
 
 // aboutMessage and the ones below return an empty title when there is nothing

@@ -16,6 +16,7 @@ import { currentServer, lastServer, serverPath } from '@/lib/server'
 
 const STORE = 'seen'
 const WAIT = 400 // milliseconds to open without it, if the phone does not answer
+const ERASE = 3_000 // milliseconds that signing out waits for it to be erased
 const REST = 800 // milliseconds between one write and the next
 const ROOMS = 40
 const DAYS = 30
@@ -30,6 +31,8 @@ interface Entry {
 let server = ''
 let closed = true
 let held = new Map<string, Entry>()
+// What this page has kept, besides what it found.
+const written = new Set<string>()
 let changed = new Map<string, (() => unknown) | null>()
 let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -69,8 +72,8 @@ function database(): Promise<IDBDatabase> {
 
 const store = async (mode: IDBTransactionMode) => (await database()).transaction(STORE, mode).objectStore(STORE)
 
-const orNothing = <T>(work: Promise<T>) =>
-  Promise.race([work.catch(() => undefined), new Promise<undefined>((done) => setTimeout(() => done(undefined), WAIT))])
+const orNothing = <T>(work: Promise<T>, wait = WAIT) =>
+  Promise.race([work.catch(() => undefined), new Promise<undefined>((done) => setTimeout(() => done(undefined), wait))])
 
 /** Reads what there is before the first page is drawn. Without a server in the address, it goes to the last one. */
 export async function startSeen(): Promise<void> {
@@ -87,8 +90,13 @@ export async function startSeen(): Promise<void> {
   if (!currentServer()) return
   server = target
   closed = false
-  held = known ? found : new Map()
-  tidy(entries)
+  if (known) {
+    held = found
+    tidy(entries)
+  } else {
+    // Nobody knows whose it is, and the next one here must not find it.
+    for (const e of entries) drop(e.id)
+  }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') void write()
   })
@@ -103,6 +111,7 @@ function tidy(entries: Entry[]): void {
 
 function put(id: string, value: () => unknown): void {
   if (closed) return
+  written.add(id)
   changed.set(id, value)
   timer ??= setTimeout(() => void write(), REST)
 }
@@ -110,6 +119,7 @@ function put(id: string, value: () => unknown): void {
 function drop(id: string): void {
   if (closed) return
   held.delete(id)
+  written.delete(id)
   changed.set(id, null)
   timer ??= setTimeout(() => void write(), REST)
 }
@@ -139,7 +149,7 @@ export async function eraseSeen(of?: string): Promise<boolean> {
   changed.clear()
   held.clear()
   if (!canKeep()) return true
-  return (await orNothing(store('readwrite').then((s) => answer(of ? s.delete(within(of)) : s.clear())).then(() => true))) ?? false
+  return (await orNothing(store('readwrite').then((s) => answer(of ? s.delete(within(of)) : s.clear())).then(() => true), ERASE)) ?? false
 }
 
 /** Forgets the servers that the person has left. */
@@ -183,7 +193,7 @@ function leave(client: QueryClient): void {
   const lists = [roomKeys.joined, roomKeys.dms].map((key) => client.getQueryState<Room[]>(key))
   if (lists.some((l) => !l?.data || l.isInvalidated)) return
   const rooms = new Set(lists.flatMap((l) => l?.data?.map((r) => roomId(r.id)) ?? []))
-  for (const id of held.keys()) if (id.startsWith(roomId('')) && !rooms.has(id)) drop(id)
+  for (const id of [...held.keys(), ...written]) if (id.startsWith(roomId('')) && !rooms.has(id)) drop(id)
 }
 
 /** Where a conversation keeps its last messages. */

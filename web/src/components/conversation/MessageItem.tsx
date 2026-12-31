@@ -126,7 +126,7 @@ export const MessageItem = memo(function MessageItem({
     },
     onClickCapture: (e: MouseEvent) => {
       hold.onClickCapture(e)
-      if (!swipe.pulled()) return
+      if (!swipe.pulled(e)) return
       e.preventDefault()
       e.stopPropagation()
     },

@@ -10,8 +10,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     Promise.all([
       self.registration.showNotification(title, { body, tag, renotify: true, icon: '/icon-192.png', data: navigate }),
-      // The number on the icon. Where there is none, the notice is enough.
-      self.navigator.setAppBadge?.(Number(app_badge) || 0)?.catch(() => {}),
+      // The number on the icon, when the server knows it and the browser has one.
+      app_badge !== undefined && self.navigator.setAppBadge?.(Number(app_badge))?.catch(() => {}),
     ]),
   )
 })

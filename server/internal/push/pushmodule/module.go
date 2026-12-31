@@ -67,7 +67,7 @@ func New(d Deps) (Module, error) {
 	repo := pushpg.New(d.Pool, d.Box)
 	svc := pushsvc.New(pushsvc.Deps{
 		Repository: repo, Finder: repo, Sender: sender, Rooms: d.Rooms, Messages: d.Messages, Drafts: d.Drafts, Inboxes: d.Inboxes,
-		Contexts: d.Contexts, Calls: d.Calls, Places: d.Places, Pending: d.Pending, Tx: d.Tx, Events: d.Events, PublicURL: d.PublicURL,
+		Contexts: d.Contexts, Calls: d.Calls, Places: d.Places, Pending: d.Pending, Tx: d.Tx, Events: d.Events, PublicURL: d.PublicURL, Log: d.Log,
 	})
 	return Module{Commands: svc, Queries: svc, HTTP: pushhttp.New(svc, svc), log: d.Log}, nil
 }

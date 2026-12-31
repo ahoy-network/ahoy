@@ -36,11 +36,13 @@ func (f File) Look(content io.Reader) File {
 		if !x.magic(head) {
 			continue
 		}
+		// Before reading on, which writes over head.
+		sideways := x.contentType == "image/jpeg" && orientation(bytes.NewReader(head)) > 4
 		c, err := x.config(in)
 		if err == nil && c.Width > 0 && c.Height > 0 && c.Width <= maxPixels/c.Height {
 			f.Type, f.Width, f.Height = x.contentType, c.Width, c.Height
-			if x.contentType == "image/jpeg" && orientation(bytes.NewReader(head)) > 4 {
-				f.Width, f.Height = c.Height, c.Width // the camera was held on its side
+			if sideways {
+				f.Width, f.Height = c.Height, c.Width
 			}
 		}
 		break

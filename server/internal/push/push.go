@@ -184,6 +184,9 @@ type Waits struct {
 	At      time.Time
 }
 
+// Unknown is what Text.Pending says when it could not be counted.
+const Unknown = -1
+
 // Text is what a device shows.
 type Text struct {
 	Title string
@@ -191,7 +194,8 @@ type Text struct {
 	URL   string // what opens when it is touched
 	Tag   string // a notice takes the place of the one with the same tag
 	// Pending is what the person has not read or decided, in every team of
-	// theirs. It is the number on the icon of Ahoy.
+	// theirs. It is the number on the icon of Ahoy, which stays as it was when
+	// this is Unknown.
 	Pending int
 }
 

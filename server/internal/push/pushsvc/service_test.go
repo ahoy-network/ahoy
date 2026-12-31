@@ -2,6 +2,8 @@ package pushsvc_test
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -56,9 +58,14 @@ func (p *places) Recent(_ context.Context, _ identity.TenantID, user identity.Us
 	return team.Standing{Active: !p.away[user], Permissions: []permission.Permission{permission.RoomRead}}, nil
 }
 
-type pending int
+type pending struct{ broken bool }
 
-func (p pending) Pending(context.Context, identity.UserID) (int, error) { return int(p), nil }
+func (p *pending) Pending(context.Context, identity.UserID) (int, error) {
+	if p.broken {
+		return 0, errors.New("a team does not answer")
+	}
+	return 7, nil
+}
 
 // waiting is what waits for ann.
 type drafts struct {
@@ -97,6 +104,7 @@ func (c *contexts) Proposals(context.Context, contextdoc.Doc, room.Participant, 
 // world is the channel #launch of ann, with bob and carol. laptop is an agent
 // of bob, helper one of ann, and robot a bot of ann. Everyone has a phone.
 type world struct {
+	pending    pending
 	t          *testing.T
 	svc        *pushsvc.Service
 	rooms      *roomsvc.Service
@@ -155,7 +163,8 @@ func newWorld(t *testing.T) *world {
 	w.messages = messagesvc.New(messagesvc.Deps{Repository: messagemem.New(), Rooms: w.rooms, Tx: txn.Inline{}, Events: quiet})
 	w.svc = pushsvc.New(pushsvc.Deps{
 		Repository: w.repo, Finder: w.repo, Sender: w.sender, Rooms: w.rooms, Messages: w.messages, Drafts: w.drafts, Inboxes: w.inboxes,
-		Contexts: w.contexts, Places: w.places, Pending: pending(7), Tx: txn.Inline{}, Events: w.events, PublicURL: "https://ahoy.test",
+		Contexts: w.contexts, Places: w.places, Pending: &w.pending, Tx: txn.Inline{}, Events: w.events, PublicURL: "https://ahoy.test",
+		Log: slog.New(slog.DiscardHandler),
 	}).WithClock(func() time.Time { return w.now })
 	for _, h := range []string{"ann", "bob", "carol"} {
 		w.phones[h] = w.register(h, h)
@@ -292,6 +301,20 @@ func TestWhatANoticeSays(t *testing.T) {
 	at := "https://ahoy.test/s/acme/dms/" + in.String()
 	if !slices.Equal(urls, []string{at, at + "?thread=" + root.ID.String()}) {
 		t.Fatalf("opens %q", urls)
+	}
+}
+
+func TestANoticeGoesWithoutItsNumber(t *testing.T) {
+	w := newWorld(t)
+	for _, want := range []int{7, push.Unknown} {
+		w.pending.broken = want == push.Unknown
+		w.say("bob", w.dm("bob", "ann"), message.Post{Body: "hello"})
+		w.now = w.now.Add(push.Wait)
+		_, err := w.svc.SendDue(ctx)
+		w.ok(err)
+		if sent := w.sender.Take(); len(sent) != 1 || sent[0].Text.Pending != want {
+			t.Fatalf("sent %+v, want one with %d", sent, want)
+		}
 	}
 }
 

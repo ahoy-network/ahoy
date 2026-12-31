@@ -390,12 +390,18 @@ func thumbnail(of file.Info, content io.ReadSeekCloser) (file.Info, io.ReadSeekC
 	return of, content, nil
 }
 
+// shrinkWait is how long someone waits for the thumbnails of others before they
+// get the image itself.
+const shrinkWait = 5 * time.Second
+
 // shrink makes a thumbnail and keeps it. One at a time: a photo takes a hundred
 // times more memory than disk.
 func (s *Service) shrink(ctx context.Context, f file.File) (io.ReadSeekCloser, error) {
 	select {
 	case s.shrinking <- struct{}{}:
 		defer func() { <-s.shrinking }()
+	case <-time.After(shrinkWait):
+		return nil, errx.Business("too many thumbnails are being made")
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}

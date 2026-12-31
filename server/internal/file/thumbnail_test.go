@@ -118,3 +118,13 @@ func TestLookSeesHowThePhotoIsHeld(t *testing.T) {
 		}
 	}
 }
+
+func TestLookSeesHowALongPhotoIsHeld(t *testing.T) {
+	data := photo(t, 6)
+	end := 4 + int(binary.BigEndian.Uint16(data[4:])) // of what the camera says
+	more := append([]byte{0xff, 0xe2, 0xff, 0xff}, make([]byte, 0xffff-2)...)
+	data = append(append(append([]byte{}, data[:end]...), append(more, more...)...), data[end:]...)
+	if f := (file.File{}).Look(bytes.NewReader(data)); f.Width != 800 || f.Height != 1200 {
+		t.Fatalf("%dx%d", f.Width, f.Height)
+	}
+}

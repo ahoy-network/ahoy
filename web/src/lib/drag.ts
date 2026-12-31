@@ -107,6 +107,7 @@ export function usePulled(onClose: () => void) {
   return { dialog, close }
 }
 
+const CLICK = 400 // milliseconds after a finger lifts, when a click is still its own
 export const REPLIES = 56 // pixels that a message is pulled to answer it
 
 /** Whether the finger is on something that moves sideways by itself, or on what is written. */
@@ -129,6 +130,7 @@ export function useSwipe(onSwipe: (() => void) | undefined) {
   const start = useRef<{ x: number; y: number }>(undefined)
   const far = useRef(0)
   const moved = useRef(false)
+  const letGo = useRef(0)
 
   return useMemo(() => {
     const show = (el: HTMLElement, x: number) => {
@@ -139,6 +141,7 @@ export function useSwipe(onSwipe: (() => void) | undefined) {
     const release = (e: PointerEvent<HTMLElement>) => {
       const x = far.current
       start.current = undefined
+      if (moved.current) letGo.current = e.timeStamp
       if (!x) return
       show(e.currentTarget, 0)
       if (!isStill()) e.currentTarget.animate?.([{ transform: `translateX(${-x}px)` }, { transform: 'none' }], { duration: 180, easing: EASE })
@@ -174,7 +177,7 @@ export function useSwipe(onSwipe: (() => void) | undefined) {
       /** The finger turned out to mean something else. */
       cancel: () => (start.current = undefined),
       /** Whether that finger pulled, so what it lifts over was not touched. */
-      pulled: () => moved.current,
+      pulled: (click: { timeStamp: number }) => moved.current && click.timeStamp - letGo.current < CLICK,
     }
   }, [])
 }

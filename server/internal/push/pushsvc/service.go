@@ -4,6 +4,7 @@ package pushsvc
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +44,7 @@ type Deps struct {
 	Tx         txn.Runner
 	Events     event.Publisher
 	PublicURL  string
+	Log        *slog.Logger
 }
 
 // Service implements push.Commands and push.Queries.
@@ -201,11 +203,17 @@ func (s *Service) Test(ctx context.Context, tenant identity.TenantID, user ident
 	if !in {
 		return team.ErrNoTeam()
 	}
-	pending, err := s.Pending.Pending(ctx, user)
+	return s.send(ctx, d, push.Text{Title: "Notifications work", Body: "This is how Ahoy tells you.", URL: s.address(place, "/me"), Tag: "test", Pending: s.pending(ctx, user)})
+}
+
+// pending is a number beside a notice, which goes also without it.
+func (s *Service) pending(ctx context.Context, user identity.UserID) int {
+	n, err := s.Pending.Pending(ctx, user)
 	if err != nil {
-		return err
+		s.Log.WarnContext(ctx, "count what waits for a person", "error", err)
+		return push.Unknown
 	}
-	return s.send(ctx, d, push.Text{Title: "Notifications work", Body: "This is how Ahoy tells you.", URL: s.address(place, "/me"), Tag: "test", Pending: pending})
+	return n
 }
 
 // send forgets a device that no longer wants notices.

@@ -11,7 +11,9 @@ async function open() {
   await seen.startSeen()
   const client = new QueryClient()
   seen.keepQueries(client)
-  return { ...seen, client }
+  // The same class that the fresh modules compare with.
+  const { ApiError } = await import('@/lib/api')
+  return { ...seen, client, ApiError }
 }
 
 const touch = (coarse: boolean) => vi.stubGlobal('matchMedia', () => ({ matches: coarse, addEventListener: () => {}, removeEventListener: () => {} }))
@@ -75,6 +77,23 @@ describe('what a phone keeps', () => {
     const app = await open()
     expect(app.isOfAnother('u-1')).toBe(false)
     expect(app.isOfAnother('u-2')).toBe(true)
+  })
+
+  it('goes when nobody knows whose it is, so the next person does not find it', async () => {
+    await visit()
+    const app = await open()
+    app.client.setQueryData(['people', 'me'], { name: 'Ann' })
+    hide()
+    await waitFor(async () => expect((await open()).client.getQueryData(['people', 'me'])).toBeDefined())
+    await app.client.fetchQuery({ queryKey: ['me'], queryFn: () => Promise.reject(new app.ApiError(403, 'FORBIDDEN', 'no')), retry: false }).catch(() => {})
+    hide()
+    await waitFor(async () => expect((await open()).client.getQueryData(['me'])).toBeUndefined())
+    hide()
+    const next = await open()
+    next.client.setQueryData(['me'], makeMe())
+    hide()
+    await waitFor(async () => expect((await open()).client.getQueryData(['me'])).toBeDefined())
+    expect((await open()).client.getQueryData(['people', 'me'])).toBeUndefined()
   })
 
   it('is nothing on a computer', async () => {

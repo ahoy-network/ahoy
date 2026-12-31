@@ -123,6 +123,11 @@ func TestSend(t *testing.T) {
 	if said.WebPush != 8030 || n.Title != text.Title || n.Body != text.Body || n.Navigate != text.URL || n.Tag != text.Tag || n.AppBadge != "3" || said.AppBadge != "3" {
 		t.Fatalf("said %+v", said)
 	}
+	uncounted := text
+	uncounted.Pending = push.Unknown
+	if err := sender.Send(t.Context(), to, uncounted); err != nil || strings.Contains(string(open(t, body)), "app_badge") {
+		t.Fatalf("a number nobody knows: %s (%v)", open(t, body), err)
+	}
 	h := got.Header
 	if h.Get("TTL") != "86400" || h.Get("Urgency") != "high" || len(h.Get("Topic")) != 32 || h.Get("Content-Encoding") != "aes128gcm" {
 		t.Fatalf("headers %v", h)

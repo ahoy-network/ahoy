@@ -65,7 +65,7 @@ export class Conversation {
   private readonly onRead: () => void
   private readonly shelf?: Shelf
   /** What is shown comes from the device, until the server answers. */
-  private restored = false
+  private restored: Message[] | null = null
   private waiting: (() => void)[] = []
   private rev: number | null = null
   private role: string | null = null
@@ -281,15 +281,16 @@ export class Conversation {
   private restore() {
     const kept = this.shelf?.get()
     if (!kept || kept.role !== this.role) return
-    this.restored = true
+    this.restored = kept.messages
     this.merge(kept.messages, { status: 'ready', from: kept.from, more: kept.more, seq: kept.seq })
   }
 
   /** What came from the device gives way to what the server says, so that nothing deleted or renamed is left of it. */
   private replace() {
     if (!this.restored) return
-    this.restored = false
-    this.known.clear()
+    // What was sent meanwhile came from the server, and stays.
+    for (const m of this.restored) if (this.known.get(m.id) === m) this.known.delete(m.id)
+    this.restored = null
     for (const go of this.waiting.splice(0)) go()
   }
 
