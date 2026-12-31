@@ -38,7 +38,8 @@ export const THEMES: Theme[] = [
     id: 'gruvbox',
     name: 'Gruvbox',
     light: { background: '#fbf1c7', sidebar: '#f2e5bc', text: '#3c3836', accent: '#af3a03', link: '#076678', green: '#79740e', yellow: '#b57614', red: '#9d0006' },
-    dark: { background: '#282828', sidebar: '#1d2021', text: '#ebdbb2', accent: '#fe8019', link: '#83a598', green: '#b8bb26', yellow: '#fabd2f', red: '#fb4934' },
+    // Its own letters (#ebdbb2) are too yellow for a whole chat.
+    dark: { background: '#282828', sidebar: '#1d2021', text: '#f2f0eb', accent: '#fe8019', link: '#83a598', green: '#b8bb26', yellow: '#fabd2f', red: '#fb4934' },
   },
   {
     id: 'nord',

@@ -73,7 +73,8 @@ export function AppShell() {
         data-shell={pathname === '/chats' ? 'list' : 'page'}
         className={cn(
           // Away from the clock, the corners, the keyboard and the line at the bottom of a phone.
-          'relative flex h-[var(--seen,100dvh)] pt-(--above) pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]',
+          // Nothing in it makes the page longer: only what is inside moves, never the app with its bar.
+          'relative flex h-[var(--seen,100dvh)] overflow-clip pt-(--above) pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]',
           narrow && pathname !== '/chats' ? 'bg-background' : 'bg-sidebar',
           // The page has 8px of its own under it.
           !narrow && 'pb-[max(0px,calc(var(--below)-8px))]',

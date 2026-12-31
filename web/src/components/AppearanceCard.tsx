@@ -20,7 +20,7 @@ export function AppearanceCard() {
         <legend className="mb-2 text-[13px] text-muted-foreground">Theme, for you on every device.</legend>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {THEMES.map((t) => (
-            <label key={t.id} className="group cursor-pointer">
+            <label key={t.id} className="group relative cursor-pointer">
               <input
                 type="radio"
                 name="theme"

@@ -29,7 +29,7 @@ describe('themes', () => {
   it('leaves alone what can already be read', () => {
     const dark = coloursOf(themeOf('gruvbox').dark, true)
     expect(dark['--bg-main']).toBe('#282828')
-    expect(dark['--fg']).toBe('#ebdbb2')
+    expect(dark['--fg']).toBe('#f2f0eb')
     expect(dark['--ink']).toBe('#fe8019')
   })
 
