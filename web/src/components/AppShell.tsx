@@ -69,7 +69,9 @@ export function AppShell() {
         )}
         <main
           className={cn(
-            'flex min-w-0 flex-1 flex-col [--ring:var(--bg-main)]',
+            'relative flex min-w-0 flex-1 flex-col [--ring:var(--bg-main)]',
+            // The bar floats: what scrolls under it leaves this at its end. The keyboard covers it.
+            bar && '[--bar:calc(var(--bar-tall)+var(--bar-from)+10px)] in-data-keyboard:[--bar:0px]',
             narrow && pathname === '/chats' ? 'bg-sidebar' : 'bg-background',
             !narrow && 'my-2 mr-2 overflow-hidden rounded-lg border',
             beside && 'split:ml-2',

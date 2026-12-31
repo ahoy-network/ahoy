@@ -136,7 +136,7 @@ export function Sidebar({ full = false }: { full?: boolean }) {
       <nav
         ref={restore}
         aria-label="Main"
-        className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-3 finger:[--face:1.5]"
+        className="-mx-2 min-h-0 flex-1 scroll-pb-(--bar) overflow-y-auto px-2 pb-[calc(12px+var(--bar))] finger:[--face:1.5]"
         onScroll={(e) => (down = e.currentTarget.scrollTop)}
       >
         {reads && !full && <Activity here={pathname === '/chats'} />}

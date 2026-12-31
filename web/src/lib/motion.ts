@@ -2,21 +2,22 @@ import { flushSync } from 'react-dom'
 
 import { isNarrow } from '@/lib/media'
 
-/** What a phone reaches from its bottom bar; anything else fills the screen and goes back. */
+/** The sections of the bottom bar of a phone, with the views of the last one. Nothing is under them. */
+const SECTIONS = ['/chats', '/activity', '/me', '/connections', '/inbox']
+
+export const isSection = (pathname: string) => SECTIONS.includes(pathname)
+
+/** Where a phone has its bottom bar; anything else fills the screen and goes back. */
 export const TOP = [
-  '/chats',
-  '/activity',
+  ...SECTIONS,
   '/rooms',
-  '/me',
-  '/inbox',
   '/admin',
   '/admin/invitations',
   '/admin/members',
   '/admin/bots',
+  '/admin/connectors',
   '/admin/machines',
 ]
-// Beside some of those, among the same tabs.
-const BESIDE = ['/connections', '/admin/connectors']
 
 export const PANELS = ['thread', 'exchange', 'details']
 const EDGE = 40 // pixels from the side where a phone has its own gesture to go back
@@ -30,7 +31,7 @@ export interface Place {
 /** How many screens there are under this one. */
 function depth({ pathname, search }: Place): number {
   const params = new URLSearchParams(search)
-  const page = pathname === '/' || TOP.includes(pathname) || BESIDE.includes(pathname) ? 0 : 1
+  const page = pathname === '/' || TOP.includes(pathname) ? 0 : 1
   return page + (PANELS.some((p) => params.has(p)) ? 1 : 0)
 }
 
@@ -122,7 +123,7 @@ export function above({ pathname, search }: Place): string | undefined {
   const params = new URLSearchParams(search)
   if (PANELS.some((p) => params.has(p))) return pathname
   if (pathname.startsWith('/admin/connectors/')) return '/admin/connectors'
-  return pathname === '/chats' ? undefined : '/chats'
+  return isSection(pathname) ? undefined : '/chats'
 }
 
 /** The place right under an entry. */

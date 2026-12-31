@@ -66,16 +66,41 @@ describe('the way back on a phone', () => {
     await reach('/chats')
   })
 
-  it('goes from any section to the chats', async () => {
+  const under = () => (window.history.state as { idx: number }).idx
+
+  it('has nothing to go back to from any section', async () => {
     open(true)
-    await tap('Activity', 'Sections')
-    await reach('/activity')
-    await tap('You', 'Sections')
-    await reach('/me')
+    const first = window.history.length
+    for (const [name, address] of [['Activity', '/activity'], ['You', '/me']] as const) {
+      await tap(name, 'Sections')
+      await reach(address)
+      expect(under()).toBe(0)
+    }
     await tap('Connections', 'Settings')
     await reach('/connections')
+    expect(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'You' })).toHaveAttribute('aria-current', 'page')
+    await tap('Chats', 'Sections')
+    await reach('/chats')
+    expect(under()).toBe(0)
+    expect(window.history.length).toBe(first)
+  })
+
+  it('goes back to the section that a screen was opened from, and leaves what is over it for another', async () => {
+    open(true)
+    await tap('Find or create a channel')
+    await reach('/rooms')
+    expect(under()).toBe(1)
     swipeBack()
     await reach('/chats')
+    await tap('Find or create a channel')
+    await reach('/rooms')
+    // Twice, before the first is there.
+    const activity = within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Activity' })
+    fireEvent.click(activity)
+    fireEvent.click(activity)
+    await reach('/activity')
+    expect(under()).toBe(0)
+    expect(await screen.findByRole('heading', { name: 'Activity' })).toBeInTheDocument()
   })
 
   it('with the arrow leaves all that is over the list, and nothing is left under it', async () => {
@@ -89,9 +114,7 @@ describe('the way back on a phone', () => {
     await reach('/chats')
     await tap('Activity', 'Sections')
     await reach('/activity')
-    expect(window.history.length).toBe(first + 1)
-    await tap('Chats', 'Sections')
-    await reach('/chats')
+    expect(under()).toBe(0)
   })
 
   it('goes through the views on a wider screen, as in any page', async () => {

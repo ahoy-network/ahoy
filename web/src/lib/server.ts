@@ -2,6 +2,8 @@
 // /s/<slug>, and changing server loads another page: nothing of one stays in
 // the memory of another.
 
+import { isNarrow } from '@/lib/media'
+
 const KEY = 'ahoy.server'
 
 /** The one in the address, or '' outside of any. */
@@ -20,9 +22,11 @@ export function apiPath(path: string): string {
   return slug ? path.replace(/^\/api\/v1\//, `/api/v1/s/${slug}/`) : path
 }
 
-/** Loads the first page of a server, or of the way to one. */
+/** Loads the first page of a server, or of the way to one. On a phone nothing is under it, as under any section. */
 export function visit(slug = ''): void {
-  load(serverPath('/', slug))
+  const path = serverPath('/', slug)
+  if (isNarrow()) window.location.replace(path)
+  else load(path)
 }
 
 /** Loads an address of the site that is of no server in particular. */

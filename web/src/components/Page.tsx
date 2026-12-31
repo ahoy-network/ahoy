@@ -30,7 +30,7 @@ export function Page({
         </div>
         {tabs && <div className="-mb-px px-5">{tabs}</div>}
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 scroll-pb-(--bar) overflow-y-auto pb-(--bar)">
         {wide ? children : <div className="mx-auto w-full max-w-[760px] px-5 pt-6 pb-12">{children}</div>}
       </div>
     </div>
