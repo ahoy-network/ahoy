@@ -1,0 +1,106 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+
+import { AuthProvider } from '@/auth/AuthProvider'
+import { MovingRouter } from '@/components/MovingRouter'
+import { AppRoutes } from '@/routes'
+import { FakeRoom } from '@/test/room'
+import { json, makeMe } from '@/test/utils'
+
+const at = '2026-01-02T12:00:00Z'
+const launch = {
+  id: 'r-1', kind: 'room', slug: 'launch', name: 'Launch', topic: '', visibility: 'team', join_policy: 'open', wake_mode: 'mention',
+  context_requires_approval: false, default: false, agents_paused: false, role: 'member', actions: ['post'], people: 1, agents: 0,
+  created_at: at, updated_at: at,
+}
+const list = (...items: unknown[]) => json({ items, page: { total: items.length, limit: 200, offset: 0 } })
+
+const here = () => window.location.pathname + window.location.search
+const tap = async (name: string, within_?: string) =>
+  userEvent.click(await (within_ ? within(await screen.findByRole('navigation', { name: within_ })) : screen).findByRole('link', { name }))
+const reach = (address: string) => waitFor(() => expect(here()).toBe(address))
+/** The finger from the side of the phone. */
+const swipeBack = () => act(() => window.history.back())
+
+function open(narrow: boolean) {
+  vi.stubGlobal('matchMedia', (media: string) => ({ matches: narrow, media, addEventListener: () => {}, removeEventListener: () => {} }))
+  const talk = new FakeRoom()
+  const routes: Record<string, () => Response> = {
+    'GET /api/v1/me': () => json(makeMe({ permissions: ['ahoy:workspace:read', 'ahoy:room:read', 'ahoy:team:read', 'ahoy:message:send'] })),
+    'GET /api/v1/rooms/r-1': () => json(launch),
+    'GET /api/v1/rooms': () => list(launch),
+    'GET /api/v1/unread': () => json({ items: [] }),
+    'GET /api/v1/rooms/r-1/context': () => json({ sections: [], can_edit: false }),
+    'GET /api/v1/me/profile': () => json({ error: { message: 'none' } }, 404),
+    'GET /api/v1/rooms/r-1/panels': () => json({ items: [] }),
+  }
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET'
+    const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
+    return talk.answer(method, path, body) ?? routes[`${method} ${path.split('?')[0]}`]?.() ?? (/\/(people|team\/agents|workspaces|dms|members)$/.test(path.split('?')[0]!) ? list() : json({ error: { message: `no mock for ${path}` } }, 404))
+  }))
+  // The page under the first one is not of Ahoy.
+  window.history.pushState(null, '', '/chats')
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MovingRouter basename="/">
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
+      </MovingRouter>
+    </QueryClientProvider>,
+  )
+}
+
+describe('the way back on a phone', () => {
+  it('leaves a channel, whatever view of it is open', async () => {
+    open(true)
+    await tap('launch')
+    await reach('/rooms/r-1')
+    await tap('Settings', 'Channel')
+    await reach('/rooms/r-1/settings')
+    await tap('Context', 'Channel')
+    await reach('/rooms/r-1/context')
+    swipeBack()
+    await reach('/chats')
+  })
+
+  it('goes from any section to the chats', async () => {
+    open(true)
+    await tap('People', 'Sections')
+    await reach('/team')
+    await tap('You', 'Sections')
+    await reach('/me')
+    await tap('Connections', 'Settings')
+    await reach('/connections')
+    swipeBack()
+    await reach('/chats')
+  })
+
+  it('with the arrow leaves all that is over the list, and nothing is left under it', async () => {
+    open(true)
+    const first = window.history.length
+    await tap('launch')
+    await tap('Details')
+    await reach('/rooms/r-1?details')
+    expect(window.history.length).toBe(first + 2)
+    await tap('Back to chats')
+    await reach('/chats')
+    await tap('People', 'Sections')
+    await reach('/team')
+    expect(window.history.length).toBe(first + 1)
+    await tap('Chats', 'Sections')
+    await reach('/chats')
+  })
+
+  it('goes through the views on a wider screen, as in any page', async () => {
+    open(false)
+    await tap('launch')
+    await reach('/rooms/r-1')
+    await tap('Settings', 'Channel')
+    await reach('/rooms/r-1/settings')
+    swipeBack()
+    await reach('/rooms/r-1')
+  })
+})

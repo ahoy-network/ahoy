@@ -7,7 +7,7 @@ import { BackLink } from '@/components/BackLink'
 import type { Room, TeamAgent, Workspace } from '@/lib/api'
 import { agentStatus, presenceOf, type Status } from '@/lib/agents'
 import { useNarrow } from '@/lib/media'
-import { cameFromActivity } from '@/lib/motion'
+import { topUnder } from '@/lib/motion'
 import { headcount } from '@/lib/rooms'
 import { cn } from '@/lib/utils'
 
@@ -25,14 +25,15 @@ interface Props {
 /** The top of a conversation and of its other views: who or what it is, and how it is now. */
 export function Header({ lead, title, badge, status, tabs, children }: Props) {
   const narrow = useNarrow()
-  const activity = cameFromActivity(useLocation().key)
+  const back = topUnder(useLocation().key) ?? '/chats'
   return (
     <header className="shrink-0 border-b short:flex short:h-11 short:items-center short:gap-2.5 short:px-2">
       <div className={cn('flex h-12 items-center gap-2.5 px-2 short:contents', !narrow && 'pl-5')}>
         {narrow && (
           <BackLink
-            to={activity ?? '/chats'}
-            aria-label={activity ? 'Back to activity' : 'Back to chats'}
+            to={back}
+            far
+            aria-label={back === '/chats' ? 'Back to chats' : back.startsWith('/activity') ? 'Back to activity' : 'Back'}
             className="-mr-1 grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-hover active:bg-selected"
           >
             <ChevronLeft className="size-5" aria-hidden />

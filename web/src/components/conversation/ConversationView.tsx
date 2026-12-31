@@ -20,7 +20,7 @@ import { agentStatus, ago, firstName, hintFor, presenceOf, useTeamAgents, type H
 import { PicturesAround } from '@/lib/around'
 import type { Conversation, ConversationState } from '@/lib/conversation'
 import { useNarrow } from '@/lib/media'
-import { cameFromActivity } from '@/lib/motion'
+import { cameFrom } from '@/lib/motion'
 import { useDrafts } from '@/lib/drafts'
 import { idOf, useExchanges } from '@/lib/exchanges'
 import { isPicture } from '@/lib/files'
@@ -354,7 +354,8 @@ function Thread({
   // On a phone it is all there is in sight, so closing it goes to where it was opened.
   const narrow = useNarrow()
   const { key } = useLocation()
-  const back = (narrow && cameFromActivity(key)) || '?'
+  const came = cameFrom(key)
+  const back = narrow && came?.startsWith('/activity') ? came : '?'
 
   useEffect(() => {
     if (open) void conversation.openThread(id)

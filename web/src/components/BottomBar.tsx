@@ -1,12 +1,16 @@
 import { Bell, CircleUser, MessagesSquare, UsersRound, type LucideIcon } from 'lucide-react'
-import { NavLink } from 'react-router-dom'
+import { NavLink, useLocation } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { useActivityCount } from '@/lib/activity'
+import { useGoBack } from '@/lib/back'
 import { Permission } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
 
-/** On a phone: the conversations, what is for the caller, the people and the caller's own. */
+/**
+ * On a phone: the conversations, what is for the caller, the people and the caller's own. The conversations are under
+ * the others, which take the place of one another: from any of them the way back goes there.
+ */
 export function BottomBar() {
   const { can } = useAuth()
   const count = useActivityCount()
@@ -29,9 +33,13 @@ interface ItemProps {
 }
 
 function Item({ to, icon: Icon, label, count = 0 }: ItemProps) {
+  const { pathname } = useLocation()
+  const goBack = useGoBack(to, { far: true })
   return (
     <NavLink
       to={to}
+      replace={pathname !== '/chats'}
+      onClick={goBack}
       className={({ isActive }) =>
         cn(
           'relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-faint select-none [-webkit-touch-callout:none] active:opacity-60',
