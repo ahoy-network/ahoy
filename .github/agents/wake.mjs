@@ -6,7 +6,7 @@
 //   node .github/agents/wake.mjs DIR AHOY [claude|codex]
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import { createRequire } from 'node:module'
 import { userInfo } from 'node:os'
@@ -128,6 +128,7 @@ const server = await listen(async (req, res) => {
 // message it reads the inbox.
 const wanted = (said) => /do (attach_workspace)/.exec(said)?.[1] ?? (/new message.* in Ahoy/.test(said) ? 'inbox' : '')
 let turn = 0
+const asked = [] // to say so when something fails
 const model = await listen(async (req, res) => {
   const raw = await body(req)
   const { pathname } = new URL(req.url, 'http://x')
@@ -137,6 +138,7 @@ const model = await listen(async (req, res) => {
   }
   const m = JSON.parse(raw)
   const id = ++turn
+  asked.push(`${pathname} with ${m.tools?.length ?? 0} tools: ${raw.slice(-300)}`)
   if (m.tools?.length) await pause(1500) // a real one takes its time, and Ahoy sees it work
   res.writeHead(200, { 'content-type': 'text/event-stream' })
   const send = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`)
@@ -286,7 +288,9 @@ async function check(name, args) {
     open = false
     log(name, 'ended with', exitCode)
   })
-  const settled = () => until(`${name} is ready`, () => screen && Date.now() - quiet > 2500, 90)
+  // Codex shows its prompt before it can take anything: until then it names no model.
+  const loaded = () => (name === 'codex' ? plain(screen).includes('gpt-5') : screen)
+  const settled = () => until(`${name} is ready`, () => loaded() && Date.now() - quiet > 2500, 90)
   const say = async (text) => {
     chat.write(text)
     await pause(1000)
@@ -318,6 +322,9 @@ async function check(name, args) {
   } catch (e) {
     log('the screen:\n' + plain(screen.slice(-9000)))
     log('running:', ours().join(' | '))
+    log(`the model was asked ${asked.length} times:\n${asked.slice(-4).join('\n')}`)
+    for (const file of readdirSync(env.CODEX_HOME, { recursive: true }).filter((f) => f.endsWith('.log')))
+      log(`${file}:\n${readFileSync(join(env.CODEX_HOME, file), 'utf8').slice(-3000)}`)
     throw e
   } finally {
     if (open) chat.kill()
