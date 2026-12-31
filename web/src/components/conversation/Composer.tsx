@@ -1,10 +1,11 @@
 import type { EditorView } from '@codemirror/view'
 import { useQuery } from '@tanstack/react-query'
-import { ALargeSmall, ArrowUp, Bot, Paperclip, RotateCw, X } from 'lucide-react'
-import { useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { ALargeSmall, ArrowUp, Bot, RotateCw, X } from 'lucide-react'
+import { useCallback, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 
 import { useAuth } from '@/auth/context'
+import { AttachButton } from '@/components/conversation/AttachButton'
 import { FileIcon } from '@/components/Files'
 import { FormatBar } from '@/components/FormatBar'
 import { Preview, PreviewButton } from '@/components/Preview'
@@ -59,7 +60,6 @@ export function Composer({
   const attached = conversation.attached(place)
   const files = useSyncExternalStore(attached.subscribe, attached.snapshot)
   const policy = useFilePolicy().data
-  const chooser = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
   const [tooMany, setTooMany] = useState(false)
   const [bar, setBar] = useFormatBar()
@@ -191,31 +191,7 @@ export function Composer({
         {bar && <FormatBar input={input} disabled={preview.on} />}
         <div className="flex items-end gap-0.5">
           {policy?.people && (
-            <>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Attach files"
-                title={`Up to ${sizeText(policy.max_bytes)} each`}
-                disabled={files.length >= MAX_FILES}
-                onClick={() => chooser.current?.click()}
-              >
-                <Paperclip aria-hidden />
-              </Button>
-              <input
-                ref={chooser}
-                type="file"
-                multiple
-                hidden
-                aria-label="Files"
-                onChange={(e) => {
-                  const chosen = [...(e.target.files ?? [])]
-                  e.target.value = '' // so that choosing the same file again counts
-                  attach(chosen)
-                }}
-              />
-            </>
+            <AttachButton title={`Up to ${sizeText(policy.max_bytes)} each`} disabled={files.length >= MAX_FILES} onChoose={attach} />
           )}
           <Button
             type="button"
@@ -241,7 +217,7 @@ export function Composer({
             aria-autocomplete="list"
             aria-controls={active && listId}
             aria-activedescendant={active && `${listId}-${options.indexOf(active)}`}
-            className="max-h-60 min-w-0 flex-1 text-sm leading-[21px] [&_.cm-content]:px-1.5! [&_.cm-content]:py-1! max-md:[&_.cm-content]:py-2.5!"
+            className="max-h-60 min-w-0 flex-1 text-[15px] leading-[22px] max-md:leading-6 [&_.cm-content]:px-1.5! [&_.cm-content]:py-1! max-md:[&_.cm-content]:py-2.5!"
             value={text}
             mentions={members.data}
             onWrite={write}
@@ -290,14 +266,15 @@ export function Composer({
   )
 }
 
-/** A file of the message being written, and how much of it has arrived. */
+/** A file of the message being written, and how much of it has arrived. A picture is seen before it goes. */
 function Chosen({ file: f, onRetry, onRemove }: { file: Attachment; onRetry: () => void; onRemove: () => void }) {
   const { name, size } = f.file
+  const picture = DRAWN.test(f.file.type)
   return (
-    <li className="flex max-w-full items-center gap-2 rounded-lg border bg-card py-1 pr-1 pl-2.5">
-      <FileIcon name={name} />
+    <li className={cn('flex max-w-full items-center gap-2 rounded-lg border bg-card py-1 pr-1', picture ? 'pl-1' : 'pl-2.5')}>
+      {picture ? <Thumbnail file={f.file} dim={!f.ready} /> : <FileIcon name={name} />}
       <span className="min-w-0">
-        <span className="block max-w-56 truncate text-[13px] font-medium">{name}</span>
+        <span className={cn('block max-w-56 truncate text-[13px] font-medium', picture && 'max-w-36')}>{name}</span>
         {f.error ? (
           <span role="alert" className="block max-w-72 text-xs text-destructive">
             {f.error.message}
@@ -318,4 +295,18 @@ function Chosen({ file: f, onRetry, onRemove }: { file: Attachment; onRetry: () 
       </Button>
     </li>
   )
+}
+
+const DRAWN = /^image\/(png|jpeg|gif|webp)$/
+
+function Thumbnail({ file, dim }: { file: File; dim: boolean }) {
+  const draw = useCallback(
+    (img: HTMLImageElement) => {
+      const url = URL.createObjectURL(file)
+      img.src = url
+      return () => URL.revokeObjectURL(url)
+    },
+    [file],
+  )
+  return <img ref={draw} alt="" className={cn('size-16 shrink-0 rounded-md bg-sunk object-cover', dim && 'opacity-60')} />
 }

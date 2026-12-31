@@ -252,6 +252,9 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		var root message.Message
 		for i, body := range []string{"one", "two", "three", "four"} {
 			m := say(in, int64(i+1), ann, body)
+			if body == "three" {
+				m.Files = []file.Info{{ID: identity.NewFileID(), Name: "a.png", Size: 9}, {ID: identity.NewFileID(), Name: "b.pdf", Size: 9}}
+			}
 			ok(t, repo.Add(ctx, m))
 			if body == "two" {
 				root = m
@@ -260,6 +263,9 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		for i, body := range []string{"re one", "re two"} {
 			m := say(in, int64(i+5), bob, body)
 			m.Thread = root.ID
+			if body == "re one" {
+				m.Files = []file.Info{{ID: identity.NewFileID(), Name: "c.pdf", Size: 9}}
+			}
 			ok(t, repo.Add(ctx, m))
 		}
 		for _, tc := range []struct {
@@ -275,6 +281,10 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 			{"a thread", message.Range{Limit: 5, Thread: root.ID}, []string{"re one", "re two"}, false},
 			{"the end of a thread", message.Range{Limit: 1, Thread: root.ID}, []string{"re two"}, true},
 			{"before in a thread", message.Range{Limit: 5, Thread: root.ID, Before: 6}, []string{"re one"}, false},
+			{"with files, in threads too", message.Range{Limit: 5, Files: true}, []string{"three", "re one"}, false},
+			{"the last with files", message.Range{Limit: 1, Files: true}, []string{"re one"}, true},
+			{"before, with files", message.Range{Limit: 5, Files: true, Before: 5}, []string{"three"}, false},
+			{"with files in a thread", message.Range{Limit: 5, Files: true, Thread: root.ID}, []string{"re one"}, false},
 		} {
 			found, more, err := repo.List(ctx, tenant, in, tc.r)
 			ok(t, err)

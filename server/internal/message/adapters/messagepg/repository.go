@@ -232,11 +232,17 @@ func (r *Repository) FindByKey(ctx context.Context, tenant identity.TenantID, in
 // List implements message.Repository.
 func (r *Repository) List(ctx context.Context, tenant identity.TenantID, in identity.RoomID, x message.Range) ([]message.Message, bool, error) {
 	const before = ` AND ($3::bigint = 0 OR m.seq < $3) `
-	thread, args := `AND m.thread_root_id IS NULL`, []any{tenant, in, x.Before, x.Limit + 1}
-	if !x.Thread.IsZero() {
-		thread, args = `AND m.thread_root_id = $5`, append(args, x.Thread)
+	filter, args := `AND m.thread_root_id IS NULL`, []any{tenant, in, x.Before, x.Limit + 1}
+	switch {
+	case !x.Thread.IsZero():
+		filter, args = `AND m.thread_root_id = $5`, append(args, x.Thread)
+	case x.Files:
+		filter = ``
 	}
-	found, err := r.all(ctx, "list messages", messageSelect+before+thread+` ORDER BY m.seq DESC LIMIT $4`, args...)
+	if x.Files {
+		filter += ` AND EXISTS (SELECT 1 FROM message_files f WHERE f.message_id = m.id)`
+	}
+	found, err := r.all(ctx, "list messages", messageSelect+before+filter+` ORDER BY m.seq DESC LIMIT $4`, args...)
 	if err != nil {
 		return nil, false, err
 	}

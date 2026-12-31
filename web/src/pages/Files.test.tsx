@@ -3,8 +3,12 @@ import userEvent from '@testing-library/user-event'
 
 import type { Draft, FilePolicy, Room } from '@/lib/api'
 import { Attachments, sizeText, stricter } from '@/lib/files'
+import { openPdf } from '@/lib/pdf'
 import { FakeRoom } from '@/test/room'
 import { choose, json, makeMe, renderApp } from '@/test/utils'
+
+// jsdom draws nothing: what draws a PDF is tried in a browser.
+vi.mock('@/lib/pdf', () => ({ openPdf: vi.fn() }))
 
 const PERMISSIONS = ['ahoy:workspace:read', 'ahoy:workspace:write', 'ahoy:room:read', 'ahoy:team:read', 'ahoy:message:send', 'ahoy:admin:access']
 const POLICY: FilePolicy = { people: true, agents: 'ask', max_bytes: 25 * 2 ** 20, space_bytes: 10 * 2 ** 30 }
@@ -166,6 +170,79 @@ describe('files in messages', () => {
     expect(await screen.findByRole('img', { name: 'shot.png' })).toHaveAttribute('src', '/api/v1/files/f-1/content')
     expect(screen.getByRole('link', { name: /Download page.html/ })).toHaveAttribute('download', 'page.html')
     expect(screen.queryByRole('button', { name: 'Attach files' })).not.toBeInTheDocument()
+  })
+
+  const shot = (n: number) => ({ id: `p-${n}`, name: `${n}.png`, size: 9, type: 'image/png', width: 640, height: 480 })
+
+  it('shows many pictures together, and goes from one to those of the conversation', async () => {
+    const { talk } = serve()
+    talk.say('before', { files: [shot(0)] })
+    talk.say('many', { files: [1, 2, 3, 4, 5].map(shot) })
+    renderApp('/rooms/r-1')
+    const many = await screen.findByRole('list', { name: '5 pictures' })
+    expect(within(many).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Open 1.png',
+      'Open 2.png',
+      'Open 3.png',
+      'Open 4.png and 1 more',
+    ])
+    await userEvent.click(within(many).getByRole('button', { name: 'Open 1.png' }))
+    const viewer = screen.getByRole('dialog', { name: '1.png' })
+    expect(viewer).toHaveTextContent('2 of 6')
+    await userEvent.click(within(viewer).getByRole('button', { name: 'Next' }))
+    expect(viewer).toHaveAccessibleName('2.png')
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}')
+    expect(viewer).toHaveAccessibleName('0.png')
+    expect(within(viewer).queryByRole('button', { name: 'Previous' })).not.toBeInTheDocument()
+    expect(within(viewer).getByRole('link', { name: 'Download 0.png' })).toHaveAttribute('href', '/api/v1/files/p-0/content')
+    await userEvent.click(within(viewer).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('opens a PDF here, and says when it cannot', async () => {
+    const { talk } = serve()
+    talk.say('read', { files: [{ id: 'f-1', name: 'plan.pdf', size: 9 }] })
+    vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} })
+    vi.mocked(openPdf).mockResolvedValueOnce({ pages: 2, shape: async () => 1.4, draw: async () => {} })
+    renderApp('/rooms/r-1')
+    expect(await screen.findByRole('link', { name: 'Download plan.pdf, 9 B' })).toHaveAttribute('download', 'plan.pdf')
+    await userEvent.click(screen.getByRole('button', { name: 'Open plan.pdf' }))
+    expect(await screen.findByText('1 of 2')).toBeInTheDocument()
+    expect(vi.mocked(openPdf).mock.calls[0]![0]).toBe('/api/v1/files/f-1/content')
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    vi.mocked(openPdf).mockRejectedValueOnce(new Error('broken'))
+    await userEvent.click(screen.getByRole('button', { name: 'Open plan.pdf' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('This PDF cannot be shown here.')
+  })
+
+  it('has everything that was sent beside the conversation', async () => {
+    const { talk } = serve()
+    const root = talk.say('look', { files: [shot(1), { id: 'f-1', name: 'plan.pdf', size: 9 }] })
+    talk.say('in a thread', { thread_id: root.id, files: [shot(2)] })
+    renderApp('/rooms/r-1?details')
+    const all = await screen.findByRole('region', { name: 'Photos and files' })
+    const photos = await within(all).findByRole('list', { name: 'Photos' })
+    expect(within(photos).getAllByRole('img').map((i) => i.getAttribute('alt'))).toEqual(['2.png', '1.png'])
+    await userEvent.click(within(photos).getByRole('button', { name: 'Open 1.png' }))
+    expect(screen.getByRole('dialog', { name: '1.png' })).toHaveTextContent('1 of 2')
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await userEvent.click(within(all).getByRole('button', { name: 'Files' }))
+    expect(within(all).getByRole('button', { name: 'Open plan.pdf' })).toBeInTheDocument()
+  })
+
+  it('asks on a phone where the files are, and shows a picture before it goes', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('coarse'), addEventListener() {}, removeEventListener() {} }))
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:1', revokeObjectURL() {} }))
+    serve()
+    renderApp('/rooms/r-1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Attach files' }))
+    const sheet = screen.getByRole('dialog', { name: 'Attach' })
+    expect(within(sheet).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['Photos', 'Camera', 'Document'])
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Photos' }))
+    expect(sheet).not.toBeInTheDocument()
+    await userEvent.upload(screen.getByLabelText('Photos'), new File(['x'], 'cat.png', { type: 'image/png' }))
+    const chosen = await screen.findByRole('list', { name: 'Files to send' })
+    expect(chosen.querySelector('img')).toHaveAttribute('src', 'blob:1')
   })
 })
 

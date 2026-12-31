@@ -88,7 +88,7 @@ function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => vo
         aria-label={draft.origin === 'file' ? 'Text' : 'Answer'}
         placeholder={files.length > 0 ? 'Without text' : undefined}
         hidden={preview.on}
-        className="max-h-80 w-full leading-[21px] focus-within:inset-ring-2 focus-within:inset-ring-ring/50 [&_.cm-content]:px-3! [&_.cm-content]:py-2.5!"
+        className="max-h-80 w-full text-[15px] leading-[22px] max-md:leading-6 focus-within:inset-ring-2 focus-within:inset-ring-ring/50 [&_.cm-content]:px-3! [&_.cm-content]:py-2.5!"
         value={text}
         readOnly={decided || busy || !can(Permission.MessageSend)}
         onWrite={(next) => {

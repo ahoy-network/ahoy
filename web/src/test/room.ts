@@ -97,7 +97,8 @@ export class FakeRoom {
     if (id) return json(this.messages.find((m) => m.id === id))
     const before = Number(url.searchParams.get('before') ?? Infinity)
     const thread = url.searchParams.get('thread') ?? undefined
-    const all = this.messages.filter((m) => m.thread_id === thread && m.seq < before)
+    const files = url.searchParams.has('files')
+    const all = this.messages.filter((m) => (files ? !!m.files?.length : m.thread_id === thread) && m.seq < before)
     return this.page(all.slice(-this.pageSize), all.length > this.pageSize, this.rev)
   }
 

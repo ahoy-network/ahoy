@@ -101,7 +101,7 @@ func (s *Service) Post(ctx context.Context, tenant identity.TenantID, who room.P
 				return message.View{}, err
 			}
 		}
-		claim := file.Claim{By: file.By(who), Room: in, Files: input.Files, Draft: input.Draft}
+		claim := file.Claim{By: file.By(who), Room: in, Files: input.Files, Draft: input.Draft, ToOwner: access.Room.WithOwner(who)}
 		if m.Files, err = s.sending.Claim(ctx, tenant, claim); err != nil {
 			return message.View{}, err
 		}

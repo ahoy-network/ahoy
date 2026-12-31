@@ -328,7 +328,7 @@ function EditForm({
       <TextBox
         aria-label="Edit message"
         autoFocus
-        className="max-h-60 w-full rounded-md border border-input bg-background text-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 [&_.cm-content]:px-3! [&_.cm-content]:py-1.5!"
+        className="max-h-60 w-full rounded-md border border-input bg-background text-[15px] leading-[22px] max-md:leading-6 focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 [&_.cm-content]:px-3! [&_.cm-content]:py-1.5!"
         value={text}
         mentions={message.mentions}
         onWrite={setText}

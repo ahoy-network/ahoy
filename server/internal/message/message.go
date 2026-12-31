@@ -352,6 +352,7 @@ func ValidateBody(body string) error {
 // ones when Before is zero.
 type Range struct {
 	Thread identity.MessageID // the replies to it; zero for what is outside threads
+	Files  bool               // only the ones with files; without a Thread, those of every thread too
 	Before int64
 	Limit  int
 }

@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { AgentBadge, Avatar, BotBadge, GuestBadge } from '@/components/Avatar'
+import { SharedFiles } from '@/components/conversation/SharedFiles'
 import { MessageButton } from '@/components/MessageButton'
 import { Button } from '@/components/ui/button'
 import { fetchEveryMember, type Person, type Room, type RoomMember, type TeamAgent } from '@/lib/api'
@@ -25,7 +26,7 @@ import type { Subject } from '@/lib/subject'
 import { cn } from '@/lib/utils'
 
 /** Who is in a conversation, or who it is with: beside it on a wide screen, over it on a narrow one. */
-export function Details({ room, subject }: { room: Room; subject: Subject }) {
+export function Details({ room, subject, files }: { room: Room; subject: Subject; /** How many are known. */ files: number }) {
   return (
     <aside
       aria-label="Details"
@@ -46,6 +47,7 @@ export function Details({ room, subject }: { room: Room; subject: Subject }) {
       ) : (
         <Members room={room} />
       )}
+      <SharedFiles room={room.id} count={files} />
     </aside>
   )
 }
@@ -172,7 +174,7 @@ function Members({ room }: { room: Room }) {
         </Part>
       )}
       {room.kind === 'room' && can(Permission.RoomWrite) && room.actions.includes('manage') && (
-        <div className="px-5 py-3.5">
+        <div className="border-b px-5 py-3.5">
           <Button asChild variant="outline" className="w-full">
             <Link to={`${pathOf(room)}/settings`}>Invite</Link>
           </Button>

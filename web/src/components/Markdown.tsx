@@ -39,7 +39,7 @@ export const Markdown = memo(function Markdown({
   className?: string
 }) {
   const parsed = useMemo(() => parse(text), [text])
-  const all = cn('space-y-2 leading-[21px] break-words', className)
+  const all = cn('space-y-2 text-[15px] leading-[22px] break-words max-md:text-base max-md:leading-6', className)
   if (!parsed) {
     return (
       <div className={all}>
@@ -98,8 +98,8 @@ function Block({
           aria-level={Math.min(node.depth + 2, 6)}
           className={cn(
             'font-semibold not-first:pt-1',
-            node.depth === 1 && 'text-[17px] leading-6',
-            node.depth === 2 && 'text-[15px]',
+            node.depth === 1 && 'text-[1.2em] leading-[1.4]',
+            node.depth === 2 && 'text-[1.07em]',
           )}
         >
           {inline(node, context)}

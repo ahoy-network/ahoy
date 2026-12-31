@@ -133,6 +133,32 @@ func TestTheRuleInForceDecides(t *testing.T) {
 	}
 }
 
+// What an agent sends to its owner is only for them, so there is nothing to
+// approve, whoever set the rule. One that may send none still sends none.
+func TestAFileForTheOwnerDoesNotWait(t *testing.T) {
+	w := newWorld(t)
+	laptop := w.agents["laptop"]
+	send := func(to string) (gateway.Sent, error) {
+		return w.svc.Send(ctx, laptop, gateway.Send{To: to, Files: []identity.FileID{w.upload(laptop, "a")}})
+	}
+	if s, err := send("ann"); err != nil || s.Held != nil || len(s.Files) != 1 {
+		t.Fatalf("the server asks for approval: %v %+v", err, s)
+	}
+	w.allow(file.AgentsFree)
+	w.only(laptop, file.AgentsAsk)
+	if s, err := send("ann"); err != nil || s.Held != nil || len(s.Files) != 1 {
+		t.Fatalf("its owner does: %v %+v", err, s)
+	}
+	if s, err := send("bob"); err != nil || s.Held == nil {
+		t.Fatalf("to someone else: %v %+v", err, s)
+	}
+	id := w.upload(laptop, "a")
+	w.only(laptop, file.AgentsNone)
+	if _, err := w.svc.Send(ctx, laptop, gateway.Send{To: "ann", Files: []identity.FileID{id}}); code(err) != "FORBIDDEN" {
+		t.Fatalf("none at all: %v", err)
+	}
+}
+
 // An agent asked about a message reads its files, and may leave one of its own.
 func TestFilesOfAPreparedAnswer(t *testing.T) {
 	w := newWorld(t)

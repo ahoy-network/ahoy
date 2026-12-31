@@ -109,6 +109,9 @@ type Claim struct {
 	Room  identity.RoomID
 	Files []identity.FileID
 	Draft identity.DraftID
+	// ToOwner says that the room is the direct message of an agent and its
+	// owner, who approves nothing that is only for them.
+	ToOwner bool
 }
 
 // Validate checks the input.

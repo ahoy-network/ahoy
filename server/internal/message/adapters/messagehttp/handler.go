@@ -238,6 +238,13 @@ func (h *Handler) list(c fiber.Ctx) error {
 		return err
 	}
 	r := message.Range{Limit: page.Limit}
+	switch c.Query("files") {
+	case "":
+	case "true":
+		r.Files = true
+	default:
+		return errx.Validation("files must be true, or left out")
+	}
 	if r.Before, err = number(c, "before"); err != nil {
 		return err
 	}

@@ -198,7 +198,7 @@ func (s *Service) Claim(ctx context.Context, tenant identity.TenantID, input fil
 	if err := policy.Allows(input.By); err != nil {
 		return nil, err
 	}
-	if input.By.IsAgent() && policy.Agents == file.AgentsAsk && input.Draft.IsZero() {
+	if input.By.IsAgent() && policy.Agents == file.AgentsAsk && input.Draft.IsZero() && !input.ToOwner {
 		return nil, errx.Forbidden("the owner of this agent has to approve each file it sends")
 	}
 	found := map[identity.FileID]file.Info{}

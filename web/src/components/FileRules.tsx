@@ -16,7 +16,7 @@ const SIZES = [10, 25, 50, 100, 250, 500, 1024].map((n) => n * MB)
 
 const AGENTS: Option<AgentFiles>[] = [
   { value: 'free', label: 'Yes', hint: 'They send files on their own. Each person can be stricter with their agent.' },
-  { value: 'ask', label: 'With approval', hint: 'The person approves each file that their agent sends.' },
+  { value: 'ask', label: 'With approval', hint: 'The person approves each file that their agent sends to others.' },
   { value: 'none', label: 'No', hint: 'No agent can send files.' },
 ]
 

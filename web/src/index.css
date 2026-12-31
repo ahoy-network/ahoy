@@ -145,7 +145,8 @@
     height: 100%;
   }
   body {
-    @apply bg-sidebar font-sans text-foreground antialiased;
+    /* A Mac makes light letters on a dark page too thick, and dark ones just right. */
+    @apply bg-sidebar font-sans text-foreground dark:antialiased;
     font-size: 14px;
     line-height: 20px;
     letter-spacing: -0.006em;

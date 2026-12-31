@@ -141,6 +141,9 @@ func TestConversation(t *testing.T) {
 	if got := texts(a.must(200, "bob", "GET", fmt.Sprint(messages, "?thread=", m["id"]), "")); !reflect.DeepEqual(got, []string{"hey"}) {
 		t.Fatalf("thread: %v", got)
 	}
+	if got := texts(a.must(200, "bob", "GET", messages+"?files=true", "")); len(got) != 0 {
+		t.Fatalf("none has files: %v", got)
+	}
 
 	if got := a.must(200, "ann", "PATCH", one, `{"body":"bye"}`); got["body"] != "bye" || got["edited_at"] == nil {
 		t.Fatalf("edited: %v", got)
@@ -187,6 +190,7 @@ func TestRefusals(t *testing.T) {
 	a.must(400, "ann", "POST", messages, `{`)
 	a.must(400, "ann", "GET", messages+"?before=x", "")
 	a.must(400, "ann", "GET", messages+"?thread=x", "")
+	a.must(400, "ann", "GET", messages+"?files=x", "")
 	a.must(400, "ann", "GET", messages+"/changes?after=-1", "")
 
 	const read = "ahoy:room:read"

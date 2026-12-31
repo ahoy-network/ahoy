@@ -222,7 +222,7 @@ const REVIEW: Option<'alone' | 'review'>[] = [
 
 const FILES: Record<AgentFiles, { label: string; hint: string }> = {
   free: { label: 'Yes', hint: 'It sends them without asking you.' },
-  ask: { label: 'With your approval', hint: 'You approve each file before anyone gets it.' },
+  ask: { label: 'With your approval', hint: 'You approve each file before others get it. What it sends only to you arrives at once.' },
   none: { label: 'No', hint: 'It cannot send files.' },
 }
 

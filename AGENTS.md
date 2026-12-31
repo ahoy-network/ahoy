@@ -170,12 +170,14 @@ Two checks, both required: the team permission from the token (the route's guard
 - Whoever can read the message reads the file (`message.Queries.File`); to anyone else it is `NotFound`. `file.Queries.Open` checks nobody: only `message` and `draft` call it, after deciding.
 - Nothing here opens, unpacks or runs a file. `File.Look` reads the header of PNG, JPEG, GIF and WebP to know its type and size. `httpx.SendFile` is the only way out: always an attachment, `nosniff` and sandboxed, with a type only for those images.
 - `file.Policy` is the team's rule: people, agents (`free`, `ask`, `none`), size and space. `SetPolicy` asks for `AdminAccess`. An owner's own rule for an agent (`Workspace.Files`) only makes it stricter (`Policy.ForAgent`). The rule is read when a file is sent and again when it is approved; changing it deletes nothing.
-- With `ask`, `send_message` with files leaves a draft of origin `file` (`draft.Hold`), whatever the owner asked in the chat, and the message is posted when the owner sends it. The approval is for those files: the owner may change the text, never the files. No tool approves.
+- With `ask`, `send_message` with files leaves a draft of origin `file` (`draft.Hold`), whatever the owner asked in the chat, and the message is posted when the owner sends it. The approval is for those files: the owner may change the text, never the files. No tool approves. In the direct message of an agent and its owner (`Room.WithOwner`) nothing waits, because nobody else reads it; `none` still refuses there.
 - The space counts what is on its way too, decided under the lock of the policy. When it is full nothing is deleted.
 - Deleting the message, the room or the draft deletes its files, through `bootstrap/subscriptions.go`.
 - The content never goes through the model: `ahoy mcp` answers `upload_file` and `download_file` itself and moves the parts over `/mcp/files`. They are the only tools it knows, and it offers them on top of the server's. It refuses its own folder, also through a link, and never writes over a file.
 - The parts of one upload or download are one action of the agent, so iamkit is not asked about each: when an upload is announced and when it is sent, and when a download starts and each minute it lasts. Whether the agent may read the message is decided for every part.
 - In the web, `Attachments` belongs to the `Conversation`, so an upload outlives the page.
+- `Viewer` shows pictures and PDFs over the page. A PDF is painted by pdf.js (`lib/pdf.ts`, in a load of its own) and never given to the browser as a document: nothing in it runs and no link of it works. Any other document is only saved.
+- What was sent in a conversation (`SharedFiles`, in its details) is its messages with `files=true`, those of threads too, for whoever reads it.
 
 ## Inbox
 

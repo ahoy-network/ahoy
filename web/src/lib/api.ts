@@ -1159,9 +1159,11 @@ export function fetchMembers(id: string, offset = 0): Promise<Paginated<RoomMemb
 export const fetchEveryMember = (id: string) => all<RoomMember>(`${roomPath(id)}/members`)
 
 /** The last messages, or the ones before a position; of the room, or of a thread. */
-export function fetchMessages(id: string, range: { thread?: string; before?: number } = {}): Promise<MessagePage> {
+export function fetchMessages(id: string, range: { thread?: string; before?: number; files?: boolean } = {}): Promise<MessagePage> {
   const query = new URLSearchParams()
   if (range.thread) query.set('thread', range.thread)
+  // Only the ones with files, those of the threads too.
+  if (range.files) query.set('files', 'true')
   if (range.before) query.set('before', String(range.before))
   const search = query.toString()
   return request('GET', `${roomPath(id)}/messages${search && `?${search}`}`)

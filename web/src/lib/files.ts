@@ -28,6 +28,14 @@ export const fileUrl = (id: string) => apiPath(`/api/v1/files/${encodeURICompone
 export const draftFileUrl = (draft: string, id: string) =>
   apiPath(`/api/v1/drafts/${encodeURIComponent(draft)}/files/${encodeURIComponent(id)}`)
 
+/** The server measured it, so the browser may draw it. */
+export const isPicture = (f: FileInfo) => !!f.width && !!f.height
+
+const LARGEST_PDF = 50 * 2 ** 20 // a phone has no memory for more
+
+/** A document that is read without leaving Ahoy. */
+export const opensHere = (f: FileInfo) => /\.pdf$/i.test(f.name) && f.size <= LARGEST_PDF
+
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB']
 
 export function sizeText(bytes: number): string {

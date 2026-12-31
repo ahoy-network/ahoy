@@ -1,12 +1,15 @@
-import { Download, File, FileArchive, FileSpreadsheet, FileText, X } from 'lucide-react'
+import { Download, File, FileArchive, FileSpreadsheet, FileText } from 'lucide-react'
 import { useState } from 'react'
 
-import { Button } from '@/components/ui/button'
+import { Viewer } from '@/components/Viewer'
 import type { FileInfo } from '@/lib/api'
-import { fileUrl, sizeText } from '@/lib/files'
+import { usePicturesAround } from '@/lib/around'
+import { fileUrl, isPicture, opensHere, sizeText } from '@/lib/files'
+import { cn } from '@/lib/utils'
 
 const WIDTH = 320
 const HEIGHT = 240
+const TILES = 4 // of a message with many pictures; the rest are seen from the last one
 
 const ICONS = [
   { ends: /\.(zip|rar|7z|t?gz|tar|bz2|xz)$/i, icon: FileArchive },
@@ -19,89 +22,142 @@ export function FileIcon({ name }: { name: string }) {
   return <Icon className="size-[18px] shrink-0 text-muted-foreground" aria-hidden />
 }
 
-/** The files of a message: images in sight, and the rest to save. Nothing is opened. */
-export function Files({ files, url = fileUrl }: { files?: FileInfo[]; url?: (id: string) => string }) {
+/** The files of a message: pictures and PDFs open here, and the rest is only saved. */
+export function Files({ files, url }: { files?: FileInfo[]; url?: (id: string) => string }) {
+  const [seen, setSeen] = useState<{ files: FileInfo[]; start: number }>()
+  const [broken, setBroken] = useState<string[]>([])
+  const around = usePicturesAround()
   if (!files?.length) return null
-  return (
-    <ul aria-label="Files" className="my-1 flex flex-wrap gap-2">
-      {files.map((f) => (
-        <li key={f.id} className="max-w-full min-w-0">
-          {f.width && f.height ? <Picture file={f} src={url(f.id)} /> : <Card file={f} href={url(f.id)} />}
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function Card({ file, href }: { file: FileInfo; href: string }) {
-  return (
-    <a
-      href={href}
-      download={file.name}
-      aria-label={`Download ${file.name}, ${sizeText(file.size)}`}
-      className="flex w-72 max-w-full items-center gap-2.5 rounded-lg border bg-card px-3 py-2 hover:bg-hover"
-    >
-      <FileIcon name={file.name} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] font-medium">{file.name}</span>
-        <span className="block text-xs text-faint">{sizeText(file.size)}</span>
-      </span>
-      <Download className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-    </a>
-  )
-}
-
-function Picture({ file, src }: { file: FileInfo; src: string }) {
-  const [open, setOpen] = useState(false)
-  const [broken, setBroken] = useState(false)
-  const { width = 1, height = 1 } = file
-  if (broken) return <Card file={file} href={src} />
+  const address = url ?? fileUrl
+  const pictures = files.filter((f) => isPicture(f) && !broken.includes(f.id))
+  const rest = files.filter((f) => !pictures.includes(f))
+  const open = (f: FileInfo) => {
+    // What waits for approval is in no conversation.
+    const all = (!url && around?.()) || []
+    const among = all.some((p) => p.id === f.id) ? all : pictures
+    setSeen({ files: among, start: among.findIndex((p) => p.id === f.id) })
+  }
+  const fail = (f: FileInfo) => setBroken((ids) => [...ids, f.id])
   return (
     <>
+      <ul aria-label="Files" className="my-1 flex max-w-full flex-col items-start gap-2">
+        {pictures.length === 1 && (
+          <li className="max-w-full">
+            <Picture file={pictures[0]!} src={address(pictures[0]!.id)} onOpen={open} onError={fail} />
+          </li>
+        )}
+        {pictures.length > 1 && (
+          <li className="w-80 max-w-full">
+            <ul aria-label={`${pictures.length} pictures`} className="grid grid-cols-2 gap-1 overflow-hidden rounded-lg">
+              {pictures.slice(0, TILES).map((f, i) => (
+                <li key={f.id} className={cn(pictures.length === 3 && i === 0 && 'col-span-2')}>
+                  <Tile
+                    file={f}
+                    src={address(f.id)}
+                    more={i === TILES - 1 ? pictures.length - TILES : 0}
+                    className={cn('aspect-square', pictures.length === 3 && i === 0 && 'aspect-[2/1]')}
+                    onOpen={open}
+                    onError={fail}
+                  />
+                </li>
+              ))}
+            </ul>
+          </li>
+        )}
+        {rest.map((f) => (
+          <li key={f.id} className="max-w-full min-w-0">
+            <Card file={f} href={address(f.id)} onOpen={opensHere(f) ? () => setSeen({ files: [f], start: 0 }) : undefined} />
+          </li>
+        ))}
+      </ul>
+      {seen && <Viewer {...seen} url={address} onClose={() => setSeen(undefined)} />}
+    </>
+  )
+}
+
+/** A document. One that opens here is still saved from its arrow. */
+export function Card({ file, href, about, onOpen }: { file: FileInfo; href: string; about?: string; onOpen?: () => void }) {
+  const what = (
+    <>
+      <FileIcon name={file.name} />
+      <span className="min-w-0 flex-1 text-left">
+        <span className="block truncate text-[13px] font-medium">{file.name}</span>
+        <span className="block truncate text-xs text-faint">{[sizeText(file.size), about].filter(Boolean).join(' · ')}</span>
+      </span>
+    </>
+  )
+  const save = { href, download: file.name, 'aria-label': `Download ${file.name}, ${sizeText(file.size)}` }
+  const arrow = <Download className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+  if (!onOpen) {
+    return (
+      <a {...save} className="flex w-72 max-w-full items-center gap-2.5 rounded-lg border bg-card px-3 py-2 hover:bg-hover">
+        {what}
+        {arrow}
+      </a>
+    )
+  }
+  return (
+    <div className="flex w-72 max-w-full overflow-hidden rounded-lg border bg-card">
       <button
         type="button"
         aria-label={`Open ${file.name}`}
-        className="block max-w-full overflow-hidden rounded-lg border bg-sunk"
-        // The space is there before the image, so what is read does not jump.
-        style={{ width: Math.max(48, Math.round(width * Math.min(1, WIDTH / width, HEIGHT / height))) }}
-        onClick={() => setOpen(true)}
+        className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-3 hover:bg-hover focus-visible:-outline-offset-2"
+        onClick={onOpen}
       >
-        <img
-          src={src}
-          alt={file.name}
-          loading="lazy"
-          className="w-full object-contain"
-          style={{ aspectRatio: `${width} / ${height}`, maxHeight: HEIGHT }}
-          onError={() => setBroken(true)}
-        />
+        {what}
       </button>
-      {open && (
-        <dialog
-          ref={(el) => {
-            if (el && !el.open) el.showModal()
-          }}
-          aria-label={file.name}
-          className="m-auto max-h-[92dvh] max-w-[92vw] flex-col overflow-hidden rounded-lg bg-card text-foreground shadow-overlay backdrop:bg-black/60 open:flex"
-          onClose={() => setOpen(false)}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setOpen(false)
-          }}
-        >
-          <p className="flex items-center gap-2 border-b py-2 pr-2 pl-4 text-[13px]">
-            <span className="min-w-0 truncate font-medium">{file.name}</span>
-            <span className="shrink-0 text-xs text-faint">{sizeText(file.size)}</span>
-            <Button asChild variant="ghost" size="sm" className="ml-auto">
-              <a href={src} download={file.name}>
-                <Download aria-hidden /> Download
-              </a>
-            </Button>
-            <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setOpen(false)}>
-              <X aria-hidden />
-            </Button>
-          </p>
-          <img src={src} alt={file.name} className="min-h-0 max-w-full flex-1 object-contain" />
-        </dialog>
+      <a {...save} title="Download" className="grid w-10 shrink-0 place-items-center hover:bg-hover focus-visible:-outline-offset-2">
+        {arrow}
+      </a>
+    </div>
+  )
+}
+
+interface Drawn {
+  file: FileInfo
+  src: string
+  onOpen: (file: FileInfo) => void
+  onError: (file: FileInfo) => void
+}
+
+function Picture({ file, src, onOpen, onError }: Drawn) {
+  const { width = 1, height = 1 } = file
+  return (
+    <button
+      type="button"
+      aria-label={`Open ${file.name}`}
+      className="block max-w-full overflow-hidden rounded-lg border bg-sunk"
+      // The space is there before the image, so what is read does not jump.
+      style={{ width: Math.max(48, Math.round(width * Math.min(1, WIDTH / width, HEIGHT / height))) }}
+      onClick={() => onOpen(file)}
+    >
+      <img
+        src={src}
+        alt={file.name}
+        loading="lazy"
+        className="w-full object-contain"
+        style={{ aspectRatio: `${width} / ${height}`, maxHeight: HEIGHT }}
+        onError={() => onError(file)}
+      />
+    </button>
+  )
+}
+
+/** A picture among others, cut to its place. */
+export function Tile({ file, src, more = 0, className, onOpen, onError }: Drawn & { more?: number; className?: string }) {
+  return (
+    <button
+      type="button"
+      aria-label={more ? `Open ${file.name} and ${more} more` : `Open ${file.name}`}
+      className={cn('relative block w-full overflow-hidden bg-sunk focus-visible:-outline-offset-2', className)}
+      onClick={() => onOpen(file)}
+    >
+      <img src={src} alt={file.name} loading="lazy" className="size-full object-cover" onError={() => onError(file)} />
+      {more > 0 && (
+        <span aria-hidden className="absolute inset-0 grid place-items-center bg-black/55 text-2xl font-medium text-white">
+          +{more}
+        </span>
       )}
-    </>
+    </button>
   )
 }

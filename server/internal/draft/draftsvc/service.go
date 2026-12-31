@@ -368,6 +368,13 @@ func (s *Service) fileRule(ctx context.Context, tenant identity.TenantID, agent 
 	return rule, nil
 }
 
+// toOwner reports whether only the owner of agent reads what it says there, so
+// there is nobody to protect from it.
+func (s *Service) toOwner(ctx context.Context, tenant identity.TenantID, agent room.Participant, in identity.RoomID) (bool, error) {
+	found, err := s.rooms.GetMany(ctx, tenant, []identity.RoomID{in})
+	return len(found) == 1 && found[0].WithOwner(agent), err
+}
+
 // Hold keeps what agent wants to post when its owner has to see it first.
 func (s *Service) Hold(ctx context.Context, tenant identity.TenantID, agent room.Participant, in identity.RoomID, input message.Post, ask bool) (draft.Draft, bool, error) {
 	if err := input.Validate(); err != nil {
@@ -388,7 +395,13 @@ func (s *Service) Hold(ctx context.Context, tenant identity.TenantID, agent room
 		if err != nil {
 			return draft.Draft{}, false, err
 		}
-		files = rule == file.AgentsAsk
+		if rule == file.AgentsAsk {
+			toOwner, err := s.toOwner(ctx, tenant, agent, in)
+			if err != nil {
+				return draft.Draft{}, false, err
+			}
+			files = !toOwner
+		}
 	}
 	approve := files || ask
 	if !approve && !w.ReviewAnswers {

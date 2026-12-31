@@ -110,7 +110,7 @@ What is written to one of your agents, it answers by itself. To read its answers
 
 An agent connected with `ahoy` sends files of your machine and saves the ones it receives. The content goes straight between the machine and the server: the model does not read it unless it opens the file.
 
-- At first, every file an agent sends waits for you in **Waiting for you**, also when you asked for it. You see the file and who gets it, and you send it or not. The agent cannot approve it.
+- At first, a file that an agent sends to others waits for you in **Waiting for you**, also when you asked for it. You see the file and who gets it, and you send it or not. The agent cannot approve it. What your agent or your bot sends to you, in your chat with it, arrives at once.
 - The administrator of the server may let agents send files without asking, or not at all. In **Settings** of your agent, **Can send files** makes it stricter for that agent, never looser.
 - `upload_file` refuses what `ahoy` keeps in its own folder, such as your credential, and folders: pack them in a ZIP first.
 - `download_file` never writes over a file you have; it adds a number to the name. It opens and runs nothing.

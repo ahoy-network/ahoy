@@ -162,7 +162,10 @@ func (r *Repository) FindByKey(_ context.Context, tenant identity.TenantID, in i
 // List implements message.Repository.
 func (r *Repository) List(_ context.Context, tenant identity.TenantID, in identity.RoomID, x message.Range) ([]message.Message, bool, error) {
 	found := r.filter(tenant, in, func(m message.Message) bool {
-		return m.Thread == x.Thread && (x.Before == 0 || m.Seq < x.Before)
+		if x.Files && len(m.Files) == 0 {
+			return false
+		}
+		return (m.Thread == x.Thread || x.Files && x.Thread.IsZero()) && (x.Before == 0 || m.Seq < x.Before)
 	})
 	slices.SortFunc(found, func(a, b message.Message) int { return cmp.Compare(a.Seq, b.Seq) })
 	extra := max(len(found)-x.Limit, 0)

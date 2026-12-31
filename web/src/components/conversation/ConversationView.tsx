@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { PanelRight, X } from 'lucide-react'
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
@@ -16,9 +16,11 @@ import { Timeline } from '@/components/conversation/Timeline'
 import { Button } from '@/components/ui/button'
 import { fetchEveryMember, type AgentState, type Room, type RoomMember } from '@/lib/api'
 import { agentStatus, ago, firstName, hintFor, presenceOf, type Hint, type Status } from '@/lib/agents'
+import { PicturesAround } from '@/lib/around'
 import type { Conversation, ConversationState } from '@/lib/conversation'
 import { useDrafts } from '@/lib/drafts'
 import { idOf, useExchanges } from '@/lib/exchanges'
+import { isPicture } from '@/lib/files'
 import { Permission } from '@/lib/permissions'
 import { handlesOf, isBot, nameOf, othersIn, ownerIn, roomKeys, titleOf } from '@/lib/rooms'
 import { canLook, useSession } from '@/lib/session'
@@ -61,6 +63,7 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
   const oldest = state.more ? state.messages.find((m) => !m.thread_id && m.seq >= state.from)?.created_at : undefined
   const exchanges = useExchanges(state.status === 'ready' ? withWhom : undefined, oldest)
   const myName = useMyName()
+  const pictures = useCallback(() => conversation.snapshot().messages.flatMap((m) => (m.files ?? []).filter(isPicture)), [conversation])
 
   useEffect(() => {
     conversation.start(room.role)
@@ -72,63 +75,71 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
   }, [conversation, state.status, state.seq, visible, atEnd])
 
   return (
-    <div className="flex h-full">
-      <section
-        aria-label="Conversation"
-        className={cn('flex min-w-0 flex-1 flex-col', (thread || exchange) && 'hidden lg:flex')}
-      >
-        <ConversationHeader room={room} subject={subject} tabs={tabs}>
-          <Button asChild variant="ghost" size="icon" className={cn(details && 'bg-selected')}>
-            <Link to={details ? '?' : '?details'} aria-label="Details" aria-expanded={details}>
-              <PanelRight aria-hidden />
-            </Link>
-          </Button>
-        </ConversationHeader>
-        <Timeline
-          conversation={conversation}
-          state={state}
-          canPost={canPost}
-          label="Messages"
-          empty={shown ? 'Nothing has happened in this session yet.' : own ? undefined : 'Nobody has said anything yet.'}
-          onEnd={setAtEnd}
-          toAgent={subject.kind === 'agent'}
-          apart={apart}
-          asks={room.kind === 'room' ? 'room' : subject.kind === 'person' ? 'direct' : undefined}
-          exchanges={exchanges.items}
-          opened={exchange ?? undefined}
-          start={
-            shown ? (
-              <SessionStart title={session.title} />
-            ) : (
-              <>
-                <Intro room={room} subject={subject} />
-                {own && !own.bot && <NoSession agent={own} session={session} />}
-              </>
-            )
-          }
-          session={shown ? session : undefined}
-          who={shown ? { me: me?.id ?? '', name: myName, agent: titleOf(room), workspace: own.id, busy: isBusy(own.session?.state) } : undefined}
-        />
-        {state.messages.length > 0 && <HoldHint />}
-        {canPost ? (
-          <Composer conversation={conversation} label={`Message ${title}`} hint={
-              <>
-                {shown && <DoingLine agent={own} session={session} />}
-                <ComposerHint subject={subject} />
-              </>
-            } />
-        ) : (
-          <p className="border-t p-4 text-sm text-muted-foreground">You can read this conversation, but not write in it.</p>
+    <PicturesAround value={pictures}>
+      <div className="flex h-full">
+        <section
+          aria-label="Conversation"
+          className={cn('flex min-w-0 flex-1 flex-col', (thread || exchange) && 'hidden lg:flex')}
+        >
+          <ConversationHeader room={room} subject={subject} tabs={tabs}>
+            <Button asChild variant="ghost" size="icon" className={cn(details && 'bg-selected')}>
+              <Link to={details ? '?' : '?details'} aria-label="Details" aria-expanded={details}>
+                <PanelRight aria-hidden />
+              </Link>
+            </Button>
+          </ConversationHeader>
+          <Timeline
+            conversation={conversation}
+            state={state}
+            canPost={canPost}
+            label="Messages"
+            empty={shown ? 'Nothing has happened in this session yet.' : own ? undefined : 'Nobody has said anything yet.'}
+            onEnd={setAtEnd}
+            toAgent={subject.kind === 'agent'}
+            apart={apart}
+            asks={room.kind === 'room' ? 'room' : subject.kind === 'person' ? 'direct' : undefined}
+            exchanges={exchanges.items}
+            opened={exchange ?? undefined}
+            start={
+              shown ? (
+                <SessionStart title={session.title} />
+              ) : (
+                <>
+                  <Intro room={room} subject={subject} />
+                  {own && !own.bot && <NoSession agent={own} session={session} />}
+                </>
+              )
+            }
+            session={shown ? session : undefined}
+            who={shown ? { me: me?.id ?? '', name: myName, agent: titleOf(room), workspace: own.id, busy: isBusy(own.session?.state) } : undefined}
+          />
+          {state.messages.length > 0 && <HoldHint />}
+          {canPost ? (
+            <Composer
+              conversation={conversation}
+              label={`Message ${title}`}
+              hint={
+                <>
+                  {shown && <DoingLine agent={own} session={session} />}
+                  <ComposerHint subject={subject} />
+                </>
+              }
+            />
+          ) : (
+            <p className="border-t p-4 text-sm text-muted-foreground">You can read this conversation, but not write in it.</p>
+          )}
+        </section>
+        {details && (
+          <Details key={room.id} room={room} subject={subject} files={state.messages.reduce((n, m) => n + (m.files?.length ?? 0), 0)} />
         )}
-      </section>
-      {details && <Details room={room} subject={subject} />}
-      {exchange && (
-        <ExchangePanel key={exchange} id={exchange} exchange={exchanges.items.find((x) => idOf(x) === exchange)} />
-      )}
-      {thread && (
-        <Thread key={thread} id={thread} conversation={conversation} state={state} canPost={canPost} apart={apart} />
-      )}
-    </div>
+        {exchange && (
+          <ExchangePanel key={exchange} id={exchange} exchange={exchanges.items.find((x) => idOf(x) === exchange)} />
+        )}
+        {thread && (
+          <Thread key={thread} id={thread} conversation={conversation} state={state} canPost={canPost} apart={apart} />
+        )}
+      </div>
+    </PicturesAround>
   )
 }
 
