@@ -61,7 +61,8 @@ func TestSetupConnectsWhatIsInstalled(t *testing.T) {
 	}
 
 	var hooks struct {
-		Hooks map[string][]struct {
+		Modules []string
+		Hooks   map[string][]struct {
 			Hooks []struct {
 				Command string
 				Args    []string
@@ -71,6 +72,9 @@ func TestSetupConnectsWhatIsInstalled(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(readFile(t, filepath.Join(plugin, "ahoy", "hooks", "hooks.json"))), &hooks); err != nil {
 		t.Fatal(err)
+	}
+	if module := readFile(t, filepath.Join(plugin, "ahoy", "hooks", "register.js")); !slices.Equal(hooks.Modules, []string{"./register.js"}) || !strings.Contains(module, "const ahoy = \"") || strings.Contains(module, "{{") {
+		t.Errorf("the module %v: %s", hooks.Modules, module)
 	}
 	// Without UserPromptSubmit an interrupted turn, and without StopFailure one
 	// that ends in an error of the API, would leave the chat with nobody waiting.

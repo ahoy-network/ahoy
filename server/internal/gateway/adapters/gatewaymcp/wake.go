@@ -9,6 +9,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/gateway"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
+	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 )
 
@@ -16,21 +17,46 @@ const (
 	// wakePath is where a session asks what has to wake its agent. MCP has no
 	// way to start a turn, so this is beside the protocol.
 	wakePath = "/mcp/wake"
+	// answerPath is where it says how its agent answered to the owner.
+	answerPath = "/mcp/answer"
 	// defaultWait is how long a question waits for something to say. Proxies
 	// and clients commonly give up after 30 seconds.
 	defaultWait = 20 * time.Second
 	// maxWoken is the longest confirmation read.
 	maxWoken = 1 << 16
+	// maxAnswer is the longest answer read: a message, with room for JSON.
+	maxAnswer = 1 << 18
 	// draftPrefix tells what the owner asks for from what was sent to the
 	// agent. The program sends both back as they came.
 	draftPrefix = "draft:"
 	callPrefix  = "call:"
 )
 
-// wakeOut says how much there is, never what: the agent reads it with inbox.
+// wakeOut says how much there is and not what, which the agent reads with inbox.
+// Only what its own owner wrote to it comes as it is.
 type wakeOut struct {
 	Items []string `json:"items"`
 	Total int      `json:"total"`
+	// Direct is one of the items, for a program that asks for it: what the owner
+	// wrote to their own agent, which goes in its session as it is.
+	Direct *directOut `json:"direct,omitempty"`
+}
+
+type directOut struct {
+	Item    string       `json:"item"`
+	Message string       `json:"message"`
+	Text    string       `json:"text"`
+	Files   []directFile `json:"files,omitempty"`
+}
+
+type directFile struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type answerIn struct {
+	Item string `json:"item"`
+	Text string `json:"text"`
 }
 
 type wokenIn struct {
@@ -65,9 +91,58 @@ func (h *Handler) wait(w http.ResponseWriter, r *http.Request, c gateway.Connect
 		h.refuse(w, "wake", err)
 		return
 	}
+	out := wakeOf(found)
+	if r.URL.Query().Has("direct") {
+		said, err := h.commands.FromOwner(r.Context(), c, found.Items)
+		if err != nil {
+			h.refuse(w, "wake", err)
+			return
+		}
+		out.Direct = directOf(said)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(wakeOf(found))
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+func directOf(v *inbox.View) *directOut {
+	if v == nil {
+		return nil
+	}
+	out := &directOut{Item: v.ID.String(), Message: v.Said.ID.String(), Text: v.Said.Body}
+	for _, f := range v.Said.Files {
+		out.Files = append(out.Files, directFile{ID: f.ID.String(), Name: f.Name})
+	}
+	return out
+}
+
+// answer takes with POST how the agent of the session answered to its owner.
+func (h *Handler) answer(w http.ResponseWriter, r *http.Request) {
+	c, err := connectionOf(auth.TokenInfoFromContext(r.Context()), r.Header.Get(mcpSessionHeader))
+	if err != nil {
+		http.Error(w, "say which session this is in "+sessionHeader, http.StatusBadRequest)
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "use POST to answer", http.StatusMethodNotAllowed)
+		return
+	}
+	var in answerIn
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAnswer)).Decode(&in); err != nil {
+		http.Error(w, "send the item and the text as JSON", http.StatusBadRequest)
+		return
+	}
+	item, err := identity.ParseInboxItemID(in.Item)
+	if err != nil {
+		http.Error(w, "send the item as it came", http.StatusBadRequest)
+		return
+	}
+	if err := h.commands.Answer(r.Context(), c, gateway.Answer{Item: item, Body: in.Text}); err != nil {
+		h.refuse(w, "answer", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func wakeOf(found gateway.Waking) wakeOut {
@@ -140,6 +215,8 @@ func (h *Handler) refuse(w http.ResponseWriter, what string, err error) {
 			status = http.StatusForbidden
 		case errx.TypeValidation:
 			status = http.StatusBadRequest
+		case errx.TypeNotFound:
+			status = http.StatusNotFound
 		case errx.TypeConflict:
 			status = http.StatusConflict
 		}

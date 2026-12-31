@@ -241,10 +241,14 @@ func codexTool(namespace, name string) string {
 
 func (r *codexReader) said(e entry, text string, images int) []entry {
 	text = strings.TrimSpace(text)
+	message, wrote, direct := directIn(text)
+	if direct {
+		e.Message, text = message, wrote
+	}
 	switch {
-	case isWakeText(text):
+	case !direct && isWakeText(text):
 		e.Kind = "woken"
-	case text == "" && images == 0:
+	case text == "" && images == 0 && !direct:
 		return nil
 	default:
 		e.Kind, e.Images = "said", images

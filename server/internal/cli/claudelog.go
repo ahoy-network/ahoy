@@ -183,6 +183,13 @@ func (r *claudeReader) heard(e entry, from string, blocks []claudeBlock) []entry
 		} else if e.Kind, e.Text = "note", line(tagged(text, "summary")); e.Text == "" {
 			return nil
 		}
+	case from == "plugin":
+		message, wrote, ok := directIn(text)
+		if !ok {
+			return nil
+		}
+		e.Kind, e.Message = "said", message
+		e.Text, e.Cut = clip(wrote, maxText)
 	case from == "human", from == "" && !strings.HasPrefix(text, "<"):
 		if name := tagged(text, "command-name"); name != "" && strings.HasPrefix(text, "<command-") {
 			text = strings.TrimSpace(name + " " + tagged(text, "command-args"))

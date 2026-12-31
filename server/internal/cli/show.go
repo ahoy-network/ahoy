@@ -60,6 +60,9 @@ type doing struct {
 // settings are what the person chose for this machine.
 type settings struct {
 	ShowSessions bool `json:"show_sessions"`
+	// Direct is whether what they write to their own agent in Ahoy goes in its
+	// session; nil until `ahoy setup` writes it.
+	Direct *bool `json:"direct,omitempty"`
 }
 
 func (c *CLI) settingsPath() string { return filepath.Join(c.Dir, "settings.json") }

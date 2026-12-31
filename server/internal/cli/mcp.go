@@ -82,15 +82,17 @@ type relay struct {
 // the agent closes the input.
 func (c *CLI) mcp(ctx context.Context, args []string) error {
 	var file, codex, doing, session string
+	var direct bool
 	if err := c.parse("mcp", args, func(fs *flag.FlagSet) {
 		fs.StringVar(&file, "wake-file", "", "")
 		fs.StringVar(&codex, "wake-codex", "", "")
 		fs.StringVar(&doing, "state-file", "", "")
 		fs.StringVar(&session, "rness-session", "", "")
+		fs.BoolVar(&direct, "direct", false, "")
 	}); err != nil {
 		return err
 	}
-	if file != "" && codex != "" {
+	if file != "" && codex != "" || direct && file == "" {
 		return errUsage
 	}
 	r := &relay{cli: c, from: c.load, chat: uuid.NewString()}
@@ -147,9 +149,16 @@ func (c *CLI) mcp(ctx context.Context, args []string) error {
 	waking.Go(func() { r.keepShowing(calls, from) })
 	switch {
 	case file != "":
-		waking.Go(func() { c.keepWaking(calls, r.chat, c.wakeByFile(file)) })
+		defer func() { _ = os.Remove(takenBy(file)) }()
+		var talk *talker
+		if direct {
+			talk = c.rnessTalker(file, stateIn(doing))
+		}
+		waking.Go(func() { c.keepWaking(calls, r.chat, c.wakeByFile(file), talk) })
 	case codex != "":
-		waking.Go(func() { c.keepWaking(calls, r.chat, r.wakeCodex(codex)) })
+		waking.Go(func() { c.keepWaking(calls, r.chat, r.wakeCodex(codex), r.codexTalker(codex)) })
+	default:
+		waking.Go(func() { c.keepTyping(calls, agent, r.chat) })
 	}
 
 	var open sync.WaitGroup

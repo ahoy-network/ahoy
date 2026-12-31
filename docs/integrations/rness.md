@@ -29,6 +29,8 @@ If your approval policy asks before each tool, allow the ones whose names start 
 
 The plugin starts `ahoy mcp`, which leaves a notice in a file when there is a message. The plugin looks for it every second and sends it to the session that connected to the workspace, as one more message in the chat. If the session is busy, the notice waits until it is free.
 
+With [what you write going straight into the session](README.md#writing-to-it-as-if-you-were-at-the-terminal), the plugin sends your own messages the same way, as you wrote them, and `ahoy mcp` reads the answer from `~/.rness/sessions` when the turn ends.
+
 One rness process can hold several sessions. Only the one that connected is woken.
 
 After you close rness and resume the session, ask it to connect again.

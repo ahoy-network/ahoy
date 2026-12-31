@@ -54,6 +54,9 @@ type AgentQueries interface {
 	// the newest: the first ones, and how many there are. While the agent is
 	// paused there is nothing, nor from a room whose agents do not wake now.
 	Waking(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, place int) (query.Paginated[Item], error)
+	// Read returns those items of the agent with what they say, from the newest,
+	// without the ones that are not the agent's to read.
+	Read(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, items []identity.InboxItemID) ([]View, error)
 }
 
 // Queries read inboxes.

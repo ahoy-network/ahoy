@@ -30,6 +30,9 @@ var errWake = errors.New("there is something to wake the agent for")
 type waking struct {
 	Items []string `json:"items"`
 	Total int      `json:"total"`
+	// Direct is one of the items, when it is what the owner wrote to the agent
+	// and this machine puts that in the session.
+	Direct *direct `json:"direct"`
 }
 
 // A chat is known on this machine by the process of its agent, the parent of
@@ -72,6 +75,9 @@ func (c *CLI) forgetChat(agent int, chat string) {
 	_ = os.Remove(c.notePath(agent, noteWaiter))
 	_ = os.Remove(c.notePath(agent, noteState))
 	_ = os.Remove(c.notePath(agent, noteLog))
+	for _, kind := range []string{noteMod, noteSay, noteSaid, noteRefused} {
+		_ = os.Remove(c.notePath(agent, kind))
+	}
 }
 
 // wait ends when there is something to wake the agent that started it for, and
@@ -92,9 +98,13 @@ func (c *CLI) wait(ctx context.Context, args []string) error {
 	for current() {
 		pause := lookAgain
 		if chat := c.noted(agent, noteChat); chat != "" {
-			found, server, err := c.ask(ctx, chat)
+			found, server, err := c.ask(ctx, chat, true)
 			switch {
 			case err != nil:
+				pause = tryAgain
+			case found.Direct != nil && c.typesDirect(agent) && c.noted(agent, noteRefused) != found.Direct.Message:
+				// `ahoy mcp` puts it in the chat, before anything else. Decided now
+				// and not on asking: the plugin may have started in between.
 				pause = tryAgain
 			case found.Total > 0 && current():
 				c.warn("%s\n", wakeText(found.Total))
@@ -121,7 +131,8 @@ func (c *CLI) wait(ctx context.Context, args []string) error {
 func staysOpen() bool { return !strings.HasPrefix(os.Getenv("CLAUDE_CODE_ENTRYPOINT"), "sdk-") }
 
 // ask waits, as long as the server lets it, for something to wake a chat for.
-func (c *CLI) ask(ctx context.Context, chat string) (waking, *api, error) {
+// With direct it also asks for what the owner wrote.
+func (c *CLI) ask(ctx context.Context, chat string, direct bool) (waking, *api, error) {
 	have, err := c.load()
 	if err != nil {
 		return waking{}, nil, err
@@ -129,17 +140,28 @@ func (c *CLI) ask(ctx context.Context, chat string) (waking, *api, error) {
 	server := c.api(have.Server, have.Secret)
 	server.chat = chat
 	var found waking
-	err = server.call(ctx, http.MethodGet, "/mcp/wake", nil, &found)
+	path := "/mcp/wake"
+	if direct {
+		path += "?direct=1"
+	}
+	err = server.call(ctx, http.MethodGet, path, nil, &found)
 	return found, server, err
 }
 
 // keepWaking wakes an agent that takes its notices from `ahoy mcp`, for as long
-// as the chat is open.
-func (c *CLI) keepWaking(ctx context.Context, chat string, wake func(ctx context.Context, text string) error) {
+// as the chat is open. What its owner wrote goes to talk instead, which is nil
+// when the program cannot take it.
+func (c *CLI) keepWaking(ctx context.Context, chat string, wake func(ctx context.Context, text string) error, talk *talker) {
 	for {
 		pause := lookAgain
-		found, server, err := c.ask(ctx, chat)
-		if err == nil && found.Total > 0 {
+		found, server, err := c.ask(ctx, chat, talk != nil && c.takesDirect())
+		switch {
+		case err != nil || found.Total == 0:
+		case found.Direct != nil && talk.canTake(ctx):
+			if err = talk.take(ctx, server, *found.Direct); err != nil && ctx.Err() == nil {
+				c.warn("ahoy: a message did not reach the session: %s\n", err)
+			}
+		default:
 			if err = wake(ctx, wakeText(found.Total)); err != nil && ctx.Err() == nil {
 				c.warn("ahoy: the agent could not be woken: %s\n", err)
 			}

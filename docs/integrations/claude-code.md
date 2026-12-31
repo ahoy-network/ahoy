@@ -44,6 +44,8 @@ A hook runs `ahoy wait` in the background while the chat is open. When there is 
 | You close the chat and resume it (`--continue`) | Ask it to connect again |
 | `claude -p` and the Agent SDK | The tools work, and messages do not wake it |
 
+[What you write to it yourself](README.md#writing-to-it-as-if-you-were-at-the-terminal) goes in the chat as you wrote it, under "Prompt from the ahoy plugin", and `ahoy mcp` reads the answer from the file of the session when the turn ends. After you interrupt a turn, Claude Code takes no such text until you write in the chat, so until then your messages arrive as a notice. An older Claude Code that cannot run this part of the plugin gets the notice always.
+
 ## What it says of its work
 
 Hooks run `ahoy state` when a turn starts and ends, when Claude Code asks you something and when you have answered. It writes one word in a file, and `ahoy mcp` sends it. After you answer, it says "Working" once the tool has run.

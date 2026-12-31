@@ -11,12 +11,13 @@ import (
 // claudeDesk is a machine with Claude Code, whose hooks say where its log is.
 type claudeDesk struct {
 	*rnessDesk
-	lines int
+	server string
+	lines  int
 }
 
 func newClaudeDesk(t *testing.T, server string) *claudeDesk {
 	t.Helper()
-	d := &claudeDesk{rnessDesk: newRnessDesk(t, server)}
+	d := &claudeDesk{rnessDesk: newRnessDesk(t, server), server: server}
 	d.Parent = func() int { return agentPID }
 	d.move("one")
 	return d

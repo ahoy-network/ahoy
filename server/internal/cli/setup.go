@@ -18,14 +18,23 @@ import (
 //go:embed setup/ahoy.lua
 var rnessPlugin string
 
+//go:embed setup/ahoy.js
+var claudePlugin string
+
 // waitTimeout is how many seconds Claude Code lets a waiter run.
 const waitTimeout = 7 * 24 * 60 * 60
 
 // showsSessions is what the person accepts besides.
-const showsSessions = `While you look at one of your agents on the web, this machine will send its
-session: what you and it say, and which tools it uses and what for, not what they
-run or return. Only you can see it, and the server does not keep it.
-Use --no-sessions to leave this out.
+const showsSessions = `You can follow your agents from the web or your phone (recommended). While you
+look at one, this machine sends its session: what you and it say, and which tools
+it uses and what for, not what they run or return. Only you can see it, and the
+server does not keep it. --no-sessions turns it off.
+`
+
+// takesDirect is what the person accepts for the programs that can do it.
+const takesDirect = `What you write to your own agent from Ahoy goes straight into its session, as if
+you typed it here, and Ahoy keeps its answer (recommended). --no-direct turns it
+off.
 `
 
 // serverPlugin is the plugin that an Ahoy server gives, which connects a program
@@ -55,21 +64,28 @@ func (c *CLI) harnesses() []harness {
 // everything as doing it once. A program that uses the plugin of a server keeps
 // it, unless the person says otherwise.
 func (c *CLI) setup(ctx context.Context, args []string) error {
-	var yes, show, private bool
+	var yes, show, private, direct, noDirect bool
 	var server string
 	if err := c.parse("setup", args, func(fs *flag.FlagSet) {
 		fs.StringVar(&server, "server", "", "")
 		fs.BoolVar(&yes, "yes", false, "")
 		fs.BoolVar(&show, "sessions", false, "")
 		fs.BoolVar(&private, "no-sessions", false, "")
+		fs.BoolVar(&direct, "direct", false, "")
+		fs.BoolVar(&noDirect, "no-direct", false, "")
 	}); err != nil {
 		return err
 	}
-	if show && private {
+	if show && private || direct && noDirect {
 		return errUsage
 	}
-	if before, chosen := c.settings(); !show && !private {
-		private = chosen && !before.ShowSessions // setting up again keeps the choice
+	kept, chosen := c.settings() // setting up again keeps the choices
+	if !show && !private {
+		private = chosen && !kept.ShowSessions
+	}
+	if direct || noDirect || kept.Direct == nil {
+		on := !noDirect
+		kept.Direct = &on
 	}
 	if _, err := c.path(); err != nil {
 		return err
@@ -100,7 +116,7 @@ func (c *CLI) setup(ctx context.Context, args []string) error {
 		return errors.New("neither Claude Code, rness nor Codex is installed here")
 	}
 	in := bufio.NewReader(c.In)
-	var kept []string
+	var plugged []string
 	here = slices.DeleteFunc(here, func(h found) bool {
 		if !h.plugged {
 			return false
@@ -108,10 +124,10 @@ func (c *CLI) setup(ctx context.Context, args []string) error {
 		if !yes && c.agreed(in, h.name+" is connected with the plugin of Ahoy. Connect it with this program instead?") {
 			return false
 		}
-		kept = append(kept, h.name)
+		plugged = append(plugged, h.name)
 		return true
 	})
-	for _, name := range kept {
+	for _, name := range plugged {
 		c.say("%s: stays with the plugin of Ahoy; `ahoy setup` can change it\n", name)
 	}
 	if len(here) == 0 {
@@ -132,6 +148,11 @@ func (c *CLI) setup(ctx context.Context, args []string) error {
 	} else {
 		c.say(showsSessions)
 	}
+	if *kept.Direct {
+		c.say(takesDirect)
+	} else {
+		c.say("What you write to them from Ahoy will reach them as a notice; --direct turns on the rest.\n")
+	}
 	if !yes && !c.agreed(in, "Go on?") {
 		return errors.New("nothing was changed")
 	}
@@ -140,7 +161,8 @@ func (c *CLI) setup(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	if err := c.saveSettings(settings{ShowSessions: !private}); err != nil {
+	kept.ShowSessions = !private
+	if err := c.saveSettings(kept); err != nil {
 		return err
 	}
 	failed := false
@@ -245,7 +267,7 @@ func (c *CLI) setUpClaude(ctx context.Context, program, exe string) (string, err
 			"name": "ahoy", "version": "1.0.0", "description": about, "author": map[string]any{"name": "Ahoy"},
 		},
 		"ahoy/.mcp.json":        map[string]any{"mcpServers": map[string]any{"ahoy": map[string]any{"command": exe, "args": []string{"mcp"}}}},
-		"ahoy/hooks/hooks.json": map[string]any{"hooks": hooks},
+		"ahoy/hooks/hooks.json": map[string]any{"hooks": hooks, "modules": []string{"./register.js"}},
 	} {
 		raw, err := json.MarshalIndent(content, "", "  ")
 		if err != nil {
@@ -254,6 +276,14 @@ func (c *CLI) setUpClaude(ctx context.Context, program, exe string) (string, err
 		if err := replace(filepath.Join(c.claudeDir(), filepath.FromSlash(path)), append(raw, '\n'), 0o600); err != nil {
 			return "", err
 		}
+	}
+	self, err := json.Marshal(exe)
+	if err != nil {
+		return "", err
+	}
+	module := strings.Replace(claudePlugin, "{{exe}}", string(self), 1)
+	if err := replace(filepath.Join(c.claudeDir(), "ahoy", "hooks", "register.js"), []byte(module), 0o600); err != nil {
+		return "", err
 	}
 	if err := c.Exec(ctx, program, "plugin", "marketplace", "add", c.claudeDir()); err != nil {
 		return "", err

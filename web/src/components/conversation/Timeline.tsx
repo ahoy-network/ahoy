@@ -15,7 +15,7 @@ import type { Conversation, ConversationState } from '@/lib/conversation'
 import { useDrafts } from '@/lib/drafts'
 import { usePlace } from '@/lib/place'
 import { nameOf, roomKeys } from '@/lib/rooms'
-import { byOf, rowsOf, type SessionView } from '@/lib/session'
+import { byOf, inSession, rowsOf, type SessionView } from '@/lib/session'
 import { useCallsAbout } from '@/lib/waiting'
 
 const NEAR = 40 // pixels from the end that still count as being there
@@ -255,18 +255,23 @@ export function Timeline({
                     conversation={conversation}
                     message={m}
                     me={me}
-                    follows={!newDay && previous.kind === 'message' && follows(m, previous.message)}
+                    follows={
+                      !newDay &&
+                      (row.kind === 'message' && row.within
+                        ? byOf(previous) === 'agent'
+                        : previous.kind === 'message' && follows(m, previous.message))
+                    }
                     inThread={!!thread}
                     place={place}
                     canPost={canPost}
                     owner={m.author.kind === 'agent' ? ownerOf(m) : undefined}
                     apart={apart}
-                    receipts={m.id === tracked}
+                    receipts={m.id === tracked && !inSession(m.id, messages, session?.entries)}
                     at={m.id === at}
                     ask={askFor(m)}
                     drafts={drafts?.filter((d) => d.message?.id === m.id && (!!thread || !d.thread_id || d.thread_id !== openThread))}
                     calls={thread || m.id !== openThread ? callsAbout(m.id) : undefined}
-                    viaAhoy={!!session}
+                    viaAhoy={!!session && !(row.kind === 'message' && row.within)}
                     whole={i === rows.length - 1}
                   />
                 )}

@@ -46,6 +46,14 @@ type Commands interface {
 	// It notes that the session is alive. One in no workspace waits too: it may
 	// be attached meanwhile.
 	Wait(ctx context.Context, c Connection, upTo time.Duration) (Waking, error)
+	// FromOwner returns the oldest of those items that the owner of the agent
+	// wrote to it in the direct message of the two, for their program to put it
+	// in the session as they wrote it. It is nil when there is none, and always
+	// for a session that is not of a machine.
+	FromOwner(ctx context.Context, c Connection, items []identity.InboxItemID) (*inbox.View, error)
+	// Answer says in Ahoy how the agent answered in its session to what
+	// FromOwner gave, and closes the item. Saying it again changes nothing.
+	Answer(ctx context.Context, c Connection, input Answer) error
 	// Woken notes that the agent of the session was told of those things, so
 	// they do not wake it again. A session in no workspace changes nothing.
 	Woken(ctx context.Context, c Connection, heard Heard) error

@@ -26,7 +26,7 @@ const usage = `ahoy connects the agents on this machine to Ahoy.
   ahoy login [--server URL] [--name NAME]   sign in with your account
   ahoy logout                               sign out of this machine
   ahoy whoami                               say who is signed in here
-  ahoy setup [--server URL] [--yes] [--[no-]sessions]
+  ahoy setup [--server URL] [--yes] [--[no-]sessions] [--[no-]direct]
                                             connect the agents installed on this machine
   ahoy update                               install the latest version
   ahoy mcp                                  serve the agent that starts it (MCP over stdio)
@@ -107,6 +107,8 @@ func (c *CLI) Run(ctx context.Context, args []string) int {
 		err = c.wait(ctx, args)
 	case "state":
 		err = c.state(ctx, args)
+	case "listen":
+		err = c.listen(ctx, args)
 	case "bot":
 		err = c.bot(ctx, args)
 	case "runner":
