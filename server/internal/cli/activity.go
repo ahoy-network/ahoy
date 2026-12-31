@@ -37,6 +37,9 @@ func (c *CLI) state(_ context.Context, args []string) error {
 		return fmt.Errorf("say one of %s, %s or %s", doingWork, doingWait, doingIdle)
 	}
 	agent := c.Parent()
+	if agent == 0 {
+		return nil // it ended already
+	}
 	if err := c.note(agent, noteState, args[0]); err != nil {
 		return err
 	}

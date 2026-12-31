@@ -5,19 +5,20 @@
 //   npm install --prefix DIR node-pty @anthropic-ai/claude-code @openai/codex
 //   node .github/agents/wake.mjs DIR AHOY [claude|codex]
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { delimiter, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 
-const [tools, ahoy, only] = [resolve(process.argv[2]), resolve(process.argv[3]), process.argv[4]]
+const [tools, built, only] = [resolve(process.argv[2]), resolve(process.argv[3]), process.argv[4]]
 const pty = createRequire(join(tools, 'package.json'))('node-pty')
 const windows = process.platform === 'win32'
 // It is short because Codex puts a socket in it.
 const home = realpathSync(mkdtempSync(join(windows ? tmpdir() : '/tmp', 'aw-')))
 const work = join(home, 'work')
+const ahoy = windows ? join(home, 'bin', 'ahoy.exe') : built
 const secret = 'ahm_pretend'
 const KEY = 'pretend-key-0000000'
 
@@ -52,6 +53,16 @@ let states = []
 let waiting = null // the item there is to wake for
 let confirmed = 0
 
+// What installs it on Windows: the script and a release.
+const pack = `ahoy_windows_${process.arch === 'arm64' ? 'arm64' : 'amd64'}.tar.gz`
+const published = {
+  '/install.ps1': () =>
+    readFileSync(join(import.meta.dirname, 'install.ps1'), 'utf8').replace('@SERVER@', () => `'${server}'`),
+  [`/latest/download/${pack}`]: () => readFileSync(join(home, pack)),
+  '/latest/download/checksums.txt': () =>
+    `${createHash('sha256').update(readFileSync(join(home, pack))).digest('hex')}  ${pack}\n`,
+}
+
 const server = await listen(async (req, res) => {
   const raw = await body(req)
   const { pathname } = new URL(req.url, 'http://x')
@@ -60,6 +71,7 @@ const server = await listen(async (req, res) => {
     res.end(JSON.stringify(value))
   }
   const nothing = () => res.writeHead(204).end()
+  if (published[pathname]) return res.end(published[pathname]())
   if (pathname === '/auth/device' && req.method === 'POST')
     return json({ device_code: 'd', user_code: 'ABCD', verification_uri: 'none', expires_in: 60, interval: 1 })
   if (pathname === '/auth/device/token')
@@ -298,8 +310,7 @@ async function check(name, args) {
       await until('nothing of ahoy stays after claude is killed', () => ours().length === 0, 45)
     }
   } catch (e) {
-    // eslint-disable-next-line no-control-regex
-    log('the screen:\n' + screen.slice(-9000).replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-9;?<>=]*[a-zA-Z]|\x1b[()][A-Z0-9]|\x1b./g, ' '))
+    log('the screen:\n' + plain(screen.slice(-9000)))
     log('running:', ours().join(' | '))
     throw e
   } finally {
@@ -319,10 +330,33 @@ function claudeOf(top) {
   return parent
 }
 
+const plain = (screen) =>
+  // eslint-disable-next-line no-control-regex
+  screen.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-9;?<>=]*[a-zA-Z]|\x1b[()][A-Z0-9]|\x1b./g, ' ')
+
+/** Installs it as a person does: the line in PowerShell, and yes to its question. */
+async function install() {
+  execFileSync(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-czf', join(home, pack), '-C', dirname(built), 'ahoy.exe'])
+  Object.assign(env, { AHOY_RELEASES: server, AHOY_INSTALL_DIR: dirname(ahoy) })
+  const shell = pty.spawn('powershell.exe', ['-NoProfile'], { cols: 200, rows: 45, cwd: work, env })
+  let screen = ''
+  shell.onData((d) => (screen += d))
+  try {
+    await until('PowerShell is ready', () => /PS .*>/.test(plain(screen)))
+    shell.write(`irm ${server}/install.ps1 | iex\r`)
+    await until('it asks before it connects anything', () => screen.includes('[y/N]'))
+    shell.write('y\r')
+    await until('it is installed and connected', () => /Open a new chat/.test(plain(screen)), 180)
+  } finally {
+    log('the installation:\n' + plain(screen))
+    shell.kill()
+  }
+}
+
 let failed = false
 try {
-  await run(ahoy, 'login', '--server', server)
-  await run(ahoy, 'setup', '--yes', '--no-sessions')
+  if (windows) await install()
+  else await run(ahoy, 'setup', '--server', server, '--yes')
   if (only !== 'codex') await check('claude', ['--allowedTools', 'mcp__plugin_ahoy_ahoy__*'])
   if (only !== 'claude') {
     writeFileSync(config, readFileSync(config, 'utf8').replace('[mcp_servers.ahoy]', '[mcp_servers.ahoy]\ndefault_tools_approval_mode = "approve"'))

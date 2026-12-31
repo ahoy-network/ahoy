@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -49,8 +50,9 @@ func unseen(cmd *exec.Cmd) *exec.Cmd {
 	return cmd
 }
 
-// patiently tries again for a second: Windows refuses to replace or read a file
-// for as long as another program has it open.
+// patiently tries again for a second: Windows refuses to replace, read or delete
+// a file for as long as another program has it open. It says that access is
+// denied when the file is about to go.
 func patiently(try func() error) error {
 	for pause := time.Millisecond; ; pause *= 2 {
 		err := try()
@@ -71,15 +73,18 @@ func replaceProgram(file string, program []byte) error {
 	}
 	defer func() { _ = os.Remove(next) }()
 	before := file + ".old-" + uuid.NewString()
-	if err := os.Rename(file, before); err != nil {
+	move := func(from, to string) error { return patiently(func() error { return os.Rename(from, to) }) }
+	if err := move(file, before); err != nil {
 		return err
 	}
-	if err := patiently(func() error { return os.Rename(next, file) }); err != nil {
-		return errors.Join(err, os.Rename(before, file))
+	if err := move(next, file); err != nil {
+		return errors.Join(err, move(before, file))
 	}
-	left, _ := filepath.Glob(file + ".old-*")
-	for _, old := range left {
-		_ = os.Remove(old)
+	there, _ := os.ReadDir(filepath.Dir(file))
+	for _, f := range there {
+		if strings.HasPrefix(f.Name(), filepath.Base(file)+".old-") {
+			_ = os.Remove(filepath.Join(filepath.Dir(file), f.Name()))
+		}
 	}
 	return nil
 }

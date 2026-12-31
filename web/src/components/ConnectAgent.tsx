@@ -174,8 +174,9 @@ function Install() {
         onChange={setSystem}
       />
       <p>
-        {system === 'windows' && 'Paste it in PowerShell, not as administrator. '}
-        It connects the Claude Code, Codex and rness you have there, and messages wake them.
+        {system === 'windows'
+          ? 'Paste it in PowerShell, not as administrator. It connects the Claude Code and Codex you have there, and messages wake them.'
+          : 'It connects the Claude Code, Codex and rness you have there, and messages wake them.'}
       </p>
       <Code
         text={system === 'windows' ? `irm ${origin}/install.ps1 | iex` : `curl -fsSL ${origin}/install.sh | sh`}
@@ -261,7 +262,7 @@ function Plugin({ program }: { program: PluginProgram }) {
   const replacing = !!useQuery({ queryKey: [...machinesKey, 'ever'], queryFn: fetchEverSignedIn }).data
   return (
     <>
-      <p>Paste this in a terminal. It opens a page where you sign in{several && ' and choose one server'}.</p>
+      <p>Paste this in {onWindows() ? 'PowerShell' : 'a terminal'}. It opens a page where you sign in{several && ' and choose one server'}.</p>
       <Code label="the configuration" text={pluginCommand(program, replacing)} />
       {replacing && <p>If you installed ahoy, you already have this. With this command, the plugin takes its place.</p>}
       {program === 'codex' && onWindows() && (

@@ -55,12 +55,19 @@
 		$exe = Join-Path (Resolve-Path -LiteralPath $dir).ProviderPath 'ahoy.exe'
 		$new = "$exe.new-$([guid]::NewGuid())"
 		$old = "$exe.old-$([guid]::NewGuid())"
+		# An antivirus may have it open for a moment.
+		function Move-Patiently($from, $to) {
+			for ($i = 1; ; $i++) {
+				try { return [IO.File]::Move($from, $to) } catch { if ($i -eq 10) { throw } }
+				Start-Sleep -Milliseconds 200
+			}
+		}
 		Copy-Item -LiteralPath "$tmp\ahoy.exe" -Destination $new
-		if (Test-Path -LiteralPath $exe) { Move-Item -LiteralPath $exe -Destination $old }
+		if (Test-Path -LiteralPath $exe) { Move-Patiently $exe $old }
 		try {
-			Move-Item -LiteralPath $new -Destination $exe
+			Move-Patiently $new $exe
 		} catch {
-			if (Test-Path -LiteralPath $old) { Move-Item -LiteralPath $old -Destination $exe }
+			if (Test-Path -LiteralPath $old) { Move-Patiently $old $exe }
 			throw
 		}
 		Get-ChildItem -LiteralPath (Split-Path $exe) -Filter 'ahoy.exe.old-*' | Remove-Item -Force -ErrorAction SilentlyContinue

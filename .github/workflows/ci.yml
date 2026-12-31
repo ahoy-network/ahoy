@@ -72,16 +72,18 @@ jobs:
           mkdir C:\aw\tools
           go build -o C:\aw\ahoy.exe ./cmd/ahoy
           copy ..\.github\agents\wake.mjs C:\aw\wake.mjs
+          copy internal\server\install.ps1 C:\aw\install.ps1
           npm install --prefix C:\aw\tools --no-fund --no-audit node-pty@1.1.0 @anthropic-ai/claude-code@2.1.358 @openai/codex@0.180.0
       # Codex starts no background process for an administrator, which is what
       # this runner is, so a user without rights runs them.
       - name: A message wakes the real Claude Code and Codex
         if: always()
         run: |
-          $password = "Aw1!" + [guid]::NewGuid()
-          net user ann $password /add | Out-Null
+          $password = ConvertTo-SecureString ("Aw1!" + [guid]::NewGuid()) -AsPlainText -Force
+          $null = New-LocalUser ann -Password $password
+          Add-LocalGroupMember Users ann
           icacls C:\aw /grant "ann:(OI)(CI)RX" /T /Q
-          $ann = [pscredential]::new("$env:COMPUTERNAME\ann", (ConvertTo-SecureString $password -AsPlainText -Force))
+          $ann = [pscredential]::new("$env:COMPUTERNAME\ann", $password)
           $node = (Get-Command node).Source
           $failed = $false
           foreach ($agent in "claude", "codex") {

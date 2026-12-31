@@ -79,18 +79,41 @@ func main() {
 	}
 	script, _ = io.ReadAll(res.Body)
 
+	res, err = app.Test(httptest.NewRequest(http.MethodGet, "/connect.md", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	guide, _ := io.ReadAll(res.Body)
+	_, line, _ := strings.Cut(string(guide), "\npowershell ")
+	line, _, _ = strings.Cut("powershell "+line, "\n")
+
 	at := filepath.Join(dir, "it's here")
 	exe := filepath.Join(at, "ahoy.exe")
-	install := func() (string, error) {
-		run := exec.Command("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-			"& ([scriptblock]::Create((irm "+ahoy.URL+"/install.ps1))) --yes --no-sessions")
+	shells := map[string][]string{
+		"cmd": {"cmd", "/d", "/c"},
+		"sh":  {`C:\Program Files\Git\bin\bash.exe`},
+		"ps1": {"powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"},
+	}
+	installFrom := func(shell string) (string, error) {
+		typed := filepath.Join(dir, "typed."+shell)
+		text := line + "\n"
+		if shell == "cmd" {
+			text = "@echo off\r\n" + line + "\r\n"
+		}
+		if err := os.WriteFile(typed, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		run := exec.Command(shells[shell][0], append(shells[shell][1:], typed)...)
 		run.Env = append(os.Environ(), "AHOY_RELEASES="+releases.URL, "AHOY_INSTALL_DIR="+at)
 		out, err := run.CombinedOutput()
 		return string(out), err
 	}
-	want := "called: setup --server " + ahoy.URL + " --yes --no-sessions"
-	if out, err := install(); err != nil || !strings.Contains(out, want) {
-		t.Fatalf("%v\n%s", err, out)
+	install := func() (string, error) { return installFrom("cmd") }
+	want := "called: setup --server " + ahoy.URL + " --yes"
+	for shell := range shells {
+		if out, err := installFrom(shell); err != nil || !strings.Contains(out, want) {
+			t.Fatalf("from %s: %v\n%s", shell, err, out)
+		}
 	}
 
 	open := exec.Command(exe)

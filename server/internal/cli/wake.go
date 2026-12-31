@@ -68,10 +68,9 @@ func (c *CLI) forgetChat(agent int, chat string) {
 	if c.noted(agent, noteChat) != chat {
 		return
 	}
-	_ = os.Remove(c.notePath(agent, noteChat))
-	_ = os.Remove(c.notePath(agent, noteWaiter))
-	_ = os.Remove(c.notePath(agent, noteState))
-	_ = os.Remove(c.notePath(agent, noteLog))
+	for _, kind := range []string{noteChat, noteWaiter, noteState, noteLog} {
+		_ = patiently(func() error { return os.Remove(c.notePath(agent, kind)) })
+	}
 }
 
 // wait ends when there is something to wake the agent that started it for, and
