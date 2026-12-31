@@ -201,6 +201,15 @@
   :root[data-keyboard] {
     --below: 0px;
   }
+  /* The bar that floats at the bottom of a phone: how tall it is, how far from the edge, and what it covers. */
+  :root {
+    --bar: 0px;
+    --bar-tall: 62px;
+    --bar-from: max(10px, calc(var(--below) - 13px));
+    @variant short {
+      --bar-tall: 44px;
+    }
+  }
   /* What the clock takes, or the strip of .top-edge where the phone already starts the page under the clock. */
   :root {
     --above: env(safe-area-inset-top, 0px);
@@ -293,6 +302,19 @@
 :root[data-keyboard] dialog[open] {
   margin-top: calc(var(--seen-from, 0px) + var(--above) + 8px);
   max-height: calc(var(--seen) - var(--above) - 16px);
+}
+
+/* What floats over a list that goes on under it, as the bars of an iPhone. */
+@utility glass {
+  background-color: color-mix(in oklab, var(--bg-raised) 74%, transparent);
+  backdrop-filter: blur(22px) saturate(1.7);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--fg) 9%, transparent),
+    0 6px 24px oklch(0 0 0 / 0.14);
+  @media (prefers-reduced-transparency: reduce) {
+    background-color: var(--bg-raised);
+    backdrop-filter: none;
+  }
 }
 
 /* An identity colour: set --who to the hue inline. */
