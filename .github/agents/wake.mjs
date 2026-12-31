@@ -327,7 +327,9 @@ async function check(name, args) {
       log(`${file}:\n${readFileSync(join(env.CODEX_HOME, file), 'utf8').slice(-3000)}`)
     throw e
   } finally {
-    if (open) chat.kill()
+    // On Windows chat.kill() may leave this process unable to end.
+    if (open && windows) spawnSync('taskkill', ['/T', '/F', '/PID', String(chat.pid)])
+    else if (open) chat.kill()
   }
 }
 
@@ -383,6 +385,10 @@ try {
   if (only !== 'claude' && existsSync(codex)) {
     const { stdout, stderr } = spawnSync(codex, ['app-server', 'daemon', 'stop'], { env, encoding: 'utf8', shell: windows, timeout: 30000 })
     log('codex daemon stop:', stdout, stderr)
+    await until('nothing of ahoy stays after codex ends', () => ours().length === 0, 45).catch((e) => {
+      failed = true
+      log('FAILED:', e.message, ours().join(' | '))
+    })
   }
   for (const p of processes().filter((p) => p.includes(home))) {
     try {
@@ -391,10 +397,12 @@ try {
       // It ended by itself.
     }
   }
+  log('what was left is closed')
   try {
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
-  } catch {
-    // Something still has it open; it is in the temporary folder.
+    rmSync(home, { recursive: true, force: true })
+  } catch (e) {
+    log('its folder stays:', e.message)
   }
 }
+log(failed ? 'it failed' : 'all is well')
 process.exit(failed ? 1 : 0)

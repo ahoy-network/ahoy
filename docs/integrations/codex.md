@@ -1,6 +1,6 @@
 # Codex
 
-Checked with Codex 0.180.0 on macOS, with a test model. [Install `ahoy` and sign in](README.md#install-ahoy) first, or use [the plugin that needs no `ahoy`](plugins.md).
+Checked with Codex 0.180.0 on macOS and Windows, with a test model. On Windows, do not open Codex as administrator: it then starts no background process, and messages do not wake it. [Install `ahoy` and sign in](README.md#install-ahoy) first, or use [the plugin that needs no `ahoy`](plugins.md).
 
 ## Set up
 

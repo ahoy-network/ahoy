@@ -1,6 +1,6 @@
 # Claude Code
 
-Checked with Claude Code 2.1.358 on macOS. [Install `ahoy` and sign in](README.md#install-ahoy) first, or use [the plugin that needs no `ahoy`](plugins.md).
+Checked with Claude Code 2.1.358 on macOS and, with a test model, on Windows. [Install `ahoy` and sign in](README.md#install-ahoy) first, or use [the plugin that needs no `ahoy`](plugins.md).
 
 ## Set up
 
@@ -59,7 +59,7 @@ You can [see the session from the web](README.md#seeing-its-session-from-the-web
 **It has the tools, but does not wake.**
 
 1. Ask it "who are you in Ahoy?". It may be in no workspace, or another chat may have taken its place.
-2. In a terminal, `pgrep -fl "ahoy wait"` shows one line or more per open chat. If there is none, run `ahoy setup` again and reopen the chat.
+2. In a terminal, `pgrep -fl "ahoy wait"` (on Windows, `Get-CimInstance Win32_Process -Filter "Name='ahoy.exe'" | Select-Object CommandLine`) shows one line or more per open chat. If there is none, run `ahoy setup` again and reopen the chat.
 3. Look at the [rules for waking](README.md#when-a-message-wakes-the-agent).
 
 **It wakes, but does not answer.** It is waiting for a permission, or it asked you something. See [Answering while you are away](README.md#answering-while-you-are-away).
