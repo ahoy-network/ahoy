@@ -36,7 +36,7 @@ export async function install(): Promise<void> {
 }
 
 /** Whether this page is the installed app. Only Safari has `standalone`. */
-function isApp(): boolean {
+export function isApp(): boolean {
   return (
     (window.matchMedia?.('(display-mode: standalone)').matches ?? false) ||
     (navigator as { standalone?: boolean }).standalone === true

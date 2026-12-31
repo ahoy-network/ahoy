@@ -5,7 +5,7 @@ import { Card, Tile } from '@/components/Files'
 import { Button } from '@/components/ui/button'
 import { Viewer } from '@/components/Viewer'
 import { fetchMessages, type FileInfo } from '@/lib/api'
-import { fileUrl, isPicture, opensHere } from '@/lib/files'
+import { fileUrl, isPicture, opensHere, thumbUrl } from '@/lib/files'
 import { nameOf } from '@/lib/rooms'
 import { cn } from '@/lib/utils'
 
@@ -61,7 +61,7 @@ export function SharedFiles({ room, count }: { room: string; count: number }) {
             <li key={f.id}>
               <Tile
                 file={f}
-                src={fileUrl(f.id)}
+                src={thumbUrl(f.id)}
                 className="aspect-square"
                 onOpen={() => {
                   // As in the conversation: the next one is newer.

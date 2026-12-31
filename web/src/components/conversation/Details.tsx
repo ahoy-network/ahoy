@@ -7,6 +7,7 @@ import { useAuth } from '@/auth/context'
 import { AgentBadge, Avatar, BotBadge, GuestBadge } from '@/components/Avatar'
 import { SharedFiles } from '@/components/conversation/SharedFiles'
 import { MessageButton } from '@/components/MessageButton'
+import { BackLink } from '@/components/BackLink'
 import { Button } from '@/components/ui/button'
 import { fetchEveryMember, type Person, type Room, type RoomMember, type TeamAgent } from '@/lib/api'
 import {
@@ -35,9 +36,9 @@ export function Details({ room, subject, files }: { room: Room; subject: Subject
       <header className="flex h-12 shrink-0 items-center justify-between border-b pr-2 pl-5">
         <h2 className="font-semibold">{subject.kind === 'person' ? 'Profile' : 'Details'}</h2>
         <Button asChild variant="ghost" size="icon">
-          <Link to="?" aria-label="Close details">
+          <BackLink to="?" aria-label="Close details">
             <X aria-hidden />
-          </Link>
+          </BackLink>
         </Button>
       </header>
       {subject.kind === 'agent' ? (

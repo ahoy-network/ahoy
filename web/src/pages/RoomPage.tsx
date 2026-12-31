@@ -120,7 +120,14 @@ function Inside({ children }: { children: (room: Room) => ReactNode }) {
 
 function WithRoom({ children }: { children: (room: Room) => ReactNode }) {
   const { id = '' } = useParams()
-  const room = useQuery({ queryKey: roomKeys.detail(id), queryFn: () => fetchRoom(id) })
+  const client = useQueryClient()
+  const room = useQuery({
+    queryKey: roomKeys.detail(id),
+    queryFn: () => fetchRoom(id),
+    // The lists already say the same of it, so its conversation opens without waiting.
+    placeholderData: () =>
+      [roomKeys.joined, roomKeys.dms].flatMap((key) => client.getQueryData<Room[]>(key) ?? []).find((r) => r.id === id),
+  })
   const missing = room.error instanceof ApiError && room.error.status === 404
 
   // A room already on screen stays there while the server cannot be reached.

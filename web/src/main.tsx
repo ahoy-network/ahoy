@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client'
 import App from '@/App'
 import { startInstall } from '@/lib/install'
 import { startKeyboard } from '@/lib/keyboard'
+import { startSeen } from '@/lib/seen'
 import { startTheme } from '@/lib/theme'
 import './index.css'
 
@@ -13,8 +14,10 @@ startTheme()
 startInstall()
 startKeyboard()
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+void startSeen().then(() =>
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  ),
 )

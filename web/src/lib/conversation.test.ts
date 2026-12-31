@@ -1,6 +1,6 @@
 import { waitFor } from '@testing-library/react'
 
-import { Conversation } from '@/lib/conversation'
+import { Conversation, type Kept } from '@/lib/conversation'
 import { serveRoom } from '@/test/room'
 
 const bodies = (c: Conversation) => c.snapshot().messages.map((m) => m.body)
@@ -127,5 +127,61 @@ describe('conversation', () => {
     await waitFor(() => expect(room.read).toBe(1))
     c.markRead()
     expect(room.requests.filter((r) => r.startsWith('PUT'))).toHaveLength(1)
+  })
+
+  describe('with what the device kept', () => {
+    /** What a visit leaves, for the next one. */
+    function device(kept?: Kept) {
+      const shelf = {
+        kept,
+        get: () => shelf.kept,
+        put: (value: () => Kept | undefined) => void (shelf.kept = value() ?? shelf.kept),
+        drop: () => void (shelf.kept = undefined),
+      }
+      return shelf
+    }
+
+    async function visited() {
+      const room = serveRoom()
+      room.say('one')
+      room.say('two')
+      const shelf = device()
+      const c = new Conversation('r-1', undefined, shelf)
+      c.start('member')
+      await waitFor(() => expect(shelf.kept?.messages).toHaveLength(2))
+      c.stop()
+      return { room, shelf }
+    }
+
+    it('opens at once, and then has only what the server says', async () => {
+      const { room, shelf } = await visited()
+      room.change('msg-1', { body: '', deleted_at: '2026-01-02T12:30:00Z' })
+      room.say('three')
+      const c = new Conversation('r-1', undefined, shelf)
+      c.start('member')
+      expect(c.snapshot().status).toBe('ready')
+      expect(bodies(c)).toEqual(['one', 'two'])
+      await waitFor(() => expect(bodies(c)).toEqual(['', 'two', 'three']))
+      expect(JSON.stringify(shelf.kept)).not.toContain('"one"')
+    })
+
+    it('stays readable while the server cannot be reached', async () => {
+      const { room, shelf } = await visited()
+      room.offline = true
+      const c = new Conversation('r-1', undefined, shelf)
+      c.start('member')
+      await waitFor(() => expect(room.requests.length).toBeGreaterThan(2))
+      expect(c.snapshot().status).toBe('ready')
+      room.offline = false
+      room.say('three')
+      await waitFor(() => expect(bodies(c)).toEqual(['one', 'two', 'three']), { timeout: 3000 })
+    })
+
+    it('shows nothing of it to someone with another role', async () => {
+      const { shelf } = await visited()
+      const c = new Conversation('r-1', undefined, shelf)
+      c.start('observer')
+      expect(c.snapshot().status).toBe('loading')
+    })
   })
 })

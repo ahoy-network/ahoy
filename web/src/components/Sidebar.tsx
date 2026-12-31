@@ -22,12 +22,12 @@ import { useWaitingCount } from '@/lib/waiting'
 
 const row = (active: boolean, extra?: string | false) =>
   cn(
-    'flex h-7 w-full items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground hover:bg-hover hover:text-foreground max-md:h-11 max-md:text-[15px]',
+    'flex h-7 w-full items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground select-none [-webkit-touch-callout:none] hover:bg-hover hover:text-foreground active:bg-selected max-md:h-11 max-md:text-[15px]',
     active && 'bg-selected text-foreground hover:bg-selected',
     extra,
   )
 
-const tool = 'grid size-7 shrink-0 place-items-center rounded-md text-faint hover:bg-hover hover:text-foreground max-md:size-10'
+const tool = 'grid size-7 shrink-0 place-items-center rounded-md text-faint hover:bg-hover hover:text-foreground active:bg-selected max-md:size-10'
 
 /** Everything the caller has in the server, each in one place. On a phone it is a page of its own: `full`. */
 export function Sidebar({ full = false }: { full?: boolean }) {

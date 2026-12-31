@@ -355,6 +355,26 @@ describe('conversation', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
 
+    it('answers in its thread when one pulls it to the side', async () => {
+      const { talk } = serve()
+      talk.say('pull me')
+      renderApp('/rooms/r-1')
+      await box()
+      const text = await within(await shown('pull me')).findByText('pull me')
+      const at = (x: number, y = 50) => ({ ...finger, pointerType: 'touch', clientX: x, clientY: y })
+      const pull = (...to: [number, number?][]) => {
+        fireEvent.pointerDown(text, at(300))
+        for (const [x, y] of to) fireEvent.pointerMove(text, at(x, y))
+        fireEvent.pointerUp(text, at(...to.at(-1)!))
+      }
+      pull([290], [270]) // too little
+      pull([295, 90], [200, 200]) // up the conversation
+      pull([330], [400]) // the other way
+      expect(screen.queryByRole('region', { name: 'Thread' })).not.toBeInTheDocument()
+      pull([285], [220])
+      expect(await screen.findByRole('region', { name: 'Thread' })).toBeInTheDocument()
+    })
+
     it('opens them when one holds the message, and says so until one has done it', async () => {
       const { talk } = serve()
       talk.say('hold me', { replies: 2 })

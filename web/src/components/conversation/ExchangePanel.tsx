@@ -8,6 +8,7 @@ import { Avatar } from '@/components/Avatar'
 import { Composer } from '@/components/conversation/Composer'
 import { MessageItem } from '@/components/conversation/MessageItem'
 import { Timeline } from '@/components/conversation/Timeline'
+import { BackLink } from '@/components/BackLink'
 import { Button } from '@/components/ui/button'
 import { fetchEveryMember, fetchRoom, type Exchange } from '@/lib/api'
 import { useEveryone, useTeamAgents } from '@/lib/agents'
@@ -78,9 +79,9 @@ export function ExchangePanel({ id, exchange }: { id: string; exchange?: Exchang
       <header className="flex h-12 shrink-0 items-center justify-between border-b pr-2 pl-5">
         <h2 className="font-semibold">Between agents</h2>
         <Button asChild variant="ghost" size="icon">
-          <Link to="?" aria-label="Close">
+          <BackLink to="?" aria-label="Close">
             <X aria-hidden />
-          </Link>
+          </BackLink>
         </Button>
       </header>
       {exchange && (

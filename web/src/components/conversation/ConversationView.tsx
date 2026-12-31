@@ -13,6 +13,7 @@ import { HoldHint } from '@/components/conversation/MessageActions'
 import { MessageItem } from '@/components/conversation/MessageItem'
 import { DoingLine, NoSession, SessionStart } from '@/components/conversation/SessionItems'
 import { Timeline } from '@/components/conversation/Timeline'
+import { BackLink } from '@/components/BackLink'
 import { Button } from '@/components/ui/button'
 import { fetchEveryMember, type AgentState, type Room, type RoomMember } from '@/lib/api'
 import { agentStatus, ago, firstName, hintFor, presenceOf, type Hint, type Status } from '@/lib/agents'
@@ -323,9 +324,9 @@ function Thread({
       <header className="flex h-12 shrink-0 items-center justify-between border-b pr-2 pl-5">
         <h2 className="min-w-0 truncate font-semibold">{root?.outside ? `Thread with ${root.outside}` : 'Thread'}</h2>
         <Button asChild variant="ghost" size="icon">
-          <Link to="?" aria-label="Close thread">
+          <BackLink to="?" aria-label="Close thread">
             <X aria-hidden />
-          </Link>
+          </BackLink>
         </Button>
       </header>
       <Timeline

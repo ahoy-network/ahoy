@@ -15,7 +15,9 @@ import { inboxKeys } from '@/lib/inbox'
 import { doorKey, serverInvitationsKey } from '@/lib/invitations'
 import { Permission } from '@/lib/permissions'
 import { picturesKey } from '@/lib/pictures'
+import { clearNotices } from '@/lib/push'
 import { unreadKey } from '@/lib/rooms'
+import { shelf } from '@/lib/seen'
 import { membersKey } from '@/lib/servers'
 
 class Hub {
@@ -64,10 +66,15 @@ class Hub {
   readonly conversation = (room: string): Conversation => {
     let found = this.conversations.get(room)
     if (!found) {
-      found = new Conversation(room, () => {
-        this.refreshUnread()
-        this.refreshExchanges()
-      })
+      found = new Conversation(
+        room,
+        () => {
+          this.refreshUnread()
+          this.refreshExchanges()
+          clearNotices(room).catch(() => {})
+        },
+        shelf(room),
+      )
       this.conversations.set(room, found)
     }
     return found

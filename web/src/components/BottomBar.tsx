@@ -27,7 +27,7 @@ function Item({ to, icon: Icon, label, count = 0 }: { to: string; icon: LucideIc
       to={to}
       className={({ isActive }) =>
         cn(
-          'relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-faint',
+          'relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-faint select-none [-webkit-touch-callout:none] active:opacity-60',
           isActive && 'text-foreground',
         )
       }

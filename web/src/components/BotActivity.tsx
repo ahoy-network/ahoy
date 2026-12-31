@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 
 import { Since } from '@/components/conversation/SessionItems'
 import { Markdown } from '@/components/Markdown'
+import { BackLink } from '@/components/BackLink'
 import { Button } from '@/components/ui/button'
 import { ago } from '@/lib/agents'
 import type { TeamAgent, Workspace } from '@/lib/api'
@@ -127,9 +128,9 @@ function OpenTalk({ talk, session, back }: { talk: Talk; session: SessionView; b
     <section aria-label={talk.title} className="flex min-w-0 flex-1 flex-col">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b px-4">
         {back && (
-          <Link to="?" aria-label="Back to its conversations" className="-ml-2 grid size-9 place-items-center rounded-md hover:bg-hover">
+          <BackLink to="?" aria-label="Back to its conversations" className="-ml-2 grid size-9 place-items-center rounded-md hover:bg-hover">
             <ChevronLeft className="size-5" aria-hidden />
-          </Link>
+          </BackLink>
         )}
         <h2 className="min-w-0 flex-1 truncate font-medium">{talk.title}</h2>
         {path && (

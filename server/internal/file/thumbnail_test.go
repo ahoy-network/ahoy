@@ -109,3 +109,12 @@ func TestHasThumbnail(t *testing.T) {
 		}
 	}
 }
+
+func TestLookSeesHowThePhotoIsHeld(t *testing.T) {
+	for turn, want := range map[uint16]image.Point{1: image.Pt(1200, 800), 3: image.Pt(1200, 800), 6: image.Pt(800, 1200), 8: image.Pt(800, 1200)} {
+		f := file.File{}.Look(bytes.NewReader(photo(t, turn)))
+		if f.Type != "image/jpeg" || image.Pt(f.Width, f.Height) != want {
+			t.Errorf("held as %d: %q %dx%d", turn, f.Type, f.Width, f.Height)
+		}
+	}
+}

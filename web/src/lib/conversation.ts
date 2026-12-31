@@ -1,8 +1,10 @@
 import { ApiError, fetchChanges, fetchMessage, fetchMessages, markRead, postMessage, type FileInfo, type Message } from '@/lib/api'
 import { coalesce } from '@/lib/coalesce'
 import { Attachments, forget } from '@/lib/files'
+import { isOut, type Shelf } from '@/lib/seen'
 
 const RETRY_MAX = 5_000
+const KEPT = 50 // messages of each room that a phone opens with
 
 /** A message on its way to the server, or one that did not get there. */
 export interface Outgoing {
@@ -34,6 +36,15 @@ export interface ConversationState extends Stretch {
   threads: Record<string, Stretch>
 }
 
+/** The end of a conversation, as the device keeps it. */
+export interface Kept {
+  role: string
+  seq: number
+  from: number
+  more: boolean
+  messages: Message[]
+}
+
 const LOADING: Stretch = { status: 'loading', error: null, from: 0, more: false, loadingOlder: false }
 
 /**
@@ -52,6 +63,10 @@ export class Conversation {
   private readonly known = new Map<string, Message>()
   private readonly listeners = new Set<() => void>()
   private readonly onRead: () => void
+  private readonly shelf?: Shelf
+  /** What is shown comes from the device, until the server answers. */
+  private restored = false
+  private waiting: (() => void)[] = []
   private rev: number | null = null
   private role: string | null = null
   private epoch = 0
@@ -61,9 +76,10 @@ export class Conversation {
   private read = 0
   private sending: Promise<void> = Promise.resolve()
 
-  constructor(room: string, onRead: () => void = () => {}) {
+  constructor(room: string, onRead: () => void = () => {}, shelf?: Shelf) {
     this.room = room
     this.onRead = onRead
+    this.shelf = shelf
   }
 
   readonly subscribe = (listener: () => void) => {
@@ -85,8 +101,10 @@ export class Conversation {
     this.active = true
     if (this.role !== role) {
       // What the caller may do with each message depends on it.
+      const first = this.role === null
       this.role = role
       this.reset()
+      if (first) this.restore()
     }
     this.hear()
   }
@@ -107,24 +125,38 @@ export class Conversation {
     if (this.loading) return
     this.loading = true
     const epoch = this.epoch
-    this.set({ status: 'loading', error: null })
+    if (!this.restored) this.set({ status: 'loading', error: null })
     this.stale = false
-    try {
-      const { items, page } = await fetchMessages(this.room)
-      if (epoch === this.epoch) {
+    for (let failures = 0; ; ) {
+      try {
+        const { items, page } = await fetchMessages(this.room)
+        if (epoch !== this.epoch) break
         this.rev = page.rev
+        this.replace()
         this.merge(items, { status: 'ready', from: items[0]?.seq ?? 0, more: page.more, seq: page.seq })
+        break
+      } catch (err) {
+        if (epoch !== this.epoch) break
+        if (this.restored && !(err instanceof ApiError && err.status < 500)) {
+          // What was seen last is still worth reading.
+          await new Promise((done) => setTimeout(done, Math.min(500 * 2 ** failures++, RETRY_MAX)))
+          if (this.active && epoch === this.epoch) continue
+          break
+        }
+        if (isOut(err)) this.shelf?.drop()
+        this.replace()
+        this.set({ status: 'error', error: err as Error })
+        break
       }
-    } catch (err) {
-      if (epoch === this.epoch) this.set({ status: 'error', error: err as Error })
-    } finally {
-      this.loading = false
     }
+    this.loading = false
     if (epoch !== this.epoch) await this.load()
     else if (this.stale && this.rev !== null) this.catchUp()
+    else if (this.rev === null && this.restored && this.active) await this.load()
   }
 
   async loadOlder(thread?: string) {
+    await this.fresh()
     const stretch = thread ? this.state.threads[thread] : this.state
     if (!stretch || !stretch.more || stretch.loadingOlder) return
     const epoch = this.epoch
@@ -144,6 +176,7 @@ export class Conversation {
     if (thread && thread.status !== 'error') return
     const epoch = this.epoch
     this.set(this.withThread(id, LOADING))
+    await this.fresh()
     try {
       const [root, { items, page }] = await Promise.all([
         this.known.get(id) ?? fetchMessage(this.room, id),
@@ -219,6 +252,7 @@ export class Conversation {
         if (!page.more) return
         failures = 0
       } catch (err) {
+        if (isOut(err)) this.shelf?.drop()
         if (err instanceof ApiError && err.status < 500) return // no longer in the room
         await new Promise((done) => setTimeout(done, Math.min(500 * 2 ** failures++, RETRY_MAX)))
       }
@@ -244,8 +278,37 @@ export class Conversation {
     return { threads: { ...threads, [id]: { ...(threads[id] ?? LOADING), ...patch } } }
   }
 
+  private restore() {
+    const kept = this.shelf?.get()
+    if (!kept || kept.role !== this.role) return
+    this.restored = true
+    this.merge(kept.messages, { status: 'ready', from: kept.from, more: kept.more, seq: kept.seq })
+  }
+
+  /** What came from the device gives way to what the server says, so that nothing deleted or renamed is left of it. */
+  private replace() {
+    if (!this.restored) return
+    this.restored = false
+    this.known.clear()
+    for (const go of this.waiting.splice(0)) go()
+  }
+
+  private fresh(): Promise<void> | undefined {
+    return this.restored ? new Promise((done) => this.waiting.push(done)) : undefined
+  }
+
+  private kept(): Kept | undefined {
+    const { status, from, more, seq, messages } = this.state
+    if (this.rev === null || status !== 'ready' || !this.role) return undefined
+    const all = messages.filter((m) => m.seq >= from && !m.thread_id)
+    const end = all.slice(-KEPT)
+    const cut = end.length < all.length
+    return { role: this.role, seq, from: cut ? end[0]!.seq : from, more: more || cut, messages: end }
+  }
+
   private reset() {
     this.epoch++
+    this.replace()
     this.known.clear()
     this.rev = null
     this.set({ ...LOADING, messages: [], threads: {} })
@@ -253,6 +316,7 @@ export class Conversation {
 
   private set(patch: Partial<ConversationState>) {
     this.state = { ...this.state, ...patch }
+    if (patch.messages && this.rev !== null) this.shelf?.put(() => this.kept())
     for (const listener of this.listeners) listener()
   }
 }

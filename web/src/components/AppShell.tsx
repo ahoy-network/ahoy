@@ -4,17 +4,17 @@ import { Outlet, useLocation } from 'react-router-dom'
 import { BottomBar } from '@/components/BottomBar'
 import { CommandPalette } from '@/components/CommandPalette'
 import { Hello } from '@/components/Hello'
+import { OfferNotices } from '@/components/OfferNotices'
 import { PicturesProvider } from '@/components/PicturesProvider'
 import { ServerRail } from '@/components/ServerRail'
 import { Sidebar } from '@/components/Sidebar'
+import { useBadge } from '@/lib/badge'
 import { useNarrow } from '@/lib/media'
+import { TOP } from '@/lib/motion'
 import { isPaletteKey, PaletteContext } from '@/lib/palette'
 import { usePushHere } from '@/lib/push'
 import { cn } from '@/lib/utils'
 import { useLive } from '@/live/context'
-
-// What a phone reaches from its bottom bar; anything else fills the screen and goes back.
-const TOP = ['/chats', '/team', '/waiting', '/rooms', '/me', '/inbox', '/admin', '/admin/invitations', '/admin/members', '/admin/bots', '/admin/machines']
 
 // Where someone lands, and so where a server greets them.
 const START = ['/chats', '/team']
@@ -24,6 +24,7 @@ export function AppShell() {
   const narrow = useNarrow()
   const { pathname } = useLocation()
   usePushHere()
+  useBadge()
   const bar = narrow && TOP.includes(pathname)
   const [searching, setSearching] = useState(false)
   const search = useCallback(() => setSearching(true), [])
@@ -55,7 +56,8 @@ export function AppShell() {
         {!narrow && <Sidebar />}
         <main
           className={cn(
-            'flex min-w-0 flex-1 flex-col bg-background [--ring:var(--bg-main)]',
+            'flex min-w-0 flex-1 flex-col [--ring:var(--bg-main)]',
+            narrow && pathname === '/chats' ? 'bg-sidebar' : 'bg-background',
             !narrow && 'my-2 mr-2 overflow-hidden rounded-lg border',
             narrow && !bar && 'pb-(--below)',
           )}
@@ -66,6 +68,7 @@ export function AppShell() {
             </p>
           )}
           <div className="min-h-0 flex-1 overflow-y-auto">
+            {START.includes(pathname) && <OfferNotices />}
             {START.includes(pathname) && <Hello />}
             <Outlet />
           </div>

@@ -10,9 +10,11 @@ function subscribe(listener: () => void) {
   return () => list?.removeEventListener('change', listener)
 }
 
+export const isNarrow = () => query()?.matches ?? false
+
 /** A phone: one screen at a time, with the bar at the bottom. */
 export function useNarrow(): boolean {
-  return useSyncExternalStore(subscribe, () => query()?.matches ?? false)
+  return useSyncExternalStore(subscribe, isNarrow)
 }
 
 const touch = () => (typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)') : undefined)

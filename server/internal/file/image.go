@@ -30,8 +30,8 @@ var images = []struct {
 // Look says what kind of image the content is, by its content and not its name.
 // Anything else, or an image too large to show, leaves f as it is.
 func (f File) Look(content io.Reader) File {
-	in := bufio.NewReader(content)
-	head, _ := in.Peek(12)
+	in := bufio.NewReaderSize(content, headBytes)
+	head, _ := in.Peek(headBytes)
 	for _, x := range images {
 		if !x.magic(head) {
 			continue
@@ -39,6 +39,9 @@ func (f File) Look(content io.Reader) File {
 		c, err := x.config(in)
 		if err == nil && c.Width > 0 && c.Height > 0 && c.Width <= maxPixels/c.Height {
 			f.Type, f.Width, f.Height = x.contentType, c.Width, c.Height
+			if x.contentType == "image/jpeg" && orientation(bytes.NewReader(head)) > 4 {
+				f.Width, f.Height = c.Height, c.Width // the camera was held on its side
+			}
 		}
 		break
 	}

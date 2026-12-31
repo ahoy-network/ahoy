@@ -1,8 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useMemo, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 
 import { AuthContext, type AuthState } from '@/auth/context'
 import { ApiError, fetchMe, logout as apiLogout } from '@/lib/api'
+import { setBadge } from '@/lib/push'
+import { eraseSeen, isOfAnother } from '@/lib/seen'
+import { currentServer } from '@/lib/server'
 
 const ME_KEY = ['me'] as const
 
@@ -18,6 +21,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     const redirect = await apiLogout()
     client.clear()
+    setBadge(0)
+    await eraseSeen()
     window.location.assign(redirect)
   }, [client])
 
@@ -38,6 +43,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       retry: () => void query.refetch(),
     }
   }, [query, logout])
+
+  const { status, me } = value
+  const user = me?.user.id
+  useEffect(() => {
+    if (status === 'anonymous') {
+      setBadge(0)
+      void eraseSeen()
+    } else if (status === 'outside') void eraseSeen(currentServer())
+    else if (user && isOfAnother(user)) void eraseSeen().then((erased) => (erased ? window.location.reload() : client.clear()))
+  }, [status, user, client])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

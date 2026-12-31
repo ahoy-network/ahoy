@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Viewer } from '@/components/Viewer'
 import type { FileInfo } from '@/lib/api'
 import { usePicturesAround } from '@/lib/around'
-import { fileUrl, isPicture, opensHere, sizeText } from '@/lib/files'
+import { fileUrl, isPicture, opensHere, sizeText, thumbUrl } from '@/lib/files'
 import { cn } from '@/lib/utils'
 
 const WIDTH = 320
@@ -29,6 +29,7 @@ export function Files({ files, url }: { files?: FileInfo[]; url?: (id: string) =
   const around = usePicturesAround()
   if (!files?.length) return null
   const address = url ?? fileUrl
+  const small = url ?? thumbUrl
   const pictures = files.filter((f) => isPicture(f) && !broken.includes(f.id))
   const rest = files.filter((f) => !pictures.includes(f))
   const open = (f: FileInfo) => {
@@ -43,7 +44,7 @@ export function Files({ files, url }: { files?: FileInfo[]; url?: (id: string) =
       <ul aria-label="Files" className="my-1 flex max-w-full flex-col items-start gap-2">
         {pictures.length === 1 && (
           <li className="max-w-full">
-            <Picture file={pictures[0]!} src={address(pictures[0]!.id)} onOpen={open} onError={fail} />
+            <Picture file={pictures[0]!} src={small(pictures[0]!.id)} onOpen={open} onError={fail} />
           </li>
         )}
         {pictures.length > 1 && (
@@ -53,7 +54,7 @@ export function Files({ files, url }: { files?: FileInfo[]; url?: (id: string) =
                 <li key={f.id} className={cn(pictures.length === 3 && i === 0 && 'col-span-2')}>
                   <Tile
                     file={f}
-                    src={address(f.id)}
+                    src={small(f.id)}
                     more={i === TILES - 1 ? pictures.length - TILES : 0}
                     className={cn('aspect-square', pictures.length === 3 && i === 0 && 'aspect-[2/1]')}
                     onOpen={open}

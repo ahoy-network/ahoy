@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
-import { Copy, Pencil, Trash2 } from 'lucide-react'
-import { memo, useState } from 'react'
+import { Copy, Pencil, Reply, Trash2 } from 'lucide-react'
+import { memo, useState, type MouseEvent, type PointerEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
 import { AgentBadge, Avatar, GuestBadge } from '@/components/Avatar'
@@ -19,6 +19,7 @@ import { firstName } from '@/lib/agents'
 import { deleteMessage, editMessage, type Draft, type Message } from '@/lib/api'
 import type { Conversation, Outgoing } from '@/lib/conversation'
 import { useCopy } from '@/lib/copy'
+import { useSwipe } from '@/lib/drag'
 import { learnHold, useHold } from '@/lib/hold'
 import { useTouch } from '@/lib/media'
 import { nameOf } from '@/lib/rooms'
@@ -98,10 +99,38 @@ export const MessageItem = memo(function MessageItem({
     items.push({ label: 'Delete', icon: Trash2, danger: true, apart: items.length > 0, onSelect: () => setDeleting(true) })
   }
   const acts = !editing && !message.deleted_at && (answers || ask === 'offer' || items.length > 0)
+  const swipe = useSwipe(touch && acts && answers ? () => void navigate(thread) : undefined)
   const hold = useHold(() => {
+    swipe.cancel()
     learnHold()
     setSheet('actions')
   })
+
+  const finger = {
+    ...hold,
+    onPointerDown: (e: PointerEvent<HTMLElement>) => {
+      hold.onPointerDown(e)
+      swipe.onPointerDown(e)
+    },
+    onPointerMove: (e: PointerEvent<HTMLElement>) => {
+      hold.onPointerMove(e)
+      swipe.onPointerMove(e)
+    },
+    onPointerUp: (e: PointerEvent<HTMLElement>) => {
+      hold.onPointerUp()
+      swipe.onPointerUp(e)
+    },
+    onPointerCancel: (e: PointerEvent<HTMLElement>) => {
+      hold.onPointerCancel()
+      swipe.onPointerCancel(e)
+    },
+    onClickCapture: (e: MouseEvent) => {
+      hold.onClickCapture(e)
+      if (!swipe.pulled()) return
+      e.preventDefault()
+      e.stopPropagation()
+    },
+  }
 
   return (
     <li
@@ -111,9 +140,14 @@ export const MessageItem = memo(function MessageItem({
         sheet && 'bg-hover',
       )}
     >
+      {touch && acts && answers && (
+        <span aria-hidden className="absolute top-1/2 right-2 grid size-8 -translate-y-1/2 place-items-center rounded-full bg-sunk opacity-(--pull)">
+          <Reply className="size-4 text-muted-foreground" />
+        </span>
+      )}
       <div
-        className={cn('flex gap-2.5', touch && acts && 'select-none [-webkit-touch-callout:none]')}
-        {...(touch && acts ? hold : undefined)}
+        className={cn('flex gap-2.5', touch && acts && 'touch-pan-y touch-pinch-zoom select-none [-webkit-touch-callout:none]')}
+        {...(touch && acts ? finger : undefined)}
       >
       {follows ? (
         <time

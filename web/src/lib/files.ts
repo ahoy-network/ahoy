@@ -24,6 +24,9 @@ export const stricter = (a: AgentFiles, b: AgentFiles) => (AGENT_FILES.indexOf(a
 /** Where a file of a message is; the browser saves it, or draws it when it is an image. */
 export const fileUrl = (id: string) => apiPath(`/api/v1/files/${encodeURIComponent(id)}/content`)
 
+/** Where the small copy of a picture is. */
+export const thumbUrl = (id: string) => apiPath(`/api/v1/files/${encodeURIComponent(id)}/thumbnail`)
+
 /** Where a file that waits for the caller's approval is. */
 export const draftFileUrl = (draft: string, id: string) =>
   apiPath(`/api/v1/drafts/${encodeURIComponent(draft)}/files/${encodeURIComponent(id)}`)

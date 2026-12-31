@@ -21,6 +21,9 @@ const (
 	// save little.
 	lightBytes   = 150 << 10
 	thumbQuality = 80
+	// headBytes holds where a photo says how it was taken: one segment is no
+	// longer, and it comes first.
+	headBytes = 64 << 10
 )
 
 // Thumbnail is a small copy of an image.
@@ -88,7 +91,7 @@ func TypeOfThumbnail(head []byte) string {
 // orientation is how a camera was held, from 1 to 8 as Exif says it, or 1. A
 // browser turns a photo by it, and a thumbnail does not carry it.
 func orientation(content io.Reader) int {
-	head := make([]byte, 64<<10) // a segment is no longer, and Exif comes first
+	head := make([]byte, headBytes)
 	n, _ := io.ReadFull(content, head)
 	head = head[:n]
 	for at := 2; at+4 <= len(head) && head[at] == 0xff && head[at+1] != 0xda; {

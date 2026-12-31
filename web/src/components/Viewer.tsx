@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react'
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 
 import type { FileInfo } from '@/lib/api'
+import { usePulled } from '@/lib/drag'
 import { isPicture, sizeText } from '@/lib/files'
 import { cn } from '@/lib/utils'
 
@@ -10,7 +11,7 @@ const PdfPages = lazy(() => import('@/components/PdfPages'))
 const button =
   'grid size-10 shrink-0 place-items-center rounded-full hover:bg-white/15 focus-visible:outline-white max-md:size-11 [&_svg]:size-5'
 
-/** A PDF, or pictures one goes through with the arrows or a finger, over the whole screen. */
+/** A PDF, or pictures one goes through with the arrows or a finger, over the whole screen. Pulling it down closes it. */
 export function Viewer({
   files,
   start = 0,
@@ -25,6 +26,7 @@ export function Viewer({
 }) {
   const [at, setAt] = useState(start)
   const strip = useRef<HTMLUListElement>(null)
+  const { dialog, close } = usePulled(onClose)
   const file = files[at]
   const go = (to: number) => {
     if (!files[to]) return
@@ -42,17 +44,12 @@ export function Viewer({
   const src = url(file.id)
   return (
     <dialog
-      ref={(el) => {
-        if (!el || el.open) return
-        el.showModal()
-        // Otherwise the browser marks the first button, as if it were chosen.
-        el.focus()
-      }}
+      ref={dialog}
       tabIndex={-1}
       // A finger that stays on it does not open the actions of the message.
       data-no-hold
       aria-label={file.name}
-      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none flex-col overflow-hidden bg-neutral-950 text-white antialiased outline-none select-auto [-webkit-touch-callout:default] backdrop:bg-black open:flex"
+      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none animate-appear flex-col overflow-hidden bg-neutral-950 text-white antialiased outline-none select-auto [-webkit-touch-callout:default] backdrop:bg-black backdrop:opacity-[calc(1-var(--pulled))] open:flex"
       onClose={onClose}
       onKeyDown={(e) => {
         const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
@@ -72,7 +69,7 @@ export function Viewer({
         <a href={src} download={file.name} aria-label={`Download ${file.name}`} title="Download" className={button}>
           <Download aria-hidden />
         </a>
-        <button type="button" aria-label="Close" className={button} onClick={onClose}>
+        <button type="button" aria-label="Close" className={button} onClick={() => close()}>
           <X aria-hidden />
         </button>
       </header>
@@ -92,7 +89,7 @@ export function Viewer({
                 className="flex h-full w-full shrink-0 snap-center snap-always items-center justify-center"
                 // Beside the picture, as beside a window.
                 onClick={(e) => {
-                  if (e.target === e.currentTarget) onClose()
+                  if (e.target === e.currentTarget) close()
                 }}
               >
                 {Math.abs(i - at) <= 1 && (

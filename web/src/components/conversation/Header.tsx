@@ -1,8 +1,8 @@
 import { ChevronLeft } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Link } from 'react-router-dom'
 
 import { AgentBadge, Avatar } from '@/components/Avatar'
+import { BackLink } from '@/components/BackLink'
 import type { Room, TeamAgent, Workspace } from '@/lib/api'
 import { agentStatus, presenceOf, type Status } from '@/lib/agents'
 import { useNarrow } from '@/lib/media'
@@ -27,13 +27,13 @@ export function Header({ lead, title, badge, status, tabs, children }: Props) {
     <header className="shrink-0 border-b">
       <div className="flex h-12 items-center gap-2.5 px-2 md:pl-5">
         {narrow && (
-          <Link
+          <BackLink
             to="/chats"
             aria-label="Back to chats"
-            className="-mr-1 grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-hover"
+            className="-mr-1 grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-hover active:bg-selected"
           >
             <ChevronLeft className="size-5" aria-hidden />
-          </Link>
+          </BackLink>
         )}
         {lead}
         <div className="flex min-w-0 flex-1 items-baseline gap-2.5">

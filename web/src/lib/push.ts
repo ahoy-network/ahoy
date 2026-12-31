@@ -77,6 +77,19 @@ export async function turnOff(id: string): Promise<void> {
   if (id === deviceHere()) await forget()
 }
 
+/** The number on the icon of the installed app. Where there is none, nothing happens. */
+export function setBadge(count: number): void {
+  // Some browsers refuse it until notices are allowed.
+  navigator.setAppBadge?.(count).catch(() => {})
+}
+
+/** Takes away the notices of a conversation that was read here. */
+export async function clearNotices(room: string): Promise<void> {
+  if (!deviceHere() || !canPush()) return
+  const registration = await navigator.serviceWorker.getRegistration()
+  for (const n of (await registration?.getNotifications()) ?? []) if (n.tag.endsWith(`:${room}`)) n.close()
+}
+
 const isGone = (error: unknown) => error instanceof ApiError && error.status === 404
 
 /** Tells the server that Ahoy was opened here, with the address the browser has now. */

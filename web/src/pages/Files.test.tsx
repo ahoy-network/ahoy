@@ -167,7 +167,7 @@ describe('files in messages', () => {
       ],
     })
     renderApp('/rooms/r-1')
-    expect(await screen.findByRole('img', { name: 'shot.png' })).toHaveAttribute('src', '/api/v1/files/f-1/content')
+    expect(await screen.findByRole('img', { name: 'shot.png' })).toHaveAttribute('src', '/api/v1/files/f-1/thumbnail')
     expect(screen.getByRole('link', { name: /Download page.html/ })).toHaveAttribute('download', 'page.html')
     expect(screen.queryByRole('button', { name: 'Attach files' })).not.toBeInTheDocument()
   })
