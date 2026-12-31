@@ -228,6 +228,8 @@ describe('connecting an agent', () => {
     const dialog = screen.getByRole('dialog', { name: 'Connect your agent' })
     expect(await within(dialog).findByText(address)).toBeInTheDocument()
     expect(within(dialog).getByText(`curl -fsSL ${origin}/install.sh | sh`)).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByText('Windows (beta)', { selector: 'button' }))
+    expect(within(dialog).getByText(`irm ${origin}/install.ps1 | iex`)).toBeInTheDocument()
     expect(dialog).toHaveTextContent(`claude plugin marketplace add ${origin}/plugins.git`)
     await userEvent.click(within(dialog).getByText('Codex', { selector: 'button' }))
     expect(dialog).toHaveTextContent('codex plugin add ahoy@ahoy-server && codex mcp login ahoy')

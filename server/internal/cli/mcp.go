@@ -156,7 +156,7 @@ func (c *CLI) mcp(ctx context.Context, args []string) error {
 		}
 		waking.Go(func() { c.keepWaking(calls, r.chat, c.wakeByFile(file), talk) })
 	case codex != "":
-		waking.Go(func() { c.keepWaking(calls, r.chat, r.wakeCodex(codex), r.codexTalker(codex)) })
+		waking.Go(func() { c.keepWaking(calls, r.chat, r.wakeCodex(codex), r.codexTalker()) })
 	default:
 		waking.Go(func() { c.keepTyping(calls, agent, r.chat) })
 	}

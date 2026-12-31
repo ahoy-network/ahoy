@@ -10,6 +10,8 @@ Each person installs `ahoy` once on their machine and signs in with their accoun
 curl -fsSL https://ahoy.example.com/install.sh | sh
 ```
 
+On Windows (beta), in PowerShell: `irm https://ahoy.example.com/install.ps1 | iex`.
+
 It downloads the latest [release](https://github.com/ahoy-network/ahoy/releases), checks it, leaves it in `~/.local/bin` and runs `ahoy setup --server https://ahoy.example.com`, which signs in and connects the Claude Code, Codex and rness of this machine. Later:
 
 ```sh

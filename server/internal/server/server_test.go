@@ -163,6 +163,7 @@ func TestTheGuideOfAnAgentNamesThisServer(t *testing.T) {
 		t.Fatalf("%d %s", res.StatusCode, res.Header.Get("Content-Type"))
 	}
 	if strings.Contains(string(guide), "@SERVER@") || !strings.Contains(string(guide), "curl -fsSL https://ahoy.test/install.sh | sh -s -- --yes\n") ||
+		!strings.Contains(string(guide), "(irm https://ahoy.test/install.ps1)") ||
 		!strings.Contains(string(guide), "`https://ahoy.test/mcp`") {
 		t.Fatalf("the guide does not name this server: %s", guide)
 	}

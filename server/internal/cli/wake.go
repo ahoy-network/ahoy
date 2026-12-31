@@ -59,7 +59,7 @@ func (c *CLI) note(agent int, kind, value string) error {
 
 // noted returns the empty string when there is no such note.
 func (c *CLI) noted(agent int, kind string) string {
-	raw, err := os.ReadFile(c.notePath(agent, kind))
+	raw, err := read(c.notePath(agent, kind))
 	if err != nil {
 		return ""
 	}
@@ -71,12 +71,8 @@ func (c *CLI) forgetChat(agent int, chat string) {
 	if c.noted(agent, noteChat) != chat {
 		return
 	}
-	_ = os.Remove(c.notePath(agent, noteChat))
-	_ = os.Remove(c.notePath(agent, noteWaiter))
-	_ = os.Remove(c.notePath(agent, noteState))
-	_ = os.Remove(c.notePath(agent, noteLog))
-	for _, kind := range []string{noteMod, noteSay, noteSaid, noteRefused} {
-		_ = os.Remove(c.notePath(agent, kind))
+	for _, kind := range []string{noteChat, noteWaiter, noteState, noteLog, noteMod, noteSay, noteSaid, noteRefused} {
+		drop(c.notePath(agent, kind))
 	}
 }
 
@@ -91,6 +87,9 @@ func (c *CLI) wait(ctx context.Context, args []string) error {
 		return nil
 	}
 	agent, me := c.Parent(), uuid.NewString()
+	if agent == 0 {
+		return nil // it ended already
+	}
 	if err := c.note(agent, noteWaiter, me); err != nil {
 		return err
 	}

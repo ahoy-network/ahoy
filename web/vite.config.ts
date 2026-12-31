@@ -51,6 +51,7 @@ export default defineConfig({
       '/connect/v1': { target: backend, changeOrigin: false },
       '/runner': { target: backend, changeOrigin: false, ws: true },
       '/install.sh': { target: backend, changeOrigin: false },
+      '/install.ps1': { target: backend, changeOrigin: false },
       '/plugins.git': { target: backend, changeOrigin: false },
       '/connect.md': { target: backend, changeOrigin: false },
       '/.well-known/oauth-protected-resource': { target: backend, changeOrigin: false },

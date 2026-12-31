@@ -71,7 +71,7 @@ func (c *CLI) settingsPath() string { return filepath.Join(c.Dir, "settings.json
 // did.
 func (c *CLI) settings() (settings, bool) {
 	var s settings
-	raw, err := os.ReadFile(c.settingsPath())
+	raw, err := read(c.settingsPath())
 	if err != nil || json.Unmarshal(raw, &s) != nil {
 		return settings{}, false
 	}

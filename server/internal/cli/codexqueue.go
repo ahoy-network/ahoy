@@ -8,6 +8,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+	"github.com/google/uuid"
 )
 
 // codexQueue is what Codex keeps for a thread until it can start a turn with it.
@@ -94,8 +95,23 @@ func (q *codexQueue) find(ctx context.Context, message string) (string, error) {
 	}
 }
 
-// codexTalker gives what the owner wrote to the thread that attached.
-func (r *relay) codexTalker(program string) *talker {
+// add keeps a text for the thread, unless it is there already: an answer that was
+// lost does not say whether it is.
+func (q *codexQueue) add(ctx context.Context, message, text string) error {
+	if id, err := q.find(ctx, message); err != nil || id != "" {
+		return err
+	}
+	var added struct{}
+	return q.ask(ctx, "add", map[string]any{
+		"input":               []any{map[string]any{"type": "text", "text": text}},
+		"clientUserMessageId": uuid.NewString(),
+	}, &added)
+}
+
+// codexTalker gives what the owner wrote to the thread that attached. It does not
+// go through `codex queue`: others could read it in the list of processes, and a
+// Codex that npm installed on Windows would not get its line breaks.
+func (r *relay) codexTalker() *talker {
 	var thread string // that has the last one
 	return &talker{
 		cli: r.cli, read: newCodexReader, doing: r.codexState,
@@ -103,7 +119,9 @@ func (r *relay) codexTalker(program string) *talker {
 		ready: func() bool { return r.codexState() != "" },
 		give: func(ctx context.Context, text string) (string, error) {
 			thread = r.attached()
-			if err := r.wakeCodex(program)(ctx, text); err != nil {
+			message, _, _ := directIn(text)
+			err := r.cli.inCodexQueue(ctx, thread, func(ctx context.Context, q *codexQueue) error { return q.add(ctx, message, text) })
+			if err != nil {
 				return "", err
 			}
 			return r.cli.codexLog(thread), nil

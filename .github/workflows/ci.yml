@@ -50,6 +50,52 @@ jobs:
       - name: Test (unit + Postgres integration + architecture rules)
         run: go test ./... -count=1 -race
 
+  windows:
+    name: the ahoy program on Windows
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - run: go vet ./cmd/ahoy ./internal/cli ./internal/server
+      - run: go test ./cmd/ahoy ./internal/cli ./internal/server -count=1
+      # The rest runs even if a test failed: a round of this takes long.
+      - name: Install Claude Code and Codex
+        if: always()
+        run: |
+          mkdir "C:\aw\my tools"
+          go build -o C:\aw\ahoy.exe ./cmd/ahoy
+          copy ..\.github\agents\wake.mjs C:\aw\wake.mjs
+          copy internal\server\install.ps1 C:\aw\install.ps1
+          npm install --prefix "C:\aw\my tools" --no-fund --no-audit node-pty@1.1.0 @anthropic-ai/claude-code@2.1.358 @openai/codex@0.180.0
+      # Codex starts no background process for an administrator, which is what
+      # this runner is, so a user without rights runs them.
+      - name: A message wakes the real Claude Code and Codex
+        if: always()
+        run: |
+          $password = ConvertTo-SecureString ("Aw1!" + [guid]::NewGuid()) -AsPlainText -Force
+          $null = New-LocalUser ann -Password $password
+          Add-LocalGroupMember Users ann
+          icacls C:\aw /grant "ann:(OI)(CI)RX" /T /Q
+          $ann = [pscredential]::new("$env:COMPUTERNAME\ann", $password)
+          $node = (Get-Command node).Source
+          $failed = $false
+          foreach ($agent in "claude", "codex") {
+            $run = Start-Process $node "C:\aw\wake.mjs `"C:\aw\my tools`" C:\aw\ahoy.exe $agent" -Credential $ann -LoadUserProfile -WorkingDirectory C:\aw -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP\$agent.out" -RedirectStandardError "$env:RUNNER_TEMP\$agent.err"
+            $null = $run.Handle # without it there is no exit code
+            if (-not $run.WaitForExit(300000)) { $run.Kill($true) }
+            Get-Content "$env:RUNNER_TEMP\$agent.out", "$env:RUNNER_TEMP\$agent.err"
+            "$agent ended with $($run.ExitCode)"
+            if ($run.ExitCode -ne 0) { $failed = $true }
+          }
+          if ($failed) { exit 1 }
+
   whatsapp:
     name: connector of WhatsApp (vet, lint, test)
     runs-on: ubuntu-latest

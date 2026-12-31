@@ -70,8 +70,8 @@ type CLI struct {
 
 // New returns the program for this machine.
 func New(out, err io.Writer) *CLI {
-	c := &CLI{In: os.Stdin, Out: out, Err: err, HTTP: &http.Client{Timeout: 30 * time.Second}, Releases: releases, Open: openBrowser, Wait: sleep, Hostname: os.Hostname, Parent: os.Getppid, Exe: os.Executable, Look: exec.LookPath, Exec: execute, Ask: ask}
-	if dir, e := os.UserConfigDir(); e == nil {
+	c := &CLI{In: os.Stdin, Out: out, Err: err, HTTP: &http.Client{Timeout: 30 * time.Second}, Releases: releases, Open: openBrowser, Wait: sleep, Hostname: os.Hostname, Parent: parent(), Exe: os.Executable, Look: exec.LookPath, Exec: execute, Ask: ask}
+	if dir, e := configDir(); e == nil {
 		c.Dir = filepath.Join(dir, "ahoy")
 	}
 	if home, e := os.UserHomeDir(); e == nil {
@@ -203,7 +203,11 @@ func sleep(ctx context.Context, d time.Duration) error {
 
 // execute runs a program to its end; what it said is only in the error.
 func execute(ctx context.Context, program string, args ...string) error {
-	said, err := exec.CommandContext(ctx, program, args...).CombinedOutput()
+	cmd, err := command(ctx, program, args...)
+	if err != nil {
+		return err
+	}
+	said, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%s: %w: %s", filepath.Base(program), err, strings.Join(strings.Fields(string(said)), " "))
 	}
@@ -211,7 +215,11 @@ func execute(ctx context.Context, program string, args ...string) error {
 }
 
 func ask(ctx context.Context, program string, args ...string) ([]byte, error) {
-	return exec.CommandContext(ctx, program, args...).Output()
+	cmd, err := command(ctx, program, args...)
+	if err != nil {
+		return nil, err
+	}
+	return cmd.Output()
 }
 
 func openBrowser(url string) error {

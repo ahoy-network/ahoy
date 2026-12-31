@@ -17,13 +17,16 @@ import (
 	"testing"
 )
 
+// programName is what the program is called in what is published.
+var programName = map[bool]string{true: "ahoy.exe", false: "ahoy"}[windows]
+
 // publish serves a version of the program; damaged changes it on its way.
 func publish(t *testing.T, tag, program string, damaged bool) *httptest.Server {
 	t.Helper()
 	var packed bytes.Buffer
 	z := gzip.NewWriter(&packed)
 	w := tar.NewWriter(z)
-	for name, body := range map[string]string{"LICENSE": "free", "ahoy": program} {
+	for name, body := range map[string]string{"LICENSE": "free", programName: program} {
 		if err := w.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +83,7 @@ func TestUpdateReplacesTheProgramAndConnectsTheAgentsAgain(t *testing.T) {
 	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
 		t.Error("the link is not a link any more")
 	}
-	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o755 {
+	if info, err := os.Stat(file); err != nil || !windows && info.Mode().Perm() != 0o755 {
 		t.Errorf("it cannot be run: %v", info.Mode())
 	}
 
@@ -139,6 +142,7 @@ func TestUpdateRefusesWhatItCannotTrustOrDidNotPublish(t *testing.T) {
 // Homebrew deletes the folder of a version when it installs the next one, and
 // Linux names the program by that folder.
 func TestAProgramOfHomebrewIsLeftToHomebrew(t *testing.T) {
+	onUnix(t)
 	setVersion(t, "1.2.0")
 	m, ran, _, _ := installed(t, publish(t, "v1.2.3", "new", false))
 	prefix, err := filepath.EvalSymlinks(t.TempDir())
@@ -172,6 +176,7 @@ func TestAProgramOfHomebrewIsLeftToHomebrew(t *testing.T) {
 }
 
 func TestAProgramOfASystemPackageIsLeftToItsManager(t *testing.T) {
+	onUnix(t)
 	setVersion(t, "1.2.0")
 	m, ran, _, _ := installed(t, publish(t, "v1.2.3", "new", false))
 	there, err := os.ReadDir("/usr/bin")

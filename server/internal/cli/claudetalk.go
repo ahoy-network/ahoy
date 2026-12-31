@@ -26,6 +26,9 @@ func (c *CLI) listen(_ context.Context, args []string) error {
 		return err
 	}
 	agent := c.Parent()
+	if agent == 0 {
+		return nil // it ended already
+	}
 	if err := c.note(agent, noteMod, "here"); err != nil {
 		return err
 	}
@@ -42,8 +45,8 @@ func (c *CLI) claudeTalker(agent int) *talker {
 	say, said := c.notePath(agent, noteSay), c.notePath(agent, noteSaid)
 	doing := stateIn(c.notePath(agent, noteState))
 	return &talker{cli: c, read: newClaudeReader, doing: doing, give: func(ctx context.Context, text string) (string, error) {
-		_ = os.Remove(said)
-		defer func() { _ = os.Remove(said) }()
+		drop(said)
+		defer drop(said)
 		if err := replace(say, []byte(text), 0o600); err != nil {
 			return "", err
 		}
@@ -58,8 +61,8 @@ func (c *CLI) claudeTalker(agent int) *talker {
 				return "", errNotTaken
 			}
 			if there && looks >= pickedUp {
-				_ = os.Remove(say)
-				_ = os.Remove(c.notePath(agent, noteMod))
+				drop(say)
+				drop(c.notePath(agent, noteMod))
 				return "", errNotTaken
 			}
 			if still++; there || doing() != doingIdle {
@@ -70,7 +73,7 @@ func (c *CLI) claudeTalker(agent int) *talker {
 			}
 			if err := c.Wait(ctx, lookShown); err != nil {
 				if there {
-					_ = os.Remove(say)
+					drop(say)
 					return "", err
 				}
 				return c.noted(agent, noteLog), nil // the log tells whether it got in

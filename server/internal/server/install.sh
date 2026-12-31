@@ -20,7 +20,8 @@ main() {
 	case $(uname -s) in
 	Darwin) os=darwin ;;
 	Linux) os=linux ;;
-	*) fail "ahoy runs on macOS and Linux" ;;
+	MINGW* | MSYS* | CYGWIN*) fail "on Windows, run this in PowerShell: irm $server/install.ps1 | iex" ;;
+	*) fail "ahoy runs on macOS, Linux and Windows" ;;
 	esac
 	case $(uname -m) in
 	x86_64 | amd64) arch=amd64 ;;

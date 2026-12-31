@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -38,6 +37,9 @@ func (c *CLI) state(_ context.Context, args []string) error {
 		return fmt.Errorf("say one of %s, %s or %s", doingWork, doingWait, doingIdle)
 	}
 	agent := c.Parent()
+	if agent == 0 {
+		return nil // it ended already
+	}
 	if err := c.note(agent, noteState, args[0]); err != nil {
 		return err
 	}
@@ -53,7 +55,7 @@ func (c *CLI) state(_ context.Context, args []string) error {
 // stateIn returns what the file at path says that the agent is doing.
 func stateIn(path string) func() string {
 	return func() string {
-		raw, _ := os.ReadFile(path)
+		raw, _ := read(path)
 		return strings.TrimSpace(string(raw))
 	}
 }

@@ -23,6 +23,7 @@ type keeper struct {
 	kept   string // the text
 	starts bool   // by itself, as soon as it has something
 	busy   bool   // it does not start when it is told to
+	cuts   bool   // it hangs up when it gets the first one
 	taken  chan string
 	calls  []string
 }
@@ -50,12 +51,7 @@ func newKeeper(t *testing.T, server string) *keeper {
 	go func() { _ = daemon.Serve(listener) }()
 	t.Cleanup(func() { _ = daemon.Close() })
 	k.Exec = func(_ context.Context, _ string, args ...string) error {
-		k.mu.Lock()
-		defer k.mu.Unlock()
-		k.kept = args[len(args)-1]
-		if k.starts {
-			k.start()
-		}
+		t.Errorf("others can read what a program is started with: %q", args)
 		return nil
 	}
 	return k
@@ -87,6 +83,7 @@ func (k *keeper) serve(w http.ResponseWriter, r *http.Request) {
 			Params struct {
 				ThreadID           string
 				QueuedSubmissionID string
+				Input              []struct{ Type, Text string }
 				Capabilities       struct{ ExperimentalAPI bool }
 			}
 		}
@@ -111,6 +108,21 @@ func (k *keeper) serve(w http.ResponseWriter, r *http.Request) {
 				data = append(data, map[string]any{"id": "q", "input": []any{map[string]string{"text": k.kept}}})
 			}
 			result = map[string]any{"data": data, "nextCursor": nil}
+		case m.Method == "thread/queue/add":
+			if k.kept != "" || len(m.Params.Input) != 1 || m.Params.Input[0].Type != "text" {
+				err = errors.New("one text at a time")
+				break
+			}
+			k.kept = m.Params.Input[0].Text
+			if k.cuts {
+				k.cuts = false
+				k.mu.Unlock()
+				return // it has it, and nobody hears so
+			}
+			if k.starts {
+				k.start()
+			}
+			result = map[string]any{"queuedSubmission": map[string]any{"id": "q"}}
 		case m.Params.QueuedSubmissionID != "q":
 			err = errors.New("another one")
 		case m.Method == "thread/queue/start":
@@ -183,6 +195,23 @@ func TestCodexIsToldToStartWithWhatItKeeps(t *testing.T) {
 	k.add(codexAnswer("Done."), codexLine("event_msg", `{"type":"task_complete","duration_ms":5}`))
 	if got := a.answer(t); got != "Done." {
 		t.Fatalf("kept %q", got)
+	}
+}
+
+func TestCodexIsNotGivenTwiceWhatItKept(t *testing.T) {
+	a := newInAhoy(t, "one line\nand \"another\", 100% of it")
+	k := newKeeper(t, a.URL)
+	k.cuts = true
+	defer k.attach()()
+	if text := k.takes(); !strings.HasSuffix(text, "\n\none line\nand \"another\", 100% of it") {
+		t.Fatalf("the thread is told: %q", text)
+	}
+	k.add(codexAnswer("Once."), codexLine("event_msg", `{"type":"task_complete","duration_ms":5}`))
+	if got := a.answer(t); got != "Once." {
+		t.Fatalf("kept %q", got)
+	}
+	if len(k.taken) != 0 || a.notices.Load() {
+		t.Fatal("it was told more than once")
 	}
 }
 

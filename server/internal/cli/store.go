@@ -28,7 +28,7 @@ func (c *CLI) load() (credential, error) {
 	if err != nil {
 		return credential{}, err
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := read(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return credential{}, errSignedOut
 	}
@@ -70,7 +70,16 @@ func replace(path string, raw []byte, mode fs.FileMode) error {
 	if err = errors.Join(err, tmp.Chmod(mode), tmp.Close()); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	return patiently(func() error { return os.Rename(tmp.Name(), path) })
+}
+
+// drop deletes a file that another process may be reading.
+func drop(path string) { _ = patiently(func() error { return os.Remove(path) }) }
+
+// read reads a file that another process may be replacing.
+func read(path string) (raw []byte, err error) {
+	err = patiently(func() error { raw, err = os.ReadFile(path); return err })
+	return raw, err
 }
 
 func (c *CLI) forget() error {

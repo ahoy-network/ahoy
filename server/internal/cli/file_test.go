@@ -127,7 +127,12 @@ func TestMCPMovesFilesBetweenTheMachineAndTheServer(t *testing.T) {
 	if err := os.Symlink(filepath.Join(m.Dir, "credentials.json"), link); err != nil {
 		t.Fatal(err)
 	}
+	other := filepath.Join(dir, "other.txt")
+	if err := os.Link(filepath.Join(m.Dir, "credentials.json"), other); err != nil {
+		t.Fatal(err)
+	}
 	for path, want := range map[string]string{
+		other:                                    "not shared",
 		"plan.txt":                               "absolute",
 		dir:                                      "ZIP",
 		filepath.Join(dir, "none"):               "cannot be read",

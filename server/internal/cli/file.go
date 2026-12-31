@@ -137,9 +137,19 @@ func (c *CLI) shareable(path string) (*os.File, fs.FileInfo, error) {
 	if !info.Mode().IsRegular() {
 		return nil, nil, errors.New("path must be a file; to send a folder, make a ZIP of it")
 	}
-	if own, err := filepath.EvalSymlinks(c.Dir); err == nil {
-		if rel, err := filepath.Rel(own, real); err == nil && filepath.IsLocal(rel) {
-			return nil, nil, errors.New("the files of ahoy itself are not shared")
+	// Comparing what they are and not their names, because a file and a folder may
+	// have several: Windows has links that EvalSymlinks does not follow.
+	if own, err := os.Stat(filepath.Join(c.Dir, "credentials.json")); err == nil && os.SameFile(own, info) {
+		return nil, nil, errors.New("the files of ahoy itself are not shared")
+	}
+	if own, err := os.Stat(c.Dir); err == nil {
+		for dir := filepath.Dir(real); ; dir = filepath.Dir(dir) {
+			if at, err := os.Stat(dir); err == nil && os.SameFile(own, at) {
+				return nil, nil, errors.New("the files of ahoy itself are not shared")
+			}
+			if dir == filepath.Dir(dir) {
+				break
+			}
 		}
 	}
 	in, err := os.Open(real)
@@ -276,6 +286,9 @@ func localName(name string) string {
 	}, name)
 	if name = strings.TrimLeft(strings.TrimSpace(name), "."); name == "" {
 		return "file"
+	}
+	if !filepath.IsLocal(name) {
+		return "_" + name // on Windows, NUL is a device
 	}
 	return name
 }

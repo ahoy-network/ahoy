@@ -69,3 +69,6 @@ function subscribe(listener: () => void) {
 
 /** Nothing when it is installed, or when this browser cannot. */
 export const useWayToInstall = () => useSyncExternalStore(subscribe, wayToInstall)
+
+/** Whether the browser is on a computer with Windows, whose terminal takes other commands. */
+export const onWindows = () => /Windows/.test(navigator.userAgent)
