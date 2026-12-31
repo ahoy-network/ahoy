@@ -76,9 +76,6 @@ export function AppRoutes() {
           <Route element={<SettingsLayout />}>
             <Route path="me" element={<Rest part="MePage" />} />
             <Route path="connections" element={<Rest part="ConnectionsPage" />} />
-            <Route element={<RequirePermission permission={Permission.WorkspaceRead} />}>
-              <Route path="inbox" element={<Rest part="InboxPage" />} />
-            </Route>
           </Route>
           <Route element={<RequirePermission permission={Permission.AdminAccess} />}>
             <Route element={<ServerSettingsLayout />}>
@@ -105,6 +102,8 @@ export function AppRoutes() {
             <Route path="rooms" element={<Rest part="RoomsPage" />} />
             {/* Where notices sent before there was an activity go. */}
             <Route path="waiting" element={<Navigate to="/activity" replace />} />
+            {/* What waited for the caller there is in the activity, and what each agent got, in its page. */}
+            <Route path="inbox" element={<Navigate to="/activity?show=needs" replace />} />
             <Route path="threads" element={<Navigate to="/activity?show=threads" replace />} />
             <Route path="rooms/:id" element={<RoomPage />} />
             <Route path="rooms/:id/settings" element={<RoomSettingsPage />} />

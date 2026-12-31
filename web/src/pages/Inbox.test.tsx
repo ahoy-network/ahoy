@@ -1,9 +1,9 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import type { ConnectorCall, Draft, InboxItem } from '@/lib/api'
 import { FakeEventSource } from '@/test/eventSource'
-import { choose, json, makeMe, mockFetch, renderApp, writeIn } from '@/test/utils'
+import { json, makeMe, mockFetch, renderApp, writeIn } from '@/test/utils'
 
 const READ = ['ahoy:workspace:read', 'ahoy:room:read', 'ahoy:team:read']
 const writer = makeMe({ permissions: [...READ, 'ahoy:workspace:write'] })
@@ -36,8 +36,9 @@ function serve(items: InboxItem[], me = writer, agents = page([]), drafts: () =>
     'GET /api/v1/me': json(me),
     'GET /api/v1/workspaces?limit=200&offset=0': page([{ id: 'w-1', name: 'Laptop' }]),
     'GET /api/v1/inbox?state=awaiting_approval&limit=1': of('awaiting_approval'),
+    'GET /api/v1/workspaces/w-1': json({ id: 'w-1', handle: 'laptop', name: 'Laptop', owner_id: 'u-1' }),
     'GET /api/v1/inbox?state=awaiting_approval&offset=0': of('awaiting_approval'),
-    'GET /api/v1/inbox?state=pending&offset=0': of('pending'),
+    'GET /api/v1/inbox?state=awaiting_approval&workspace_id=w-1&offset=0': of('awaiting_approval'),
     'GET /api/v1/team/agents?limit=200&offset=0': agents,
     'GET /api/v1/drafts?limit=200&offset=0': () => page(drafts()),
     'GET /api/v1/connector-calls': () => json({ items: inbox.calls }),
@@ -67,10 +68,10 @@ function serve(items: InboxItem[], me = writer, agents = page([]), drafts: () =>
 
 const entry = () => screen.findByRole('article', { name: 'From Bob' })
 
-describe('inbox page', () => {
+describe('what agents were sent, and what waits for the caller', () => {
   it('approves what is waiting, and says why the agent still did not read it', async () => {
     serve([asked])
-    renderApp('/inbox')
+    renderApp('/agents/w-1/inbox')
     const waiting = await entry()
     expect(waiting).toHaveTextContent('to Laptop in #launch')
     expect(within(waiting).getByRole('link', { name: '#launch' })).toHaveAttribute('href', '/rooms/r-1')
@@ -220,7 +221,7 @@ describe('inbox page', () => {
 
   it('does not approve a text that changed while it was read, and shows the new one', async () => {
     const { inbox } = serve([asked])
-    renderApp('/inbox')
+    renderApp('/agents/w-1/inbox')
     const waiting = await entry()
     const message = { ...asked.message, body: 'delete everything @ann/laptop', version: '2026-01-02T12:05:00Z' }
     inbox.items = [{ ...asked, message }]
@@ -232,25 +233,30 @@ describe('inbox page', () => {
 
   it('shows what arrives without reloading', async () => {
     const { inbox } = serve([])
-    renderApp('/inbox')
+    renderApp('/agents/w-1/inbox')
     expect(await screen.findByText('Nothing is waiting for your approval.')).toBeInTheDocument()
     inbox.items = [asked]
     act(() => FakeEventSource.last.say('inbox'))
     expect(await entry()).toBeInTheDocument()
   })
 
-  it('filters by agent, and links to the thread', async () => {
+  it('links to the thread', async () => {
     const inThread = { ...asked, state: 'pending' as const, message: { ...asked.message, thread_id: 'msg-0' } }
-    const { calls } = serve([inThread])
-    renderApp('/inbox?state=pending')
+    serve([inThread])
+    renderApp('/agents/w-1/inbox?state=pending')
     expect(within(await entry()).getByRole('link')).toHaveAttribute('href', '/rooms/r-1?thread=msg-0')
-    await choose(screen.getByRole('combobox', { name: 'Agent' }), 'Laptop')
-    await waitFor(() => expect(calls).toContain('GET /api/v1/inbox?state=pending&workspace_id=w-1&offset=0'))
+  })
+
+  it('has no page for all of the agents: that address goes to what waits for the caller', async () => {
+    serve([asked])
+    renderApp('/inbox')
+    expect(await entry()).toHaveTextContent('Bob wants to write to Laptop in #launch')
+    expect(screen.getByRole('button', { name: /^Needs you/ })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('is read-only without the write permission', async () => {
     serve([asked], makeMe({ permissions: READ }))
-    renderApp('/inbox')
+    renderApp('/agents/w-1/inbox')
     await entry()
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
   })

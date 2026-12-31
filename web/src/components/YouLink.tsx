@@ -10,7 +10,7 @@ export function YouLink({ className }: { className?: string }) {
   const { me } = useAuth()
   const { pathname } = useLocation()
   const name = useMyName()
-  const on = ['/me', '/connections', '/inbox'].includes(pathname)
+  const on = ['/me', '/connections'].includes(pathname)
   return (
     <Link
       to="/me"

@@ -12,10 +12,9 @@ import { Permission } from '@/lib/permissions'
 const TABS = [
   { to: '/me', label: 'Account' },
   { to: '/connections', label: 'Connections' },
-  { to: '/inbox', label: 'Inbox', permission: Permission.WorkspaceRead },
 ]
 
-/** What the gear opens, or the face of the caller on a phone: the caller's account, where they are connected and their inbox. */
+/** What the gear opens, or the face of the caller on a phone: the caller's account and where they are connected. */
 export function SettingsLayout() {
   const { can } = useAuth()
   const { key } = useLocation()
@@ -30,7 +29,7 @@ export function SettingsLayout() {
     </BackLink>
   )
   return (
-    <Page title="Settings" back={back} tabs={<Tabs label="Settings" tabs={TABS.filter((t) => !t.permission || can(t.permission))} />}>
+    <Page title="Settings" back={back} tabs={<Tabs label="Settings" tabs={TABS} />}>
       <Outlet />
     </Page>
   )

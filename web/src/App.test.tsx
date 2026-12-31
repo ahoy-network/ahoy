@@ -81,7 +81,7 @@ describe('login page', () => {
 })
 
 describe('app shell sidebar', () => {
-  it('lists the sections, and the account and inbox behind the gear', async () => {
+  it('lists the sections, and what is of the caller behind the gear', async () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()) })
     renderApp('/rooms')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
@@ -91,16 +91,14 @@ describe('app shell sidebar', () => {
     }
     await userEvent.click(screen.getByRole('link', { name: 'Settings' }))
     const settings = await screen.findByRole('navigation', { name: 'Settings' })
-    for (const label of ['Account', 'Inbox']) {
-      expect(within(settings).getByRole('link', { name: label })).toBeInTheDocument()
-    }
+    expect(within(settings).getAllByRole('link').map((a) => a.textContent)).toEqual(['Account', 'Connections'])
   })
 
   it('navigates between sections', async () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()) })
     renderApp('/me')
-    await userEvent.click(await screen.findByRole('link', { name: 'Inbox' }))
-    expect(await screen.findByRole('heading', { name: 'Inbox' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('link', { name: 'Connections' }))
+    expect(await screen.findByRole('heading', { name: 'Connections' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('link', { name: 'Find or create a channel' }))
     expect(await screen.findByRole('heading', { name: 'Channels' })).toBeInTheDocument()
   })

@@ -26,11 +26,8 @@ const ACTIONS: Record<InboxAction, string> = { approve: 'Approve', deny: 'Don’
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-/**
- * What the caller's agents were sent, or one of them, in one state at a time.
- * The state is in the address; `filter` goes next to the states.
- */
-export function InboxList({ agent = '', filter }: { agent?: string; filter?: React.ReactNode }) {
+/** What one of the caller's agents was sent, in one state at a time. The state is in the address. */
+export function InboxList({ agent }: { agent: string }) {
   const [params, setParams] = useSearchParams()
   const shown = STATES.find((s) => s.state === params.get('state')) ?? STATES[0]!
   const items = usePaged(inboxKeys.list(shown.state, agent), (offset) =>
@@ -48,15 +45,12 @@ export function InboxList({ agent = '', filter }: { agent?: string; filter?: Rea
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Segmented
-          label="Show"
-          value={shown.state}
-          options={STATES.map(({ state, label }) => ({ value: state, label }))}
-          onChange={show}
-        />
-        {filter}
-      </div>
+      <Segmented
+        label="Show"
+        value={shown.state}
+        options={STATES.map(({ state, label }) => ({ value: state, label }))}
+        onChange={show}
+      />
       <PagedList query={items} label={shown.label} empty={shown.empty}>
         {(item) => <Entry item={item} />}
       </PagedList>
