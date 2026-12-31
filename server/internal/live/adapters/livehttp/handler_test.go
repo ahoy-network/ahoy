@@ -3,11 +3,13 @@ package livehttp_test
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,20 +36,29 @@ type rig struct {
 	app    *fiber.App
 	url    string
 	tenant identity.TenantID
+	here   atomic.Int32
+}
+
+// Here counts how often the person is said to be here.
+func (r *rig) Here(_ context.Context, tenant identity.TenantID, _ identity.UserID) error {
+	if tenant == r.tenant {
+		r.here.Add(1)
+	}
+	return errors.New("the database is down") // the stream goes on
 }
 
 // serve listens on a real socket with a write timeout much shorter than the
 // stream, as in production.
 func serve(t *testing.T, opts livehttp.Options) *rig {
 	t.Helper()
-	r := &rig{t: t, tenant: identity.NewTenantID(), svc: livesvc.New(nil, everyone{}, teamfake.Guests{}, slog.Default())}
+	r := &rig{t: t, tenant: identity.NewTenantID(), svc: livesvc.New(nil, everyone{}, teamfake.Guests{}, nil, slog.Default())}
 	r.app = fiber.New(fiber.Config{WriteTimeout: 200 * time.Millisecond})
 	user := identity.NewUserID()
 	api := r.app.Group("/api/v1", func(c fiber.Ctx) error {
 		httpx.SetPrincipal(c, identity.Principal{User: user, Tenant: r.tenant})
 		return c.Next()
 	})
-	livehttp.New(r.svc, opts).Register(api, func(permission.Permission) fiber.Handler {
+	livehttp.New(r.svc, r, slog.Default(), opts).Register(api, func(permission.Permission) fiber.Handler {
 		return func(c fiber.Ctx) error { return c.Next() }
 	})
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -137,6 +148,16 @@ func ended(t *testing.T, lines <-chan string) {
 	}
 }
 
+func TestAnOpenStreamSaysThatThePersonIsHere(t *testing.T) {
+	r := serve(t, livehttp.Options{Heartbeat: 20 * time.Millisecond})
+	lines, _ := r.open()
+	r.until(lines, "event: alive")
+	r.until(lines, "event: alive")
+	if n := r.here.Load(); n < 2 {
+		t.Fatalf("at the start and with every heartbeat, got %d", n)
+	}
+}
+
 func TestStreamEndsWithItsLifetime(t *testing.T) {
 	r := serve(t, livehttp.Options{Lifetime: 100 * time.Millisecond})
 	lines, _ := r.open()
@@ -173,14 +194,14 @@ func (q closing) Subscribe(user identity.UserID, tenants ...identity.TenantID) l
 func (s closingSub) Close() { s.Subscription.Close(); s.closed <- struct{}{} }
 
 func TestABrowserThatLeavesIsForgotten(t *testing.T) {
-	svc := livesvc.New(nil, everyone{}, teamfake.Guests{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	svc := livesvc.New(nil, everyone{}, teamfake.Guests{}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	q := closing{svc, make(chan struct{}, 1)}
 	app := fiber.New()
 	app.Use(func(c fiber.Ctx) error {
 		httpx.SetPrincipal(c, identity.Principal{User: identity.NewUserID(), Tenant: identity.NewTenantID()})
 		return c.Next()
 	})
-	livehttp.New(q, livehttp.Options{Heartbeat: 20 * time.Millisecond}).Register(app, func(permission.Permission) fiber.Handler {
+	livehttp.New(q, &rig{}, slog.Default(), livehttp.Options{Heartbeat: 20 * time.Millisecond}).Register(app, func(permission.Permission) fiber.Handler {
 		return func(c fiber.Ctx) error { return c.Next() }
 	})
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")

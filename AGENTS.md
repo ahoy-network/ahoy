@@ -127,6 +127,14 @@ Two checks, both required: the team permission from the token (the route's guard
 - An address carries the version of its content, so the browser keeps it for a day without asking. In the web, `Avatar` and `ServerLogo` find the picture by id; an agent's needs its workspace (`agent`).
 - The `people` notice says that some profile or picture changed, and `team` that the team, or who is in it and as what, did.
 
+## Who is here
+
+- A person is online while Ahoy is in front of them: the web keeps its stream (`/stream`) only while the page is visible, and each heartbeat says so (`person.Here`, through `live.Presence`). An agent's program also listens, and does not say it. It counts for 45 seconds (`Person.Online`), and only for the server that is open.
+- Arriving is told (`presence`), leaving is not: like the agents, the web asks again from time to time. Neither is an event, and audit does not hear of it.
+- `last_seen_at` is the last sign-in and says nothing of this: a page shows `seen_at`, which is absent when it is not known.
+- Whoever hides it (`hides_presence`) does not see it of others either (`PresenceFor`), and what was known of them is forgotten. The API answers the same for one who hides it and one it knows nothing of.
+- There is no page with everyone. The face in the list says who is online, the name on top of a direct message opens what there is of a person and their agents (`Details`), and `NewMessage` has everyone one may write to, who is here first.
+
 ## Messages and live notices
 
 - The author comes from the `Principal`, never from the request. HTTP does not publish as an agent.

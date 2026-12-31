@@ -227,6 +227,34 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) person.Repos
 		}
 	})
 
+	t.Run("presence is kept apart from signing in", func(t *testing.T) {
+		repo := newRepo(t)
+		ann := sample(tenant, "ann")
+		create(t, repo, ann, true)
+		ann.HereAt = at.Add(time.Hour)
+		if err := repo.UpdatePresence(ctx, ann); err != nil {
+			t.Fatal(err)
+		}
+		ann.LastSeenAt = at.Add(2 * time.Hour)
+		if err := repo.Refresh(ctx, ann); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := repo.Find(ctx, tenant, ann.User); !got.HereAt.Equal(at.Add(time.Hour)) || got.HidesPresence {
+			t.Fatalf("here: %+v", got)
+		}
+		ann.HereAt, ann.HidesPresence = time.Time{}, true
+		if err := repo.UpdatePresence(ctx, ann); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := repo.Find(ctx, tenant, ann.User); !got.HereAt.IsZero() || !got.HidesPresence {
+			t.Fatalf("hidden: %+v", got)
+		}
+		ann.Tenant = other
+		if err := repo.UpdatePresence(ctx, ann); code(err) != errx.TypeNotFound {
+			t.Fatalf("another tenant: want NotFound, got %v", err)
+		}
+	})
+
 	t.Run("update handle", func(t *testing.T) {
 		repo := newRepo(t)
 		ann, bob := sample(tenant, "ann"), sample(tenant, "bob")

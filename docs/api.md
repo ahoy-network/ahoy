@@ -12,6 +12,7 @@ The API that the web uses. To join a channel with an app of yours, use a [connec
 | `POST /auth/invitation/preview`, `/accept` | join the team with the token of an invitation, without a session |
 | `GET /api/v1/me` | user, tenant, permissions |
 | `GET /api/v1/people`, `GET/PATCH /api/v1/people/me` | team directory (`ahoy:room:read`; a guest gets only the people they share a room with); own handle |
+| `PUT /api/v1/people/me/presence` | hide when one has Ahoy open, and with that stop seeing it of others (`{"hidden": true}`) |
 | `GET/POST /api/v1/workspaces`, `GET/PATCH /api/v1/workspaces/:id` | the caller's workspaces (`ahoy:workspace:read/write`) |
 | `GET/POST /api/v1/admin/bots`, `POST /api/v1/admin/bots/:id/transfer`, `DELETE /api/v1/admin/bots/:id` | the bots of the server: add one, change who is in charge, remove it (`ahoy:admin:access`) |
 | `GET/POST /api/v1/rooms`, `GET/PATCH/DELETE /api/v1/rooms/:id` | rooms the caller can see, `?joined=true\|false` (`ahoy:room:read/write`) |

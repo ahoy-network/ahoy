@@ -48,6 +48,9 @@ func newApp(t *testing.T, as identity.UserID, authz authfake.Authorizer) *fiber.
 		if err := svc.RecordSignIn(context.Background(), person.SignIn{Tenant: tenant, User: user, Email: email, At: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := svc.Here(context.Background(), tenant, user); err != nil {
+			t.Fatal(err)
+		}
 	}
 	app := fiber.New(fiber.Config{ErrorHandler: httpx.ErrorHandler(slog.New(slog.NewTextHandler(io.Discard, nil)))})
 	api := app.Group("/api/v1", func(c fiber.Ctx) error {
@@ -129,5 +132,25 @@ func TestProfile(t *testing.T) {
 		if status, out := do(t, app, "PUT", "/api/v1/people/me/profile", body); status != 400 {
 			t.Errorf("%s: got %d %v", body, status, out)
 		}
+	}
+}
+
+func TestPresenceIsMutual(t *testing.T) {
+	app := newApp(t, ann, authfake.Allow(permission.RoomRead))
+	other := func() map[string]any {
+		_, body := do(t, app, "GET", "/api/v1/people", "")
+		return body["items"].([]any)[1].(map[string]any)
+	}
+	if bob := other(); bob["online"] != true || bob["seen_at"] == nil || bob["hides_presence"] != nil {
+		t.Fatalf("bob is here: %v", bob)
+	}
+	if status, me := do(t, app, "PUT", "/api/v1/people/me/presence", `{"hidden":true}`); status != 200 || me["hides_presence"] != true {
+		t.Fatalf("hide: %d %v", status, me)
+	}
+	if bob := other(); bob["online"] != false || bob["seen_at"] != nil {
+		t.Fatalf("whoever hides does not see: %v", bob)
+	}
+	if status, _ := do(t, app, "PUT", "/api/v1/people/me/presence", `{}`); status != 400 {
+		t.Fatalf("it has to say which: %d", status)
 	}
 }

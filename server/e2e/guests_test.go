@@ -43,11 +43,12 @@ var guestRoutes = map[string]struct {
 	body  string
 	query string
 }{
-	"GET /me":                {want: works},
-	"GET /people":            {want: works},
-	"GET /people/me":         {want: works},
-	"PATCH /people/me":       {want: works, body: `{"handle":"gus"}`},
-	"PUT /people/me/profile": {want: works, body: `{"name":"Gus"}`},
+	"GET /me":                 {want: works},
+	"GET /people":             {want: works},
+	"GET /people/me":          {want: works},
+	"PATCH /people/me":        {want: works, body: `{"handle":"gus"}`},
+	"PUT /people/me/presence": {want: works, body: `{"hidden":false}`},
+	"PUT /people/me/profile":  {want: works, body: `{"name":"Gus"}`},
 	// Without a picture in the body it says so, whoever it names.
 	"PUT /people/me/picture":    {want: http.StatusBadRequest},
 	"DELETE /people/me/picture": {want: works},

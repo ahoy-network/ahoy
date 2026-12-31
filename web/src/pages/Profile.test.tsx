@@ -102,12 +102,11 @@ describe('own profile', () => {
 })
 
 describe('profiles of others', () => {
-  it('shows title and status in the list, and what changes while it is open', async () => {
-    const { state } = serve()
-    renderApp('/team')
-    const list = await screen.findByRole('list', { name: 'People' })
-    expect(within(list).getByText('Sales')).toBeInTheDocument()
-    expect(within(list).getByText('At a client')).toBeInTheDocument()
+  it('shows the title where one chooses whom to write to, and what changes while it is open', async () => {
+    const { state } = serve(['ahoy:room:read', 'ahoy:team:read', 'ahoy:message:send'])
+    renderApp('/chats')
+    await userEvent.click(await screen.findByRole('button', { name: 'New direct message' }))
+    expect(await screen.findByRole('option', { name: 'Bob' })).toHaveTextContent('Sales')
 
     state.pictures = [{ kind: 'person', id: 'u-2', version: 'v9' }]
     FakeEventSource.last.say('people')

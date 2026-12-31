@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { useAuth } from '@/auth/context'
+import { ago, type Presence } from '@/lib/agents'
 import { ApiError, fetchMyPerson, type Person } from '@/lib/api'
 
 export const myPersonKey = ['people', 'me'] as const
@@ -22,6 +23,13 @@ export function useMyName(): string {
   const me = useAuth().me?.user
   return useMyPerson().data?.name || me?.name || me?.email || '?'
 }
+
+/** How the face of someone looks. */
+export const hereOf = (person?: Person): Presence => (person?.online ? 'online' : 'offline')
+
+/** "Online", "Seen 3 hours ago", or nothing when it is not known. */
+export const seenText = (person: Person): string =>
+  person.online ? 'Online' : person.seen_at ? `Seen ${ago(person.seen_at)}` : ''
 
 /** "3:40 p.m." in a time zone, or nothing when this browser does not know it. */
 export function timeIn(zone: string, now = new Date()): string | undefined {

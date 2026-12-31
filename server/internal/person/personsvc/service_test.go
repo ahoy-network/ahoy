@@ -146,3 +146,44 @@ func TestChangeProfileKeepsAChosenName(t *testing.T) {
 		t.Fatalf("want not found, got %v", err)
 	}
 }
+
+func TestHere(t *testing.T) {
+	svc, rec := newService()
+	now := at
+	svc.WithClock(func() time.Time { return now })
+	in := signIn("ann@acme.test")
+	here := func(want bool) {
+		t.Helper()
+		if arrived, err := svc.Here(ctx, tenant, in.User); err != nil || arrived != want {
+			t.Fatalf("arrived %v %v, want %v", arrived, err, want)
+		}
+	}
+	here(false) // nobody knows them yet
+	if err := svc.RecordSignIn(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	here(true)
+	now = now.Add(20 * time.Second)
+	here(false)
+	if p, _ := svc.Get(ctx, tenant, in.User); !p.Online(now.Add(44*time.Second)) || p.Online(now.Add(45*time.Second)) {
+		t.Fatalf("a heartbeat may be missed, and no more: %+v", p)
+	}
+	now = now.Add(time.Hour)
+	here(true)
+
+	for range 2 { // hiding it again changes nothing
+		if p, err := svc.HidePresence(ctx, tenant, in.User, true); err != nil || !p.HidesPresence || !p.HereAt.IsZero() {
+			t.Fatalf("hide: %+v %v", p, err)
+		}
+	}
+	here(false)
+	if p, _ := svc.Get(ctx, tenant, in.User); !p.HereAt.IsZero() || p.Online(now) {
+		t.Fatalf("nothing is kept while it is hidden: %+v", p)
+	}
+	if p, err := svc.HidePresence(ctx, tenant, in.User, false); err != nil || !p.Online(now) {
+		t.Fatalf("show: %+v %v", p, err)
+	}
+	if got := rec.Types(); !slices.Equal(got, []string{person.EventJoined, person.EventProfileChanged, person.EventProfileChanged}) {
+		t.Fatalf("being here is no event: %v", got)
+	}
+}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/live"
+	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/team"
 )
@@ -21,6 +22,7 @@ type Service struct {
 	announcer live.Announcer
 	rooms     room.Queries
 	guests    team.Guests
+	people    person.Commands
 	log       *slog.Logger
 
 	mu      sync.Mutex
@@ -33,16 +35,27 @@ var (
 	_ live.Commands = (*Service)(nil)
 	_ live.Queries  = (*Service)(nil)
 	_ live.Receiver = (*Service)(nil)
+	_ live.Presence = (*Service)(nil)
 )
 
 // New builds the service.
-func New(announcer live.Announcer, rooms room.Queries, guests team.Guests, log *slog.Logger) *Service {
-	return &Service{announcer: announcer, rooms: rooms, guests: guests, log: log, open: map[identity.TenantID]connections{}, done: make(chan struct{})}
+func New(announcer live.Announcer, rooms room.Queries, guests team.Guests, people person.Commands, log *slog.Logger) *Service {
+	return &Service{announcer: announcer, rooms: rooms, guests: guests, people: people, log: log, open: map[identity.TenantID]connections{}, done: make(chan struct{})}
 }
 
 // Announce sends a notice to every replica.
 func (s *Service) Announce(ctx context.Context, n live.Notice) error {
 	return s.announcer.Announce(ctx, n)
+}
+
+// Here implements live.Presence. The page of a person is open; the programs of
+// their agents also listen, and do not say this.
+func (s *Service) Here(ctx context.Context, tenant identity.TenantID, user identity.UserID) error {
+	arrived, err := s.people.Here(ctx, tenant, user)
+	if err != nil || !arrived {
+		return err
+	}
+	return s.announcer.Announce(ctx, live.Notice{Tenant: tenant, Topic: live.TopicPresence})
 }
 
 // Subscribe opens a connection.
@@ -153,6 +166,8 @@ func (s *Service) Deliver(ctx context.Context, n live.Notice) {
 			p.Activity = true
 		case live.TopicPeople:
 			p.People = true
+		case live.TopicPresence:
+			p.Presence = true
 		case live.TopicTeam:
 			p.Team = true
 		default: // from a newer replica during a deploy

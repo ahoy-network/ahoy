@@ -7,14 +7,13 @@ import { AppShell } from '@/components/AppShell'
 import { Rest } from '@/components/Rest'
 import { ServerSettingsLayout, SettingsLayout } from '@/components/SettingsLayout'
 import { Sidebar } from '@/components/Sidebar'
-import { useNarrow, useTouch } from '@/lib/media'
+import { useNarrow } from '@/lib/media'
 import { Permission } from '@/lib/permissions'
 import { rememberServer } from '@/lib/server'
 import { LiveProvider } from '@/live/LiveProvider'
 import { LoginPage } from '@/pages/LoginPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { RoomContextPage, RoomPanelPage, RoomPage, RoomSettingsPage } from '@/pages/RoomPage'
-import { TeamPage } from '@/pages/TeamPage'
 
 function Shell() {
   const { me } = useAuth()
@@ -37,21 +36,19 @@ function Padded() {
   )
 }
 
-/** Where someone lands: among the team, or their conversations with a phone, if they may see them. */
+/** Where someone lands: among their conversations, if they may see them. */
 function Home() {
   const { can } = useAuth()
-  const narrow = useNarrow()
-  const touch = useTouch()
-  return <Navigate to={!can(Permission.RoomRead) ? '/me' : narrow || touch ? '/chats' : '/team'} replace />
+  return <Navigate to={can(Permission.RoomRead) ? '/chats' : '/me'} replace />
 }
 
 /**
- * On a phone, the conversations are a page of their own; elsewhere they are always beside, and this is the team. The
+ * On a phone, the conversations are a page of their own; elsewhere they are always beside, and this is what is for the caller. The
  * address stays, so that a phone that unfolds has the list again when it is closed.
  */
 function Chats() {
   const narrow = useNarrow()
-  if (!narrow) return <TeamPage />
+  if (!narrow) return <Rest part="ActivityPage" />
   return (
     <div className="flex min-h-80 flex-1">
       <Sidebar full />
@@ -88,8 +85,10 @@ export function AppRoutes() {
           </Route>
           <Route element={<Padded />}>
             <Route element={<RequirePermission permission={Permission.RoomRead} />}>
-              <Route path="people" element={<Navigate to="/team" replace />} />
-              <Route path="dms" element={<Navigate to="/team" replace />} />
+              {/* Where the people of the server were: now they are found when one writes to them. */}
+              <Route path="team" element={<Navigate to="/chats" replace />} />
+              <Route path="people" element={<Navigate to="/chats" replace />} />
+              <Route path="dms" element={<Navigate to="/chats" replace />} />
             </Route>
             <Route path="*" element={<NotFoundPage />} />
           </Route>
@@ -104,7 +103,6 @@ export function AppRoutes() {
             <Route path="rooms/:id/context" element={<RoomContextPage />} />
             <Route path="rooms/:id/panels/:source/:page" element={<RoomPanelPage />} />
             <Route path="dms/:id" element={<RoomPage />} />
-            <Route path="team" element={<TeamPage />} />
             <Route path="chats" element={<Chats />} />
           </Route>
           <Route element={<RequirePermission permission={Permission.WorkspaceWrite} />}>

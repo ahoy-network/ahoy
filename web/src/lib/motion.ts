@@ -5,7 +5,6 @@ import { isNarrow } from '@/lib/media'
 /** What a phone reaches from its bottom bar; anything else fills the screen and goes back. */
 export const TOP = [
   '/chats',
-  '/team',
   '/activity',
   '/rooms',
   '/me',

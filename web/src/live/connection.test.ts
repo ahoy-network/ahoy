@@ -2,7 +2,7 @@ import { connect, type LiveEvents } from '@/live/connection'
 import { FakeEventSource } from '@/test/eventSource'
 
 describe('live connection', () => {
-  const on = { sync: vi.fn(), rooms: vi.fn(), messages: vi.fn(), inbox: vi.fn(), context: vi.fn(), agents: vi.fn(), activity: vi.fn(), people: vi.fn(), team: vi.fn(), lost: vi.fn(), refused: vi.fn() } satisfies LiveEvents
+  const on = { sync: vi.fn(), rooms: vi.fn(), messages: vi.fn(), inbox: vi.fn(), context: vi.fn(), agents: vi.fn(), activity: vi.fn(), people: vi.fn(), presence: vi.fn(), team: vi.fn(), lost: vi.fn(), refused: vi.fn() } satisfies LiveEvents
   let stop: () => void
 
   beforeEach(() => {
@@ -24,12 +24,14 @@ describe('live connection', () => {
     FakeEventSource.last.say('agents')
     FakeEventSource.last.say('activity')
     FakeEventSource.last.say('people')
+    FakeEventSource.last.say('presence')
     FakeEventSource.last.say('context')
     expect(on.rooms).toHaveBeenCalledOnce()
     expect(on.inbox).toHaveBeenCalledOnce()
     expect(on.agents).toHaveBeenCalledOnce()
     expect(on.activity).toHaveBeenCalledOnce()
     expect(on.people).toHaveBeenCalledOnce()
+    expect(on.presence).toHaveBeenCalledOnce()
     expect(on.context).toHaveBeenCalledOnce()
     expect(on.messages).toHaveBeenCalledWith('r-1', 7)
   })

@@ -83,9 +83,9 @@ describe('login page', () => {
 describe('app shell sidebar', () => {
   it('lists the sections, and the account and inbox behind the gear', async () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()) })
-    renderApp('/team')
+    renderApp('/rooms')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
-    expect(within(nav).getByRole('link', { name: 'People' })).toHaveAttribute('href', '/team')
+    expect(within(nav).getByRole('link', { name: 'Activity' })).toHaveAttribute('href', '/activity')
     for (const label of ['Your agents', 'Channels', 'Direct messages']) {
       expect(within(nav).getByRole('region', { name: label })).toBeInTheDocument()
     }
@@ -105,10 +105,10 @@ describe('app shell sidebar', () => {
     expect(await screen.findByRole('heading', { name: 'Channels' })).toBeInTheDocument()
   })
 
-  it('opens on the team, or on the account without it, and shows 404 inside the shell', async () => {
+  it('opens on what is for the caller, or on the account without it, and shows 404 inside the shell', async () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()) })
     const { unmount } = renderApp('/')
-    expect(await screen.findByRole('heading', { name: 'People' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Activity' })).toBeInTheDocument()
     unmount()
     mockFetch({ 'GET /api/v1/me': json(makeMe({ permissions: ['ahoy:workspace:read'] })) })
     const again = renderApp('/')

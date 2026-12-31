@@ -17,6 +17,13 @@ type Commands interface {
 	// ChangeProfile replaces what the caller says of themselves. A name they
 	// write is theirs: signing in no longer refreshes it.
 	ChangeProfile(ctx context.Context, tenant identity.TenantID, user identity.UserID, input Profile) (Person, error)
+	// Here records that they have Ahoy in front of them, and reports whether
+	// others now see them arrive. It is said again while it lasts. Whoever hides
+	// it, or has no profile yet, changes nothing.
+	Here(ctx context.Context, tenant identity.TenantID, user identity.UserID) (arrived bool, err error)
+	// HidePresence says whether others see when the caller is here, and with that
+	// whether the caller sees it of others. Hiding also forgets when they were.
+	HidePresence(ctx context.Context, tenant identity.TenantID, user identity.UserID, hide bool) (Person, error)
 	// SetAway records whether someone left the team. Whoever has no profile yet
 	// changes nothing.
 	SetAway(ctx context.Context, tenant identity.TenantID, user identity.UserID, away bool) error
@@ -53,6 +60,8 @@ type Repository interface {
 	Refresh(ctx context.Context, p Person) error
 	// UpdateProfile stores the profile and whether the name was chosen.
 	UpdateProfile(ctx context.Context, p Person) error
+	// UpdatePresence stores when they were here and whether they hide it.
+	UpdatePresence(ctx context.Context, p Person) error
 	SetAway(ctx context.Context, tenant identity.TenantID, user identity.UserID, away bool) error
 	// UpdateHandle returns Conflict when someone or a bot in the tenant has it.
 	UpdateHandle(ctx context.Context, tenant identity.TenantID, user identity.UserID, handle string) error
