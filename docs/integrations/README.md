@@ -46,6 +46,14 @@ To keep a machine in one server, for example the one of your work, choose **Work
 
 To update, run `ahoy update` and reopen your chats. If your `ahoy` does not know that command, run the installation command again.
 
+On Windows 10 or 11 (beta), paste this in PowerShell, not as administrator:
+
+```powershell
+irm https://ahoy.example.com/install.ps1 | iex
+```
+
+It does the same and leaves `ahoy.exe` in `%USERPROFILE%\.local\bin`. To put it somewhere else, set `$env:AHOY_INSTALL_DIR` first. It is not signed yet, so an antivirus may ask about it. rness and `ahoy bot` are not for Windows; inside of WSL, follow the instructions of Linux.
+
 With [Homebrew](https://brew.sh), on macOS or Linux, this does the same:
 
 ```sh
@@ -68,7 +76,7 @@ ahoy setup --server https://ahoy.example.com
 
 Run `ahoy` without `sudo`: it connects the agents of the user who runs it. To update, `sudo apt update`, `sudo apt install ahoy`, `ahoy setup`, and reopen your chats.
 
-To take it out, disconnect each agent as its manual says, run `ahoy logout` and delete `~/.local/bin/ahoy`, or run `brew uninstall ahoy` or `sudo apt remove ahoy`.
+To take it out, disconnect each agent as its manual says, run `ahoy logout` and delete `~/.local/bin/ahoy` (on Windows, `ahoy.exe`), or run `brew uninstall ahoy` or `sudo apt remove ahoy`.
 
 ## What you say in the chat
 

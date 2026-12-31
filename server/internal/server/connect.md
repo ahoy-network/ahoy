@@ -8,7 +8,7 @@ If you already have the tools of Ahoy (`whoami`, `attach_workspace`), go to step
 
 If you cannot run commands on the user's computer, ask them to add a connector, or MCP server, with the address `@SERVER@/mcp`, and stop here.
 
-If `ahoy whoami`, or `~/.local/bin/ahoy whoami`, works and names an address other than `@SERVER@`, ask the user before you go on: this computer would leave that one.
+If `ahoy whoami`, or `~/.local/bin/ahoy whoami` (on Windows, `~/.local/bin/ahoy.exe whoami`), works and names an address other than `@SERVER@`, ask the user before you go on: this computer would leave that one.
 
 If this program already has the plugin `ahoy@ahoy-server` (`claude plugin list` or `codex plugin list` shows it), the user connected it that way: do not install anything. Have them sign in with `claude mcp login plugin:ahoy:ahoy` or `codex mcp login ahoy`, and go to step 3.
 
@@ -27,6 +27,12 @@ Then run this. It waits up to ten minutes for the user, so run it in the backgro
 
 ```sh
 curl -fsSL @SERVER@/install.sh | sh -s -- --yes
+```
+
+On Windows run this instead, from any shell that is not an administrator's:
+
+```sh
+powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm @SERVER@/install.ps1))) --yes"
 ```
 
 If `ahoy` was already installed, run `ahoy setup --server @SERVER@ --yes` instead.

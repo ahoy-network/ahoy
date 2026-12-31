@@ -72,7 +72,7 @@ func (c *CLI) update(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := replace(file, program, 0o755); errors.Is(err, fs.ErrPermission) {
+	if err := replaceProgram(file, program); errors.Is(err, fs.ErrPermission) {
 		return fmt.Errorf("%s cannot be changed by this user; update it the way it was installed", file)
 	} else if err != nil {
 		return err
@@ -185,7 +185,7 @@ func unpack(packed []byte) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if h.Name == "ahoy" && h.Typeflag == tar.TypeReg {
+		if h.Name == programName && h.Typeflag == tar.TypeReg {
 			return atMost(t)
 		}
 	}

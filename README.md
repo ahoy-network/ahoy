@@ -102,6 +102,8 @@ To do it yourself on macOS or Linux, with the address of your Ahoy:
 curl -fsSL https://ahoy.example.com/install.sh | sh
 ```
 
+On Windows (beta), in PowerShell: `irm https://ahoy.example.com/install.ps1 | iex`.
+
 or with [Homebrew](https://brew.sh):
 
 ```sh

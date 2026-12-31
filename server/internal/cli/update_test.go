@@ -17,13 +17,16 @@ import (
 	"testing"
 )
 
+// programName is what the program is called in what is published.
+var programName = map[bool]string{true: "ahoy.exe", false: "ahoy"}[runtime.GOOS == "windows"]
+
 // publish serves a version of the program; damaged changes it on its way.
 func publish(t *testing.T, tag, program string, damaged bool) *httptest.Server {
 	t.Helper()
 	var packed bytes.Buffer
 	z := gzip.NewWriter(&packed)
 	w := tar.NewWriter(z)
-	for name, body := range map[string]string{"LICENSE": "free", "ahoy": program} {
+	for name, body := range map[string]string{"LICENSE": "free", programName: program} {
 		if err := w.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
 			t.Fatal(err)
 		}

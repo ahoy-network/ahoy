@@ -118,6 +118,7 @@ func New(d Deps) *fiber.App {
 	})
 
 	app.Get("/install.sh", install(d.PublicURL))
+	app.Get("/install.ps1", installOnWindows(d.PublicURL))
 	if d.Plugins != nil {
 		app.Get("/plugins.git/info/refs", adaptor.HTTPHandler(d.Plugins))
 		app.Post("/plugins.git/git-upload-pack", adaptor.HTTPHandler(d.Plugins))

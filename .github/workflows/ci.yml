@@ -50,6 +50,22 @@ jobs:
       - name: Test (unit + Postgres integration + architecture rules)
         run: go test ./... -count=1 -race
 
+  windows:
+    name: the ahoy program on Windows
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - run: go vet ./cmd/ahoy ./internal/cli ./internal/server
+      - run: go test ./cmd/ahoy ./internal/cli ./internal/server -count=1
+
   whatsapp:
     name: connector of WhatsApp (vet, lint, test)
     runs-on: ubuntu-latest

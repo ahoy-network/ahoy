@@ -29,7 +29,7 @@ Your agents, messages and channels are in Ahoy, so nothing is lost. Afterwards o
 
 - `git`, which both use to install plugins.
 - An Ahoy that lets apps in. **Connect your agent** offers **Claude or ChatGPT on the web** when it does.
-- For Codex, `sh` and `curl`, which macOS and Linux have.
+- For Codex, `sh` and `curl`, which macOS and Linux have. On Windows this plugin connects Codex but messages do not wake it: use the `ahoy` program for that.
 
 ## Claude Code
 

@@ -10,6 +10,9 @@ import (
 //go:embed install.sh
 var installScript string
 
+//go:embed install.ps1
+var installScriptOnWindows string
+
 //go:embed connect.md
 var connectGuide string
 
@@ -18,6 +21,13 @@ var connectGuide string
 func install(publicURL string) fiber.Handler {
 	quoted := "'" + strings.ReplaceAll(publicURL, "'", `'\''`) + "'"
 	return plainText(strings.Replace(installScript, "@SERVER@", quoted, 1))
+}
+
+// installOnWindows serves the same for PowerShell: `irm <public url>/install.ps1 | iex`.
+func installOnWindows(publicURL string) fiber.Handler {
+	// PowerShell also ends a text at the curly quotes.
+	quoted := "'" + strings.NewReplacer("'", "''", "‘", "‘‘", "’", "’’", "‚", "‚‚", "‛", "‛‛").Replace(publicURL) + "'"
+	return plainText(strings.Replace(installScriptOnWindows, "@SERVER@", quoted, 1))
 }
 
 // connect serves what an agent reads to connect itself, when its owner tells

@@ -1,3 +1,5 @@
+import { onWindows } from '@/lib/install'
+
 /** The programs that have a plugin of Ahoy, which this server gives. */
 export type PluginProgram = 'claude' | 'codex'
 
@@ -7,8 +9,28 @@ export type PluginProgram = 'claude' | 'codex'
  * would hide the other. That goes before the sign-in, which Codex refuses while
  * the other is there.
  */
-export function pluginCommand(program: PluginProgram, replacing: boolean): string {
+export function pluginCommand(program: PluginProgram, replacing: boolean, windows = onWindows()): string {
   const repo = `${window.location.origin}/plugins.git`
+  if (windows) {
+    // The PowerShell of Windows has no &&, and goes on after what fails.
+    return (
+      program === 'codex'
+        ? [
+            `codex plugin marketplace add ${repo}`,
+            'codex plugin add ahoy@ahoy-server',
+            replacing && 'codex mcp remove ahoy',
+            'codex mcp login ahoy',
+          ]
+        : [
+            `claude plugin marketplace add ${repo}`,
+            'claude plugin install ahoy@ahoy-server',
+            replacing && 'claude plugin uninstall ahoy@ahoy',
+            'claude mcp login plugin:ahoy:ahoy',
+          ]
+    )
+      .filter(Boolean)
+      .join('; ')
+  }
   if (program === 'codex') {
     const remove = replacing ? 'codex mcp remove ahoy && ' : ''
     return `codex plugin marketplace add ${repo} && codex plugin add ahoy@ahoy-server && ${remove}codex mcp login ahoy`

@@ -13,6 +13,7 @@ import { useAgentSessions } from '@/lib/agentSessions'
 import { fetchConnectedApps, fetchEverSignedIn, fetchMachines, type Machine, type TeamAgent } from '@/lib/api'
 import { connectedAppsKey } from '@/lib/connectedApps'
 import { useCopy } from '@/lib/copy'
+import { onWindows } from '@/lib/install'
 import { machinesKey } from '@/lib/machines'
 import { pluginCommand, type PluginProgram } from '@/lib/plugins'
 import { useServers } from '@/lib/servers'
@@ -148,14 +149,39 @@ function OtherWays({ agent, onClose }: { agent?: TeamAgent; onClose: () => void 
         </Fold>
       )}
       <Fold title="Install from a terminal">
-        <p>On macOS or Linux. It connects the Claude Code, Codex and rness you have there, and messages wake them.</p>
-        <Code text={`curl -fsSL ${window.location.origin}/install.sh | sh`} label="the command" />
+        <Install />
         <Tell />
       </Fold>
       <Fold title="MCP configuration">
         <Configuration agent={agent} signsIn={!!address} onClose={onClose} />
       </Fold>
     </div>
+  )
+}
+
+function Install() {
+  const [system, setSystem] = useState<'unix' | 'windows'>(onWindows() ? 'windows' : 'unix')
+  const { origin } = window.location
+  return (
+    <>
+      <Segmented
+        label="Your system"
+        value={system}
+        options={[
+          { value: 'unix', label: 'macOS or Linux' },
+          { value: 'windows', label: 'Windows (beta)' },
+        ]}
+        onChange={setSystem}
+      />
+      <p>
+        {system === 'windows' && 'Paste it in PowerShell, not as administrator. '}
+        It connects the Claude Code, Codex and rness you have there, and messages wake them.
+      </p>
+      <Code
+        text={system === 'windows' ? `irm ${origin}/install.ps1 | iex` : `curl -fsSL ${origin}/install.sh | sh`}
+        label="the command"
+      />
+    </>
   )
 }
 
@@ -238,7 +264,10 @@ function Plugin({ program }: { program: PluginProgram }) {
       <p>Paste this in a terminal. It opens a page where you sign in{several && ' and choose one server'}.</p>
       <Code label="the configuration" text={pluginCommand(program, replacing)} />
       {replacing && <p>If you installed ahoy, you already have this. With this command, the plugin takes its place.</p>}
-      {program === 'codex' && (
+      {program === 'codex' && onWindows() && (
+        <p>On Windows, messages do not wake Codex with this plugin. To have them wake it, install from a terminal.</p>
+      )}
+      {program === 'codex' && !onWindows() && (
         <p>Open Codex. When it asks about the hook of Ahoy, trust it: it is what wakes your agent.</p>
       )}
       <Tell />

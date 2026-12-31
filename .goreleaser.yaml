@@ -1,6 +1,6 @@
 # Publishes the ahoy program, the one people install. A tag vX.Y.Z starts it
-# (.github/workflows/release.yml). `ahoy update` and install.sh depend on the
-# names of these files.
+# (.github/workflows/release.yml). `ahoy update`, install.sh and install.ps1
+# depend on the names of these files.
 version: 2
 project_name: ahoy
 
@@ -9,7 +9,7 @@ builds:
     main: ./cmd/ahoy
     binary: ahoy
     env: [CGO_ENABLED=0]
-    goos: [darwin, linux]
+    goos: [darwin, linux, windows]
     goarch: [amd64, arm64]
     flags: [-trimpath]
     ldflags: ["-s -w -X github.com/ahoy-network/ahoy/server/internal/cli.Version={{ .Version }}"]

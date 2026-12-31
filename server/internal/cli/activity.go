@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -53,7 +52,7 @@ func (c *CLI) state(_ context.Context, args []string) error {
 // stateIn returns what the file at path says that the agent is doing.
 func stateIn(path string) func() string {
 	return func() string {
-		raw, _ := os.ReadFile(path)
+		raw, _ := read(path)
 		return strings.TrimSpace(string(raw))
 	}
 }

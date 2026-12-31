@@ -56,7 +56,7 @@ func (c *CLI) note(agent int, kind, value string) error {
 
 // noted returns the empty string when there is no such note.
 func (c *CLI) noted(agent int, kind string) string {
-	raw, err := os.ReadFile(c.notePath(agent, kind))
+	raw, err := read(c.notePath(agent, kind))
 	if err != nil {
 		return ""
 	}
@@ -85,6 +85,9 @@ func (c *CLI) wait(ctx context.Context, args []string) error {
 		return nil
 	}
 	agent, me := c.Parent(), uuid.NewString()
+	if agent == 0 {
+		return nil // it ended already
+	}
 	if err := c.note(agent, noteWaiter, me); err != nil {
 		return err
 	}
