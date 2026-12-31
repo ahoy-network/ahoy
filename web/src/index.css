@@ -144,10 +144,13 @@
   #root {
     height: 100%;
   }
-  body {
-    /* What is touched says so by itself, and the page is not pulled with its lists. */
-    -webkit-tap-highlight-color: transparent;
+  /* A finger moves a list, never the whole app with its header. It counts here, and not in the body. */
+  html {
     overscroll-behavior-y: none;
+  }
+  body {
+    /* What is touched says so by itself. */
+    -webkit-tap-highlight-color: transparent;
     /* A Mac makes light letters on a dark page too thick, and dark ones just right. */
     @apply bg-sidebar font-sans text-foreground dark:antialiased;
     font-size: 14px;

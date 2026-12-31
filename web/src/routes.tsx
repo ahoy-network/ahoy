@@ -62,7 +62,7 @@ function Chats() {
   const narrow = useNarrow()
   if (!narrow) return <Navigate to="/team" replace />
   return (
-    <div className="flex h-full">
+    <div className="flex min-h-80 flex-1">
       <Sidebar full />
     </div>
   )

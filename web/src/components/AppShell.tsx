@@ -67,7 +67,8 @@ export function AppShell() {
               Connection lost. Reconnecting…
             </p>
           )}
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          {/* The list of chats scrolls by itself, under whatever is over it. */}
+          <div className={cn('min-h-0 flex-1 overflow-y-auto', pathname === '/chats' && 'flex flex-col')}>
             {START.includes(pathname) && <OfferNotices />}
             {START.includes(pathname) && <Hello />}
             <Outlet />
