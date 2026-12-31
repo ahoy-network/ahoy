@@ -477,6 +477,14 @@
   animation-name: screen-back;
 }
 
+/* The bar beside the page stays where it is while a screen slides. */
+::view-transition-old(sections) {
+  display: none;
+}
+::view-transition-new(sections) {
+  animation-name: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -5,17 +5,21 @@ import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
 import { useActivityCount } from '@/lib/activity'
-import { isSection } from '@/lib/motion'
+import { isSection, sectionUnder } from '@/lib/motion'
 import { useMyName } from '@/lib/people'
 import { Permission } from '@/lib/permissions'
+import type { Side } from '@/lib/strip'
 import { cn } from '@/lib/utils'
 
 const icon = (Icon: LucideIcon) => <Icon className="size-6" strokeWidth={1.9} aria-hidden />
 
-/** On a phone: the conversations, what is for the caller and the caller's own. It floats over the page. */
-export function BottomBar() {
+/**
+ * On a phone: the conversations, what is for the caller and the caller's own. It floats over the page or, with `side`,
+ * under the clock in the strip beside it.
+ */
+export function BottomBar({ side }: { side?: Side }) {
   const { me, can } = useAuth()
-  const { pathname } = useLocation()
+  const { key, pathname } = useLocation()
   const count = useActivityCount()
   const name = useMyName()
   const you = { to: '/me', label: 'You', mark: <Avatar user={me?.user.id ?? ''} name={name} size={20} /> }
@@ -27,8 +31,34 @@ export function BottomBar() {
       ]
     : [you]
   // The other views of the caller's own are among its tabs, and the rest is opened from the chats.
-  const open = items.some((i) => i.to === pathname) ? pathname : isSection(pathname) ? '/me' : '/chats'
+  const section = isSection(pathname) ? pathname : (sectionUnder(key) ?? '/chats')
+  const open = items.some((i) => i.to === section) ? section : '/me'
   const at = items.findIndex((i) => i.to === open)
+  if (side) {
+    return (
+      <nav
+        aria-label="Sections"
+        className={cn(
+          // In the middle of the clock, which is not that of the strip.
+          'glass absolute bottom-[max(24px,var(--below))] z-40 w-12 rounded-full p-1 [view-transition-name:sections] in-data-keyboard:hidden',
+          side === 'right' ? 'right-[calc(env(safe-area-inset-right)*0.571-24px)]' : 'left-[calc(env(safe-area-inset-left)*0.571-24px)]',
+        )}
+      >
+        <div className="relative flex flex-col">
+          {at >= 0 && (
+            <span
+              aria-hidden
+              className="absolute inset-x-0 top-0 h-[52px] rounded-full bg-selected transition-transform duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)]"
+              style={{ transform: `translateY(${at * 100}%)` }}
+            />
+          )}
+          {items.map((i, n) => (
+            <Item key={i.to} {...i} on={n === at} bare />
+          ))}
+        </div>
+      </nav>
+    )
+  }
   return (
     <div
       className={cn(
@@ -60,15 +90,18 @@ interface ItemProps {
   mark: ReactNode
   count?: number
   on: boolean
+  /** Without its name in sight. */
+  bare?: boolean
 }
 
-function Item({ to, label, mark, count = 0, on }: ItemProps) {
+function Item({ to, label, mark, count = 0, on, bare }: ItemProps) {
   return (
     <Link
       to={to}
       aria-current={on ? 'page' : undefined}
       className={cn(
         'relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] leading-tight font-medium text-muted-foreground transition-transform select-none [-webkit-touch-callout:none] active:scale-95 short:flex-row short:gap-2',
+        bare && 'h-[52px] flex-none',
         on && 'font-semibold text-foreground',
       )}
     >
@@ -80,7 +113,7 @@ function Item({ to, label, mark, count = 0, on }: ItemProps) {
           </span>
         )}
       </span>
-      {label}
+      <span className={cn(bare && 'sr-only')}>{label}</span>
     </Link>
   )
 }

@@ -126,6 +126,13 @@ export function above({ pathname, search }: Place): string | undefined {
   return isSection(pathname) ? undefined : '/chats'
 }
 
+/** The section of the bottom bar that a screen was opened from. */
+export const sectionUnder = (key: string) =>
+  under(key)
+    .map((e) => new URL(e.address, 'http://ahoy').pathname)
+    .filter(isSection)
+    .at(-1)
+
 /** The place right under an entry. */
 export const cameFrom = (key: string) => under(key).at(-1)?.address
 

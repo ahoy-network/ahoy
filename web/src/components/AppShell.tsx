@@ -16,6 +16,7 @@ import { PANELS, TOP } from '@/lib/motion'
 import { isPaletteKey, PaletteContext } from '@/lib/palette'
 import { Permission } from '@/lib/permissions'
 import { usePushHere } from '@/lib/push'
+import { useStrip } from '@/lib/strip'
 import { cn } from '@/lib/utils'
 import { useLive } from '@/live/context'
 
@@ -32,7 +33,10 @@ export function AppShell() {
   const beside = PANELS.some((p) => new URLSearchParams(params).has(p))
   // A panel with the whole page: with the list, on a small screen it would be no larger than beside the conversation.
   const whole = /^\/rooms\/[^/]+\/panels\//.test(pathname)
-  const bar = narrow && TOP.includes(pathname)
+  // Beside the page it takes nothing from it, so there it is always in sight.
+  const strip = useStrip()
+  const side = narrow ? strip : undefined
+  const bar = narrow && !side && TOP.includes(pathname)
   const [searching, setSearching] = useState(false)
   const search = useCallback(() => setSearching(true), [])
   const done = useCallback(() => setSearching(false), [])
@@ -54,7 +58,7 @@ export function AppShell() {
         data-shell={pathname === '/chats' ? 'list' : 'page'}
         className={cn(
           // Away from the clock, the corners, the keyboard and the line at the bottom of a phone.
-          'flex h-[var(--seen,100dvh)] pt-(--above) pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]',
+          'relative flex h-[var(--seen,100dvh)] pt-(--above) pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]',
           narrow && pathname !== '/chats' ? 'bg-background' : 'bg-sidebar',
           // The page has 8px of its own under it.
           !narrow && 'pb-[max(0px,calc(var(--below)-8px))]',
@@ -92,6 +96,7 @@ export function AppShell() {
           </div>
           {bar && <BottomBar />}
         </main>
+        {side && <BottomBar side={side} />}
       </div>
       {searching && <CommandPalette onClose={done} />}
       </PicturesProvider>
