@@ -20,6 +20,7 @@ import { activityKey, latestKey, unreadKey } from '@/lib/rooms'
 import { shelf } from '@/lib/seen'
 import { membersKey } from '@/lib/servers'
 import type { SeenSession } from '@/lib/session'
+import { everyBotToolsKey } from '@/lib/tools'
 
 class Hub {
   readonly contextDrafts = new Map<string, ContextDraft>()
@@ -50,6 +51,7 @@ class Hub {
       Promise.all([
         client.invalidateQueries({ queryKey: agentSessionsKey }),
         client.invalidateQueries({ queryKey: teamAgentsKey }),
+        client.invalidateQueries({ queryKey: everyBotToolsKey }),
       ]),
     )
     this.refreshActivity = coalesce(() => client.invalidateQueries({ queryKey: teamAgentsKey }))

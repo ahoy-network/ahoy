@@ -16,6 +16,9 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/agentsession/adapters/agentsessionmem"
 	"github.com/ahoy-network/ahoy/server/internal/agentsession/agentsessionsvc"
+	"github.com/ahoy-network/ahoy/server/internal/bottool/adapters/bottoolmem"
+	"github.com/ahoy-network/ahoy/server/internal/bottool/bottoolsvc"
+	"github.com/ahoy-network/ahoy/server/internal/bottool/bottooltest"
 	"github.com/ahoy-network/ahoy/server/internal/connectedapp"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc/adapters/contextdocmem"
@@ -136,6 +139,7 @@ type rig struct {
 	live       *livesvc.Service
 	rooms      *roomsvc.Service
 	views      *sessionviewsvc.Service
+	tools      *bottoolsvc.Service
 	tenant     identity.TenantID
 	owner      identity.UserID
 	other      identity.UserID
@@ -184,13 +188,14 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	r.messages, r.inbox, r.live, r.rooms = messages, items, livesvc.New(nil, rooms, teamfake.Guests{}, nil, log), rooms
 	r.workspaces, r.views = workspaces, sessionviewsvc.New(workspaces)
+	r.tools = bottoolsvc.New(bottoolsvc.Deps{Repository: bottoolmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet, Doors: &bottooltest.Doors{}})
 	machines := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
 	r.notices = noticesvc.New(noticesvc.Deps{
 		Repository: noticemem.New(), Rooms: rooms, Messages: messages, Said: messages, Files: r.files, Places: r.team, Tx: txn.Inline{}, Events: quiet,
 	})
 	svc := gatewaysvc.New(gatewaysvc.Deps{
 		Places: r.team, Machines: machines, Sessions: r.sessions, Presence: r.sessions, Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
-		Inbox: items, InboxCommands: items, Drafts: r.drafts, Drafting: r.drafts, Uploading: r.files, Connectors: r.notices, Contexts: docs, Writing: docs, Live: r.live, Notices: silent{}, Watching: r.views, Showing: r.views,
+		Inbox: items, InboxCommands: items, Drafts: r.drafts, Drafting: r.drafts, Uploading: r.files, Connectors: r.notices, Contexts: docs, Writing: docs, Live: r.live, Notices: silent{}, Watching: r.views, Showing: r.views, Kits: r.tools, Trying: r.tools,
 	})
 	r.machines = machines
 	r.apps = &fakeApps{access: connectedapp.Access{App: identity.NewConnectedAppID(), Name: "Claude", Tenant: r.tenant, User: r.owner}}
@@ -203,6 +208,7 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	app.All("/mcp/answer", mod.Handle())
 	app.All("/mcp/activity", mod.Handle())
 	app.All("/mcp/session", mod.Handle())
+	app.All("/mcp/tools", mod.Handle())
 	app.All("/mcp/files", mod.Handle())
 	app.All("/mcp/files/:id", mod.Handle())
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")

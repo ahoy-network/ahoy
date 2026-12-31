@@ -177,7 +177,7 @@ func (k *checking) expect(ctx context.Context, id, ask, word string) error {
 	k.talks[t.secret] = t
 	before := len(k.said[id])
 	k.mu.Unlock()
-	s, _, err := k.h.sit(ctx, id, func() mcpAddress { return mcpAddress{URL: k.tools.url, Secret: t.secret} })
+	s, _, err := k.h.sit(ctx, id, []mcpAddress{{Name: "ahoy", URL: k.tools.url, Secret: t.secret}})
 	if err != nil {
 		return err
 	}

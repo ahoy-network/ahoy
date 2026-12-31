@@ -245,7 +245,7 @@ describe('the settings of an agent of mine', () => {
       { id: 'u-1', handle: 'ann', name: 'Ann', last_seen_at: '2026-01-02T12:00:00Z' },
       { id: 'u-2', handle: 'bob', name: 'Bob', last_seen_at: '2026-01-02T12:00:00Z' },
     )
-    const everyone = { 'GET /api/v1/people?limit=200&offset=0': people }
+    const everyone = { 'GET /api/v1/people?limit=200&offset=0': people, 'GET /api/v1/workspaces/w-1/tools': json({ items: [] }) }
 
     it('is given to someone else after asking, and the page leaves for the chats', async () => {
       const { fetch, calls } = serve(writer, bot, {

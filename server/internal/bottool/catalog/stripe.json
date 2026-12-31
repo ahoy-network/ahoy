@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.stripe/mcp",
+  "title": "Stripe",
+  "description": "Reads and changes customers, payments and invoices.",
+  "version": "1.0.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.stripe.com",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "A restricted key of Stripe, with only what the bot needs.",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

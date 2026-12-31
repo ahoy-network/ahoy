@@ -9,6 +9,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/auth"
 	"github.com/ahoy-network/ahoy/server/internal/botpack"
 	"github.com/ahoy-network/ahoy/server/internal/botrun"
+	"github.com/ahoy-network/ahoy/server/internal/bottool"
 	"github.com/ahoy-network/ahoy/server/internal/connectedapp"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
@@ -57,6 +58,7 @@ type reactors struct {
 	runs       botrun.Commands
 	sources    notice.Commands
 	panels     panel.Commands
+	tools      bottool.Commands
 	// erase deletes what the tables have of a deleted team.
 	erase func(ctx context.Context, tenant identity.TenantID) error
 }
@@ -386,6 +388,12 @@ func subscribe(bus *event.Bus, r reactors) {
 	event.Subscribe(bus, workspace.EventDeleted, 1, "botpack.workspace_deleted", func(ctx context.Context, e event.Event, p workspace.Deleted) error {
 		return r.packs.ForgetBot(ctx, e.Tenant, identity.ProgramOf(p.Workspace))
 	})
+	event.Subscribe(bus, workspace.EventDeleted, 1, "bottool.workspace_deleted", func(ctx context.Context, e event.Event, p workspace.Deleted) error {
+		return r.tools.ForgetBot(ctx, e.Tenant, p.Workspace)
+	})
+	event.Subscribe(bus, workspace.EventHandedOver, 1, "bottool.workspace_handed_over", func(ctx context.Context, e event.Event, p workspace.HandedOver) error {
+		return r.tools.ForgetKeys(ctx, e.Tenant, p.From, p.Workspace)
+	})
 	// The connectors of a deleted room go with it, and no event names them.
 	forgetGone := func(ctx context.Context, tenant identity.TenantID) error {
 		if err := r.packs.ForgetGone(ctx, tenant); err != nil {
@@ -428,6 +436,12 @@ func subscribe(bus *event.Bus, r reactors) {
 	})
 	event.Subscribe(bus, botpack.EventInstalled, 1, "botpack.installed_in_deleted", func(ctx context.Context, e event.Event, _ botpack.Installed) error {
 		return r.packs.ForgetGone(ctx, e.Tenant)
+	})
+	event.Subscribe(bus, bottool.EventConnected, 1, "bottool.connected_to_deleted", func(ctx context.Context, e event.Event, p bottool.Moved) error {
+		if deleted, err := gone(ctx, e.Tenant, p.Workspace); err != nil || !deleted {
+			return err
+		}
+		return r.tools.ForgetBot(ctx, e.Tenant, p.Workspace)
 	})
 	event.Subscribe(bus, draft.EventAsked, 1, "draft.asked_of_deleted", func(ctx context.Context, e event.Event, p draft.Moved) error {
 		if deleted, err := gone(ctx, e.Tenant, p.Workspace); err != nil || !deleted {
@@ -481,6 +495,20 @@ func subscribe(bus *event.Bus, r reactors) {
 
 	event.Subscribe(bus, workspace.EventHandedOver, 1, "live.workspace_handed_over", func(ctx context.Context, e event.Event, p workspace.HandedOver) error {
 		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicAgents, Users: []identity.UserID{p.From, p.To}})
+	})
+
+	// The bot hears it where it waits for its tools, and the page of its owner.
+	event.Subscribe(bus, bottool.EventConnected, 1, "live.bottool_connected", func(ctx context.Context, e event.Event, p bottool.Moved) error {
+		return moved(ctx, e, p.User)
+	})
+	event.Subscribe(bus, bottool.EventDisconnected, 1, "live.bottool_disconnected", func(ctx context.Context, e event.Event, p bottool.Moved) error {
+		return moved(ctx, e, p.User)
+	})
+	event.Subscribe(bus, bottool.EventRemoved, 1, "live.bottool_removed", func(ctx context.Context, e event.Event, _ bottool.Changed) error {
+		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicAgents})
+	})
+	event.Subscribe(bus, bottool.EventRegistered, 1, "live.bottool_registered", func(ctx context.Context, e event.Event, _ bottool.Changed) error {
+		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicAgents})
 	})
 
 	arrived := func(ctx context.Context, e event.Event, owner identity.UserID) error {

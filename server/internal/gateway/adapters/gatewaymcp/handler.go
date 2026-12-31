@@ -111,6 +111,8 @@ func New(d Deps) *Handler {
 			h.activity(w, r)
 		case sessionPath:
 			h.session(w, r)
+		case kitPath:
+			h.kit(w, r)
 		default:
 			if r.URL.Path == filesPath || strings.HasPrefix(r.URL.Path, filesPath+"/") {
 				h.files(w, r)

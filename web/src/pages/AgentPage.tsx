@@ -8,6 +8,7 @@ import { BotActivity } from '@/components/BotActivity'
 import { BotPages } from '@/components/BotPages'
 import { BotRun } from '@/components/BotRun'
 import { BotSetup } from '@/components/BotSetup'
+import { BotTools } from '@/components/BotTools'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { OwnAgentHeader } from '@/components/conversation/Header'
 import { ConversationView } from '@/components/conversation/ConversationView'
@@ -317,6 +318,7 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
       {w.bot && <BotRun id={w.id} online={online} />}
       {w.bot && <BotPages bot={w.id} />}
       {w.bot && <BotSetup bot={w.id} />}
+      {w.bot && <BotTools bot={w} />}
       <Section title="Answers">
         <Rows label="Answers">
           <SelectRow

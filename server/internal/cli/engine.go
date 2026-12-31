@@ -42,6 +42,7 @@ type engine struct {
 type sitting struct {
 	at      *acp
 	session string
+	tools   []mcpAddress
 	busy    bool
 	used    time.Time
 }
@@ -52,14 +53,19 @@ type kept struct {
 	Used    time.Time `json:"used"`
 }
 
-// mcpAddress is where a session finds its tools.
-type mcpAddress struct{ URL, Secret string }
+// mcpAddress is where a session finds some of its tools. Another mark says that
+// they are not the same ones any more.
+type mcpAddress struct{ Name, URL, Secret, Mark string }
 
-func (a mcpAddress) servers() []any {
-	return []any{map[string]any{
-		"type": "http", "name": "ahoy", "url": a.URL,
-		"headers": []any{map[string]any{"name": "Authorization", "value": "Bearer " + a.Secret}},
-	}}
+func servers(at []mcpAddress) []any {
+	out := make([]any, len(at))
+	for i, a := range at {
+		out[i] = map[string]any{
+			"type": "http", "name": a.Name, "url": a.URL,
+			"headers": []any{map[string]any{"name": "Authorization", "value": "Bearer " + a.Secret}},
+		}
+	}
+	return out
 }
 
 func newEngine(command []string, dir string, env []string, notes string) *engine {
@@ -98,23 +104,30 @@ func (h *engine) stop() {
 }
 
 // sit returns the session of a conversation, and whether it knows nothing yet.
-// tools says where a session that has to be opened finds its tools. Two calls
-// for one conversation never overlap.
-func (h *engine) sit(ctx context.Context, conversation string, tools func() mcpAddress) (s *sitting, fresh bool, err error) {
+// tools says where it finds its tools: a session with others is opened again, if
+// the program can go on with it. Two calls for one conversation never overlap.
+func (h *engine) sit(ctx context.Context, conversation string, tools []mcpAddress) (s *sitting, fresh bool, err error) {
 	at, err := h.started(ctx)
 	if err != nil {
 		return nil, false, err
 	}
 	h.mu.Lock()
 	s, before := h.open[conversation], h.kept[conversation].Session
-	if s != nil {
+	stale := s != nil && at.goesOn() != "" && !slices.Equal(s.tools, tools)
+	if stale {
+		delete(h.open, conversation)
+		before = s.session
+	} else if s != nil {
 		s.busy = true
 	}
 	h.mu.Unlock()
-	if s != nil {
+	if s != nil && !stale {
 		return s, false, nil
 	}
-	in := map[string]any{"cwd": h.dir, "mcpServers": tools().servers()}
+	if stale && offered(at.can.Session.Close) {
+		_ = at.call(ctx, "session/close", map[string]any{"sessionId": s.session}, nil)
+	}
+	in := map[string]any{"cwd": h.dir, "mcpServers": servers(tools)}
 	session := ""
 	if method := at.goesOn(); before != "" && method != "" {
 		in["sessionId"] = before
@@ -137,7 +150,7 @@ func (h *engine) sit(ctx context.Context, conversation string, tools func() mcpA
 			return nil, false, err
 		}
 	}
-	s = &sitting{at: at, session: session, busy: true}
+	s = &sitting{at: at, session: session, tools: tools, busy: true}
 	h.mu.Lock()
 	h.open[conversation] = s
 	h.mu.Unlock()

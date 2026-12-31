@@ -83,6 +83,7 @@ export function AppRoutes() {
               <Route path="admin/invitations" element={<Rest part="ServerInvitationsPage" />} />
               <Route path="admin/members" element={<Rest part="ServerMembersPage" />} />
               <Route path="admin/bots" element={<Rest part="ServerBotsPage" />} />
+              <Route path="admin/tools" element={<Rest part="ServerToolsPage" />} />
               <Route path="admin/connectors" element={<Rest part="ServerConnectorsPage" />} />
               <Route path="admin/connectors/:id" element={<Rest part="ServerConnectorPage" />} />
               <Route path="admin/machines" element={<Rest part="ServerMachinesPage" />} />

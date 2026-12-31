@@ -103,6 +103,9 @@ type toolbox struct {
 	of func(secret string) (*conversation, bool)
 	// said hears each reply that the server took, or will; nil when nobody does.
 	said func(in *conversation, text string, files int)
+	// lent returns one of the tools that the bot was given, or nil. Each has an
+	// address of its own here.
+	lent func(id string) *gadget
 
 	url string
 }
@@ -147,7 +150,14 @@ func (t *toolbox) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer := map[string]any{"jsonrpc": "2.0", "id": m.ID}
-	result, err := t.answer(r.Context(), in, m.Method, m.Params)
+	var result any
+	if id, other := strings.CutPrefix(r.URL.Path, "/mcp/tools/"); !other {
+		result, err = t.answer(r.Context(), in, m.Method, m.Params)
+	} else if g := t.borrow(in, id); g != nil {
+		result, err = g.answer(r.Context(), m.Method, m.Params)
+	} else {
+		err = errors.New("the bot does not have that tool any more")
+	}
 	if err != nil {
 		code := codeUnavailable
 		if errors.Is(err, errNoMethod) {
@@ -161,6 +171,15 @@ func (t *toolbox) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(answer)
+}
+
+// borrow returns a tool that the bot was given, if it may be used in that
+// conversation.
+func (t *toolbox) borrow(in *conversation, id string) *gadget {
+	if t.lent == nil || in.to.Outside != "" {
+		return nil
+	}
+	return t.lent(id)
 }
 
 var (

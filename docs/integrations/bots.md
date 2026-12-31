@@ -9,6 +9,7 @@ What it does is all in its container: its program, its model, its tools. Ahoy bu
 - [bot.yaml](#botyaml), what it declares
 - [Write your own agent](#write-your-own-agent): a bot does not need a harness
 - [Put a program next to the agent](#put-a-program-next-to-the-agent): tools, hooks and a panel of your own
+- [Give it tools without changing it](#give-it-tools-without-changing-it): your issues, your documents, a system of yours
 - [Pages of a bot on the web](#pages-of-a-bot-on-the-web)
 - [How it answers](#how-it-answers)
 
@@ -279,6 +280,55 @@ There are more moments than before a tool: after it, when a message arrives, whe
 - **Each environment has its own `/data`**, and so its own database. With one inside, leave `environments` at `max: 1`.
 - **Its files are deleted when the bot moves to another machine.** What cannot be lost goes in a database outside, or needs a copy.
 - **A page is for the person in charge, or for anyone.** In a `public` one, your program has to know who comes in.
+
+## Give it tools without changing it
+
+A bot can also use MCP servers with an address on the web, which are given to it in Ahoy. Its zip stays the same, and it does not restart.
+
+1. An administrator chooses which ones there are, in **Server settings → Tools**. GitHub, Notion, Linear, Atlassian, Sentry, HubSpot, Stripe, Context7, DeepWiki and Hugging Face come with Ahoy.
+2. The person in charge of a bot adds them in its settings, under **Tools**: they sign in to each one with an account, or write the key that it asks for.
+
+The bot tries it at once, and its settings say how many tools it found or what is wrong. One that does not work never stops the bot, which answers without it and keeps trying.
+
+Everyone who can write to the bot uses it with that access: give it a key, or an account, that can do no more than they may. An account made for the bot is better than your own. In a thread with someone outside of Ahoy, such as a customer on WhatsApp, the bot does not have these tools.
+
+Ahoy keeps the access encrypted and does not show it again. Neither the model nor the program of the bot gets it. When the bot goes to someone else, what it used with your keys or your accounts is disconnected.
+
+Ahoy renews the access of an account by itself. When it ends for good, for example because you took it away in the service, the settings of the bot say **Sign in again**. Removing the tool from the bot deletes the access from Ahoy; to end it in the service too, take Ahoy out of the connected apps of that account.
+
+### Where Ahoy has to be registered
+
+GitHub and HubSpot only let people sign in through an app that someone registered. An administrator does it once, in **Server settings → Tools → Set up its sign-in**: it shows the address that the app has to come back to, and asks for the client ID and the client secret. In GitHub it is an OAuth app, in **Settings → Developer settings**. Without it, GitHub still takes a key.
+
+### Add your own
+
+**Add tools → Add your own** takes a `server.json`, the file with which the [public registry of MCP](https://registry.modelcontextprotocol.io) describes a server:
+
+```json
+{
+  "name": "com.example/warehouse",
+  "title": "Warehouse",
+  "description": "Stock and orders of our warehouse.",
+  "version": "1.0.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://warehouse.example.com/mcp",
+      "headers": [
+        { "name": "X-Api-Key", "description": "Ask the warehouse team for one.", "isRequired": true, "isSecret": true }
+      ]
+    }
+  ]
+}
+```
+
+Each header without a value is asked for in the settings of the bot. In one such as `"value": "Bearer {api_key}"`, only what is between braces. A key in `Authorization` goes after `Bearer` when it is written alone.
+
+- It needs an address that starts with `https://`. The bot calls it from where it runs, so a bot in a machine of Ahoy does not reach your private network, unless `AHOY_RUNNER_ALLOW` says so.
+- One that has to be installed (`packages`) goes in the zip of the bot: see [Give it tools](#give-it-tools).
+- When it asks people to sign in, Ahoy finds out by itself, and the file says nothing about it. It has to follow the authorization of MCP, with PKCE, and Ahoy has to reach it from the internet.
+
+The image of the bot needs an `ahoy` that knows them. For one that you built before, run `docker pull ghcr.io/ahoy-network/ahoy:0` in the machine where it runs, because Docker keeps using the one it has, and then upload its zip once more.
 
 ## Pages of a bot on the web
 

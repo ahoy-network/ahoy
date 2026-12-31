@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/agentsession"
+	"github.com/ahoy-network/ahoy/server/internal/bottool"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/file"
@@ -67,6 +68,12 @@ type Commands interface {
 	// Show passes what there is to see of the session to its owner. It is a
 	// Conflict when they are not looking any more.
 	Show(ctx context.Context, c Connection, update sessionview.Update) error
+	// Kit returns the tools that a bot was given, with their access, as soon as
+	// their mark is not have, and what they are when the time is up or the server
+	// is stopping. Only the key of a bot gets them.
+	Kit(ctx context.Context, c Connection, have string, upTo time.Duration) (bottool.Kit, error)
+	// Tried notes how it went to the bot with one of them.
+	Tried(ctx context.Context, c Connection, report bottool.Report) error
 	// Deliver notes that the agent read those things by itself.
 	Deliver(ctx context.Context, agent Agent, heard Heard) error
 	// Told notes that the agent read what was decided.

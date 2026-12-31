@@ -145,6 +145,7 @@ type bot struct {
 	relay  *relay
 	h      *engine
 	tools  *toolbox
+	kit    *kit
 	places chan struct{} // one per conversation worked on at once
 	look   chan struct{}
 	about  string // who the bot is, for a conversation that begins
@@ -264,7 +265,8 @@ func (b *bot) run(ctx context.Context) error {
 	work, end := context.WithCancel(context.WithoutCancel(ctx))
 	defer end()
 	go reap(work)
-	b.tools = &toolbox{list: b.list, run: b.use, of: b.of, said: b.said}
+	b.kit = newKit(c, b.relay.server)
+	b.tools = &toolbox{list: b.list, run: b.use, of: b.of, said: b.said, lent: b.kit.one}
 	if err := b.tools.serve(work); err != nil {
 		return err
 	}
@@ -280,6 +282,7 @@ func (b *bot) run(ctx context.Context) error {
 	defer b.h.stop()
 	c.say("%s is connected to %s with %s\n", name, b.server(), at.name)
 
+	go b.kit.keep(work)
 	b.nudge()
 	go b.listen(ctx)
 	go b.stay(work, stop)
@@ -805,7 +808,11 @@ func (b *bot) turn(ctx context.Context, t *conversation, batch []received) error
 	if err != nil {
 		return err
 	}
-	s, fresh, err := b.h.sit(ctx, t.id, func() mcpAddress { return mcpAddress{URL: b.tools.url, Secret: t.secret} })
+	tools := []mcpAddress{{Name: "ahoy", URL: b.tools.url, Secret: t.secret}}
+	if t.to.Outside == "" { // what someone outside writes must not reach them
+		tools = append(tools, b.kit.addresses(ctx, b.tools.url, t.secret)...)
+	}
+	s, fresh, err := b.h.sit(ctx, t.id, tools)
 	if err != nil {
 		return err
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/auth"
 	"github.com/ahoy-network/ahoy/server/internal/botpack"
 	"github.com/ahoy-network/ahoy/server/internal/botrun"
+	"github.com/ahoy-network/ahoy/server/internal/bottool"
 	"github.com/ahoy-network/ahoy/server/internal/connectedapp"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
@@ -122,6 +123,10 @@ func eventSamples() []event.Event {
 	packed := botpack.Setup{
 		Tenant: tenant, Program: identity.ProgramOf(ws), Package: must(identity.ParseBotPackageID("90909090-9090-4090-8090-909090909090")), UpdatedAt: at,
 	}
+	linear := bottool.Tool{
+		ID: must(identity.ParseBotToolID("92929292-9292-4292-8292-929292929292")), Tenant: tenant, AddedBy: user, AddedAt: at,
+		Offer: bottool.Offer{Name: "app.linear/linear", Title: "Linear", Address: "https://mcp.linear.app/mcp"},
+	}
 	standup := schedule.Schedule{
 		ID:     must(identity.ParseScheduleID("78787878-7878-4878-8878-787878787878")),
 		Tenant: tenant, Room: launch.ID, User: user, Body: "Daily?", NextAt: at, CreatedAt: at,
@@ -212,6 +217,11 @@ func eventSamples() []event.Event {
 		notice.NewCallRequested(sentry, asked),
 		notice.NewCallDecided(sentry, asked, true),
 		panel.NewChanged(panel.Panel{Ref: panel.Ref{Source: sentry.ID, Page: "today"}, Tenant: tenant, Room: launch.ID, Shown: true, UpdatedBy: user, UpdatedAt: at}),
+		bottool.NewAdded(linear),
+		bottool.NewRemoved(linear, user, at),
+		bottool.NewRegistered(linear, user, at),
+		bottool.NewConnected(linear, ws, user, at),
+		bottool.NewDisconnected(linear, ws, user, at),
 		schedule.NewCreated(standup),
 		botpack.NewInstalled(packed, user),
 		botpack.NewConfigured(packed, user, []string{"tone", "conversations"}),

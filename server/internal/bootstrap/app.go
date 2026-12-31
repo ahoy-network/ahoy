@@ -28,6 +28,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/botpage/botpagemodule"
 	"github.com/ahoy-network/ahoy/server/internal/botrun/adapters/botrunkeys"
 	"github.com/ahoy-network/ahoy/server/internal/botrun/botrunmodule"
+	"github.com/ahoy-network/ahoy/server/internal/bottool/bottoolmodule"
 	"github.com/ahoy-network/ahoy/server/internal/config"
 	"github.com/ahoy-network/ahoy/server/internal/connectedapp/adapters/connectedappiamkit"
 	"github.com/ahoy-network/ahoy/server/internal/connectedapp/connectedappmodule"
@@ -431,6 +432,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	})
 	programs := botpackprograms.New(wsMod.Queries, noticeMod.Programs)
 	packMod := botpackmodule.New(botpackmodule.Deps{Pool: pool, Tx: tx, Events: events, Programs: programs, Site: site, Box: botSecrets})
+	toolMod := bottoolmodule.New(bottoolmodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries, Box: botSecrets, PublicURL: cfg.PublicURL, Cookie: box, Secure: cfg.CookieSecure(), Log: log})
 	panelMod := panelmodule.New(panelmodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries, Guests: teamMod.Guests, Places: teamMod.Places, Connectors: noticeMod.Programs, Packages: packMod.Queries, Site: site,
 	})
@@ -479,13 +481,13 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Places: teamMod.Places, Sessions: sessionMod.Commands, Presence: sessionMod.Queries, Keys: keyMod.Commands, Machines: machineMod.Commands, Limits: machineMod.Queries, Apps: appMod.Commands, SignIn: signIn, Workspaces: wsMod.Queries, Creating: wsMod.Commands, People: personMod.Queries, Rooms: roomMod.Queries,
 		DMs: roomMod.Agents, Messages: messageMod.Queries, Posting: messageMod.Commands, Inbox: inboxMod.Agent.Queries, InboxCommands: inboxMod.Agent.Commands,
 		Drafts: draftMod.Agent.Queries, Drafting: draftMod.Agent.Commands, Uploading: fileMod.Commands, Connectors: noticeMod.Agent,
-		Contexts: contextMod.Queries, Writing: contextMod.Commands, Live: liveMod.Queries, Notices: liveMod.Commands, Watching: viewMod.Queries, Showing: viewMod.Commands, Passes: passes, Log: log,
+		Contexts: contextMod.Queries, Writing: contextMod.Commands, Live: liveMod.Queries, Notices: liveMod.Commands, Watching: viewMod.Queries, Showing: viewMod.Commands, Kits: toolMod.Queries, Trying: toolMod.Commands, Passes: passes, Log: log,
 	})
 	auditMod := auditmodule.New(auditmodule.Deps{Pool: pool})
 	subscribe(bus, reactors{
 		people: personMod.Commands, trail: auditMod.Commands, rooms: roomMod.Commands, seen: roomMod.Queries, inboxes: inboxMod.Commands, sessions: sessionMod.Commands,
 		keys: keyMod.Commands, apps: appMod.Commands, connected: appMod.Queries, machines: machineMod.Queries, contexts: contextMod.Commands, notices: liveMod.Commands, workspaces: wsMod.Queries, agents: wsMod.Commands,
-		pictures: pictureMod.Commands, drafts: draftMod.Commands, files: fileMod.Commands, teams: teamMod.Commands, places: teamMod.Places, joining: teamMod.Joining, pushes: pushMod.Commands, packs: packMod.Commands, runs: runMod.Commands, sources: noticeMod.Commands, panels: panelMod.Commands,
+		pictures: pictureMod.Commands, drafts: draftMod.Commands, files: fileMod.Commands, teams: teamMod.Commands, places: teamMod.Places, joining: teamMod.Joining, pushes: pushMod.Commands, packs: packMod.Commands, runs: runMod.Commands, sources: noticeMod.Commands, panels: panelMod.Commands, tools: toolMod.Commands,
 		erase: func(ctx context.Context, tenant identity.TenantID) error {
 			return database.Erase(ctx, pool, tenant, kept...)
 		},
@@ -501,10 +503,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Log: log, Auth: authMod.HTTP, DB: pool, AllowedOrigins: cfg.AllowedOrigins(), Version: Version, Agents: gatewayMod.MCP.Handle(), Hooks: noticeMod.HTTP.Receive, AppSignIn: appSignIn, Plugins: harnesses, PublicURL: cfg.PublicURL,
 		Runner:  runMod.HTTP,
 		Connect: noticeMod.HTTP,
-		Domains: []server.Registrar{teamMod.HTTP, wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries, roomMod.Queries), personMod.HTTP, personhttp.NewDirectory(personMod.Queries, roomMod.Queries), pictureMod.HTTP, roomMod.HTTP, messageMod.HTTP, noticeMod.HTTP, scheduleMod.HTTP, packMod.HTTP, runMod.HTTP, panelMod.HTTP, pageMod.HTTP, fileMod.HTTP, inboxMod.HTTP, draftMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, appMod.HTTP, sessionMod.HTTP, liveMod.HTTP, viewMod.HTTP, pushMod.HTTP, appearancemodule.New(pool).HTTP},
+		Domains: []server.Registrar{teamMod.HTTP, wsMod.HTTP, workspacehttp.NewDirectory(wsMod.Queries, sessionMod.Queries, roomMod.Queries), personMod.HTTP, personhttp.NewDirectory(personMod.Queries, roomMod.Queries), pictureMod.HTTP, roomMod.HTTP, messageMod.HTTP, noticeMod.HTTP, scheduleMod.HTTP, packMod.HTTP, runMod.HTTP, panelMod.HTTP, toolMod.HTTP, pageMod.HTTP, fileMod.HTTP, inboxMod.HTTP, draftMod.HTTP, contextMod.HTTP, keyMod.HTTP, machineMod.HTTP, appMod.HTTP, sessionMod.HTTP, liveMod.HTTP, viewMod.HTTP, pushMod.HTTP, appearancemodule.New(pool).HTTP},
 		Glance:  glance(waits, pictureMod.Queries),
 		Logo:    logo,
-		Public:  []server.PublicRegistrar{teamMod.HTTP, machineMod.HTTP},
+		Public:  []server.PublicRegistrar{teamMod.HTTP, machineMod.HTTP, toolMod.HTTP},
 	})
 	ok = true
 

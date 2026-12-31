@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -72,7 +73,12 @@ func (s *session) turn(ctx context.Context, said string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		tools = append(tools, theirs...)
+		for _, t := range theirs { // two servers may call a tool the same
+			if slices.ContainsFunc(tools, func(x Tool) bool { return x.Name == t.Name }) {
+				t.Name = server.Name + "_" + t.Name
+			}
+			tools = append(tools, t)
+		}
 	}
 	messages := append(s.Messages[:len(s.Messages):len(s.Messages)], Message{"user", encode(said)})
 	for range maxCalls {
@@ -91,7 +97,7 @@ func (s *session) turn(ctx context.Context, said string) (string, error) {
 			messages = append(messages, Message{"assistant", encode(answer.Content)})
 		}
 		if answer.StopReason != "tool_use" {
-			s.Messages = recent(messages)
+			s.Messages = recent(withoutThoughts(messages))
 			return "end_turn", s.save()
 		}
 		var results []any
@@ -122,6 +128,23 @@ func runTool(ctx context.Context, tools []Tool, name string, input json.RawMessa
 		}
 	}
 	return "", errors.New("there is no tool " + name)
+}
+
+// withoutThoughts leaves out what the model thought. Claude takes it back only
+// with the same tools, and those of a bot may change between two turns.
+func withoutThoughts(messages []Message) []Message {
+	out := slices.Clone(messages)
+	for i, m := range out {
+		var blocks []json.RawMessage
+		if m.Role != "assistant" || json.Unmarshal(m.Content, &blocks) != nil {
+			continue
+		}
+		out[i].Content = encode(slices.DeleteFunc(blocks, func(raw json.RawMessage) bool {
+			var block struct{ Type string }
+			return json.Unmarshal(raw, &block) == nil && strings.HasSuffix(block.Type, "thinking")
+		}))
+	}
+	return slices.DeleteFunc(out, func(m Message) bool { return string(m.Content) == "[]" })
 }
 
 // recent drops the oldest turns of a conversation that is too long.
@@ -173,6 +196,7 @@ func callClaude(ctx context.Context, system string, tools []Tool, messages []Mes
 
 // Server is an MCP server over HTTP, as ACP names it.
 type Server struct {
+	Name    string `json:"name"`
 	URL     string `json:"url"`
 	Headers []struct {
 		Name  string `json:"name"`

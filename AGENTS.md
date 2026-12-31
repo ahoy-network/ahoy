@@ -361,6 +361,19 @@ Two checks, both required: the team permission from the token (the route's guard
 - The package proposes the scale and its maximum; the number in use is always the one of Ahoy.
 - In the web the form is saved with one button, because each change restarts the bot.
 
+### Tools given in Ahoy (`bottool`)
+
+- An administrator says which MCP servers the bots of a team may have (`bottool.Tool`), and the person in charge of a bot connects it to them with its access (`Connection`). A tool never changes: another version is another one.
+- Each comes from a `server.json`, the format of the public registry, also the ones in `bottool/catalog`. `Read` takes only `streamable-http` addresses and says what is wrong in the words of who writes the file. What it asks for becomes `setting.Spec`s, so the web has one form for everything.
+- `ahoy bot` calls those addresses, and tells how it went (`POST /mcp/tools`). A report says which access it is about (`At`, and `Fresh` when it is renewed), so a late one does not speak of the new one. The server only calls them to sign someone in and to renew that access, always through `bottooloauth`: an administrator of a team could make it reach what is around it, so that one only connects to public addresses, over https, checked when it dials, and follows no redirect.
+- `GET /mcp/tools` gives the access to the key of a bot and to nothing else: not to a machine, an app or the key of an agent. No answer of the API, event or log has it. A handover disconnects what the former owner gave with a secret.
+- One signs in (`SignIn`, `Finish`) from the settings of a bot, with OAuth as MCP uses it. The attempt goes in a sealed cookie of the browser that began it: with it anywhere else, a link could give someone the account of whoever opens it. A key and an account take each other's place, and both go in a handover.
+- Ahoy introduces itself where the service lets it (`SignInOpen`). Elsewhere (`SignInApp`: GitHub, HubSpot) an administrator registers an app once, whose secret only goes to the issuer it was written for. The description of a tool may name anyone as the place to sign in, so `SignInAt` is kept, shown for one that did not come with Ahoy, and may not change.
+- `Kit` renews an access some minutes before it ends, when the bot asks for its tools. Many services take a renewal once, so it is claimed first under the lock (`Grant.Claimed`), and goes on although the bot hangs up. One refused before its time is renewed once (`Doubted`) before anyone is asked to sign in again. A renewed access changes only the headers, so no conversation begins again.
+- The program of a bot gets no address and no key. `ahoy bot` serves each tool to it (`kit.go`), with the secret of the conversation. Given the real address, a server that is down or hangs stops rness from opening the session, and is slow with others: here a conversation waits `reachLimit` at most, and never for one that already failed.
+- When what a bot has changes, `engine.sit` closes the session of a conversation and goes on with it with the new list, before its next turn. The bot does not restart.
+- In a thread with someone outside the bot has none of them, neither listed nor by calling them.
+
 ### Running them (`botrun`, `ahoy runner`)
 
 - What runs is a bot or a connector with code: a program (`identity.ProgramID`), whose id is the one of its workspace or of its source. `botpack.Programs` says of each its name, who is in charge and whether it still exists, and `botrun.Keys` makes its key. Nothing else here, nor the runner, tells one from the other.

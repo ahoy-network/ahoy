@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -33,7 +34,10 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-type tools struct{ url, secret string }
+type tools struct {
+	url, secret string
+	lent        map[string]tools // by name
+}
 
 // pretendProgram answers with the tools it is given, following the last prompt:
 //
@@ -44,6 +48,8 @@ type tools struct{ url, secret string }
 //	die        ends the first time it is asked
 //	ask        asks for a permission, and replies what it was told
 //	list       replies the names of its tools
+//	lent       replies the names of the tools it was given, and what each has
+//	use X Y    replies what the tool Y of X answers
 //	slow       replies after a while
 //	work       tells what it does before it answers, and chatter tells too much
 //	stuck      never ends
@@ -71,6 +77,7 @@ func pretendProgram(how string) {
 			Params struct {
 				SessionID  string `json:"sessionId"`
 				MCPServers []struct {
+					Name    string `json:"name"`
 					URL     string `json:"url"`
 					Headers []struct {
 						Value string `json:"value"`
@@ -87,7 +94,11 @@ func pretendProgram(how string) {
 		answer := func(result any) { send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result}) }
 		enter := func(id string) {
 			s := m.Params.MCPServers[0]
-			sessions[id] = tools{s.URL, s.Headers[0].Value}
+			at := tools{s.URL, s.Headers[0].Value, map[string]tools{}}
+			for _, s := range m.Params.MCPServers[1:] {
+				at.lent[s.Name] = tools{url: s.URL, secret: s.Headers[0].Value}
+			}
+			sessions[id] = at
 		}
 		switch m.Method {
 		case "initialize":
@@ -177,6 +188,15 @@ func obey(at tools, session, text string, ask func() string) {
 			refusal(at, "send_message", map[string]any{"to": "ann", "body": "hi"}), refusal(at, "get_context", nil), refusal(at, "github_comment", nil),
 			refusal(at, "download_file", map[string]any{"file_id": "of-another", "folder": "/tmp"}),
 		}, "|"))
+	case strings.Contains(text, "lent"):
+		out := []string{}
+		for _, name := range slices.Sorted(maps.Keys(at.lent)) {
+			out = append(out, name+":"+call(at.lent[name], "", nil))
+		}
+		reply("lent " + strings.Join(out, " "))
+	case strings.HasPrefix(text, "use "):
+		of := strings.Fields(text)
+		reply(whole(at.lent[of[1]], of[2], nil))
 	case strings.Contains(text, "list"):
 		reply(call(at, "", nil))
 	case strings.Contains(text, "session"):
@@ -233,6 +253,8 @@ type office struct {
 	sent    chan map[string]any
 	looking string // the answer about who looks at the bot
 	shown   chan string
+	kit     string   // what it is given, as the server says it
+	tried   []string // how it said that it went
 }
 
 // look has somebody look at the last entries of what the bot does.
@@ -328,6 +350,31 @@ func newOffice(t *testing.T) *office {
 			o.mu.Lock()
 			defer o.mu.Unlock()
 			_, _ = io.WriteString(w, o.looking)
+		case "/mcp/tools":
+			if r.Method == http.MethodPost {
+				var in struct {
+					ID, State string
+					Tools     int
+				}
+				raw, _ := io.ReadAll(r.Body)
+				if bytes.Contains(raw, []byte(`"fresh":""`)) { // the server takes a time, or nothing
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				_ = json.Unmarshal(raw, &in)
+				o.mu.Lock()
+				defer o.mu.Unlock()
+				o.tried = append(o.tried, fmt.Sprintf("%s %s %d", in.ID, in.State, in.Tools))
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			o.mu.Lock()
+			defer o.mu.Unlock()
+			if o.kit == "" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = io.WriteString(w, o.kit)
 		case "/mcp/wake":
 			if r.Header.Get("Mcp-Session-Id") == "" {
 				w.WriteHeader(http.StatusBadRequest)
@@ -397,6 +444,9 @@ type running struct {
 	stop func() int
 }
 
+// hurry is how long the bot may wait for Ahoy, when it is not zero.
+var hurry time.Duration
+
 func startBot(t *testing.T, o *office, data string) running {
 	t.Helper()
 	bot := filepath.Join(t.TempDir(), "bot")
@@ -413,6 +463,9 @@ func startBot(t *testing.T, o *office, data string) running {
 	log := &bytes.Buffer{}
 	m.Err = log
 	m.Farewell = 2 * time.Second
+	if hurry > 0 {
+		m.HTTP = &http.Client{Timeout: hurry}
+	}
 	m.Wait = func(ctx context.Context, d time.Duration) error {
 		select {
 		case <-time.After(min(d, 20*time.Millisecond)):
@@ -638,6 +691,15 @@ func TestBotNeedsAProgramWithHTTPTools(t *testing.T) {
 
 // refusal calls a tool and returns why it was refused.
 func refusal(at tools, tool string, arguments map[string]any) string {
+	body := whole(at, tool, arguments)
+	if strings.Contains(body, `"isError":true`) || strings.Contains(body, `"error"`) {
+		return "no"
+	}
+	return "yes: " + body
+}
+
+// whole returns the whole answer of a tool.
+func whole(at tools, tool string, arguments map[string]any) string {
 	raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": arguments}})
 	req, _ := http.NewRequest(http.MethodPost, at.url, bytes.NewReader(raw))
 	req.Header.Set("Authorization", at.secret)
@@ -647,10 +709,7 @@ func refusal(at tools, tool string, arguments map[string]any) string {
 	}
 	defer func() { _ = res.Body.Close() }()
 	body, _ := io.ReadAll(res.Body)
-	if bytes.Contains(body, []byte(`"isError":true`)) || bytes.Contains(body, []byte(`"error"`)) {
-		return "no"
-	}
-	return "yes: " + string(body)
+	return string(body)
 }
 
 func TestBotOnlyHasTheThreadOfSomeoneOutside(t *testing.T) {

@@ -546,6 +546,50 @@ export interface BotSetup {
   updated_at: string
 }
 
+/** What an MCP server says of itself. */
+export interface OfferedTool {
+  /** The one it has in the registry. */
+  name: string
+  title: string
+  about: string
+  host: string
+  asks: DeclaredSetting[]
+  /** Whether people sign in to it: `app` when an administrator has to register Ahoy there first. */
+  sign_in: '' | 'open' | 'app'
+  /** The host where they do, which may not be that of the tool. */
+  sign_in_at: string
+}
+
+export interface KnownTool extends OfferedTool {
+  id: string
+}
+
+/** One that the bots of the server may be given. */
+export interface ServerTool extends KnownTool {
+  /** It came with Ahoy. */
+  reviewed: boolean
+  /** The names of the ones that have it. */
+  bots: string[]
+  added_at: string
+  /** What Ahoy is there, once an administrator registered it. Only for `sign_in: 'app'`. */
+  app_id: string
+  /** What has to be written there. */
+  redirect: string
+}
+
+/** The same for one bot, with what it has in `asks`. */
+export interface BotTool extends KnownTool {
+  reviewed: boolean
+  /** One may sign in now. */
+  signs_in: boolean
+  connected: boolean
+  /** It uses the account of who signed in, and no key. */
+  signed_in: boolean
+  /** How it went the last time. Empty until the bot tries. */
+  state: '' | 'ok' | 'denied' | 'unreachable'
+  tools: number
+}
+
 /** How a bot has to be, and what the machine that runs it says of it. */
 export interface BotRun {
   on: boolean
@@ -1785,3 +1829,37 @@ export function loginUrl(next?: string): string {
 export function safeNext(raw: string | null | undefined): string {
   return raw && raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/\\') ? raw : '/'
 }
+
+const itemsOf = async <T>(path: string) => (await request<{ items: T[] }>('GET', path)).items
+const serverToolsPath = '/api/v1/admin/tools'
+const botToolPath = (bot: string, tool?: string) => `/api/v1/workspaces/${encodeURIComponent(bot)}/tools${tool ? `/${encodeURIComponent(tool)}` : ''}`
+
+/** The ones that come with Ahoy. */
+export const fetchToolCatalog = () => itemsOf<KnownTool>('/api/v1/catalog/tools')
+
+export const fetchServerTools = () => itemsOf<ServerTool>(serverToolsPath)
+
+/** Says what a server.json describes, and keeps nothing. */
+export const readTool = (description: string): Promise<OfferedTool> => request('POST', `${serverToolsPath}/read`, { description })
+
+export const addServerTool = (tool: { known: string } | { description: string }): Promise<ServerTool> => request('POST', serverToolsPath, tool)
+
+/** Keeps what an administrator registered in the service, for people to sign in. */
+export const registerToolApp = (id: string, app: { id: string; secret: string }): Promise<void> =>
+  request('PUT', `${serverToolsPath}/${encodeURIComponent(id)}/app`, app)
+
+/** It goes from every bot too. */
+export const removeServerTool = (id: string): Promise<void> => request('DELETE', `${serverToolsPath}/${encodeURIComponent(id)}`)
+
+/** Every one of the server, for who is in charge of a bot. */
+export const fetchBotTools = (bot: string) => itemsOf<BotTool>(botToolPath(bot))
+
+/** What is not in `values` stays as it was, and null takes it away. */
+export const connectBotTool = (bot: string, tool: string, values: Record<string, string | null>): Promise<BotTool> =>
+  request('PUT', botToolPath(bot, tool), { values })
+
+/** Returns where to go to sign in. The browser comes back to the settings of the bot. */
+export const signInToBotTool = async (bot: string, tool: string): Promise<string> =>
+  (await request<{ url: string }>('POST', `${botToolPath(bot, tool)}/sign-in`)).url
+
+export const disconnectBotTool = (bot: string, tool: string): Promise<void> => request('DELETE', botToolPath(bot, tool))
