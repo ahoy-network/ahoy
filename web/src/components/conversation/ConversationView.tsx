@@ -16,7 +16,7 @@ import { Timeline } from '@/components/conversation/Timeline'
 import { BackLink } from '@/components/BackLink'
 import { Button } from '@/components/ui/button'
 import { fetchEveryMember, type AgentState, type Room, type RoomMember } from '@/lib/api'
-import { agentStatus, ago, firstName, hintFor, presenceOf, useTeamAgents, type Hint, type Status } from '@/lib/agents'
+import { agentStatus, firstName, hintFor, presenceOf, useTeamAgents, type Hint, type Status } from '@/lib/agents'
 import { PicturesAround } from '@/lib/around'
 import type { Conversation, ConversationState } from '@/lib/conversation'
 import { useNarrow } from '@/lib/media'
@@ -28,7 +28,7 @@ import { Permission } from '@/lib/permissions'
 import { handlesOf, isBot, nameOf, othersIn, ownerIn, roomKeys, titleOf } from '@/lib/rooms'
 import { canLook, useSession } from '@/lib/session'
 import { useSubject, type Subject } from '@/lib/subject'
-import { useMyName } from '@/lib/people'
+import { hereOf, seenText, useMyName } from '@/lib/people'
 import { cn } from '@/lib/utils'
 import { useCallsAbout } from '@/lib/waiting'
 import { useLive } from '@/live/context'
@@ -109,7 +109,7 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
             (thread || exchange || details) && 'split:w-[calc(50vw-9px-env(safe-area-inset-left))] split:flex-none',
           )}
         >
-          <ConversationHeader room={room} subject={subject} tabs={tabs}>
+          <ConversationHeader room={room} subject={subject} tabs={tabs} opens={details ? '?' : '?details'}>
             <Button asChild variant="ghost" size="icon" className={cn(details && 'bg-selected')}>
               <Link to={details ? '?' : '?details'} aria-label="Details" aria-expanded={details}>
                 <PanelRight aria-hidden />
@@ -181,16 +181,18 @@ function ConversationHeader({
   room,
   subject,
   tabs,
+  opens,
   children,
 }: {
   room: Room
   subject: Subject
   tabs?: ReactNode
+  opens: string
   children?: ReactNode
 }) {
   if (room.kind === 'room') {
     return (
-      <RoomHeader room={room} tabs={tabs}>
+      <RoomHeader room={room} tabs={tabs} opens={opens}>
         {children}
       </RoomHeader>
     )
@@ -202,6 +204,7 @@ function ConversationHeader({
       badge={subject.kind === 'agent' && <AgentBadge owner={subject.owner} mine={subject.mine} bot={isBot(subject.member)} />}
       status={statusOf(room, subject)}
       tabs={tabs}
+      opens={opens}
     >
       {children}
     </Header>
@@ -210,7 +213,7 @@ function ConversationHeader({
 
 function Lead({ subject, size }: { subject: Subject; size: number }) {
   if (subject.kind === 'person') {
-    return <Avatar user={subject.member.user_id} name={nameOf(subject.member)} size={size} />
+    return <Avatar user={subject.member.user_id} name={nameOf(subject.member)} size={size} presence={hereOf(subject.person)} />
   }
   if (subject.kind === 'agent') {
     return (
@@ -231,7 +234,7 @@ function Lead({ subject, size }: { subject: Subject; size: number }) {
 function statusOf(room: Room, subject: Subject): Status | undefined {
   if (subject.kind === 'person') {
     const p = subject.person
-    return p && { text: [p.title, p.status || `Seen ${ago(p.last_seen_at)}`].filter(Boolean).join(' · ') }
+    return p && { text: [seenText(p), p.title, p.status].filter(Boolean).join(' · ') }
   }
   if (subject.kind === 'agent') {
     return subject.agent ? agentStatus(subject.agent, subject.owner) : { text: `@${subject.member.handle}` }

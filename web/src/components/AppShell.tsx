@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils'
 import { useLive } from '@/live/context'
 
 // Where someone lands, and so where a server greets them.
-const START = ['/chats', '/team']
+const START = '/chats'
 
 export function AppShell() {
   const { lost } = useLive()
@@ -84,8 +84,8 @@ export function AppShell() {
           )}
           {/* The list of chats scrolls by itself, under whatever is over it. */}
           <div className={cn('min-h-0 flex-1 overflow-y-auto', narrow && pathname === '/chats' && 'flex flex-col')}>
-            {START.includes(pathname) && <OfferNotices />}
-            {START.includes(pathname) && <Hello />}
+            {pathname === START && <OfferNotices />}
+            {pathname === START && <Hello />}
             <Outlet />
           </div>
           {bar && <BottomBar />}

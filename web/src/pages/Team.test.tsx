@@ -18,8 +18,8 @@ const ann: Person = {
   timezone: '',
   about: '',
 }
-const bob: Person = { ...ann, id: 'u-2', handle: 'bob', name: 'Bob Stone', last_seen_at: '2026-01-02T09:00:00Z' }
-const cy: Person = { ...ann, id: 'u-3', handle: 'cy', name: '', last_seen_at: '2026-01-01T12:00:00Z' }
+const bob: Person = { ...ann, id: 'u-2', handle: 'bob', name: 'Bob Stone', online: true, seen_at: '2026-01-02T11:59:50Z' }
+const cy: Person = { ...ann, id: 'u-3', handle: 'cy', name: '', seen_at: '2026-01-01T12:00:00Z' }
 const agent = (over: Partial<TeamAgent>): TeamAgent => ({
   id: 'w-1',
   owner_id: 'u-1',
@@ -52,96 +52,65 @@ function serve(people: Person[], agents: TeamAgent[]) {
   })
 }
 
-describe('team page', () => {
+describe('writing to someone', () => {
   beforeEach(() => {
     vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
   })
   afterEach(() => {
     vi.useRealTimers()
   })
+  const start = async () => {
+    renderApp('/chats')
+    await userEvent.click(await screen.findByRole('button', { name: 'New direct message' }))
+    return screen.findByRole('dialog', { name: 'New message' })
+  }
+  const offered = () => screen.getAllByRole('option').map((o) => o.lastElementChild!.previousElementSibling!.textContent)
 
-  it('tells one that left from one that was never there', async () => {
-    serve([ann], [agent({ id: 'w-3', last_seen_at: '2026-01-02T10:00:00Z' }), agent({ id: 'w-4', name: 'New' })])
-    renderApp('/team')
-    expect(await screen.findByText('Offline · 2 hours ago')).toBeInTheDocument()
-    expect(screen.getAllByText('Never connected')).toHaveLength(1)
+  it('offers everyone but the caller, who is here first, and then the agents of others', async () => {
+    serve([ann, cy, bob, { ...bob, id: 'u-4', handle: 'dee', name: 'Dee', online: false, seen_at: undefined }], [desk, laptop])
+    await start()
+    await screen.findByRole('option', { name: 'Laptop' })
+    expect(offered()).toEqual([
+      'Bob StoneOnline',
+      'cySeen yesterday',
+      'Dee@dee', // it is not known, or they hide it
+      'LaptopBob’s agent · Offline · 2 hours ago · Bob decides what reaches it',
+    ])
   })
 
-  it('groups the agents under their owners, the caller first, and says how each one is', async () => {
-    serve([bob, ann, cy], [laptop, desk])
-    renderApp('/team')
-    const list = await screen.findByRole('list', { name: 'People' })
-    const [first, second, third] = within(list).getAllByRole('listitem').filter((li) => li.parentElement === list)
-    expect(first).toHaveTextContent('Ann @ann')
-    expect(first).toHaveTextContent('You')
-    expect(await within(first!).findByText('Online · claude-code')).toBeInTheDocument()
-    expect(within(first!).getByRole('link', { name: 'Open Desk' })).toHaveAttribute('href', '/agents/w-1')
-
-    expect(second).toHaveTextContent('Seen 3 hours ago')
-    expect(within(second!).getByText('Offline · 2 hours ago · Bob decides what reaches it')).toBeInTheDocument()
-    expect(within(second!).getByRole('button', { name: 'Message Laptop' })).toBeInTheDocument()
-
-    expect(third).toHaveTextContent('cy @cy')
-    expect(third).toHaveTextContent('Seen yesterday')
-    expect(screen.getByText('1 agent online')).toBeInTheDocument()
-  })
-
-  it('finds people and agents, and shows only who is online', async () => {
-    serve([ann, bob], [desk, laptop])
-    renderApp('/team')
-    await screen.findByText('Laptop')
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Search people and agents' }), 'lap')
-    expect(screen.getByText('Laptop')).toBeInTheDocument()
-    expect(screen.queryByText('Desk')).not.toBeInTheDocument()
-    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search people and agents' }))
-
-    await userEvent.click(screen.getByRole('button', { name: 'Online' }))
-    expect(screen.getByText('Desk')).toBeInTheDocument()
-    expect(screen.queryByText('Laptop')).not.toBeInTheDocument()
-    expect(screen.queryByText('Bob Stone')).not.toBeInTheDocument()
-  })
-
-  it('says what each agent is doing, and whom it waits for', async () => {
-    const at = (state: 'working' | 'waiting' | 'idle') => ({ ...desk.session!, state })
-    serve(
-      [ann, bob],
-      [
-        agent({ session: at('waiting') }),
-        agent({ id: 'w-3', name: 'Docs', session: at('working') }),
-        agent({ id: 'w-4', name: 'Notes', session: at('idle') }),
-        agent({ id: 'w-5', name: 'Stopped', paused: true, session: at('working') }),
-        { ...laptop, needs_approval: false, session: at('waiting') },
-      ],
-    )
-    renderApp('/team')
-    for (const text of ['Needs you', 'Working', 'Free', 'Waiting for Bob']) {
-      expect(await screen.findByText(`${text} · claude-code`)).toBeInTheDocument()
-    }
-    expect(screen.getByText('Paused by you')).toBeInTheDocument()
-  })
-
-  it('writes to someone else’s agent', async () => {
-    const { calls, fetch } = serve([ann, bob], [laptop])
-    renderApp('/team')
-    await userEvent.click(await screen.findByRole('button', { name: 'Message Laptop' }))
+  it('finds a person, or an agent by its owner, and writes to the one chosen', async () => {
+    const { calls, fetch } = serve([ann, bob, cy], [laptop])
+    const dialog = await start()
+    await screen.findByRole('option', { name: 'Laptop' })
+    await userEvent.type(within(dialog).getByRole('combobox', { name: 'Search people and agents' }), 'bob')
+    expect(offered()).toHaveLength(2)
+    await userEvent.keyboard('{ArrowDown}{Enter}')
     await waitFor(() => expect(calls).toContain('POST /api/v1/dms'))
     const post = fetch.mock.calls.find(([, init]) => init?.method === 'POST')
     expect(post?.[1]?.body).toBe('{"workspace_id":"w-2"}')
   })
 
-  it('shows an error and can retry', async () => {
-    let up = false
+  it('invites whoever is not there, if the caller may', async () => {
+    mockFetch({
+      'GET /api/v1/me': json(makeMe({ permissions: [...reader.permissions, 'ahoy:room:write'] })),
+      'GET /api/v1/people?limit=200&offset=0': page(ann),
+      'GET /api/v1/team/agents?limit=200&offset=0': page(),
+      'GET /api/v1/team/door': json({ policy: 'everyone', paused: false }),
+    })
+    const dialog = await start()
+    expect(await within(dialog).findByText('There is nobody else yet.')).toBeInTheDocument()
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Invite someone new…' }))
+    expect(screen.queryByRole('dialog', { name: 'New message' })).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /Invite/ })).toBeInTheDocument()
+  })
+
+  it('says when the people cannot be read', async () => {
     mockFetch({
       'GET /api/v1/me': json(reader),
       'GET /api/v1/team/agents?limit=200&offset=0': page(),
-      'GET /api/v1/people?limit=200&offset=0': () =>
-        up ? page(ann) : json({ error: { code: 'INTERNAL', message: 'db is down' } }, 500),
+      'GET /api/v1/people?limit=200&offset=0': json({ error: { code: 'INTERNAL', message: 'db is down' } }, 500),
     })
-    renderApp('/team')
-    expect(await screen.findByRole('alert')).toHaveTextContent('db is down')
-    up = true
-    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByText('@ann')).toBeInTheDocument()
+    expect(await within(await start()).findByRole('alert')).toHaveTextContent('db is down')
   })
 
   it('is hidden and refused without ahoy:room:read', async () => {
@@ -152,10 +121,31 @@ describe('team page', () => {
     expect(calls.filter((c) => c.endsWith('/people') || c.includes('/people?') || c.includes('/team/'))).toEqual([])
   })
 
-  it('sends the old address of the people here', async () => {
+  it('sends the old address of the people to the chats', async () => {
     serve([ann], [])
-    renderApp('/people')
-    expect(await screen.findByRole('heading', { name: 'People' })).toBeInTheDocument()
+    renderApp('/team')
+    expect(await screen.findByRole('heading', { name: 'Activity' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'People' })).not.toBeInTheDocument()
+  })
+})
+
+describe('own presence', () => {
+  it('is hidden and shown again, and says what that means', async () => {
+    let hides = false
+    const { fetch } = mockFetch({
+      'GET /api/v1/me': json(reader),
+      'GET /api/v1/people/me': () => json({ ...ann, hides_presence: hides }),
+      'PUT /api/v1/people/me/presence': () => json({ ...ann, hides_presence: (hides = !hides) }),
+    })
+    renderApp('/me')
+    const shows = await screen.findByRole('switch', { name: 'Show when you are online' })
+    expect(shows).toBeChecked()
+    await userEvent.click(shows)
+    expect(await screen.findByText(/you do not see it of them/)).toBeInTheDocument()
+    expect(shows).not.toBeChecked()
+    await userEvent.click(shows)
+    await waitFor(() => expect(shows).toBeChecked())
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([, init]) => init?.body)).toEqual(['{"hidden":true}', '{"hidden":false}'])
   })
 })
 

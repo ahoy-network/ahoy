@@ -34,6 +34,7 @@ type Stream struct {
 	Ready <-chan struct{}       // receives when Write has something to write
 	Done  <-chan struct{}       // is closed when the stream has to end
 	Write func(w *bufio.Writer) // writes what is pending, with WriteEvent
+	Alive func()                // runs at the start and after every heartbeat that could be sent, if there is one
 	Close func()                // runs once the stream ended
 }
 
@@ -64,7 +65,13 @@ func (s Stream) run(w *bufio.Writer, conn net.Conn) {
 	beat := time.NewTicker(s.Heartbeat)
 	defer beat.Stop()
 	_, _ = w.WriteString("retry: 1000\n\n")
+	alive := s.Alive
+	if alive == nil {
+		alive = func() {}
+	}
+	alive()
 	for {
+		beating := false
 		select {
 		case <-s.Done:
 			return
@@ -72,12 +79,16 @@ func (s Stream) run(w *bufio.Writer, conn net.Conn) {
 			return
 		case <-beat.C:
 			WriteEvent(w, "alive", struct{}{})
+			beating = true
 		case <-s.Ready:
 			s.Write(w)
 		}
 		// The server's write timeout counts from the start of the response.
 		if conn.SetWriteDeadline(time.Now().Add(streamWriteTimeout+s.Heartbeat)) != nil || w.Flush() != nil {
 			return
+		}
+		if beating {
+			alive()
 		}
 	}
 }

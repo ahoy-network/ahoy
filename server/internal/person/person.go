@@ -30,16 +30,18 @@ func Reserved(handle string) bool { return reserved[handle] }
 
 // Person is someone who signed in to the team at least once.
 type Person struct {
-	Tenant       identity.TenantID
-	User         identity.UserID
-	Organization identity.OrganizationID
-	Handle       string
-	Profile             // the name may be empty when iamkit does not tell it
-	NameChosen   bool   // the person wrote the name, so signing in keeps it
-	Email        string // may be empty
-	CreatedAt    time.Time
-	LastSeenAt   time.Time // last sign-in
-	Away         bool      // they left the team: only what they said still names them
+	Tenant        identity.TenantID
+	User          identity.UserID
+	Organization  identity.OrganizationID
+	Handle        string
+	Profile              // the name may be empty when iamkit does not tell it
+	NameChosen    bool   // the person wrote the name, so signing in keeps it
+	Email         string // may be empty
+	CreatedAt     time.Time
+	LastSeenAt    time.Time // last sign-in
+	HereAt        time.Time // when they last had Ahoy in front of them; zero when it is not known
+	HidesPresence bool      // nobody sees whether they are here, and they do not see it of others
+	Away          bool      // they left the team: only what they said still names them
 }
 
 // SignIn is what is known about someone who just signed in. Empty Name or

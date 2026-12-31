@@ -24,7 +24,7 @@ type nobody struct{}
 func (nobody) Announce(context.Context, live.Notice) error { return nil }
 
 func newLive(rooms room.Queries) *livesvc.Service {
-	return livesvc.New(nobody{}, rooms, teamfake.Guests{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return livesvc.New(nobody{}, rooms, teamfake.Guests{}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 
 const (

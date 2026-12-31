@@ -57,6 +57,12 @@ export interface Person extends Profile {
   handle: string
   email: string
   last_seen_at: string
+  /** They have Ahoy open. */
+  online?: boolean
+  /** When they last had it open. Absent when that is not known, or not for the caller. */
+  seen_at?: string
+  /** Told only to the caller, of themselves. */
+  hides_presence?: boolean
   /** They only find what they share a channel with. */
   guest?: boolean
 }
@@ -998,6 +1004,11 @@ export function fetchMyPerson(): Promise<Person> {
 
 export function changeHandle(handle: string): Promise<Person> {
   return request('PATCH', '/api/v1/people/me', { handle })
+}
+
+/** Hides when the caller is here, and with that when others are. */
+export function hidePresence(hidden: boolean): Promise<Person> {
+  return request('PUT', '/api/v1/people/me/presence', { hidden })
 }
 
 export function changeProfile(profile: Profile): Promise<Person> {

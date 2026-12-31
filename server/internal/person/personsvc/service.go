@@ -179,6 +179,48 @@ func (s *Service) List(ctx context.Context, tenant identity.TenantID, circle ide
 	return s.repo.List(ctx, tenant, circle, page.Normalize())
 }
 
+// Here records that someone has Ahoy in front of them.
+func (s *Service) Here(ctx context.Context, tenant identity.TenantID, user identity.UserID) (bool, error) {
+	arrived := false
+	err := s.tx.Do(ctx, func(ctx context.Context) error {
+		p, err := s.repo.Lock(ctx, tenant, user)
+		if isType(err, errx.TypeNotFound) {
+			return nil // it is made moments after their first sign-in
+		}
+		if err != nil || p.HidesPresence {
+			return err
+		}
+		now := s.now()
+		arrived = !p.Online(now)
+		p.HereAt = now
+		return s.repo.UpdatePresence(ctx, p)
+	})
+	return arrived && err == nil, err
+}
+
+// HidePresence hides when the caller is here, or shows it again.
+func (s *Service) HidePresence(ctx context.Context, tenant identity.TenantID, user identity.UserID, hide bool) (person.Person, error) {
+	var p person.Person
+	err := s.tx.Do(ctx, func(ctx context.Context) error {
+		var err error
+		if p, err = s.repo.Lock(ctx, tenant, user); err != nil || p.HidesPresence == hide {
+			return err
+		}
+		p.HidesPresence, p.HereAt = hide, time.Time{}
+		if !hide {
+			p.HereAt = s.now() // they are here to ask for it
+		}
+		if err := s.repo.UpdatePresence(ctx, p); err != nil {
+			return err
+		}
+		return s.events.Publish(ctx, person.NewProfileChanged(p, []string{"presence"}, s.now()))
+	})
+	if err != nil {
+		return person.Person{}, err
+	}
+	return p, nil
+}
+
 // SetAway records whether someone left the team.
 func (s *Service) SetAway(ctx context.Context, tenant identity.TenantID, user identity.UserID, away bool) error {
 	return s.repo.SetAway(ctx, tenant, user, away)

@@ -1,20 +1,21 @@
 import { useQuery } from '@tanstack/react-query'
-import { Bell, LogOut, Moon, Plus, Search, Settings, Sun, UsersRound } from 'lucide-react'
+import { Bell, LogOut, Moon, Plus, Search, Settings, Sun } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
 import { ConnectAgent } from '@/components/ConnectAgent'
+import { NewMessage } from '@/components/NewMessage'
 import { ServerMenu } from '@/components/ServerMenu'
 import { fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type RoomMember, type TeamAgent, type Unread } from '@/lib/api'
 import { useActivityCount } from '@/lib/activity'
-import { firstName, presenceOf, useTeamAgents, type Presence } from '@/lib/agents'
+import { firstName, presenceOf, useEveryone, useTeamAgents, type Presence } from '@/lib/agents'
 import { useOpenDM, type DMWith } from '@/lib/dm'
 import { isReady, useDrafts } from '@/lib/drafts'
 import { arrange } from '@/lib/exchanges'
 import { usePalette } from '@/lib/palette'
-import { useMyName } from '@/lib/people'
+import { hereOf, useMyName } from '@/lib/people'
 import { Permission } from '@/lib/permissions'
 import { isBot, nameOf, onlyIn, othersIn, ownAgentIn, ownerOf, pathOf, roomKeys, titleOf, unreadKey } from '@/lib/rooms'
 import { currentTheme, toggleTheme } from '@/lib/theme'
@@ -85,6 +86,7 @@ export function Sidebar({ full = false }: { full?: boolean }) {
   const search = usePalette()
   const name = useMyName()
   const [connecting, setConnecting] = useState(false)
+  const [writing, setWriting] = useState(false)
   const connect = can(Permission.WorkspaceWrite) ? () => setConnecting(true) : undefined
 
   const agent = (a: TeamAgent) => {
@@ -137,15 +139,7 @@ export function Sidebar({ full = false }: { full?: boolean }) {
         className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-3 finger:[--face:1.5]"
         onScroll={(e) => (down = e.currentTarget.scrollTop)}
       >
-        {reads && !full && <Activity />}
-        {reads && !full && (
-          <NavLink to="/team" className={({ isActive }) => row(isActive || pathname === '/chats')}>
-            <span className={mark}>
-              <UsersRound className="size-[15px] finger:size-5" aria-hidden />
-            </span>
-            People
-          </NavLink>
-        )}
+        {reads && !full && <Activity here={pathname === '/chats'} />}
         {reads && (
           <Section title="Channels" add={can(Permission.TeamRead) ? { to: '/rooms', label: 'Find or create a channel' } : undefined}>
             {rooms.data?.map((r) => (
@@ -167,7 +161,7 @@ export function Sidebar({ full = false }: { full?: boolean }) {
         {reads && (
           <Section
             title="Direct messages"
-            add={can(Permission.MessageSend) ? { onClick: search, label: 'New direct message' } : undefined}
+            add={can(Permission.MessageSend) ? { onClick: () => setWriting(true), label: 'New direct message' } : undefined}
           >
             {direct.map(({ dm, person, agents: talks }) => {
               if (!dm) return person && <PersonEntry key={person.user_id} person={person} talk={talks[0]!} unread={unreadIn(...talks)} />
@@ -195,6 +189,7 @@ export function Sidebar({ full = false }: { full?: boolean }) {
           </Section>
         )}
       </nav>
+      {writing && <NewMessage onClose={() => setWriting(false)} />}
       {connecting && <ConnectAgent onClose={() => setConnecting(false)} />}
       {!full && (
         <div className="-mx-2 flex items-center gap-1 border-t p-2">
@@ -229,10 +224,10 @@ function ThemeButton() {
 }
 
 /** What waits for the caller's decision, and what others said to them. */
-function Activity() {
+function Activity({ here }: { here: boolean }) {
   const count = useActivityCount()
   return (
-    <NavLink to="/activity" className={({ isActive }) => row(isActive, count > 0 && 'font-semibold text-foreground')}>
+    <NavLink to="/activity" className={({ isActive }) => row(isActive || here, count > 0 && 'font-semibold text-foreground')}>
       <span className={mark}>
         <Bell className="size-[15px] finger:size-5" aria-hidden />
       </span>
@@ -277,6 +272,8 @@ interface Says {
   direct?: boolean
   /** What an agent of the caller is doing. */
   doing?: Presence
+  /** A person who has Ahoy open: their face shows it, and this says it. */
+  here?: boolean
   /** An answer waits there for the caller to send it. */
   draft?: boolean
 }
@@ -313,12 +310,12 @@ function NewEntry({ to, ...says }: Says & { to: DMWith }) {
   )
 }
 
-function Line({ lead, label, unread, direct, doing, draft }: Says) {
+function Line({ lead, label, unread, direct, doing, here, draft }: Says) {
   const count = direct ? unread?.messages : unread?.mentions
   return (
     <>
       {lead}
-      <span className="min-w-0 truncate">{label}</span>{' '}
+      <span className="min-w-0 truncate">{label}</span> {here && <span className="sr-only">online</span>}{' '}
       {draft && !count && <span className="ml-auto shrink-0 text-xs font-medium text-attention">draft</span>}{' '}
       {doing && !count && !draft && (
         <span className={cn('ml-auto shrink-0 text-xs font-normal text-faint', doing === 'waiting' && 'font-medium text-attention')}>
@@ -335,10 +332,20 @@ function Line({ lead, label, unread, direct, doing, draft }: Says) {
   )
 }
 
+/** Whether someone has Ahoy open. */
+const useHere = (user?: string) => hereOf(useEveryone().data?.find((p) => p.id === user))
+
 /** Someone whose agents and the caller's have talked, before the two of them did. */
 function PersonEntry({ person, talk, unread }: { person: RoomMember; talk: Room; unread?: Unread }) {
   const { can } = useAuth()
-  const says = { lead: <Avatar user={person.user_id} name={nameOf(person)} size={18} />, label: nameOf(person), unread, direct: true }
+  const presence = useHere(person.user_id)
+  const says = {
+    lead: <Avatar user={person.user_id} name={nameOf(person)} size={18} presence={presence} />,
+    label: nameOf(person),
+    unread,
+    here: presence === 'online',
+    direct: true,
+  }
   // Who may not write cannot open one, but reads what their agents said.
   if (!can(Permission.MessageSend)) return <Entry to={pathOf(talk)} {...says} />
   return <NewEntry to={{ user_id: person.user_id }} {...says} />
@@ -348,8 +355,10 @@ function PersonEntry({ person, talk, unread }: { person: RoomMember; talk: Room;
 function DirectEntry({ dm, unread, draft }: { dm: Room; unread?: Unread; draft?: boolean }) {
   const others = othersIn(dm)
   const [first] = others
+  // Of several, or of an agent, it would not say who.
+  const presence = useHere(others.length === 1 && first?.kind === 'person' ? first.user_id : undefined)
   const lead = first ? (
-    <Avatar user={first.user_id} agent={first.workspace_id} name={nameOf(first)} kind={first.kind} size={18} />
+    <Avatar user={first.user_id} agent={first.workspace_id} name={nameOf(first)} kind={first.kind} size={18} presence={presence} />
   ) : (
     <Avatar user="" name="?" size={18} />
   )
@@ -361,5 +370,5 @@ function DirectEntry({ dm, unread, draft }: { dm: Room; unread?: Unread; draft?:
   ) : (
     titleOf(dm)
   )
-  return <Entry to={pathOf(dm)} lead={lead} label={label} unread={unread} draft={draft} direct />
+  return <Entry to={pathOf(dm)} lead={lead} label={label} unread={unread} draft={draft} here={presence === 'online'} direct />
 }

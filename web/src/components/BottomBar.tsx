@@ -1,4 +1,4 @@
-import { Bell, CircleUser, MessagesSquare, UsersRound, type LucideIcon } from 'lucide-react'
+import { Bell, CircleUser, MessagesSquare, type LucideIcon } from 'lucide-react'
 import { NavLink, useLocation } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
@@ -8,7 +8,7 @@ import { Permission } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
 
 /**
- * On a phone: the conversations, what is for the caller, the people and the caller's own. The conversations are under
+ * On a phone: the conversations, what is for the caller and the caller's own. The conversations are under
  * the others, which take the place of one another: from any of them the way back goes there.
  */
 export function BottomBar() {
@@ -19,7 +19,6 @@ export function BottomBar() {
     <nav aria-label="Sections" className="flex shrink-0 border-t bg-sidebar pb-(--below)">
       {reads && <Item to="/chats" icon={MessagesSquare} label="Chats" />}
       {reads && <Item to="/activity" icon={Bell} label="Activity" count={count} />}
-      {reads && <Item to="/team" icon={UsersRound} label="People" />}
       <Item to="/me" icon={CircleUser} label="You" />
     </nav>
   )

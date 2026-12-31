@@ -140,6 +140,18 @@ func (r *Repository) UpdateProfile(_ context.Context, p person.Person) error {
 	return nil
 }
 
+// UpdatePresence implements person.Repository.
+func (r *Repository) UpdatePresence(_ context.Context, p person.Person) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	i := r.find(p.Tenant, p.User)
+	if i < 0 {
+		return errx.NotFound("person not found")
+	}
+	r.rows[i].HereAt, r.rows[i].HidesPresence = p.HereAt, p.HidesPresence
+	return nil
+}
+
 // UpdateHandle implements person.Repository.
 func (r *Repository) UpdateHandle(_ context.Context, tenant identity.TenantID, user identity.UserID, handle string) error {
 	r.mu.Lock()

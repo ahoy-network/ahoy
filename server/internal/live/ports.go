@@ -13,6 +13,13 @@ type Commands interface {
 	Announce(ctx context.Context, n Notice) error
 }
 
+// Presence knows who has Ahoy in front of them.
+type Presence interface {
+	// Here says that someone has, again while it lasts, and tells the team when
+	// they had not before.
+	Here(ctx context.Context, tenant identity.TenantID, user identity.UserID) error
+}
+
 // Queries let a person listen.
 type Queries interface {
 	// Subscribe starts with Sync, and hears everything in those tenants from

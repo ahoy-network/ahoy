@@ -468,7 +468,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	appMod := connectedappmodule.New(appDeps)
 	sessionMod := agentsessionmodule.New(agentsessionmodule.Deps{Pool: pool, Tx: tx, Events: events, Workspaces: wsMod.Queries})
-	liveMod := livemodule.New(livemodule.Deps{Pool: pool, Rooms: roomMod.Queries, Guests: teamMod.Guests, Log: log})
+	liveMod := livemodule.New(livemodule.Deps{Pool: pool, Rooms: roomMod.Queries, Guests: teamMod.Guests, People: personMod.Commands, Log: log})
 	runMod := botrunmodule.New(botrunmodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Programs: programs, Packages: packMod.Queries, Site: site, Keys: botrunkeys.New(keyMod.Commands, noticeMod.Programs), Notices: liveMod.Commands,
 	})

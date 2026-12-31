@@ -175,7 +175,7 @@ function Failed({ query }: { query: { isPending: boolean; error: Error | null; r
       <p role="alert">{missing ? 'This agent does not exist, or you can’t reach it.' : query.error?.message}</p>
       {missing ? (
         <Button asChild variant="outline">
-          <Link to="/team">See the people</Link>
+          <Link to="/chats">Go to your chats</Link>
         </Button>
       ) : (
         <Button variant="outline" onClick={() => void query.refetch()}>
@@ -267,7 +267,7 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
   const [keys, setKeys] = useState(false)
   const [letting, setLetting] = useState(false)
   const waiting = useDrafts().data?.filter((d) => d.agent.workspace_id === w.id && d.origin === 'review' && d.state === 'ready') ?? []
-  const remove = useDeleteAgent(w.id, () => navigate('/team'))
+  const remove = useDeleteAgent(w.id, () => navigate('/chats'))
   const change = useMutation({
     mutationFn: (input: Parameters<typeof updateWorkspace>[1]) => updateWorkspace(w.id, input),
     onSuccess: (saved) => {
@@ -287,7 +287,7 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
   const row = { readOnly: !canWrite, disabled: change.isPending }
   // It is no longer yours: nothing of it is left to show.
   const left = async () => {
-    await navigate('/team')
+    await navigate('/chats')
     client.removeQueries({ queryKey: workspaceKey(w.id) })
     void client.invalidateQueries({ queryKey: ['workspaces'] })
     void client.invalidateQueries({ queryKey: ['rooms'] })

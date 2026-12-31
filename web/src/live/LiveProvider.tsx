@@ -5,7 +5,7 @@ import { useAuth } from '@/auth/context'
 import { accountKey } from '@/lib/api'
 import { connect } from '@/live/connection'
 import { LiveContext, type LiveState } from '@/live/context'
-import { teamAgentsKey } from '@/lib/agents'
+import { everyoneKey, teamAgentsKey } from '@/lib/agents'
 import { agentSessionsKey } from '@/lib/agentSessions'
 import { coalesce } from '@/lib/coalesce'
 import { contextKeys, type ContextDraft } from '@/lib/context'
@@ -120,6 +120,7 @@ class Hub {
         this.refreshPeople()
         this.refreshRooms() // a direct message is called like its people
       },
+      presence: () => void this.client.invalidateQueries({ queryKey: everyoneKey }),
       team: () => {
         this.refreshTeam()
         this.refreshPeople()

@@ -10,7 +10,7 @@ it.each([
   ['/rooms/r-1', '/chats', 'out'],
   ['/rooms/r-1', '/rooms/r-1?thread=m-1', 'in'],
   ['/rooms/r-1?details', '/rooms/r-1', 'out'],
-  ['/chats', '/team', undefined],
+  ['/chats', '/activity', undefined],
   ['/me', '/connections', undefined],
   ['/rooms/r-1', '/rooms/r-1/settings', undefined],
   ['/', '/chats', undefined],

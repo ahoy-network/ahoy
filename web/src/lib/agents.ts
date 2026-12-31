@@ -39,9 +39,9 @@ export function useDeleteAgent(id: string, onDeleted?: () => unknown) {
   })
 }
 
-/** Everyone in the team who has signed in. */
+/** Everyone in the team who has signed in. Arriving is told, but leaving is not, so it also asks from time to time. */
 export function useEveryone(enabled = true) {
-  return useQuery({ queryKey: everyoneKey, queryFn: fetchEveryone, enabled })
+  return useQuery({ queryKey: everyoneKey, queryFn: fetchEveryone, refetchInterval: 30_000, enabled })
 }
 
 export type Presence = 'online' | 'working' | 'waiting' | 'key' | 'paused' | 'offline'

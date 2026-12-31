@@ -225,7 +225,7 @@ describe('the settings of an agent of mine', () => {
     expect(screen.queryByRole('button', { name: 'Edit name and description' })).not.toBeInTheDocument()
   })
 
-  it('delete it after asking, and leave for the team', async () => {
+  it('delete it after asking, and leave for the chats', async () => {
     const { calls } = serve(writer, laptop, {
       'DELETE /api/v1/workspaces/w-1': () => new Response(null, { status: 204 }),
       'GET /api/v1/people?limit=200&offset=0': list(),
@@ -235,7 +235,7 @@ describe('the settings of an agent of mine', () => {
     expect(calls).not.toContain('DELETE /api/v1/workspaces/w-1')
     const asking = screen.getByRole('group', { name: 'Delete Laptop? This cannot be undone.' })
     await userEvent.click(within(asking).getByRole('button', { name: 'Delete agent' }))
-    expect(await screen.findByRole('heading', { name: 'People' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Activity' })).toBeInTheDocument()
     expect(calls).toContain('DELETE /api/v1/workspaces/w-1')
   })
 
@@ -247,7 +247,7 @@ describe('the settings of an agent of mine', () => {
     )
     const everyone = { 'GET /api/v1/people?limit=200&offset=0': people }
 
-    it('is given to someone else after asking, and the page leaves for the team', async () => {
+    it('is given to someone else after asking, and the page leaves for the chats', async () => {
       const { fetch, calls } = serve(writer, bot, {
         ...everyone,
         'POST /api/v1/workspaces/w-1/transfer': () => new Response(null, { status: 204 }),
@@ -264,7 +264,7 @@ describe('the settings of an agent of mine', () => {
         name: 'Hand Laptop over to Bob? Its files, its keys and the secrets it was given are deleted.',
       })
       await userEvent.click(within(asking).getByRole('button', { name: 'Hand over' }))
-      expect(await screen.findByRole('heading', { name: 'People' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: 'Activity' })).toBeInTheDocument()
       expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
         { user_id: 'u-2' },
       ])

@@ -4,6 +4,7 @@ package personpg
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/database"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
@@ -24,13 +25,25 @@ var _ person.Repository = (*Repository)(nil)
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
 const columns = `tenant_id, user_id, organization_id, handle, name, email, created_at, last_seen_at,
-	name_chosen, title, status, location, timezone, about, away`
+	name_chosen, title, status, location, timezone, about, away, here_at, hides_presence`
 
 func scan(row pgx.Row) (person.Person, error) {
 	var p person.Person
+	var here *time.Time
 	err := row.Scan(&p.Tenant, &p.User, &p.Organization, &p.Handle, &p.Name, &p.Email, &p.CreatedAt, &p.LastSeenAt,
-		&p.NameChosen, &p.Title, &p.Status, &p.Location, &p.Timezone, &p.About, &p.Away)
+		&p.NameChosen, &p.Title, &p.Status, &p.Location, &p.Timezone, &p.About, &p.Away, &here, &p.HidesPresence)
+	if here != nil {
+		p.HereAt = *here
+	}
 	return p, err
+}
+
+// moment is t, or NULL when it is not known.
+func moment(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
 }
 
 // Create implements person.Repository. ON CONFLICT rather than catching the
@@ -39,9 +52,9 @@ func (r *Repository) Create(ctx context.Context, p person.Person) (bool, error) 
 	if free, err := database.ClaimHandle(ctx, r.pool, p.Tenant, p.Handle); err != nil || !free {
 		return false, err
 	}
-	tag, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO people (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT DO NOTHING`,
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO people (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT DO NOTHING`,
 		p.Tenant, p.User, p.Organization, p.Handle, p.Name, p.Email, p.CreatedAt, p.LastSeenAt,
-		p.NameChosen, p.Title, p.Status, p.Location, p.Timezone, p.About, p.Away)
+		p.NameChosen, p.Title, p.Status, p.Location, p.Timezone, p.About, p.Away, moment(p.HereAt), p.HidesPresence)
 	if err != nil {
 		return false, errx.Wrap(err, "insert person", errx.TypeInternal)
 	}
@@ -141,6 +154,19 @@ func (r *Repository) UpdateProfile(ctx context.Context, p person.Person) error {
 		p.Tenant, p.User, p.Name, p.NameChosen, p.Title, p.Status, p.Location, p.Timezone, p.About)
 	if err != nil {
 		return errx.Wrap(err, "update profile", errx.TypeInternal)
+	}
+	if tag.RowsAffected() == 0 {
+		return errx.NotFound("person not found")
+	}
+	return nil
+}
+
+// UpdatePresence implements person.Repository.
+func (r *Repository) UpdatePresence(ctx context.Context, p person.Person) error {
+	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE people SET here_at = $3, hides_presence = $4 WHERE tenant_id = $1 AND user_id = $2`,
+		p.Tenant, p.User, moment(p.HereAt), p.HidesPresence)
+	if err != nil {
+		return errx.Wrap(err, "update presence", errx.TypeInternal)
 	}
 	if tag.RowsAffected() == 0 {
 		return errx.NotFound("person not found")

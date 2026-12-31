@@ -1,7 +1,10 @@
 package personhttp
 
 import (
+	"time"
+
 	"github.com/ahoy-network/ahoy/server/internal/httpx"
+	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
 	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/query"
@@ -40,14 +43,30 @@ func (d *Directory) list(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+	// Moments after their first sign-in the caller is not in the directory yet.
+	me := person.Person{}
+	if found, err := d.people.GetMany(c.Context(), p.Tenant, []identity.UserID{p.User}); err != nil {
+		return err
+	} else if len(found) == 1 {
+		me = found[0]
+	}
 	res, err := d.people.List(c.Context(), p.Tenant, circle, page)
 	if err != nil {
 		return err
 	}
 	out := query.Paginated[Person]{Items: make([]Person, 0, len(res.Items)), Page: res.Page}
+	now := time.Now()
 	for _, x := range res.Items {
 		w := toWire(x)
 		w.Guest = circle.IsGuest(x.User)
+		online, seen := x.PresenceFor(me, now)
+		w.Online = online
+		if !seen.IsZero() {
+			w.SeenAt = &seen
+		}
+		if x.HidesPresence || me.HidesPresence {
+			w.LastSeenAt = x.CreatedAt
+		}
 		out.Items = append(out.Items, w)
 	}
 	return c.JSON(out)

@@ -68,8 +68,8 @@ describe('the way back on a phone', () => {
 
   it('goes from any section to the chats', async () => {
     open(true)
-    await tap('People', 'Sections')
-    await reach('/team')
+    await tap('Activity', 'Sections')
+    await reach('/activity')
     await tap('You', 'Sections')
     await reach('/me')
     await tap('Connections', 'Settings')
@@ -87,8 +87,8 @@ describe('the way back on a phone', () => {
     expect(window.history.length).toBe(first + 2)
     await tap('Back to chats')
     await reach('/chats')
-    await tap('People', 'Sections')
-    await reach('/team')
+    await tap('Activity', 'Sections')
+    await reach('/activity')
     expect(window.history.length).toBe(first + 1)
     await tap('Chats', 'Sections')
     await reach('/chats')

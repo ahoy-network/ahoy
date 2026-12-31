@@ -63,10 +63,12 @@ interface Setup {
   unread?: Unread[]
   permissions?: string[]
   members?: RoomMember[]
+  /** Bob has Ahoy open. */
+  online?: boolean
 }
 
 /** A server with one room and its conversation. */
-function serve({ room = launch, dms = [], agents = [], unread = [], permissions = PERMISSIONS, members = [ann, bob, bot] }: Setup = {}) {
+function serve({ room = launch, dms = [], agents = [], unread = [], permissions = PERMISSIONS, members = [ann, bob, bot], online = false }: Setup = {}) {
   const talk = new FakeRoom()
   const sent: { key: string; body: unknown }[] = []
   const routes: Record<string, () => Response> = {
@@ -76,7 +78,7 @@ function serve({ room = launch, dms = [], agents = [], unread = [], permissions 
     'GET /api/v1/rooms': () => list(...(room.kind === 'room' ? [room] : [])),
     'GET /api/v1/dms': () => list(...dms),
     'GET /api/v1/unread': () => json({ items: unread }),
-    'GET /api/v1/people': () => list({ id: 'u-2', handle: 'bob', name: 'Bob', email: '', last_seen_at: launch.created_at }),
+    'GET /api/v1/people': () => list({ id: 'u-2', handle: 'bob', name: 'Bob', email: '', last_seen_at: launch.created_at, online }),
     'GET /api/v1/workspaces': () => list(),
     'GET /api/v1/team/agents': () => list(...agents),
     'POST /api/v1/dms': () => json(room.kind === 'dm' ? room : dm('r-1', bob), 201),
@@ -528,8 +530,8 @@ describe('conversation', () => {
     serve()
     renderApp('/rooms/r-1')
     await userEvent.type(await box(), 'half a thought')
-    await userEvent.click(screen.getByRole('link', { name: 'People' }))
-    await screen.findByRole('heading', { name: 'People' })
+    await userEvent.click(screen.getByRole('link', { name: 'Activity' }))
+    await screen.findByRole('heading', { name: 'Activity' })
     await userEvent.click(screen.getByRole('link', { name: 'launch' }))
     expect(writtenIn(await box())).toBe('half a thought')
   })
@@ -544,7 +546,7 @@ describe('sidebar', () => {
         { room_id: 'r-2', messages: 3, mentions: 0 },
       ],
     })
-    renderApp('/team')
+    renderApp('/chats')
     const rooms = await screen.findByRole('region', { name: 'Channels' })
     expect(await within(rooms).findByRole('link', { name: 'launch unread' })).toHaveAttribute('href', '/rooms/r-1')
     const dms = await screen.findByRole('region', { name: 'Direct messages' })
@@ -563,7 +565,7 @@ describe('sidebar', () => {
       dms: [dm('r-2', desk)],
       unread: [{ room_id: 'r-2', messages: 1, mentions: 0 }],
     })
-    renderApp('/team')
+    renderApp('/chats')
     const mine = await screen.findByRole('region', { name: 'Your agents' })
     expect(await within(mine).findByRole('link', { name: 'Desk 1 unread' })).toHaveAttribute('href', '/agents/w-1')
     const dms = screen.getByRole('region', { name: 'Direct messages' })
@@ -574,7 +576,7 @@ describe('sidebar', () => {
     const session = { online: true, last_seen_at: launch.created_at, via: 'machine' as const, tool: 'claude-code' }
     const agents = [agent({ id: 'w-1', name: 'Desk', mine: true, owner_id: 'u-1', session: { ...session, state: 'working' } })]
     serve({ agents })
-    renderApp('/team')
+    renderApp('/chats')
     const mine = await screen.findByRole('region', { name: 'Your agents' })
     expect(await within(mine).findByRole('link', { name: 'Desk working' })).toBeInTheDocument()
 
@@ -591,14 +593,32 @@ describe('sidebar', () => {
 })
 
 describe('direct messages', () => {
-  it('open from the directory, called after the other person', async () => {
-    const { sent } = serve({ room: dm('r-1', bob) })
-    renderApp('/team')
-    await userEvent.click(await screen.findByRole('button', { name: 'Message Bob' }))
-    expect(await screen.findByRole('heading', { level: 1, name: 'Bob' })).toBeInTheDocument()
+  it('open by choosing someone, called after the other person, and their name opens what there is of them', async () => {
+    const { sent } = serve({ room: dm('r-1', bob), agents: [agent({})] })
+    renderApp('/chats')
+    await userEvent.click(await screen.findByRole('button', { name: 'New direct message' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Bob' }))
+    const title = await screen.findByRole('heading', { level: 1, name: 'Bob' })
     expect(screen.getByText('A direct message between you and Bob.')).toBeInTheDocument()
     expect(sent.find((s) => s.key === 'POST /api/v1/dms')?.body).toEqual({ user_id: 'u-2' })
     expect(screen.getByRole('link', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false')
+
+    await userEvent.click(title.closest('.relative')!.querySelector('a')!)
+    const details = await screen.findByRole('complementary', { name: 'Details' })
+    expect(within(details).getByRole('button', { name: 'Message Laptop' })).toBeInTheDocument()
+  })
+
+  it('show who has Ahoy open, there and in the conversation', async () => {
+    const { sent } = serve({ room: dm('r-1', bob), dms: [dm('r-1', bob), dm('r-2', bob, bot)], online: true })
+    renderApp('/dms/r-1')
+    const dms = await screen.findByRole('region', { name: 'Direct messages' })
+    expect(await within(dms).findByRole('link', { name: 'Bob online' })).toHaveAttribute('href', '/dms/r-1')
+    expect(await screen.findByText('Online')).toBeInTheDocument()
+    const asked = () => sent.filter((s) => s.key === 'GET /api/v1/people').length
+    act(() => FakeEventSource.last.open())
+    const before = asked()
+    act(() => FakeEventSource.last.say('presence'))
+    await waitFor(() => expect(asked()).toBeGreaterThan(before))
   })
 
   it('say that the owner of an agent reads them too', async () => {
@@ -646,25 +666,10 @@ describe('direct messages', () => {
     expect(screen.getByText('Bob, the owner of Laptop, can read this too.')).toBeInTheDocument()
   })
 
-  it('start by choosing someone from Go to', async () => {
-    const { sent } = serve({ room: dm('r-1', bob), agents: [agent({})] })
-    renderApp('/team')
-    await userEvent.click(await screen.findByRole('button', { name: 'New direct message' }))
-    const search = screen.getByRole('combobox', { name: 'Go to' })
-    await userEvent.type(search, 'bo')
-    const results = screen.getByRole('listbox', { name: 'Results' })
-    expect(await within(results).findByText('Bob’s agent')).toBeInTheDocument()
-    expect(within(results).getByText('Person')).toBeInTheDocument()
-    await userEvent.keyboard('{ArrowDown}{Enter}')
-    expect(await screen.findByRole('textbox', { name: 'Message Bob' })).toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: 'Go to' })).not.toBeInTheDocument()
-    expect(sent.find((s) => s.key === 'POST /api/v1/dms')?.body).toEqual({ user_id: 'u-2' })
-  })
-
   it('open someone’s agent from Go to with ⌘K and the arrows', async () => {
     const { sent } = serve({ room: dm('r-1', bob, bot), agents: [agent({})] })
-    renderApp('/team')
-    await screen.findByRole('list', { name: 'People' })
+    renderApp('/chats')
+    await screen.findByRole('heading', { name: 'Activity' })
     await userEvent.keyboard('{Meta>}k{/Meta}')
     await userEvent.type(screen.getByRole('combobox', { name: 'Go to' }), 'bob')
     const options = within(screen.getByRole('listbox', { name: 'Results' })).getAllByRole('option')
@@ -676,8 +681,8 @@ describe('direct messages', () => {
 
   it('are not offered in Go to without the permission to write', async () => {
     serve({ permissions: ['ahoy:room:read', 'ahoy:team:read'], agents: [agent({})] })
-    renderApp('/team')
-    await screen.findByRole('list', { name: 'People' })
+    renderApp('/chats')
+    await screen.findByRole('heading', { name: 'Activity' })
     expect(screen.queryByRole('button', { name: 'New direct message' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Go to/ }))
     const results = screen.getByRole('listbox', { name: 'Results' })
@@ -690,9 +695,9 @@ describe('direct messages', () => {
 
   it('are not offered without the permission to write', async () => {
     serve({ permissions: ['ahoy:room:read', 'ahoy:team:read'] })
-    renderApp('/team')
-    expect(await screen.findByRole('list', { name: 'People' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Message Bob' })).not.toBeInTheDocument()
+    renderApp('/chats')
+    expect(await screen.findByRole('region', { name: 'Direct messages' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New direct message' })).not.toBeInTheDocument()
   })
 })
 
@@ -827,7 +832,7 @@ describe('what agents say to each other', () => {
       dms: [{ ...dm('r-9', desk, bob, bot), between: 'agents' }],
     })
     const user = userEvent.setup()
-    renderApp('/team')
+    renderApp('/chats')
     const dms = await screen.findByRole('region', { name: 'Direct messages' })
     await user.click(await within(dms).findByRole('button', { name: 'Bob' }))
     await waitFor(() =>
@@ -1182,7 +1187,7 @@ describe('on a phone', () => {
     renderApp('/')
     const sections = await screen.findByRole('navigation', { name: 'Sections' })
     expect(within(sections).getByRole('link', { name: 'Chats' })).toHaveAttribute('aria-current', 'page')
-    expect(within(sections).getByRole('link', { name: 'People' })).toHaveAttribute('href', '/team')
+    expect(within(sections).queryByRole('link', { name: 'People' })).not.toBeInTheDocument()
     await userEvent.click(await screen.findByRole('link', { name: 'launch' }))
     expect(await screen.findByRole('heading', { level: 1, name: '#launch' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Sections' })).not.toBeInTheDocument()
@@ -1210,11 +1215,11 @@ describe('on a phone', () => {
     renderApp('/')
     await screen.findByRole('navigation', { name: 'Sections' })
     fold(false)
-    expect(await screen.findByRole('heading', { name: 'People' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Activity' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Channels' })).toBeInTheDocument()
     fold(true)
     expect(await screen.findByRole('navigation', { name: 'Sections' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'People' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Activity' })).not.toBeInTheDocument()
 
     // What one is writing stays too.
     await userEvent.click(await screen.findByRole('link', { name: 'launch' }))
@@ -1226,11 +1231,11 @@ describe('on a phone', () => {
     expect(writtenIn(await box())).toBe('half a thought')
   })
 
-  it('keep the sidebar beside everything on a wider screen, where the chats page is the team', async () => {
+  it('keep the sidebar beside everything on a wider screen, where the chats page is what is for the caller', async () => {
     phone(false)
     serve()
     renderApp('/chats')
-    expect(await screen.findByRole('heading', { name: 'People' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Activity' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Channels' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Sections' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Back to chats' })).not.toBeInTheDocument()

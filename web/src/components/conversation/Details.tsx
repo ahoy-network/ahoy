@@ -13,7 +13,6 @@ import { Button } from '@/components/ui/button'
 import { fetchEveryMember, type Panel, type Person, type Room, type RoomMember, type TeamAgent } from '@/lib/api'
 import {
   agentStatus,
-  ago,
   firstName,
   ownerName,
   presenceOf,
@@ -22,7 +21,7 @@ import {
   type Status,
 } from '@/lib/agents'
 import { idOfPanel, usePanels } from '@/lib/panels'
-import { whereabouts } from '@/lib/people'
+import { hereOf, seenText, whereabouts } from '@/lib/people'
 import { Permission } from '@/lib/permissions'
 import { headcount, isBot, nameOf, pathOf, roomKeys, titleOf } from '@/lib/rooms'
 import type { Subject } from '@/lib/subject'
@@ -169,7 +168,7 @@ function Members({ room }: { room: Room }) {
           {[...humans, ...alone].map((m) => (
             <li key={m.id}>
               {m.kind === 'person' ? (
-                <PersonRow member={m} me={m.user_id === user} />
+                <PersonRow member={m} me={m.user_id === user} person={people.data?.find((p) => p.id === m.user_id)} />
               ) : (
                 <AgentRow member={m} agent={agents.data?.find((a) => a.id === m.workspace_id)} people={people.data} />
               )}
@@ -223,14 +222,15 @@ function Members({ room }: { room: Room }) {
   )
 }
 
-function PersonRow({ member, me }: { member: RoomMember; me: boolean }) {
+function PersonRow({ member, me, person }: { member: RoomMember; me: boolean; person?: Person }) {
   return (
     <div className="flex min-h-9 items-center gap-2.5 py-1">
-      <Avatar user={member.user_id} name={nameOf(member)} size={28} />
+      <Avatar user={member.user_id} name={nameOf(member)} size={28} presence={hereOf(person)} />
       <span className="min-w-0 truncate text-sm">
         {nameOf(member)}
         {me && <span className="text-faint"> (you)</span>}
       </span>
+      {person?.online && <span className="sr-only">online</span>}
       {member.guest && <GuestBadge />}
     </div>
   )
@@ -268,7 +268,7 @@ function AgentRow({
           ) : (
             <span className="truncate text-sm">{nameOf(member)}</span>
           )}
-          {isBot(member) && <BotBadge />}
+          {(agent ? agent.bot : isBot(member)) && <BotBadge />}
         </span>
         <StatusText status={status} className="truncate text-xs" />
       </span>
@@ -334,10 +334,10 @@ function PersonDetails({ subject }: { subject: Extract<Subject, { kind: 'person'
   return (
     <>
       <Top
-        lead={<Avatar user={member.user_id} name={name} size={64} />}
+        lead={<Avatar user={member.user_id} name={name} size={64} presence={hereOf(person)} />}
         title={name}
         badge={person?.title && <p className="text-[13px] text-muted-foreground">{person.title}</p>}
-        status={person ? { text: `Seen ${ago(person.last_seen_at)}` } : undefined}
+        status={person && seenText(person) ? { text: seenText(person) } : undefined}
       >
         {person?.status && <p className="break-words">{person.status}</p>}
         {where && <p className="text-[13px] text-muted-foreground">{where}</p>}

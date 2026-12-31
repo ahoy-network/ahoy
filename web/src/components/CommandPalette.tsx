@@ -7,8 +7,9 @@ import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
 import { FormError } from '@/components/Field'
 import { fetchJoinedRooms, fetchRooms } from '@/lib/api'
-import { agentStatus, ago, firstName, ownerName, presenceOf, useEveryone, useTeamAgents } from '@/lib/agents'
+import { agentStatus, firstName, ownerName, presenceOf, useEveryone, useTeamAgents } from '@/lib/agents'
 import { useOpenDM, type DMWith } from '@/lib/dm'
+import { hereOf, seenText } from '@/lib/people'
 import { Permission } from '@/lib/permissions'
 import { nameOf, roomKeys } from '@/lib/rooms'
 import { cn } from '@/lib/utils'
@@ -73,8 +74,8 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         key: `p:${p.id}`,
         name: nameOf(p),
         also: p.handle,
-        lead: <Avatar user={p.id} name={nameOf(p)} size={20} />,
-        status: `Seen ${ago(p.last_seen_at)}`,
+        lead: <Avatar user={p.id} name={nameOf(p)} size={20} presence={hereOf(p)} />,
+        status: seenText(p),
         kind: 'Person',
         to: { user_id: p.id },
       })),

@@ -12,6 +12,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/live"
 	"github.com/ahoy-network/ahoy/server/internal/live/livesvc"
+	"github.com/ahoy-network/ahoy/server/internal/person"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/team/adapters/teamfake"
 )
@@ -74,7 +75,7 @@ func TestWhoHearsWhat(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			to := &loop{}
-			svc := livesvc.New(to, &inside{people: []identity.UserID{ann, bob}, err: tc.err}, teamfake.Guests{gus}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			svc := livesvc.New(to, &inside{people: []identity.UserID{ann, bob}, err: tc.err}, teamfake.Guests{gus}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 			to.to = svc
 			subs := map[string]live.Subscription{
 				"ann": svc.Subscribe(ann, tenant), "ann's phone": svc.Subscribe(ann, tenant), "bob": svc.Subscribe(bob, tenant),
@@ -103,7 +104,7 @@ func TestWhoHearsWhat(t *testing.T) {
 func TestSlowConnectionsMergeNotices(t *testing.T) {
 	tenant, ann := identity.NewTenantID(), identity.NewUserID()
 	a, b := identity.NewRoomID(), identity.NewRoomID()
-	svc := livesvc.New(nil, &inside{people: []identity.UserID{ann}}, teamfake.Guests{}, slog.Default())
+	svc := livesvc.New(nil, &inside{people: []identity.UserID{ann}}, teamfake.Guests{}, nil, slog.Default())
 	sub := svc.Subscribe(ann, tenant)
 	sub.Take()
 	for rev := int64(1); rev <= 500; rev++ {
@@ -129,7 +130,7 @@ func TestSlowConnectionsMergeNotices(t *testing.T) {
 
 func TestOneConnectionHearsSeveralTenants(t *testing.T) {
 	ann, here, there := identity.NewUserID(), identity.NewTenantID(), identity.NewTenantID()
-	svc := livesvc.New(nil, &inside{}, teamfake.Guests{}, slog.Default())
+	svc := livesvc.New(nil, &inside{}, teamfake.Guests{}, nil, slog.Default())
 	sub := svc.Subscribe(ann, here, there)
 	sub.Take()
 	for _, tenant := range []identity.TenantID{here, there} {
@@ -150,7 +151,7 @@ func TestOneConnectionHearsSeveralTenants(t *testing.T) {
 }
 
 func TestStopEndsEveryConnection(t *testing.T) {
-	svc := livesvc.New(nil, &inside{}, teamfake.Guests{}, slog.Default())
+	svc := livesvc.New(nil, &inside{}, teamfake.Guests{}, nil, slog.Default())
 	before := svc.Subscribe(identity.NewUserID(), identity.NewTenantID())
 	svc.Stop()
 	svc.Stop()
@@ -161,5 +162,32 @@ func TestStopEndsEveryConnection(t *testing.T) {
 		default:
 			t.Fatal("still open")
 		}
+	}
+}
+
+type arrivals struct {
+	person.Commands
+	arrived bool
+}
+
+func (a *arrivals) Here(context.Context, identity.TenantID, identity.UserID) (bool, error) {
+	return a.arrived, nil
+}
+
+type told []live.Notice
+
+func (n *told) Announce(_ context.Context, x live.Notice) error { *n = append(*n, x); return nil }
+
+func TestOnlyArrivingIsTold(t *testing.T) {
+	people, notices, tenant := &arrivals{arrived: true}, &told{}, identity.NewTenantID()
+	svc := livesvc.New(notices, &inside{}, teamfake.Guests{}, people, slog.Default())
+	for range 3 {
+		if err := svc.Here(context.Background(), tenant, identity.NewUserID()); err != nil {
+			t.Fatal(err)
+		}
+		people.arrived = false
+	}
+	if len(*notices) != 1 || (*notices)[0].Topic != live.TopicPresence || (*notices)[0].Tenant != tenant {
+		t.Fatalf("got %+v", *notices)
 	}
 }

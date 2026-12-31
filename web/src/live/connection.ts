@@ -18,6 +18,8 @@ export interface LiveEvents {
   activity: () => void
   /** A profile or a picture of someone changed. */
   people: () => void
+  /** Someone opened Ahoy. */
+  presence: () => void
   /** The server itself, or who is in it and as what, changed. */
   team: () => void
   /** Whether updates have stopped arriving for a while. */
@@ -38,6 +40,7 @@ export function connect(on: LiveEvents): () => void {
       agents: () => on.agents(),
       activity: () => on.activity(),
       people: () => on.people(),
+      presence: () => on.presence(),
       team: () => on.team(),
       messages: (data) => {
         const { room_id, rev } = JSON.parse(data) as { room_id: string; rev: number }

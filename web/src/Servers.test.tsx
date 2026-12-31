@@ -35,7 +35,7 @@ describe('a page of a server', () => {
       'GET /api/v1/account',
       'GET /api/v1/account/invitations',
     ])
-    expect(screen.getByRole('link', { name: 'People' })).toHaveAttribute('href', '/s/labs/team')
+    expect(screen.getByRole('link', { name: 'Activity' })).toHaveAttribute('href', '/s/labs/activity')
     expect(fileUrl('f-1')).toBe('/api/v1/s/labs/files/f-1/content')
     expect(inviteUrl({ kind: 'link', token: 'x' })).toBe(`${window.location.origin}/s/labs/invite#link=x`)
     expect(lastServer()).toBe('labs')
