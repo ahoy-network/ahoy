@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Search } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -10,6 +10,7 @@ import { fetchJoinedRooms, fetchRooms } from '@/lib/api'
 import { agentStatus, firstName, ownerName, presenceOf, useEveryone, useTeamAgents } from '@/lib/agents'
 import { useOpenDM, type DMWith } from '@/lib/dm'
 import { hereOf, seenText } from '@/lib/people'
+import { useNarrow } from '@/lib/media'
 import { Permission } from '@/lib/permissions'
 import { nameOf, roomKeys } from '@/lib/rooms'
 import { cn } from '@/lib/utils'
@@ -31,6 +32,7 @@ interface Hit {
 export function CommandPalette({ onClose }: { onClose: () => void }) {
   const { me, can } = useAuth()
   const navigate = useNavigate()
+  const narrow = useNarrow()
   const reads = can(Permission.RoomRead)
   const writes = can(Permission.MessageSend)
   const [query, setQuery] = useState('')
@@ -104,16 +106,18 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       data-search
       // An iPhone paints behind its clock with the colour of what is fixed at the top, without its transparency: on a
       // phone it is opaque.
-      className="fixed inset-x-0 top-[var(--seen-from,0px)] z-50 flex h-[var(--seen,100%)] items-start justify-center bg-[oklch(.15_.005_265/.3)] px-3 pt-[14vh] pb-3 max-md:bg-sidebar max-md:pt-[calc(var(--above)+8px)]"
+      className="fixed inset-x-0 top-[var(--seen-from,0px)] z-50 flex h-[var(--seen,100%)] items-start justify-center bg-[oklch(.15_.005_265/.3)] px-3 pt-[14vh] pb-3 max-md:bg-sidebar max-md:pt-[calc(var(--above)+8px)] max-md:pr-[calc(env(safe-area-inset-right)+12px)] max-md:pl-[calc(env(safe-area-inset-left)+12px)]"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
         role="dialog"
         aria-modal
         aria-label="Go to"
-        className="flex max-h-full w-full max-w-[560px] flex-col overflow-hidden rounded-[10px] bg-raised shadow-overlay [--ring:var(--bg-raised)]"
+        className="flex max-h-full w-full max-w-[560px] flex-col overflow-hidden rounded-[10px] bg-raised shadow-overlay [--ring:var(--bg-raised)] max-md:h-full max-md:max-w-none max-md:rounded-none max-md:bg-transparent max-md:shadow-none max-md:[--face:1.5] max-md:[--ring:var(--bg-app)]"
       >
-        <label className="flex shrink-0 items-center gap-2.5 border-b px-4 text-faint">
+        {/* A phone has no Escape, and nothing beside this to press. */}
+        <div className="flex shrink-0 items-center gap-2.5 border-b max-md:border-0 max-md:pb-2">
+        <label className="flex min-w-0 flex-1 items-center gap-2.5 px-4 text-faint max-md:rounded-full max-md:bg-selected">
           <Search className="size-4 shrink-0" aria-hidden />
           <input
             autoFocus
@@ -122,8 +126,8 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             aria-controls="palette-results"
             aria-activedescendant={found[at] && `palette-${found[at].key}`}
             aria-label="Go to"
-            placeholder="Go to a person, agent or channel…"
-            className="h-[46px] min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-faint"
+            placeholder={narrow ? 'Go to…' : 'Go to a person, agent or channel…'}
+            className="h-[46px] min-w-0 flex-1 max-md:h-11 bg-transparent text-foreground outline-none placeholder:text-faint"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value)
@@ -139,12 +143,21 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             }}
           />
         </label>
+        <button
+          type="button"
+          aria-label="Close"
+          className="grid size-11 shrink-0 place-items-center rounded-full bg-selected text-foreground active:opacity-60 md:hidden"
+          onClick={onClose}
+        >
+          <X className="size-6" aria-hidden />
+        </button>
+        </div>
         <div
           ref={list}
           id="palette-results"
           role="listbox"
           aria-label="Results"
-          className="max-h-[52vh] min-h-0 overflow-y-auto p-1.5"
+          className="max-h-[52vh] min-h-0 overflow-y-auto p-1.5 max-md:max-h-none max-md:flex-1 max-md:px-0"
         >
           {found.map((h, i) => (
             <div
@@ -153,7 +166,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
               role="option"
               aria-selected={i === at}
               className={cn(
-                'flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-[13px] text-muted-foreground finger:h-11',
+                'flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-[13px] text-muted-foreground finger:h-11 max-md:h-12 max-md:gap-3 max-md:rounded-[10px]',
                 i === at && 'bg-hover text-foreground',
               )}
               onMouseMove={() => i !== at && setSelected(i)}
@@ -183,7 +196,7 @@ function roomHit(r: { id: string; slug: string; name: string; topic: string }, k
     name: `#${r.slug}`,
     also: r.name,
     lead: (
-      <span aria-hidden className="grid size-5 place-items-center text-[15px] text-faint">
+      <span aria-hidden className="grid size-5 shrink-0 place-items-center text-[15px] text-faint max-md:size-[30px] max-md:text-lg">
         #
       </span>
     ),

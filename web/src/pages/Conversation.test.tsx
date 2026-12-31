@@ -1181,6 +1181,18 @@ describe('on a phone', () => {
       removeEventListener: () => {},
     }))
 
+  it('close the search with its button, since there is no Escape', async () => {
+    phone(true)
+    serve()
+    renderApp('/chats')
+    await userEvent.click(await screen.findByRole('button', { name: /^Go to…/ }))
+    const search = screen.getByRole('dialog', { name: 'Go to' })
+    await userEvent.type(within(search).getByRole('combobox', { name: 'Go to' }), 'lau')
+    await userEvent.click(within(search).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog', { name: 'Go to' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Go to…/ })).toBeInTheDocument()
+  })
+
   it('land on the conversations, one screen at a time, with the sections at the bottom', async () => {
     phone(true)
     serve()
