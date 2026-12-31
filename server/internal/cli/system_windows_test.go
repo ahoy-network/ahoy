@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -61,5 +63,34 @@ func TestNoNameOfTheCredentialIsShared(t *testing.T) {
 			continue
 		}
 		t.Logf("%s: %v", name, err)
+	}
+}
+
+// What npm installs: a script that hands what it gets to a program.
+func TestAScriptGetsWhatItIsGiven(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "José A & co (x86)")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(dir, "codex.cmd")
+	if err := os.WriteFile(script, []byte("@echo off\r\n\""+os.Args[0]+"\" %*\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(roleVar, "echo")
+	for _, args := range [][]string{
+		{"plugin", "list"},
+		{"mcp", "add", "--", `C:\Users\José A\ahoy.exe`, `C:\a folder\`, "", "a&b|c>d^e!f"},
+		{"queue", "--message", wakeText(2)},
+	} {
+		raw, err := ask(t.Context(), script, args...)
+		var got []string
+		if err != nil || json.Unmarshal(raw, &got) != nil || !slices.Equal(got, args) {
+			t.Errorf("given %q it got %q %v", args, raw, err)
+		}
+	}
+	for _, bad := range []string{`a"b`, "%PATH%", "a\nb"} {
+		if _, err := ask(t.Context(), script, bad); err == nil {
+			t.Errorf("%q is not refused", bad)
+		}
 	}
 }

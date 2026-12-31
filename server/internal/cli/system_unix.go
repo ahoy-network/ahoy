@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"syscall"
@@ -18,7 +19,9 @@ func configDir() (string, error) { return os.UserConfigDir() }
 // once it ended.
 func parent() func() int { return os.Getppid }
 
-func unseen(cmd *exec.Cmd) *exec.Cmd { return cmd }
+func command(ctx context.Context, program string, args ...string) (*exec.Cmd, error) {
+	return exec.CommandContext(ctx, program, args...), nil
+}
 
 func patiently(try func() error) error { return try() }
 

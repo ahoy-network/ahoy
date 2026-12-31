@@ -365,6 +365,7 @@ async function install() {
     await until('it asks before it connects anything', () => screen.includes('[y/N]'))
     shell.write('y\r')
     await until('it is installed and connected', () => /Open a new chat/.test(plain(screen)), 180)
+    if (/not connected/.test(plain(screen))) throw new Error('some program was not connected')
   } finally {
     log('the installation:\n' + plain(screen))
     shell.kill()

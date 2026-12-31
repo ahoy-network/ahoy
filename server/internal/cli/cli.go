@@ -201,7 +201,11 @@ func sleep(ctx context.Context, d time.Duration) error {
 
 // execute runs a program to its end; what it said is only in the error.
 func execute(ctx context.Context, program string, args ...string) error {
-	said, err := unseen(exec.CommandContext(ctx, program, args...)).CombinedOutput()
+	cmd, err := command(ctx, program, args...)
+	if err != nil {
+		return err
+	}
+	said, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%s: %w: %s", filepath.Base(program), err, strings.Join(strings.Fields(string(said)), " "))
 	}
@@ -209,7 +213,11 @@ func execute(ctx context.Context, program string, args ...string) error {
 }
 
 func ask(ctx context.Context, program string, args ...string) ([]byte, error) {
-	return unseen(exec.CommandContext(ctx, program, args...)).Output()
+	cmd, err := command(ctx, program, args...)
+	if err != nil {
+		return nil, err
+	}
+	return cmd.Output()
 }
 
 func openBrowser(url string) error {

@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,10 +46,31 @@ func parent() func() int {
 	}
 }
 
-// unseen keeps a program from opening a window when this one has none to share.
-func unseen(cmd *exec.Cmd) *exec.Cmd {
+// command is a program that opens no window when this one has none to share. npm
+// installs programs as scripts of cmd, which takes the first and the last quote
+// of a line away: with a space in the path of one, it would look for half of it.
+// So it gets a pair to take, and what it would change inside of quotes is refused.
+func command(ctx context.Context, program string, args ...string) (*exec.Cmd, error) {
+	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNoWindow}
-	return cmd
+	switch strings.ToLower(filepath.Ext(program)) {
+	case ".cmd", ".bat":
+	default:
+		return cmd, nil
+	}
+	var line strings.Builder
+	for _, s := range append([]string{program}, args...) {
+		if strings.ContainsAny(s, "\"%\r\n") {
+			return nil, fmt.Errorf("%s cannot be given %q", filepath.Base(program), s)
+		}
+		ending := s[len(strings.TrimRight(s, `\`)):] // a program would read \" as a quote
+		line.WriteString(` "` + s + ending + `"`)
+	}
+	shell := filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
+	run := exec.CommandContext(ctx, shell)
+	run.SysProcAttr = cmd.SysProcAttr
+	run.SysProcAttr.CmdLine = `cmd.exe /d /s /c "` + line.String()[1:] + `"`
+	return run, nil
 }
 
 // patiently tries again for a second: Windows refuses to replace, read or delete
@@ -93,7 +116,10 @@ func apart(*exec.Cmd) {}
 
 // endAll ends the program and what it started.
 func endAll(cmd *exec.Cmd) {
-	_ = unseen(exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(cmd.Process.Pid))).Run()
+	taskkill := filepath.Join(os.Getenv("SystemRoot"), "System32", "taskkill.exe")
+	if end, err := command(context.Background(), taskkill, "/T", "/F", "/PID", strconv.Itoa(cmd.Process.Pid)); err == nil {
+		_ = end.Run()
+	}
 }
 
 func endGently(cmd *exec.Cmd) error { return cmd.Process.Kill() }

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"os"
 	"os/exec"
@@ -17,6 +18,9 @@ const roleVar = "AHOY_TEST_ROLE"
 
 func init() {
 	switch os.Getenv(roleVar) {
+	case "echo": // says what it was given
+		_ = json.NewEncoder(os.Stdout).Encode(os.Args[1:])
+		os.Exit(0)
 	case "sleeper": // says that it runs, until its input ends
 		_, _ = os.Stdout.WriteString("ready\n")
 		_, _ = io.Copy(io.Discard, os.Stdin)
