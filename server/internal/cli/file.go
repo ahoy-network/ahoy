@@ -137,8 +137,11 @@ func (c *CLI) shareable(path string) (*os.File, fs.FileInfo, error) {
 	if !info.Mode().IsRegular() {
 		return nil, nil, errors.New("path must be a file; to send a folder, make a ZIP of it")
 	}
-	// Comparing the folders themselves and not their names, because a folder may
+	// Comparing what they are and not their names, because a file and a folder may
 	// have several: Windows has links that EvalSymlinks does not follow.
+	if own, err := os.Stat(filepath.Join(c.Dir, "credentials.json")); err == nil && os.SameFile(own, info) {
+		return nil, nil, errors.New("the files of ahoy itself are not shared")
+	}
 	if own, err := os.Stat(c.Dir); err == nil {
 		for dir := filepath.Dir(real); ; dir = filepath.Dir(dir) {
 			if at, err := os.Stat(dir); err == nil && os.SameFile(own, at) {

@@ -17,8 +17,9 @@ const pty = createRequire(join(tools, 'package.json'))('node-pty')
 const windows = process.platform === 'win32'
 // It is short because Codex puts a socket in it. On Windows it is in the profile
 // of the user, which others cannot read, and not where the environment says: that
-// may be of whoever started this as another user.
-const home = realpathSync(mkdtempSync(join(windows ? userInfo().homedir : '/tmp', 'aw-')))
+// may be of whoever started this as another user. Many have a space or an accent
+// in their name, and so in every path.
+const home = realpathSync(mkdtempSync(join(windows ? userInfo().homedir : '/tmp', windows ? 'José A-' : 'aw-')))
 if (windows) {
   process.env.TEMP = process.env.TMP = join(home, 'tmp')
   mkdirSync(process.env.TEMP)
@@ -255,10 +256,13 @@ const run = async (program, ...args) => {
   if (status !== 0) throw new Error(`ahoy ${args[0]} failed with ${status}`)
 }
 
+// PowerShell writes in the letters of the system unless it is told.
+const powershell = (ask) =>
+  execFileSync('powershell', ['-NoProfile', '-Command', `[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${ask}`], { encoding: 'utf8' }).split(/\r?\n/)
 const processes = () => {
   if (!windows) return execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).split('\n')
   const ask = 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }'
-  return execFileSync('powershell', ['-NoProfile', '-Command', ask], { encoding: 'utf8' }).split(/\r?\n/)
+  return powershell(ask)
 }
 const ours = () => processes().filter((p) => p.includes(ahoy) && / (mcp|wait)( |$)/.test(p.replaceAll('"', '')))
 
@@ -311,6 +315,7 @@ async function check(name, args) {
       await until(`Ahoy knows that ${name} works`, () => states.slice(seen).includes('working'))
       await until(`${name} is free again`, () => states.at(-1) === 'idle')
     }
+    if (!ours().length) throw new Error('its processes are not found, so nobody knows whether they stay')
     if (name === 'claude') {
       // Closing the window or a crash: nothing of ahoy stays behind.
       log('running:', ours().join(' | '))
@@ -336,9 +341,7 @@ async function check(name, args) {
 /** The claude below the shell that npm's launcher needs. */
 function claudeOf(top) {
   const ask = 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.Name)" }'
-  const all = execFileSync('powershell', ['-NoProfile', '-Command', ask], { encoding: 'utf8' })
-    .split(/\r?\n/)
-    .map((l) => l.split(' '))
+  const all = powershell(ask).map((l) => l.split(' '))
   const mcp = ours().map((p) => p.trim().split(' ')[0])
   const parent = all.find(([pid]) => mcp.includes(pid))?.[1]
   if (!parent) throw new Error(`no process of claude below ${top}`)
@@ -383,7 +386,7 @@ try {
 } finally {
   const codex = join(tools, 'node_modules', '.bin', windows ? 'codex.cmd' : 'codex')
   if (only !== 'claude' && existsSync(codex)) {
-    const { stdout, stderr } = spawnSync(codex, ['app-server', 'daemon', 'stop'], { env, encoding: 'utf8', shell: windows, timeout: 30000 })
+    const { stdout, stderr } = spawnSync(windows ? `"${codex}"` : codex, ['app-server', 'daemon', 'stop'], { env, encoding: 'utf8', shell: windows, timeout: 30000 })
     log('codex daemon stop:', stdout, stderr)
     await until('nothing of ahoy stays after codex ends', () => ours().length === 0, 45).catch((e) => {
       failed = true
