@@ -69,6 +69,7 @@ function serve(over: Partial<TeamAgent> = {}) {
     'GET /api/v1/dms': () => list(dm),
     'GET /api/v1/unread': () => json({ items: [] }),
     'GET /api/v1/team/agents': () => list(agent),
+    'GET /api/v1/workspaces/w-1': () => json({ ...agent, visibility: 'team', wake_policy: 'everyone', created_at: '2026-01-01T00:00:00Z' }),
   }
   vi.stubGlobal(
     'fetch',
@@ -183,7 +184,6 @@ describe('the session of an agent of mine', () => {
     const talk = serve()
     for (let i = 1; i <= 60; i++) talk.say(`message ${i}`, { created_at: '2026-01-02T11:00:00Z' })
     renderApp('/agents/w-1')
-    await screen.findByText('message 60')
     await send({ reset: true, entries: [entry('1', { text: 'hello' })] })
     await screen.findByText('hello')
     expect(screen.queryByText('message 1')).not.toBeInTheDocument()
@@ -239,6 +239,37 @@ describe('the session of an agent of mine', () => {
     expect(looks()).toHaveLength(0)
     await userEvent.click(within(connect).getByRole('button', { name: 'Other ways' }))
     expect(screen.getByRole('dialog', { name: 'Connect Desk' })).toBeInTheDocument()
+  })
+
+  it('comes at once with what was said through Ahoy, unless the machine takes long', async () => {
+    const talk = serve()
+    talk.say('from Ahoy')
+    renderApp('/agents/w-1')
+    await screen.findByText('Asking your machine for the session…')
+    await waitFor(() => expect(talk.requests.length).toBeGreaterThan(0))
+    await act(() => new Promise((done) => setTimeout(done, 100)))
+    expect(screen.queryByText('from Ahoy')).not.toBeInTheDocument()
+    expect(await screen.findByText('from Ahoy', {}, { timeout: 4000 })).toBeInTheDocument()
+    expect(screen.getByText('Asking your machine for the session…')).toBeInTheDocument()
+  })
+
+  it('is there when one comes back, while the machine is asked again', async () => {
+    const talk = serve()
+    talk.say('from Ahoy')
+    renderApp('/agents/w-1')
+    await send({ reset: true, entries: [entry('1', { text: 'hello' })], doing: { what: 'thinking' } })
+    await screen.findByText('hello')
+    expect(screen.getByText('Thinking')).toBeInTheDocument()
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Agent' })).getByRole('link', { name: 'Settings' }))
+    await waitFor(() => expect(screen.queryByText('hello')).not.toBeInTheDocument())
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Agent' })).getByRole('link', { name: 'Session' }))
+    expect(await screen.findByText('hello')).toBeInTheDocument()
+    expect(looks()).toHaveLength(2)
+    expect(screen.getByText('from Ahoy')).toBeInTheDocument()
+    expect(screen.queryByText('Thinking')).not.toBeInTheDocument()
+    await send({ view: 'w', reset: true, entries: [entry('1', { text: 'another session' })] })
+    expect(await screen.findByText('another session')).toBeInTheDocument()
+    expect(screen.queryByText('hello')).not.toBeInTheDocument()
   })
 
   it('stops looking when the page is left', async () => {

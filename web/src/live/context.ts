@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react'
 
 import type { ContextDraft } from '@/lib/context'
 import type { Conversation } from '@/lib/conversation'
+import type { SeenSession } from '@/lib/session'
 
 export interface LiveState {
   /** Updates have stopped arriving; the connection is being retried. */
@@ -10,6 +11,8 @@ export interface LiveState {
   conversation: (room: string) => Conversation
   /** What the caller is writing in contexts; it outlives the page too. */
   contextDrafts: Map<string, ContextDraft>
+  /** The session of each agent as it was last seen. Only here: a session is never kept on the device. */
+  sessions: Map<string, SeenSession>
 }
 
 export const LiveContext = createContext<LiveState | null>(null)

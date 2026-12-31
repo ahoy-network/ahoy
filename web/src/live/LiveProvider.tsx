@@ -19,9 +19,11 @@ import { clearNotices } from '@/lib/push'
 import { unreadKey } from '@/lib/rooms'
 import { shelf } from '@/lib/seen'
 import { membersKey } from '@/lib/servers'
+import type { SeenSession } from '@/lib/session'
 
 class Hub {
   readonly contextDrafts = new Map<string, ContextDraft>()
+  readonly sessions = new Map<string, SeenSession>()
   private readonly conversations = new Map<string, Conversation>()
   private readonly client: QueryClient
   private readonly refreshRooms: () => void
@@ -134,6 +136,6 @@ export function LiveProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => (allowed ? hub.connect(setLost) : undefined), [allowed, hub])
 
-  const value = useMemo<LiveState>(() => ({ lost, conversation: hub.conversation, contextDrafts: hub.contextDrafts }), [lost, hub])
+  const value = useMemo<LiveState>(() => ({ lost, conversation: hub.conversation, contextDrafts: hub.contextDrafts, sessions: hub.sessions }), [lost, hub])
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>
 }

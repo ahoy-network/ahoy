@@ -16,7 +16,7 @@ import { Timeline } from '@/components/conversation/Timeline'
 import { BackLink } from '@/components/BackLink'
 import { Button } from '@/components/ui/button'
 import { fetchEveryMember, type AgentState, type Room, type RoomMember } from '@/lib/api'
-import { agentStatus, ago, firstName, hintFor, presenceOf, type Hint, type Status } from '@/lib/agents'
+import { agentStatus, ago, firstName, hintFor, presenceOf, useTeamAgents, type Hint, type Status } from '@/lib/agents'
 import { PicturesAround } from '@/lib/around'
 import type { Conversation, ConversationState } from '@/lib/conversation'
 import { useDrafts } from '@/lib/drafts'
@@ -35,6 +35,8 @@ const onVisibility = (listener: () => void) => {
   return () => document.removeEventListener('visibilitychange', listener)
 }
 const isVisible = () => document.visibilityState === 'visible'
+
+const TOGETHER = 3_000 // milliseconds that a chat waits for the session of its agent, to show both at once
 
 const isBusy = (state: AgentState | undefined) => state === 'working' || state === 'waiting'
 
@@ -64,6 +66,19 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
   const oldest = state.more ? state.messages.find((m) => !m.thread_id && m.seq >= state.from)?.created_at : undefined
   const exchanges = useExchanges(state.status === 'ready' ? withWhom : undefined, oldest)
   const myName = useMyName()
+  const agentsUnknown = useTeamAgents(apart).isLoading
+  const [late, setLate] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), TOGETHER)
+    return () => clearTimeout(timer)
+  }, [])
+  // The messages go among what happened in the session, so they would all move when it comes.
+  let waiting: string | undefined
+  if (!late && subject.kind === 'agent' && subject.mine) {
+    if (agentsUnknown) waiting = 'Loading…'
+    else if (canLook(own) && session.status === 'asking') waiting = 'Asking your machine for the session…'
+    else if (shown && (state.status === 'loading' || exchanges.loading)) waiting = 'Loading…'
+  }
   const pictures = useCallback(() => conversation.snapshot().messages.flatMap((m) => (m.files ?? []).filter(isPicture)), [conversation])
 
   useEffect(() => {
@@ -111,6 +126,7 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
                 </>
               )
             }
+            waiting={waiting}
             session={shown ? session : undefined}
             who={shown ? { me: me?.id ?? '', name: myName, agent: titleOf(room), workspace: own.id, busy: isBusy(own.session?.state) } : undefined}
           />

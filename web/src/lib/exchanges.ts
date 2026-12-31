@@ -39,6 +39,7 @@ export function useExchanges(of: ExchangesWith | undefined, since: string | unde
   }, [wanting, fetchNextPage])
   return {
     items: since ? items.filter((x) => Date.parse(x.at) >= Date.parse(since)) : items,
+    loading: query.isLoading,
     error: query.error,
     retry: () => void query.refetch(),
   }

@@ -57,6 +57,7 @@ export function Timeline({
   start,
   session,
   who,
+  waiting,
 }: {
   conversation: Conversation
   state: ConversationState
@@ -91,6 +92,8 @@ export function Timeline({
   /** What happened in the agent's own program, to show with what was said here. */
   session?: SessionView
   who?: Speakers
+  /** Why nothing is shown yet: what is there would move when the rest comes. */
+  waiting?: string
 }) {
   const me = useAuth().me?.user.id ?? ''
   // Its drafts are there.
@@ -105,7 +108,7 @@ export function Timeline({
     if (sent && box.current) box.current.scrollTop = 0
   }, [sent])
 
-  const ready = stretch?.status === 'ready'
+  const ready = stretch?.status === 'ready' && !waiting
   const messages = ready
     ? state.messages.filter(
         (m) =>
@@ -123,7 +126,7 @@ export function Timeline({
   // Messages from before what is loaded of the session wait while there is more to load.
   const rows = rowsOf(
     messages,
-    session && { entries: session.entries, more: !!session.loadEarlier },
+    session && { entries: waiting ? [] : session.entries, more: !!session.loadEarlier },
     ready ? exchanges : [],
   )
   const drafts = useDrafts().data?.filter((d) => d.room.id === conversation.room)
@@ -164,9 +167,9 @@ export function Timeline({
       )}
       <div className="mx-auto mb-auto w-full max-w-[840px] pb-3">
         {children}
-        {(!stretch || stretch.status === 'loading') && (
+        {(waiting || !stretch || stretch.status === 'loading') && (
           <p role="status" className="px-5 py-4 text-muted-foreground">
-            Loading…
+            {waiting ?? 'Loading…'}
           </p>
         )}
         {stretch?.error && (

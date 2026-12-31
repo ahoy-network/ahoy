@@ -5,6 +5,7 @@ import { teamAgentsKey } from '@/lib/agents'
 import type { Exchange, Message, TeamAgent } from '@/lib/api'
 import { idOf } from '@/lib/exchanges'
 import { apiPath } from '@/lib/server'
+import { useLive } from '@/live/context'
 import { stream } from '@/live/stream'
 
 /** One line of what happened in an agent's own program. */
@@ -118,29 +119,41 @@ export interface SessionView extends Session {
   loadingEarlier: boolean
 }
 
+/** What is shown of a session while its machine is asked again. */
+export interface SeenSession {
+  /** How many entries it was asked for. */
+  entries: number
+  /** Absent when there was none to see. */
+  session?: Session
+}
+
 /** Looks at the session of one of the caller's agents for as long as it is shown. */
 export function useSession(agent: string | undefined): SessionView {
   const client = useQueryClient()
-  const [asked, setAsked] = useState({ agent, entries: PAGE })
+  const { sessions } = useLive()
+  const seen = agent ? sessions.get(agent) : undefined
+  const [asked, setAsked] = useState<{ agent?: string; entries: number }>()
   // Which question the session answers, to tell one that is still to come.
   const [got, setGot] = useState<{ agent?: string; entries: number; session: Session }>({ entries: 0, session: ASKING })
-  const entries = asked.agent === agent ? asked.entries : PAGE
+  const entries = asked && asked.agent === agent ? asked.entries : (seen?.entries ?? PAGE)
 
   useEffect(() => {
     if (!agent) return
     let session = ASKING
-    const late = setTimeout(() => {
-      session = { ...ASKING, status: 'silent' }
+    const show = (now: Session) => {
+      session = now
+      // What it was doing will not be so when it is seen again.
+      sessions.set(agent, { entries, session: now.status === 'shown' ? { ...now, doing: { what: '' } } : undefined })
       setGot({ agent, entries, session })
-    }, PATIENCE)
+    }
+    const late = setTimeout(() => show({ ...ASKING, status: 'silent' }), PATIENCE)
     const events = {
       session: (data: string) => {
         const u = JSON.parse(data) as SessionUpdate
         // Without its start, what comes says nothing.
         if (!u.reset && session.status !== 'shown') return
         clearTimeout(late)
-        session = apply(session, u)
-        setGot({ agent, entries, session })
+        show(apply(session, u))
       },
     }
     const close = stream(apiPath(`/api/v1/workspaces/${agent}/session?entries=${entries}`), events, {
@@ -151,10 +164,11 @@ export function useSession(agent: string | undefined): SessionView {
       clearTimeout(late)
       close()
     }
-  }, [agent, client, entries])
+  }, [agent, client, entries, sessions])
 
-  const session = got.agent === agent ? got.session : ASKING
-  const loadingEarlier = session.status === 'shown' && got.entries !== entries
+  const answered = got.agent === agent
+  const session = answered ? got.session : (seen?.session ?? ASKING)
+  const loadingEarlier = answered && session.status === 'shown' && got.entries !== entries
   return {
     ...session,
     loadingEarlier,

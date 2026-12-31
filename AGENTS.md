@@ -279,6 +279,7 @@ Two checks, both required: the team permission from the token (the route's guard
 ## The session of an agent (`sessionview`)
 
 - The owner of an agent may look at its session from the web: what was said in its own program, as it goes. Nobody else ever does, whatever they can do in the team: any other agent is `NotFound`. The session of a teammate's agent has no route, and no argument asks for one.
+- The chat with an agent shows its messages and its session at once, and waits a little for the second (`TOGETHER`). What was seen of a session stays in the memory of the page (`LiveState.sessions`) to show it when one comes back, and never on the device (`lib/seen.ts`).
 - It passes through memory. Nothing of it is stored, published, logged, sent through `NOTIFY` or given to audit. The two ends meet in one replica: a hosted edition with several needs them to reach the same one.
 - `GET /mcp/session` tells the program which view is wanted, and `POST` takes an update of it. The program reads and sends nothing while no page is open. Somebody new looking starts another view for everyone, because an update only makes sense after its start; an update of an earlier view is a `Conflict`.
 - Only a machine's credential or the key of a bot shows a session. Any other workspace key is `Forbidden`: with it an agent could write in its owner's private view. `ahoy bot` keeps the key of a bot from its agent.
