@@ -74,7 +74,7 @@ export function Popover({
       ref={box}
       popover="manual"
       className={cn(
-        'fixed right-auto flex flex-col overflow-hidden rounded-lg bg-popover p-1 text-left text-[13px] font-normal text-popover-foreground shadow-overlay finger:text-[15px]',
+        'fixed right-auto flex flex-col overflow-hidden rounded-lg bg-popover p-1 text-left text-[13px] font-normal text-popover-foreground shadow-overlay finger:text-base',
         className,
       )}
       onKeyDown={(e) => {

@@ -1,5 +1,5 @@
 // Checks that a message wakes the real Claude Code and Codex, connected with the
-// real `ahoy`. The model and the server of Ahoy are pretend ones, so it needs no
+// real `ahoy`, and that what their owner writes goes in the chat as it is. The model and the server of Ahoy are pretend ones, so it needs no
 // account. It runs on every system:
 //
 //   npm install --prefix DIR node-pty @anthropic-ai/claude-code @openai/codex
@@ -59,6 +59,9 @@ let calls = []
 let states = []
 let waiting = null // the item there is to wake for
 let confirmed = 0
+let direct = null // what the owner wrote, when that is what there is
+let answers = []
+let told = '' // what the model was last told
 
 // What installs it on Windows: the script and a release.
 const pack = `ahoy_windows_${process.arch === 'arm64' ? 'arm64' : 'amd64'}.tar.gz`
@@ -72,7 +75,7 @@ const published = {
 
 const server = await listen(async (req, res) => {
   const raw = await body(req)
-  const { pathname } = new URL(req.url, 'http://x')
+  const { pathname, searchParams } = new URL(req.url, 'http://x')
   const json = (value, status = 200) => {
     res.writeHead(status, { 'content-type': 'application/json' })
     res.end(JSON.stringify(value))
@@ -87,11 +90,17 @@ const server = await listen(async (req, res) => {
   if (pathname === '/mcp/wake') {
     if (req.method === 'POST') {
       confirmed++
-      waiting = null
+      waiting = direct = null
       return nothing()
     }
     for (let i = 0; i < 100 && !waiting && !res.destroyed; i++) await pause(100)
-    return json({ items: waiting ? [waiting] : [], total: waiting ? 1 : 0 })
+    const out = { items: waiting ? [waiting] : [], total: waiting ? 1 : 0 }
+    if (direct && searchParams.has('direct')) out.direct = { item: waiting, ...direct }
+    return json(out)
+  }
+  if (pathname === '/mcp/answer') {
+    answers.push(JSON.parse(raw))
+    return nothing()
   }
   if (pathname === '/mcp/activity') {
     const { state } = JSON.parse(raw)
@@ -151,7 +160,8 @@ const model = await listen(async (req, res) => {
     const last = m.messages.slice(m.messages.findLastIndex((x) => x.role === 'assistant') + 1).map((x) => x.content)
     const answered = last.some((c) => Array.isArray(c) && c.some((x) => x.type === 'tool_result'))
     // Without tools it asks for something else, such as a title.
-    const name = answered || !m.tools?.length ? '' : wanted(last.map(words).join(' '))
+    if (!answered && m.tools?.length) told = last.map(words).join(' ')
+    const name = answered || !m.tools?.length ? '' : wanted(told)
     const tool = name && (m.tools ?? []).find((t) => t.name.endsWith(`__${name}`))
     if (name) log('Claude Code is told to', name, tool ? '' : `but has only ${(m.tools ?? []).map((t) => t.name)}`)
     const usage = { input_tokens: 1, output_tokens: 1 }
@@ -173,7 +183,8 @@ const model = await listen(async (req, res) => {
   }
 
   const last = m.input.at(-1)
-  const name = last.type === 'message' ? wanted(words(last.content ?? [])) : ''
+  if (last.type === 'message') told = words(last.content ?? [])
+  const name = last.type === 'message' ? wanted(told) : ''
   let tool
   for (const space of name ? (m.tools ?? []) : []) {
     const found = space.type === 'namespace' && space.name.includes('ahoy') && space.tools.find((t) => t.name === name)
@@ -274,7 +285,10 @@ async function until(what, is, seconds = 60) {
   throw new Error(`it did not happen: ${what}`)
 }
 
-/** Opens a chat in a terminal, connects it and sees that two messages wake it. */
+// What a shell would change, and more than a line of cmd can have.
+const WRITTEN = ['Ordena "esto" al 100%:\n\n  1. ñandú & <co> | ^x !y $z\n  2. `fin` \\', 'palabra '.repeat(1200) + 'última']
+
+/** Opens a chat in a terminal, connects it and sees that messages reach it. */
 async function check(name, args) {
   calls = []
   states = []
@@ -314,6 +328,20 @@ async function check(name, args) {
       await until('the notice is confirmed once', () => confirmed === (which === 'a message' ? 1 : 2))
       await until(`Ahoy knows that ${name} works`, () => states.slice(seen).includes('working'))
       await until(`${name} is free again`, () => states.at(-1) === 'idle')
+    }
+    for (const text of WRITTEN) {
+      await pause(3000)
+      answers = []
+      const [before, item] = [calls.length, randomUUID()]
+      direct = { message: randomUUID(), text }
+      waiting = item
+      log('its owner writes', text.length, 'characters')
+      await until(`its answer reaches Ahoy`, () => answers.length > 0)
+      if (!told.includes(text)) throw new Error(`${name} was told something else: ${JSON.stringify(told.slice(-600))}`)
+      if (answers[0].item !== item || !/^answer \d+$/.test(answers[0].text)) throw new Error(`the answer is ${JSON.stringify(answers)}`)
+      await until(`${name} is free again`, () => states.at(-1) === 'idle')
+      if (answers.length !== 1 || calls.length !== before) throw new Error(`it was given more than once: ${JSON.stringify(answers)}`)
+      log('ok: it was told exactly that, once')
     }
     if (!ours().length) throw new Error('its processes are not found, so nobody knows whether they stay')
     if (name === 'claude') {

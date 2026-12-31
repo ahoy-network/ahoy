@@ -116,9 +116,12 @@ func (l *rnessReader) said(ev rnessEvent) []entry {
 	case isWakeText(text):
 		e.Kind = "woken"
 	default:
+		if message, wrote, ok := directIn(text); ok {
+			e.Message, text = message, wrote
+		}
 		e.Text, e.Cut = clip(text, maxText)
 	}
-	if e.Kind != "woken" && e.Text == "" && e.Images == 0 {
+	if e.Kind != "woken" && e.Text == "" && e.Images == 0 && e.Message == "" {
 		return nil
 	}
 	return []entry{e}

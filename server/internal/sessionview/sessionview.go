@@ -96,6 +96,8 @@ type Entry struct {
 	Tool   string    `json:"tool,omitempty"`
 	State  State     `json:"state,omitempty"`
 	Millis int64     `json:"ms,omitempty"` // how long it took
+	// Message is the one of Ahoy that the text is, which its owner wrote there.
+	Message string `json:"message,omitempty"`
 
 	// Only of a bot.
 	Talk   string `json:"talk,omitempty"`   // the id of its Talk
@@ -106,7 +108,7 @@ type Entry struct {
 
 func (e Entry) valid() bool {
 	return e.ID != "" && len(e.ID) <= maxLabel && len(e.Tool) <= maxLabel && len(e.Text) <= MaxText &&
-		len(e.Talk) <= maxLabel && len(e.By) <= maxLabel && len(e.Input) <= MaxText && len(e.Output) <= MaxText &&
+		len(e.Message) <= maxLabel && len(e.Talk) <= maxLabel && len(e.By) <= maxLabel && len(e.Input) <= MaxText && len(e.Output) <= MaxText &&
 		e.Kind.valid() && e.State.valid()
 }
 

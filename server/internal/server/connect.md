@@ -18,10 +18,13 @@ Tell the user what you are about to do:
 
 - It installs the program `ahoy` in `~/.local/bin`, without administrator rights.
 - It connects the Claude Code, Codex and rness of this computer to Ahoy.
+- They can follow their agents from the web or their phone: while they look at one, it shows them its session: what the two say, and which tools it uses and what for, not what those run or return. Only they can see it, not their team, and the server does not keep it.
+- What they write to their own agent in Ahoy goes straight into its session, as if they typed it here.
 - A page opens where they sign in and approve this computer.
-- While they look at one of their agents on the web, it shows them its session. Only they can see it. If they do not want that, add `--no-sessions` at the end of the command.
 
-The user decides on that page: no program is connected until they approve this computer there. If they tell you to stop, stop.
+Following their agents and writing to them come turned on, and we recommend to leave them so: they are what lets the user go on with their agent away from this computer. There is nothing to ask about them. Only if the user already told you that they do not want one, add `--no-sessions` or `--no-direct` at the end of the command; `ahoy setup` changes it later too.
+
+The user decides on the page where they approve this computer: no program is connected until then. If they tell you to stop, stop. Otherwise go on without waiting for an answer.
 
 Then run this. It waits up to ten minutes for the user, so run it in the background, or with a timeout that long:
 

@@ -68,6 +68,14 @@ describe('panels', () => {
     expect(screen.getByRole('link', { name: /whole page/ })).toHaveAttribute('href', '/rooms/r-1/panels/s-1/today')
   })
 
+  it('has nothing to enlarge on a phone, where it already fills the screen', async () => {
+    vi.stubGlobal('matchMedia', (media: string) => ({ matches: true, media, addEventListener: () => {}, removeEventListener: () => {} }))
+    open('/rooms/r-1?details=s-1/today', [today])
+    await screen.findByTitle('Bookings of today')
+    expect(screen.getByText(/by Bookings, not by Ahoy/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /whole page|beside the conversation/ })).toBeNull()
+  })
+
   it('tells who looks only to the panel', async () => {
     const { calls } = open('/rooms/r-1/panels/s-1/today', [today])
     const frame = await screen.findByTitle<HTMLIFrameElement>('Bookings of today')

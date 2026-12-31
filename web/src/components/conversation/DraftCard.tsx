@@ -135,7 +135,7 @@ function Ready({ draft, brief, onDone }: Props) {
           <span className="ml-auto shrink-0 text-xs text-faint">Only you see it</span>
         </p>
       )}
-      {!editing && text.trim() && <Markdown text={text.trim()} className="max-h-60 overflow-y-auto text-sm finger:text-[15px]" />}
+      {!editing && text.trim() && <Markdown text={text.trim()} className="max-h-60 overflow-y-auto text-sm finger:text-base" />}
       {editing && (
         <div className={brief && !preview.on ? 'rounded-md border' : undefined}>
           <TextBox
@@ -143,7 +143,7 @@ function Ready({ draft, brief, onDone }: Props) {
             aria-label={draft.origin === 'file' ? 'Text' : 'Answer'}
             placeholder={files.length > 0 ? 'Without text' : undefined}
             hidden={preview.on}
-            className="max-h-80 w-full text-[15px] leading-[22px] finger:leading-6 focus-within:inset-ring-2 focus-within:inset-ring-ring/50 [&_.cm-content]:px-3! [&_.cm-content]:py-2.5!"
+            className="max-h-80 w-full text-[15px] leading-[22px] finger:leading-[1.35] focus-within:inset-ring-2 focus-within:inset-ring-ring/50 [&_.cm-content]:px-3! [&_.cm-content]:py-2.5!"
             value={text}
             readOnly={decided || busy || !can(Permission.MessageSend)}
             onWrite={(next) => {

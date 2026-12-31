@@ -95,10 +95,12 @@ export function move(from: Place, to: Place, popped: boolean, show: () => void):
 
 // The entries of the history that this page knows, the first one at the bottom.
 let entries: { key: string; address: string }[] = []
+let alone = false
 
 /** Starts from the place where the page was loaded. What is under it is not known. */
 export function begin(key: string, place: Place): void {
   entries = [{ key, address: place.pathname + place.search }]
+  alone = window.history.length === 1
 }
 
 /** Follows the history: each change of it goes through here. */
@@ -112,6 +114,17 @@ export function follow(action: 'PUSH' | 'REPLACE' | 'POP', before: string, key: 
 }
 
 const under = (key: string) => entries.slice(0, Math.max(entries.findIndex((e) => e.key === key), 0))
+
+/** Whether there is nothing at all under an entry, as when a notification opened Ahoy: the phone has nowhere to go back. */
+export const isLast = (key: string) => alone && entries[0]?.key === key
+
+/** Where one goes back from a place with nothing under it. */
+export function above({ pathname, search }: Place): string | undefined {
+  const params = new URLSearchParams(search)
+  if (PANELS.some((p) => params.has(p))) return pathname
+  if (pathname.startsWith('/admin/connectors/')) return '/admin/connectors'
+  return pathname === '/chats' ? undefined : '/chats'
+}
 
 /** The place right under an entry. */
 export const cameFrom = (key: string) => under(key).at(-1)?.address

@@ -137,6 +137,7 @@ func New(d Deps) *fiber.App {
 	if d.Agents != nil {
 		app.All("/mcp", d.Agents)
 		app.All("/mcp/wake", d.Agents)
+		app.All("/mcp/answer", d.Agents)
 		app.All("/mcp/activity", d.Agents)
 		app.All("/mcp/session", d.Agents)
 		app.All("/mcp/files", d.Agents)

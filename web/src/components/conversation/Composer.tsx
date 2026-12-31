@@ -184,7 +184,7 @@ export function Composer({
       )}
       <div
         className={cn(
-          'rounded-lg border border-input bg-raised p-1.5 focus-within:border-faint',
+          'rounded-lg border border-input bg-raised p-1.5 focus-within:border-faint finger:rounded-[24px] finger:border-transparent finger:bg-sunk finger:p-1',
           over && 'border-ring bg-link-soft',
         )}
       >
@@ -217,7 +217,7 @@ export function Composer({
             aria-autocomplete="list"
             aria-controls={active && listId}
             aria-activedescendant={active && `${listId}-${options.indexOf(active)}`}
-            className="max-h-60 min-w-0 flex-1 text-[15px] leading-[22px] finger:leading-6 [&_.cm-content]:px-1.5! [&_.cm-content]:py-1! finger:[&_.cm-content]:py-2.5!"
+            className="max-h-60 min-w-0 flex-1 text-[15px] leading-[22px] finger:leading-[1.35] [&_.cm-content]:px-1.5! [&_.cm-content]:py-1! finger:[&_.cm-content]:py-2!"
             value={text}
             mentions={members.data}
             onWrite={write}
@@ -237,7 +237,7 @@ export function Composer({
             variant={outside ? 'outline' : undefined}
             aria-label={outside ? 'Send to your team' : 'Send'}
             title={outside && 'Only your team reads it'}
-            className="ml-1"
+            className="ml-1 finger:rounded-full"
             disabled={blocked}
           >
             <ArrowUp aria-hidden />

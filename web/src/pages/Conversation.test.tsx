@@ -438,7 +438,7 @@ describe('conversation', () => {
       renderApp('/rooms/r-1')
       await box()
       const text = await within(await shown('hold me')).findByText('hold me')
-      expect(screen.getByText('Hold a message to see what you can do with it.')).toBeInTheDocument()
+      expect(screen.getByText('Hold a message for more.')).toBeInTheDocument()
 
       // To scroll and to tap are not to hold.
       fireEvent.pointerDown(text, finger)
@@ -456,7 +456,7 @@ describe('conversation', () => {
       fireEvent.pointerUp(link, finger)
       fireEvent.click(link)
       expect(screen.queryByRole('region', { name: 'Thread' })).not.toBeInTheDocument()
-      expect(screen.queryByText('Hold a message to see what you can do with it.')).not.toBeInTheDocument()
+      expect(screen.queryByText('Hold a message for more.')).not.toBeInTheDocument()
 
       await userEvent.click(within(sheet).getByRole('button', { name: 'Reply' }))
       expect(await screen.findByRole('region', { name: 'Thread' })).toBeInTheDocument()

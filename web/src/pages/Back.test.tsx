@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { AuthProvider } from '@/auth/AuthProvider'
@@ -23,7 +23,7 @@ const reach = (address: string) => waitFor(() => expect(here()).toBe(address))
 /** The finger from the side of the phone. */
 const swipeBack = () => act(() => window.history.back())
 
-function open(narrow: boolean) {
+function open(narrow: boolean, at = '/chats') {
   vi.stubGlobal('matchMedia', (media: string) => ({ matches: narrow, media, addEventListener: () => {}, removeEventListener: () => {} }))
   const talk = new FakeRoom()
   const routes: Record<string, () => Response> = {
@@ -41,7 +41,7 @@ function open(narrow: boolean) {
     return talk.answer(method, path, body) ?? routes[`${method} ${path.split('?')[0]}`]?.() ?? (/\/(people|team\/agents|workspaces|dms|members)$/.test(path.split('?')[0]!) ? list() : json({ error: { message: `no mock for ${path}` } }, 404))
   }))
   // The page under the first one is not of Ahoy.
-  window.history.pushState(null, '', '/chats')
+  window.history.pushState(null, '', at)
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MovingRouter basename="/">
@@ -102,5 +102,32 @@ describe('the way back on a phone', () => {
     await reach('/rooms/r-1/settings')
     swipeBack()
     await reach('/rooms/r-1')
+  })
+
+  it('has the finger go to the list when a notification opened it and nothing is under', async () => {
+    vi.spyOn(window.history, 'length', 'get').mockReturnValue(1)
+    open(true, '/rooms/r-1?details')
+    await screen.findByRole('navigation', { name: 'Channel' })
+    const drag = (from: number, to: number) => {
+      const touch = (x: number) => ({ touches: [{ clientX: x, clientY: 300 }], changedTouches: [{ clientX: x, clientY: 300 }] })
+      fireEvent.touchStart(document.body, touch(from))
+      fireEvent.touchMove(document.body, touch(to))
+      fireEvent.touchEnd(document.body, touch(to))
+    }
+    drag(200, 380) // not from the side
+    expect(here()).toBe('/rooms/r-1?details')
+    drag(5, 200)
+    await reach('/rooms/r-1')
+    drag(5, 200)
+    await reach('/chats')
+  })
+
+  it('leaves the finger to the phone when there is something under', async () => {
+    open(true)
+    await tap('launch')
+    await reach('/rooms/r-1')
+    fireEvent.touchStart(document.body, { touches: [{ clientX: 5, clientY: 300 }] })
+    fireEvent.touchEnd(document.body, { changedTouches: [{ clientX: 250, clientY: 300 }] })
+    expect(here()).toBe('/rooms/r-1')
   })
 })

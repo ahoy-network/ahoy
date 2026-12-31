@@ -38,6 +38,8 @@ type entry struct {
 	Tool   string    `json:"tool,omitempty"`
 	State  string    `json:"state,omitempty"`
 	Millis int64     `json:"ms,omitempty"`
+	// Message is the one of Ahoy that the text is, when its owner wrote it there.
+	Message string `json:"message,omitempty"`
 
 	// Only of a bot: of a person's own session they never leave the machine.
 	Talk   string `json:"talk,omitempty"`

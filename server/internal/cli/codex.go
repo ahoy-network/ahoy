@@ -75,6 +75,38 @@ func (c *CLI) codexSocket() string {
 	return path
 }
 
+// callCodex connects to the background process of Codex, as a program that can
+// do what can says.
+func (c *CLI) callCodex(ctx context.Context, can map[string]bool) (codex *websocket.Conn, hangUp func(), err error) {
+	at := c.codexSocket()
+	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", at)
+	}}}
+	ctx, cancel := context.WithTimeout(ctx, codexAnswers)
+	defer cancel()
+	codex, answer, err := websocket.Dial(ctx, "ws://localhost/", &websocket.DialOptions{HTTPClient: client})
+	if answer != nil && answer.Body != nil {
+		defer func() { _ = answer.Body.Close() }()
+	}
+	if err != nil {
+		client.CloseIdleConnections()
+		return nil, nil, err
+	}
+	hangUp = func() { _ = codex.CloseNow(); client.CloseIdleConnections() }
+	codex.SetReadLimit(maxCodexMessage)
+	hello := map[string]any{"clientInfo": map[string]string{"name": "ahoy", "version": Version}}
+	if can != nil {
+		hello["capabilities"] = can
+	}
+	for _, m := range []map[string]any{{"id": 1, "method": "initialize", "params": hello}, {"method": "initialized"}} {
+		if err := wsjson.Write(ctx, codex, m); err != nil {
+			hangUp()
+			return nil, nil, err
+		}
+	}
+	return codex, hangUp, nil
+}
+
 // keepFollowing keeps what the thread that attached is doing. It says nothing
 // when it cannot know, as in a Codex without its background process.
 func (r *relay) keepFollowing(ctx context.Context) {
@@ -96,30 +128,11 @@ func (r *relay) keepFollowing(ctx context.Context) {
 func (r *relay) follow(ctx context.Context) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	at := r.cli.codexSocket()
-	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", at)
-	}}}
-	defer client.CloseIdleConnections()
-	hurry, cancel := context.WithTimeout(ctx, codexAnswers)
-	defer cancel()
-	codex, answer, err := websocket.Dial(hurry, "ws://localhost/", &websocket.DialOptions{HTTPClient: client})
-	if answer != nil && answer.Body != nil {
-		defer func() { _ = answer.Body.Close() }()
-	}
+	codex, hangUp, err := r.cli.callCodex(ctx, nil)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = codex.CloseNow() }()
-	codex.SetReadLimit(maxCodexMessage)
-	for _, m := range []map[string]any{
-		{"id": 1, "method": "initialize", "params": map[string]any{"clientInfo": map[string]string{"name": "ahoy", "version": Version}}},
-		{"method": "initialized"},
-	} {
-		if err := wsjson.Write(hurry, codex, m); err != nil {
-			return err
-		}
-	}
+	defer hangUp()
 	go func() {
 		defer stop()
 		asked := ""

@@ -504,6 +504,28 @@ func (s *Service) ListForAgent(ctx context.Context, tenant identity.TenantID, ow
 	return query.Paginated[inbox.View]{Items: views, Page: found.Page}, err
 }
 
+// Read returns some items of one agent of owner.
+func (s *Service) Read(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, items []identity.InboxItemID) ([]inbox.View, error) {
+	if len(items) == 0 || workspace.IsZero() {
+		return []inbox.View{}, nil
+	}
+	joined, err := s.rooms.JoinedAgent(ctx, tenant, owner, workspace)
+	if err != nil {
+		return nil, err
+	}
+	rooms := make([]identity.RoomID, len(joined))
+	for i, m := range joined {
+		rooms[i] = m.Room
+	}
+	found, err := s.repo.List(ctx, tenant, owner, rooms, inbox.Filter{Workspace: workspace, Items: items}, query.Pagination{Limit: query.MaxLimit})
+	if err != nil {
+		return nil, err
+	}
+	return s.views(ctx, tenant, slices.DeleteFunc(found.Items, func(i inbox.Item) bool {
+		return i.State != inbox.StatePending && i.State != inbox.StateAcked
+	}))
+}
+
 // Waking returns what has to wake one agent of owner.
 func (s *Service) Waking(ctx context.Context, tenant identity.TenantID, owner identity.UserID, workspace identity.WorkspaceID, place int) (query.Paginated[inbox.Item], error) {
 	awake, err := s.awake(ctx, tenant, owner, workspace)

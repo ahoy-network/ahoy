@@ -120,7 +120,7 @@ function By({
   return (
     <li className={cn('group flex gap-2.5 px-5 py-1', !follows && 'mt-2.5')}>
       {follows ? (
-        <span className="flex h-5 w-8 shrink-0 justify-end whitespace-nowrap">{time('text-[11px] text-transparent group-hover:text-faint')}</span>
+        <span className="flex h-5 w-[calc(32px*var(--face,1))] shrink-0 justify-end whitespace-nowrap">{time('text-[11px] text-transparent group-hover:text-faint')}</span>
       ) : (
         <Avatar user={who.me} agent={who.workspace} name={agent ? who.agent : who.name} kind={agent ? 'agent' : 'person'} />
       )}
@@ -147,7 +147,7 @@ function Event({ icon, at, tone, children }: { icon: ReactNode; at: string; tone
   return (
     <li
       className={cn(
-        'flex items-start gap-2 py-1.5 pr-5 pl-[62px] text-[13px] text-muted-foreground [&>svg]:mt-0.5 [&>svg]:size-3.5 [&>svg]:shrink-0',
+        'flex items-start gap-2 py-1.5 pr-5 pl-[calc(30px+32px*var(--face,1))] text-[13px] text-muted-foreground [&>svg]:mt-0.5 [&>svg]:size-3.5 [&>svg]:shrink-0',
         tone,
       )}
     >

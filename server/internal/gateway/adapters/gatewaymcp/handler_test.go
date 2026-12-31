@@ -200,6 +200,7 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	app := fiber.New(fiber.Config{WriteTimeout: writeTimeout})
 	app.All("/mcp", mod.Handle())
 	app.All("/mcp/wake", mod.Handle())
+	app.All("/mcp/answer", mod.Handle())
 	app.All("/mcp/activity", mod.Handle())
 	app.All("/mcp/session", mod.Handle())
 	app.All("/mcp/files", mod.Handle())

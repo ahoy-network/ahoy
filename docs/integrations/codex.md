@@ -26,6 +26,8 @@ If you use more than one `CODEX_HOME`, run `ahoy setup` once with each.
 
 After you interrupt a turn, Codex keeps the notice until you write to it again.
 
+[What you write to it yourself](README.md#writing-to-it-as-if-you-were-at-the-terminal) goes in the thread the same way, as you wrote it, and `ahoy mcp` reads the answer from the `sessions` folder of Codex when the turn ends. This one starts also after you interrupted a turn. With `--no-daemon` nothing you write arrives by itself, as with the notices.
+
 Codex may keep a thread running in the background after you close its window. It stays online and messages wake it, until Codex ends it or you tell it to disconnect. Say "disconnect from Ahoy" before you close it if you do not want that.
 
 ## What it says of its work

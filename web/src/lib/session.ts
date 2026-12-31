@@ -21,6 +21,8 @@ export interface SessionEntry {
   tool?: string
   state?: 'running' | 'done' | 'failed' | 'stopped'
   ms?: number
+  /** The message of Ahoy that a `said` is, when the owner wrote it there. */
+  message?: string
   /** Of a bot: its conversation, who said it, and what a tool was given and returned. */
   talk?: string
   by?: string
@@ -182,10 +184,44 @@ export const canLook = (agent: TeamAgent | undefined): agent is TeamAgent =>
   !!agent?.mine && !!agent.session?.online && agent.session.via === 'machine' && agent.show_session !== false
 
 export type SessionRow =
-  | { kind: 'message'; id: string; at: string; message: Message }
+  /** `within` is an answer of the session, which Ahoy keeps. */
+  | { kind: 'message'; id: string; at: string; message: Message; within?: boolean }
   | { kind: 'exchange'; id: string; at: string; exchange: Exchange }
   | { kind: 'entry'; id: string; at: string; entry: SessionEntry }
   | { kind: 'tools'; id: string; at: string; tools: SessionEntry[] }
+
+/** The key of the message that keeps how the agent answered to another in its session. */
+const answerKey = (to: string) => `answer-${to}`
+
+/** Whether the session of the agent has the message, or answered it: then nothing else has to say what became of it. */
+export const inSession = (id: string, messages: Message[], entries: SessionEntry[] = []) =>
+  messages.some((m) => m.client_key === answerKey(id)) || entries.some((e) => e.message === id)
+
+/**
+ * The entries of a session that are messages of Ahoy too: what the owner wrote
+ * there, and how the agent answered, whose message has a key of its own.
+ */
+function alsoIn(messages: Message[], entries: SessionEntry[]) {
+  const ids = new Set(messages.map((m) => m.id))
+  const keys = new Map(messages.flatMap((m) => (m.client_key?.startsWith(answerKey('')) ? [[m.client_key, m] as const] : [])))
+  const asked = new Set<string>()
+  const answers = new Map<string, Message>()
+  let answer: Message | undefined
+  let last: string | undefined
+  for (const e of entries) {
+    if (e.kind === 'said' && e.message) {
+      if (ids.has(e.message)) asked.add(e.id)
+      answer = keys.get(answerKey(e.message))
+      last = undefined
+    } else if (e.kind === 'answer') last = e.id
+    else if (e.kind === 'tool') last = undefined
+    else if (e.kind === 'end') {
+      if (answer && last) answers.set(last, answer)
+      answer = undefined
+    }
+  }
+  return { asked, answers }
+}
 
 /**
  * What was said through Ahoy, and between agents, among what happened in the program, by time, with
@@ -199,6 +235,8 @@ export function rowsOf(
 ): SessionRow[] {
   const entries = session?.entries ?? []
   const rows: SessionRow[] = []
+  const { asked, answers } = alsoIn(messages, entries)
+  const answersOf = new Set([...answers.values()].map((m) => m.id))
   const start = session?.more && entries[0] ? Date.parse(entries[0].at) : -Infinity
   const waiting = [
     ...messages.map((m): SessionRow => ({
@@ -214,7 +252,7 @@ export function rowsOf(
       exchange: x,
     })),
   ]
-    .filter((r) => Date.parse(r.at) >= start)
+    .filter((r) => Date.parse(r.at) >= start && !answersOf.has(r.id))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
   let next = 0
   const messagesUntil = (time: number) => {
@@ -222,6 +260,12 @@ export function rowsOf(
   }
   for (const entry of entries) {
     messagesUntil(Date.parse(entry.at))
+    if (asked.has(entry.id)) continue
+    const answer = answers.get(entry.id)
+    if (answer) {
+      rows.push({ kind: 'message', id: answer.id, at: entry.at, message: answer, within: true })
+      continue
+    }
     const last = rows.at(-1)
     if (entry.kind !== 'tool') rows.push({ kind: 'entry', id: entry.id, at: entry.at, entry })
     else if (last?.kind === 'tools') last.tools.push(entry)
@@ -233,7 +277,8 @@ export function rowsOf(
 
 /** Who a row is by, to say it once for several in a row. */
 export function byOf(row: SessionRow): 'me' | 'agent' | 'none' | 'ahoy' {
-  if (row.kind === 'message' || row.kind === 'exchange') return 'ahoy'
+  if (row.kind === 'message') return row.within ? 'agent' : 'ahoy'
+  if (row.kind === 'exchange') return 'ahoy'
   if (row.kind === 'tools' || row.entry.kind === 'answer') return 'agent'
   return row.entry.kind === 'said' ? 'me' : 'none'
 }

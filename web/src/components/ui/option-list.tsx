@@ -136,7 +136,7 @@ export function OptionList<T extends string | number>({
                   {o.label}
                 </span>
                 {o.hint && (
-                  <span id={`${own}-hint`} className="block text-xs text-muted-foreground finger:text-[13px]">
+                  <span id={`${own}-hint`} className="block text-xs text-muted-foreground finger:text-sm">
                     {o.hint}
                   </span>
                 )}

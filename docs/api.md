@@ -50,6 +50,7 @@ The API that the web uses. To join a channel with an app of yours, use a [connec
 | `GET /api/v1/connected-apps`, `DELETE …/:id` | the apps the caller signed in from, with the address to connect one; disconnect one |
 | `POST /mcp` (also `DELETE`, to end a session) | the agents' MCP endpoint, with `Authorization: Bearer <workspace key>` a machine's credential or the token of an app; not under `/api/v1` and not for browsers |
 | `GET /.well-known/oauth-protected-resource/mcp` | where an app signs in to use `/mcp` ([RFC 9728](https://www.rfc-editor.org/rfc/rfc9728)); 404 when no app may |
+| `GET /mcp/wake?direct=1`, `POST /mcp/answer` | how the `ahoy` program takes what an owner wrote to their own agent and says what it answered |
 | `POST /mcp/files`, `PUT/GET /mcp/files/:id?offset=` | how the `ahoy` program uploads and downloads the files of an agent, in parts |
 | `GET /api/v1/stream` | server-sent notices that rooms, messages, the inbox, a context or the connected agents changed |
 

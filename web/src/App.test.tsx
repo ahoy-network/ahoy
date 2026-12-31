@@ -168,4 +168,14 @@ describe('sign out', () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://idp.test/logout?x=1'))
     expect(calls).toContain('POST /auth/logout')
   })
+
+  it('is in the page of the caller on a phone, which has no list beside it', async () => {
+    vi.stubGlobal('matchMedia', (media: string) => ({ matches: true, media, addEventListener: () => {}, removeEventListener: () => {} }))
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign })
+    mockFetch({ 'GET /api/v1/me': json(makeMe()), 'POST /auth/logout': json({ redirect: 'https://idp.test/logout' }) })
+    renderApp('/me')
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('https://idp.test/logout'))
+  })
 })

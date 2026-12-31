@@ -25,7 +25,7 @@ if not connected then
   rness.mcp.connect({
     name = "ahoy",
     command = ahoy,
-    args = { "mcp", "--wake-file", state.wake, "--state-file", state.file, "--rness-session", state.shown },
+    args = { "mcp", "--wake-file", state.wake, "--state-file", state.file, "--rness-session", state.shown, "--direct" },
     background = true,
   })
 end
@@ -43,13 +43,15 @@ rness.hook.on("tool_result", { match = "mcp__ahoy__(attach|detach)_workspace" },
   end
 end)
 
--- `ahoy mcp` leaves the notice in the file, and takes it for given once the
--- file is gone. A busy session keeps it for the next look.
+-- `ahoy mcp` leaves the notice, or what the owner wrote in Ahoy, in the file, and
+-- takes it for given once the file is gone. A busy session keeps it for the next
+-- look. The file beside it says which session has it.
 rness.timer.every(1, function()
   if not state.session or not rness.fs.exists(state.wake) then return end
   local text = rness.fs.read(state.wake)
   local ok, err = pcall(rness.session.send, state.session, text)
   if ok then
+    rness.fs.write(state.wake .. ".by", state.session)
     os.remove(state.wake)
   elseif not tostring(err):find("session is busy", 1, true) then
     rness.log.warn("ahoy: the session could not be woken: " .. tostring(err))

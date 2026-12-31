@@ -6,11 +6,14 @@ import { NotificationsCard } from '@/components/NotificationsCard'
 import { ProfileCard } from '@/components/ProfileCard'
 import { Row, Rows } from '@/components/Rows'
 import { Section } from '@/components/Section'
+import { Button } from '@/components/ui/button'
+import { useNarrow } from '@/lib/media'
 import { Permission } from '@/lib/permissions'
 
 /** The caller: what others see of them, and their agents. */
 export function MePage() {
-  const { me, can } = useAuth()
+  const { me, can, logout } = useAuth()
+  const narrow = useNarrow()
   if (!me) return null
 
   return (
@@ -28,6 +31,12 @@ export function MePage() {
           <Row title="Server" hint={<>{me.tenant.name} · <code className="break-all">{me.tenant.id}</code></>} />
           <Row title="Edition" hint={me.edition} />
         </Rows>
+        {/* Where there is the list beside it, it is there. */}
+        {narrow && (
+          <Button variant="outline" size="lg" className="w-full text-destructive" onClick={() => void logout()}>
+            Sign out
+          </Button>
+        )}
       </Section>
     </div>
   )

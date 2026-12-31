@@ -5,10 +5,10 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from '@/auth/context'
 import { Button } from '@/components/ui/button'
 import { FormError } from '@/components/Field'
+import { Rest } from '@/components/Rest'
 import { WelcomePage } from '@/components/WelcomePage'
 import { accountKey, ApiError, fetchAccount, type Server } from '@/lib/api'
 import { lastServer, serverPath } from '@/lib/server'
-import { InvitePage } from '@/pages/InvitePage'
 import { LoginPage } from '@/pages/LoginPage'
 import { OutsidePage } from '@/pages/OutsidePage'
 
@@ -17,7 +17,7 @@ export function Entrance({ go = (to: string) => window.location.replace(to) }: {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/invite" element={<InvitePage />} />
+      <Route path="/invite" element={<Rest part="InvitePage" />} />
       <Route path="*" element={<ToServer go={go} />} />
     </Routes>
   )

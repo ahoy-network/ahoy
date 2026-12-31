@@ -93,6 +93,28 @@ type Contacts struct {
 	Places []Place
 }
 
+// Answer is how the agent ended the turn that a message of its owner started.
+// Without a body there is nothing to say, as when it answered with a file.
+type Answer struct {
+	Item identity.InboxItemID
+	Body string
+}
+
+// Validate checks the input.
+func (a Answer) Validate() error {
+	if a.Item.IsZero() {
+		return errx.Validation("item is required").WithDetail("field", "item")
+	}
+	if message.Clean(a.Body) == "" {
+		return nil
+	}
+	return message.Post{Body: a.Body}.Validate()
+}
+
+// AnswerKey is the client key of the answer to a message. The web finds the
+// answer by it, to show it once with the session it comes from.
+func AnswerKey(to identity.MessageID) string { return "answer-" + to.String() }
+
 // Send is a message from the agent, to a room or to someone.
 type Send struct {
 	Room      identity.RoomID
