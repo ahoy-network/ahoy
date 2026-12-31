@@ -1,4 +1,3 @@
-import { isolateHistory } from '@codemirror/commands'
 import type { EditorView } from '@codemirror/view'
 
 import { fenceAfter, type Fence } from '@/lib/markdown'
@@ -164,13 +163,16 @@ export function boxOf({ state }: EditorView): Box {
   return { text: state.doc.toString(), start: from, end: to }
 }
 
-/** Changes a text box. Undoing takes back this and nothing else. */
+/** What says that a change is one of ours, and not typed. */
+export const FORMATTED = 'input.format'
+
+/** Changes a text box. Undoing takes back this and nothing else (`Editor`). */
 export function apply(view: EditorView, { from, to, insert, select: [anchor, head] }: Edit) {
   view.focus()
   view.dispatch({
     changes: { from, to, insert },
     selection: { anchor, head },
-    annotations: isolateHistory.of('full'),
+    userEvent: FORMATTED,
     scrollIntoView: true,
   })
 }

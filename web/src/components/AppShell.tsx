@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 
+import { useAuth } from '@/auth/context'
 import { BottomBar } from '@/components/BottomBar'
 import { CommandPalette } from '@/components/CommandPalette'
 import { Hello } from '@/components/Hello'
@@ -8,10 +9,12 @@ import { OfferNotices } from '@/components/OfferNotices'
 import { PicturesProvider } from '@/components/PicturesProvider'
 import { ServerRail } from '@/components/ServerRail'
 import { Sidebar } from '@/components/Sidebar'
+import { useEdge } from '@/lib/back'
 import { useBadge } from '@/lib/badge'
 import { useNarrow } from '@/lib/media'
 import { PANELS, TOP } from '@/lib/motion'
 import { isPaletteKey, PaletteContext } from '@/lib/palette'
+import { Permission } from '@/lib/permissions'
 import { usePushHere } from '@/lib/push'
 import { cn } from '@/lib/utils'
 import { useLive } from '@/live/context'
@@ -23,6 +26,7 @@ export function AppShell() {
   const { lost } = useLive()
   const narrow = useNarrow()
   const { pathname, search: params } = useLocation()
+  useEdge(useAuth().can(Permission.RoomRead) && narrow)
   usePushHere()
   useBadge()
   const beside = PANELS.some((p) => new URLSearchParams(params).has(p))

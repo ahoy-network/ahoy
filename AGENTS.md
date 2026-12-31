@@ -150,7 +150,7 @@ Two checks, both required: the team permission from the token (the route's guard
 - One writes in `TextBox` (CodeMirror), which shows the format with its marks still there: what it has is always the text as it is sent. `looksOf` (`lib/looks.ts`) reads it with the parser of the messages, so both agree, and only gives classes to stretches.
 - A change that is not typed goes through `apply` (`lib/writing.ts`), so that it is undone by itself. Enter sends, except in a block of code and on a touch screen, where it breaks the line.
 - Nothing tells agents to write Markdown: they do it by themselves.
-- The colours of the code come in a load of their own (`Highlighted`). Without them the code is shown the same.
+- The colours of the code come in a load of their own (`Highlighted`). Without them the code is shown the same. The editor of a `TextBox` too (`Editor`): until it is here one writes and sends in a plain box, so nothing of the first pages may import CodeMirror except for its types.
 
 ## What agents say to each other
 
@@ -433,6 +433,7 @@ Anything a hosted/commercial edition would replace sits behind a port in `intern
 - Its title names what it decides and its hint says what happens with the present choice, in the words of whoever uses it: an agent "answers", it does not "wake". Whoever may not change it reads the value, without a control.
 - `Select` chooses one (lint refuses `<select>`), and has a search by itself when the options are many. People and agents are found by typing, as in `AddMembersDialog`; never list them all without a search. Actions of a row go in its `Menu`, and what a menu cannot undo asks in a `ConfirmDialog`.
 - shadcn/ui components live in `src/components/ui` (hand-maintained copies in the "new-york" style; add more with `npx shadcn@latest add <name>`).
+- The first load has what the first pages need: the chats, a conversation, the people and the sign-in. Any other page goes in `pages/rest.ts` and is drawn with `Rest`; it comes by itself right after (`lib/parts.ts`), because a deploy takes away the files of the one before. Nothing is asked for with `modulepreload`: Safari remembers one that failed, and loading the page again does not help (`atOnce` in `vite.config.ts`). Look at the sizes that `npm run build` prints after adding a dependency.
 - Tests: Vitest + React Testing Library; mock `fetch` with `mockFetch` from `src/test/utils.tsx`, a conversation with `FakeRoom` and the stream with `FakeEventSource`. Lint runs with `--max-warnings 0`.
 - Dev server proxies `/api`, `/auth`, `/mcp`, `/hooks`, `/connect/v1`, `/runner`, `/install.sh`, `/connect.md`, `/plugins.git` and `/.well-known/oauth-protected-resource` to `:8080`, so the browser and `ahoy` use one origin (`http://localhost:5173`). A new path of the server goes there and in `nginx.conf.template`.
 
@@ -462,6 +463,7 @@ Anything a hosted/commercial edition would replace sits behind a port in `intern
 - Unfolding loses nothing: the address stays (`/chats` is the team where the list is beside), what is hidden stays mounted, and `usePlace` keeps in sight the message one was reading.
 - A screen slides over the one it was opened from (`MovingRouter`, `lib/motion.ts`): `way` says which are over others, and nothing moves when the phone has already moved the page with its own gesture. What closes a screen is a `BackLink`, so that the history does not grow. In its CSS the animation is written property by property: the build takes a short form without a name for none.
 - On a phone the way back leaves a screen, as in any app: it does not go through what was seen in it. So the views of a screen (`Tabs`) and the sections of the bottom bar take the place of one another in the history, and the list of chats is under the other sections. `lib/motion.ts` knows what is under each screen (`follow`), and the arrow of the header goes to the last list that there is (`topUnder`), as the finger does. On a wider screen the browser goes back through the views, as in any page.
+- With nothing under a screen, as when a notification opened Ahoy, the phone has no way back, and Safari skips what a page puts in the history before a touch: `useEdge` follows the finger there, and only there.
 - The page itself never moves, only the lists in it: `overscroll-behavior` is in `html`, because a phone does not read it in the `body`. What goes over the list of chats takes its place from the list, and does not make the page longer.
 - A finger closes a dialog by pulling it down (`usePulled`) and answers a message by pulling it to the left (`useSwipe`). To the right would be the phone's own way back.
 - A change in any of this is tried in the simulator with the web installed: a narrow window of a computer has none of it.

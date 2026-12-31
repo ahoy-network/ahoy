@@ -1,235 +1,65 @@
-import { history, redo, standardKeymap, undo } from '@codemirror/commands'
-import { Compartment, EditorSelection, EditorState, Facet, Prec, type Extension } from '@codemirror/state'
-import {
-  Decoration,
-  EditorView,
-  keymap,
-  placeholder as placeholderOf,
-  ViewPlugin,
-  type DecorationSet,
-  type ViewUpdate,
-} from '@codemirror/view'
-import { useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react'
-import { flushSync } from 'react-dom'
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 
-import type { Mention } from '@/lib/api'
-import { looksOf } from '@/lib/looks'
+import type { EditorProps } from '@/components/Editor'
+import { editor } from '@/lib/parts'
+import { isTouch } from '@/lib/media'
 import { cn } from '@/lib/utils'
-import { composes, onBreakKey, onFormatKey, onPasteLink } from '@/lib/writing'
-
-const NOBODY: Mention[] = []
-const AT_ONCE = 4_000 // characters: a longer text gets its looks when one stops writing
-const PAUSE = 150 // ms
-
-const people = Facet.define<Mention[], Mention[]>({ combine: (all) => all[0] ?? NOBODY })
-
-/** Shows the format of what is written, with its marks still there. */
-const looks = ViewPlugin.fromClass(
-  class {
-    decorations: DecorationSet
-    private timer?: ReturnType<typeof setTimeout>
-    private late = false
-
-    constructor(private view: EditorView) {
-      this.decorations = this.read()
-    }
-
-    update({ docChanged, startState, state, changes }: ViewUpdate) {
-      if (docChanged && state.doc.length > AT_ONCE) {
-        this.decorations = this.decorations.map(changes)
-        clearTimeout(this.timer)
-        this.timer = setTimeout(() => {
-          this.late = true
-          this.view.dispatch({})
-        }, PAUSE)
-      } else if (docChanged || this.late || startState.facet(people) !== state.facet(people)) {
-        clearTimeout(this.timer)
-        this.late = false
-        this.decorations = this.read()
-      }
-    }
-
-    destroy() {
-      clearTimeout(this.timer)
-    }
-
-    private read() {
-      const { doc } = this.view.state
-      return Decoration.set(
-        looksOf(doc.toString(), this.view.state.facet(people)).map(({ from, to, as, line }) =>
-          line ? Decoration.line({ class: as }).range(from) : Decoration.mark({ class: as }).range(from, to),
-        ),
-        true,
-      )
-    }
-  },
-  { decorations: (plugin) => plugin.decorations },
-)
-
-const theme = EditorView.theme({
-  '&': { maxHeight: 'inherit', minHeight: 'inherit' },
-  '&.cm-focused': { outline: 'none' },
-  '.cm-scroller': { fontFamily: 'inherit', lineHeight: 'inherit', overflowX: 'hidden' },
-  '.cm-content': { padding: '0', caretColor: 'currentColor' },
-  '.cm-line': { padding: '0' },
-  '.cm-placeholder': {
-    color: 'var(--fg-faint)',
-    maxWidth: '100%',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-})
-
-const settings = new Compartment()
-
-const written = (text: string) => text.replace(/\r\n?/g, '\n')
-
-interface Props {
-  ref?: Ref<EditorView | null>
-  value: string
-  onWrite: (text: string, caret: number) => void
-  /** The caret moved, without writing. */
-  onCaret?: (caret: number) => void
-  /** Before the box does anything with a key. Says whether that was all. */
-  onKey?: (e: KeyboardEvent, view: EditorView) => boolean
-  onPaste?: (e: ClipboardEvent) => boolean
-  placeholder?: string
-  autoFocus?: boolean
-  readOnly?: boolean
-  hidden?: boolean
-  /** Who may be called in it. */
-  mentions?: Mention[]
-  /** The room around the text goes in `[&_.cm-content]`, so that one can click on it. */
-  className?: string
-  'aria-label': string
-  'aria-autocomplete'?: 'list'
-  'aria-controls'?: string
-  'aria-activedescendant'?: string
-}
 
 /** Where one writes Markdown and sees its format. The text is always what was written, marks included. */
-export function TextBox({
-  ref,
+export function TextBox(props: EditorProps) {
+  const { value: Editor } = editor.useIt()
+  const [composing, setComposing] = useState(false)
+  const startAt = useRef<number>(undefined)
+  // One composes a letter in the box where it began.
+  if (Editor && !composing) return <Editor {...props} startAt={startAt} />
+  return <Plain {...props} startAt={startAt} onCompose={setComposing} />
+}
+
+/** The same box without its editor, which is on its way: one may already write in it, and send. */
+function Plain({
   value,
   onWrite,
   onCaret,
-  onKey,
-  onPaste,
   placeholder,
   autoFocus,
-  readOnly = false,
+  readOnly,
   hidden,
-  mentions = NOBODY,
   className,
   'aria-label': label,
-  'aria-autocomplete': autocomplete,
-  'aria-controls': controls,
-  'aria-activedescendant': active,
-}: Props) {
-  const host = useRef<HTMLDivElement>(null)
-  const editor = useRef<{ view: EditorView; base: Extension } | null>(null)
-
-  // At once: the next key is decided with what the page knows of the text.
-  const updated = useEffectEvent(({ docChanged, selectionSet, state }: ViewUpdate) => {
-    const caret = state.selection.main.from
-    if (docChanged) flushSync(() => onWrite(state.doc.toString(), caret))
-    else if (selectionSet) flushSync(() => onCaret?.(caret))
-  })
-  const keyed = useEffectEvent((e: KeyboardEvent, view: EditorView) => {
-    if (composes(e)) return false
-    if (onKey?.(e, view)) return true
-    if (view.state.readOnly) return false
-    if (e.key !== 'Enter') return onFormatKey(e, view)
-    onBreakKey(view)
-    return true
-  })
-  const pasted = useEffectEvent((e: ClipboardEvent, view: EditorView) => {
-    if (view.state.readOnly) return true
-    // Without a text there is nothing to put in place of what is selected.
-    return onPasteLink(e, view) || !!onPaste?.(e) || !e.clipboardData?.getData('text/plain')
-  })
-  const set = () => [
-    EditorState.readOnly.of(readOnly),
-    people.of(mentions),
-    placeholder ? placeholderOf(placeholder) : [],
-    EditorView.contentAttributes.of({
-      'aria-label': label,
-      ...(autocomplete && { 'aria-autocomplete': autocomplete }),
-      ...(controls && { 'aria-controls': controls }),
-      ...(active && { 'aria-activedescendant': active }),
-    }),
-  ]
-  const open = useEffectEvent((parent: HTMLElement) => {
-    // Copying nothing would take the whole line, and a file would be read into the text.
-    const nothing = (_: Event, view: EditorView) => view.state.selection.main.empty
-    const base = [
-      history(),
-      Prec.highest(
-        EditorView.domEventHandlers({
-          keydown: (e, view) => keyed(e, view),
-          paste: (e, view) => pasted(e, view),
-          copy: nothing,
-          cut: nothing,
-          // Or the browser would leave the page to open the file.
-          dragover: (e) => !!e.dataTransfer?.types.includes('Files'),
-          drop: (e) => !!e.dataTransfer?.files.length,
-        }),
-      ),
-      keymap.of([
-        { key: 'Mod-z', run: undo, shift: redo, preventDefault: true },
-        { key: 'Mod-y', run: redo, preventDefault: true },
-        ...standardKeymap,
-      ]),
-      EditorView.contentAttributes.of({
-        spellcheck: 'true',
-        autocorrect: 'on',
-        autocapitalize: 'sentences',
-        writingsuggestions: 'true',
-      }),
-      EditorView.lineWrapping,
-      EditorView.updateListener.of((update) => updated(update)),
-      looks,
-      theme,
-    ]
-    const doc = written(value)
-    const state = EditorState.create({
-      doc,
-      selection: EditorSelection.cursor(doc.length),
-      extensions: [base, settings.of(set())],
-    })
-    const view = new EditorView({ parent, state })
-    if (autoFocus) view.focus()
-    return { view, base }
-  })
-
+  startAt,
+  onCompose,
+}: EditorProps & { startAt: RefObject<number | undefined>; onCompose: (now: boolean) => void }) {
+  const box = useRef<HTMLTextAreaElement>(null)
+  // The editor goes on where one was writing.
   useLayoutEffect(() => {
-    const opened = open(host.current!)
-    editor.current = opened
+    const el = box.current!
+    if (autoFocus) el.focus()
     return () => {
-      editor.current = null
-      opened.view.destroy()
+      startAt.current = document.activeElement === el ? el.selectionStart : undefined
     }
-  }, [])
-  useImperativeHandle(ref, () => editor.current!.view, [])
-
-  const configure = useEffectEvent(() => editor.current!.view.dispatch({ effects: settings.reconfigure(set()) }))
-  useLayoutEffect(() => configure(), [readOnly, mentions, placeholder, label, autocomplete, controls, active])
-
-  const follow = useEffectEvent(() => {
-    const { view, base } = editor.current!
-    const doc = written(value)
-    if (doc === view.state.doc.toString()) return
-    // Another text is another beginning: undoing does not bring back what was sent.
-    view.setState(
-      EditorState.create({
-        doc,
-        selection: EditorSelection.cursor(doc.length),
-        extensions: [base, settings.of(set())],
-      }),
-    )
-  })
-  useLayoutEffect(() => follow(), [value])
-
-  return <div ref={host} hidden={hidden} className={cn('overflow-hidden', className)} />
+  }, [autoFocus, startAt])
+  return (
+    <div hidden={hidden} className={cn('overflow-hidden', className)}>
+      <textarea
+        ref={box}
+        rows={1}
+        aria-label={label}
+        placeholder={placeholder}
+        readOnly={readOnly}
+        value={value}
+        // Its room and its letters are those of the editor.
+        className="cm-content block field-sizing-content max-h-[inherit] min-h-[inherit] w-full resize-none bg-transparent outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-faint"
+        onChange={(e) => onWrite(e.target.value, e.target.selectionStart)}
+        onSelect={(e) => onCaret?.(e.currentTarget.selectionStart)}
+        onCompositionStart={() => onCompose(true)}
+        onCompositionEnd={() => onCompose(false)}
+        onKeyDown={(e) => {
+          const { form } = e.currentTarget
+          if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || isTouch() || !form) return
+          e.preventDefault()
+          form.requestSubmit()
+        }}
+      />
+    </div>
+  )
 }
