@@ -6,8 +6,7 @@ import { isNarrow } from '@/lib/media'
 export const TOP = [
   '/chats',
   '/team',
-  '/waiting',
-  '/threads',
+  '/activity',
   '/rooms',
   '/me',
   '/inbox',
@@ -98,4 +97,9 @@ export function move(from: Place, to: Place, popped: boolean, show: () => void):
 const from = new Map<string, string>()
 
 export const cameFrom = (key: string) => from.get(key)
+/** The activity, as it was, when a place was opened from it. */
+export const cameFromActivity = (key: string) => {
+  const place = from.get(key)
+  return place?.startsWith('/activity') ? place : undefined
+}
 export const remember = (key: string, place: Place) => from.set(key, place.pathname + place.search)

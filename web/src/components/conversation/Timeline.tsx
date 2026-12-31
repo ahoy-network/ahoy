@@ -19,6 +19,7 @@ import { byOf, rowsOf, type SessionView } from '@/lib/session'
 import { useCallsAbout } from '@/lib/waiting'
 
 const NEAR = 40 // pixels from the end that still count as being there
+const FAR = 20 // pages back that it looks for a message
 const PAUSE = 5 * 60_000 // after it, a message says again who wrote it
 
 const day = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' })
@@ -51,6 +52,8 @@ export function Timeline({
   toAgent,
   apart,
   until,
+  at,
+  onArrive,
   place,
   exchanges,
   opened,
@@ -74,6 +77,10 @@ export function Timeline({
   toAgent?: boolean
   /** Agents speak as themselves; see MessageItem. */
   apart?: boolean
+  /** A message to go to, once. */
+  at?: string
+  /** Hears its position once it is in sight, or nothing when it is not there. */
+  onArrive?: (seq?: number) => void
   /** Leaves out what was said after it. */
   until?: string
   /** The page of the conversation, when it is shown in another. */
@@ -112,6 +119,26 @@ export function Timeline({
   }, [sent])
 
   const ready = stretch?.status === 'ready' && !waiting
+  const there = ready ? state.messages.find((m) => m.id === at && m.seq >= stretch.from)?.seq : undefined
+  const nowhere = ready && !there && !stretch.loadingOlder
+  const farther = nowhere && stretch.more && !stretch.error ? stretch.from : undefined
+  const went = useRef<{ at?: string; loads: number; from?: number }>({ loads: 0 })
+
+  useEffect(() => {
+    if (!at || went.current.at === at) return
+    if (farther !== undefined && went.current.loads < FAR) {
+      if (went.current.from === farther) return // on its way
+      went.current = { loads: went.current.loads + 1, from: farther }
+      void conversation.loadOlder(thread)
+    } else if (there || nowhere) {
+      went.current = { at, loads: 0 }
+      box.current?.querySelector('[data-at]')?.scrollIntoView?.({ block: 'center' })
+      // The browser tells that it moved only later.
+      onEnd?.(Math.abs(box.current?.scrollTop ?? 0) < NEAR)
+      onArrive?.(there)
+    }
+  }, [at, there, nowhere, farther, conversation, thread, onEnd, onArrive])
+
   const messages = ready
     ? state.messages.filter(
         (m) =>
@@ -235,6 +262,7 @@ export function Timeline({
                     owner={m.author.kind === 'agent' ? ownerOf(m) : undefined}
                     apart={apart}
                     receipts={m.id === tracked}
+                    at={m.id === at}
                     ask={askFor(m)}
                     drafts={drafts?.filter((d) => d.message?.id === m.id && (!!thread || !d.thread_id || d.thread_id !== openThread))}
                     calls={thread || m.id !== openThread ? callsAbout(m.id) : undefined}

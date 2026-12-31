@@ -1,21 +1,21 @@
-import { CircleUser, Inbox, MessagesSquare, UsersRound, type LucideIcon } from 'lucide-react'
-import { NavLink, useLocation } from 'react-router-dom'
+import { Bell, CircleUser, MessagesSquare, UsersRound, type LucideIcon } from 'lucide-react'
+import { NavLink } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
+import { useActivityCount } from '@/lib/activity'
 import { Permission } from '@/lib/permissions'
 import { cn } from '@/lib/utils'
-import { useWaitingCount } from '@/lib/waiting'
 
-/** On a phone: the conversations, the people, what waits and the caller's own. */
+/** On a phone: the conversations, what is for the caller, the people and the caller's own. */
 export function BottomBar() {
   const { can } = useAuth()
-  const waiting = useWaitingCount()
+  const count = useActivityCount()
   const reads = can(Permission.RoomRead)
   return (
     <nav aria-label="Sections" className="flex shrink-0 border-t bg-sidebar pb-(--below)">
-      {reads && <Item to="/chats" icon={MessagesSquare} label="Chats" holds="/threads" />}
+      {reads && <Item to="/chats" icon={MessagesSquare} label="Chats" />}
+      {reads && <Item to="/activity" icon={Bell} label="Activity" count={count} />}
       {reads && <Item to="/team" icon={UsersRound} label="People" />}
-      {reads && <Item to="/waiting" icon={Inbox} label="Waiting" count={waiting} />}
       <Item to="/me" icon={CircleUser} label="You" />
     </nav>
   )
@@ -26,19 +26,16 @@ interface ItemProps {
   icon: LucideIcon
   label: string
   count?: number
-  /** Another page that is reached from it. */
-  holds?: string
 }
 
-function Item({ to, icon: Icon, label, count = 0, holds }: ItemProps) {
-  const within = useLocation().pathname === holds
+function Item({ to, icon: Icon, label, count = 0 }: ItemProps) {
   return (
     <NavLink
       to={to}
       className={({ isActive }) =>
         cn(
           'relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-faint select-none [-webkit-touch-callout:none] active:opacity-60',
-          (isActive || within) && 'text-foreground',
+          isActive && 'text-foreground',
         )
       }
     >

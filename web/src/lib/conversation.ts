@@ -73,6 +73,7 @@ export class Conversation {
   private active = false
   private stale = false
   private loading = false
+  private seen = 0
   private read = 0
   private readingThread?: string
   private sending: Promise<void> = Promise.resolve()
@@ -247,13 +248,14 @@ export class Conversation {
     this.merge([])
   }
 
-  /** Records that the caller has seen everything there is outside of the threads. */
-  markRead() {
-    if (this.state.seq > this.read) this.sendRead()
+  /** Records that the caller has seen what there is outside of the threads, or up to there. */
+  markRead(seq = this.state.seq) {
+    this.seen = Math.max(this.seen, seq)
+    if (this.seen > this.read) this.sendRead()
   }
 
   private readonly sendRead = coalesce(async () => {
-    const { seq } = this.state
+    const { seen: seq } = this
     if (seq <= this.read) return
     try {
       await markRead(this.room, seq)

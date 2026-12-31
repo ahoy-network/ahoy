@@ -249,7 +249,7 @@ describe('files in messages', () => {
 describe('files an agent wants to send', () => {
   it('waits for its owner, who sees the file and who gets it', async () => {
     const { kept } = serve({ drafts: [wanted] })
-    renderApp('/waiting')
+    renderApp('/activity?show=needs')
     const card = await screen.findByRole('article', { name: 'Files of Desk' })
     expect(card).toHaveTextContent('Desk wants to send a file to Bob')
     expect(card).toHaveTextContent('You approve only this file.')
@@ -261,7 +261,7 @@ describe('files an agent wants to send', () => {
 
   it('can only be discarded once the server allows none', async () => {
     serve({ drafts: [wanted], policy: { ...POLICY, agents: 'none' } })
-    renderApp('/waiting')
+    renderApp('/activity?show=needs')
     const card = await screen.findByRole('article', { name: 'Files of Desk' })
     expect(await within(card).findByText('Agents cannot send files in this server.')).toBeInTheDocument()
     expect(within(card).queryByRole('button', { name: 'Send' })).not.toBeInTheDocument()

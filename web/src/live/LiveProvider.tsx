@@ -16,7 +16,7 @@ import { doorKey, serverInvitationsKey } from '@/lib/invitations'
 import { Permission } from '@/lib/permissions'
 import { picturesKey } from '@/lib/pictures'
 import { clearNotices } from '@/lib/push'
-import { threadsKey, unreadKey } from '@/lib/rooms'
+import { activityKey, unreadKey } from '@/lib/rooms'
 import { shelf } from '@/lib/seen'
 import { membersKey } from '@/lib/servers'
 import type { SeenSession } from '@/lib/session'
@@ -28,7 +28,7 @@ class Hub {
   private readonly client: QueryClient
   private readonly refreshRooms: () => void
   private readonly refreshUnread: () => void
-  private readonly refreshThreads: () => void
+  private readonly refreshForMe: () => void
   private readonly refreshInbox: () => void
   private readonly refreshContext: () => void
   private readonly refreshAgents: () => void
@@ -41,7 +41,7 @@ class Hub {
     this.client = client
     this.refreshRooms = coalesce(() => client.invalidateQueries({ queryKey: ['rooms'] }))
     this.refreshUnread = coalesce(() => client.invalidateQueries({ queryKey: unreadKey }))
-    this.refreshThreads = coalesce(() => client.invalidateQueries({ queryKey: threadsKey }))
+    this.refreshForMe = coalesce(() => client.invalidateQueries({ queryKey: activityKey }))
     this.refreshInbox = coalesce(() => client.invalidateQueries({ queryKey: inboxKeys.all }))
     this.refreshContext = coalesce(() => client.invalidateQueries({ queryKey: contextKeys.all }))
     this.refreshAgents = coalesce(() =>
@@ -74,7 +74,7 @@ class Hub {
         room,
         (thread) => {
           this.refreshUnread()
-          this.refreshThreads()
+          this.refreshForMe()
           this.refreshExchanges()
           clearNotices(room, thread).catch(() => {})
         },
@@ -85,9 +85,9 @@ class Hub {
     return found
   }
 
-  readonly sawThreads = () => {
+  readonly sawActivity = () => {
     this.refreshUnread()
-    this.refreshThreads()
+    this.refreshForMe()
     for (const c of this.conversations.values()) c.sawThreads()
   }
 
@@ -96,7 +96,7 @@ class Hub {
       sync: () => {
         this.refreshRooms()
         this.refreshUnread()
-        this.refreshThreads()
+        this.refreshForMe()
         this.refreshInbox()
         this.refreshContext()
         this.refreshAgents()
@@ -108,7 +108,7 @@ class Hub {
       rooms: () => {
         this.refreshRooms()
         this.refreshUnread()
-        this.refreshThreads()
+        this.refreshForMe()
         this.refreshInbox() // leaving a room hides what was said in it
         this.refreshContext() // as a new role changes who may write
       },
@@ -128,7 +128,7 @@ class Hub {
       },
       messages: (room, rev) => {
         this.refreshUnread()
-        this.refreshThreads()
+        this.refreshForMe()
         this.refreshExchanges()
         this.conversations.get(room)?.hear(rev)
       },
@@ -148,6 +148,6 @@ export function LiveProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => (allowed ? hub.connect(setLost) : undefined), [allowed, hub])
 
-  const value = useMemo<LiveState>(() => ({ lost, conversation: hub.conversation, sawThreads: hub.sawThreads, contextDrafts: hub.contextDrafts, sessions: hub.sessions }), [lost, hub])
+  const value = useMemo<LiveState>(() => ({ lost, conversation: hub.conversation, sawActivity: hub.sawActivity, contextDrafts: hub.contextDrafts, sessions: hub.sessions }), [lost, hub])
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>
 }

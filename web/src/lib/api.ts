@@ -693,6 +693,14 @@ export interface MessagePage {
   page: { more: boolean; rev: number; seq: number }
 }
 
+/** Something said that is for the caller. */
+export interface Activity {
+  kind: 'mention' | 'thread'
+  unread: boolean
+  /** The one that calls them, or that began the thread. */
+  message: Message
+}
+
 /** What the caller has not read in a room. */
 export interface Unread {
   room_id: string
@@ -1225,11 +1233,11 @@ export function markRead(id: string, seq: number, thread?: string): Promise<void
 }
 
 /** The messages that began a thread of the caller, from the last one with a reply. */
-export function fetchThreads(offset = 0): Promise<{ items: Message[]; page: { more: boolean } }> {
-  return request('GET', `/api/v1/threads?offset=${offset}`)
+export function fetchActivity(kind?: Activity['kind'], offset = 0): Promise<{ items: Activity[]; page: { more: boolean } }> {
+  return request('GET', `/api/v1/activity?offset=${offset}${kind ? `&kind=${kind}` : ''}`)
 }
 
-export const readThreads = (): Promise<void> => request('PUT', '/api/v1/threads/read')
+export const readActivity = (): Promise<void> => request('PUT', '/api/v1/activity/read')
 
 /** The rooms where the caller has something to read. */
 export async function fetchUnread(): Promise<Unread[]> {

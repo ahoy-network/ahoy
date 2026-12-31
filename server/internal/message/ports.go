@@ -20,8 +20,8 @@ type Commands interface {
 	Delete(ctx context.Context, tenant identity.TenantID, who room.Participant, in identity.RoomID, id identity.MessageID) error
 	// MarkRead records that user has read up to a position. It never goes back.
 	MarkRead(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, input Read) error
-	// ReadThreads records that user has read every thread there is.
-	ReadThreads(ctx context.Context, tenant identity.TenantID, user identity.UserID) error
+	// ReadActivity records that user has seen every thread and every mention there is.
+	ReadActivity(ctx context.Context, tenant identity.TenantID, user identity.UserID) error
 	// Delivered is for the domain that takes messages outside: what became of
 	// one. Only the first time counts, and a message that is gone is ignored.
 	Delivered(ctx context.Context, tenant identity.TenantID, in identity.RoomID, id identity.MessageID, input Delivered) error
@@ -44,9 +44,10 @@ type Queries interface {
 	Unread(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]Unread, error)
 	// HasRead reports whether user has read a message.
 	HasRead(ctx context.Context, user identity.UserID, m Message) (bool, error)
-	// Threads returns the ones of user, from the last where something was said.
-	// Those between agents are Exchanges.
-	Threads(ctx context.Context, tenant identity.TenantID, user identity.UserID, page query.Pagination) (Threads, error)
+	// Activity returns the threads of user and what calls them, from the newest.
+	// A mention in a thread only comes when asked for mentions, because the
+	// thread is there already. Threads between agents are Exchanges.
+	Activity(ctx context.Context, tenant identity.TenantID, user identity.UserID, kind ActivityKind, page query.Pagination) (ActivityPage, error)
 	// Exchanges returns what agents said to each other in user's conversations,
 	// from the newest.
 	Exchanges(ctx context.Context, tenant identity.TenantID, user identity.UserID, with ExchangesWith, page query.Pagination) (Exchanges, error)
@@ -112,14 +113,15 @@ type Repository interface {
 	// MarkRead keeps the furthest position, never past the last message. A
 	// thread that is not in the room is ignored.
 	MarkRead(ctx context.Context, tenant identity.TenantID, in identity.RoomID, user identity.UserID, read Read) error
-	// MarkThreadsRead reads every thread of those rooms to its end.
-	MarkThreadsRead(ctx context.Context, tenant identity.TenantID, rooms []identity.RoomID, user identity.UserID) error
+	// MarkActivityRead reads every thread and mention of those rooms to the end.
+	MarkActivityRead(ctx context.Context, tenant identity.TenantID, rooms []identity.RoomID, user identity.UserID) error
 	// ReadUpTo is zero for someone who never read the thread or, without one,
 	// what is outside of them.
 	ReadUpTo(ctx context.Context, tenant identity.TenantID, in identity.RoomID, user identity.UserID, thread identity.MessageID) (int64, error)
-	// Threads returns the messages that began a thread of user in those rooms,
-	// from the last one with a reply, and whether there are more.
-	Threads(ctx context.Context, tenant identity.TenantID, user identity.UserID, rooms []Membership, page query.Pagination) ([]Message, bool, error)
+	// Activity returns the messages of those rooms that began a thread of user,
+	// each when it had its last reply, and those that call them, from the newest,
+	// and whether there are more.
+	Activity(ctx context.Context, tenant identity.TenantID, user identity.UserID, rooms []Membership, kind ActivityKind, page query.Pagination) ([]Activity, bool, error)
 	// SumUp skips the threads where nothing is left, and those of other rooms.
 	SumUp(ctx context.Context, tenant identity.TenantID, user identity.UserID, rooms []Membership, roots []identity.MessageID) ([]ThreadSum, error)
 	// Unread skips the rooms with nothing to read.

@@ -22,8 +22,11 @@ const (
 	news = `m.tenant_id = $1 AND m.deleted_at IS NULL AND m.created_at > j.since
 		AND NOT (m.author_user_id = $2 AND m.author_workspace_id IS NULL AND m.source = '')
 		AND NOT (j.only_people AND m.author_workspace_id IS NOT NULL)`
-	threadRead = `CASE WHEN j.only_people THEN coalesce(r.seq, 0) ELSE greatest(r.threads_seq, t.seq, 0) END`
-	ofReader   = `(j.direct OR q.source <> '' OR EXISTS (SELECT 1 FROM messages x
+	// A mention is read with the room, or when all the activity was at once.
+	mentionRead = `greatest(r.seq, r.threads_seq, 0)`
+	callsReader = `EXISTS (SELECT 1 FROM message_mentions x WHERE x.message_id = m.id AND x.user_id = $2 AND x.workspace_id IS NULL)`
+	threadRead  = `CASE WHEN j.only_people THEN coalesce(r.seq, 0) ELSE greatest(r.threads_seq, t.seq, 0) END`
+	ofReader    = `(j.direct OR q.source <> '' OR EXISTS (SELECT 1 FROM messages x
 		WHERE x.tenant_id = $1 AND (x.id = q.id OR x.thread_root_id = q.id) AND (x.author_user_id = $2
 			OR EXISTS (SELECT 1 FROM message_mentions c WHERE c.message_id = x.id AND c.user_id = $2))))`
 )
@@ -50,9 +53,9 @@ func (r *Repository) MarkRead(ctx context.Context, tenant identity.TenantID, in 
 		ON CONFLICT (thread_id, user_id) DO UPDATE SET seq = greatest(thread_reads.seq, excluded.seq)`, tenant, in, user, read.Seq, read.Thread)
 }
 
-// MarkThreadsRead implements message.Repository.
-func (r *Repository) MarkThreadsRead(ctx context.Context, tenant identity.TenantID, rooms []identity.RoomID, user identity.UserID) error {
-	return r.exec(ctx, "mark threads read", `INSERT INTO message_reads (room_id, tenant_id, user_id, seq, threads_seq)
+// MarkActivityRead implements message.Repository.
+func (r *Repository) MarkActivityRead(ctx context.Context, tenant identity.TenantID, rooms []identity.RoomID, user identity.UserID) error {
+	return r.exec(ctx, "mark activity read", `INSERT INTO message_reads (room_id, tenant_id, user_id, seq, threads_seq)
 		SELECT room_id, tenant_id, $3, 0, seq FROM message_streams WHERE tenant_id = $1 AND room_id = ANY($2::uuid[])
 		ON CONFLICT (room_id, user_id) DO UPDATE SET threads_seq = greatest(message_reads.threads_seq, excluded.threads_seq)`,
 		tenant, identity.Strings(rooms), user)
@@ -71,8 +74,8 @@ func (r *Repository) ReadUpTo(ctx context.Context, tenant identity.TenantID, in 
 // Unread implements message.Repository.
 func (r *Repository) Unread(ctx context.Context, tenant identity.TenantID, user identity.UserID, rooms []message.Membership) ([]message.Unread, error) {
 	rows, err := database.Q(ctx, r.pool).Query(ctx, `WITH outside AS (
-			SELECT j.room_id, count(*) AS messages, count(*) FILTER (WHERE EXISTS (
-				SELECT 1 FROM message_mentions x WHERE x.message_id = m.id AND x.user_id = $2 AND x.workspace_id IS NULL)) AS mentions
+			SELECT j.room_id, count(*) AS messages,
+				count(*) FILTER (WHERE NOT j.direct AND m.seq > `+mentionRead+` AND `+callsReader+`) AS mentions
 			FROM `+joined+` JOIN messages m ON m.room_id = j.room_id AND m.seq > coalesce(r.seq, 0) AND (m.thread_root_id IS NULL OR j.only_people)
 			WHERE `+news+` GROUP BY j.room_id),
 		threads AS (
@@ -90,17 +93,53 @@ func (r *Repository) Unread(ctx context.Context, tenant identity.TenantID, user 
 	return out, errx.Wrap(err, "count unread", errx.TypeInternal)
 }
 
-// Threads implements message.Repository.
-func (r *Repository) Threads(ctx context.Context, tenant identity.TenantID, user identity.UserID, rooms []message.Membership, page query.Pagination) ([]message.Message, bool, error) {
+// Activity implements message.Repository.
+func (r *Repository) Activity(ctx context.Context, tenant identity.TenantID, user identity.UserID, rooms []message.Membership, kind message.ActivityKind, page query.Pagination) ([]message.Activity, bool, error) {
 	page = page.Normalize()
-	found, err := r.all(ctx, "list threads", tenantMessages+` AND m.id IN (
-			SELECT q.id FROM `+joined+` JOIN messages q ON q.tenant_id = $1 AND q.room_id = j.room_id AND q.replies > 0 WHERE `+ofReader+`)
-		ORDER BY m.last_reply_at DESC, m.id LIMIT $7 OFFSET $8`, membershipArgs(tenant, user, rooms, page.Limit+1, page.Offset)...)
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT kind, id, unread FROM (
+			SELECT 'thread' AS kind, q.id, q.last_reply_at AS at, false AS unread
+			FROM `+joined+` JOIN messages q ON q.tenant_id = $1 AND q.room_id = j.room_id AND q.replies > 0
+			WHERE $7 <> 'mention' AND `+ofReader+`
+			UNION ALL
+			SELECT 'mention', m.id, m.created_at, m.seq > CASE WHEN m.thread_root_id IS NULL THEN `+mentionRead+` ELSE `+threadRead+` END
+			FROM `+joined+` JOIN messages m ON m.room_id = j.room_id AND `+news+`
+			LEFT JOIN thread_reads t ON t.thread_id = m.thread_root_id AND t.user_id = $2
+			WHERE $7 <> 'thread' AND NOT j.direct AND ($7 = 'mention' OR m.thread_root_id IS NULL)
+				AND m.id IN (SELECT message_id FROM message_mentions WHERE user_id = $2 AND workspace_id IS NULL)) AS found
+		ORDER BY at DESC, id, kind LIMIT $8 OFFSET $9`, membershipArgs(tenant, user, rooms, string(kind), page.Limit+1, page.Offset)...)
+	if err != nil {
+		return nil, false, errx.Wrap(err, "list activity", errx.TypeInternal)
+	}
+	type item struct {
+		Kind   message.ActivityKind
+		ID     identity.MessageID
+		Unread bool
+	}
+	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[item])
+	if err != nil {
+		return nil, false, errx.Wrap(err, "list activity", errx.TypeInternal)
+	}
+	more := len(found) > page.Limit
+	found = found[:min(page.Limit, len(found))]
+	ids := make([]identity.MessageID, len(found))
+	for i, x := range found {
+		ids[i] = x.ID
+	}
+	said, err := r.FindMany(ctx, tenant, ids)
 	if err != nil {
 		return nil, false, err
 	}
-	found, more := upTo(page.Limit, found)
-	return found, more, nil
+	byID := map[identity.MessageID]message.Message{}
+	for _, m := range said {
+		byID[m.ID] = m
+	}
+	out := []message.Activity{}
+	for _, x := range found {
+		if m, ok := byID[x.ID]; ok { // the room may have been deleted meanwhile
+			out = append(out, message.Activity{Kind: x.Kind, Message: m, Unread: x.Unread})
+		}
+	}
+	return out, more, nil
 }
 
 // SumUp implements message.Repository.

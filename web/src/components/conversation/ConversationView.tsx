@@ -20,7 +20,7 @@ import { agentStatus, ago, firstName, hintFor, presenceOf, useTeamAgents, type H
 import { PicturesAround } from '@/lib/around'
 import type { Conversation, ConversationState } from '@/lib/conversation'
 import { useNarrow } from '@/lib/media'
-import { cameFrom } from '@/lib/motion'
+import { cameFromActivity } from '@/lib/motion'
 import { useDrafts } from '@/lib/drafts'
 import { idOf, useExchanges } from '@/lib/exchanges'
 import { isPicture } from '@/lib/files'
@@ -52,6 +52,9 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
   const visible = useSyncExternalStore(onVisibility, isVisible)
   const [atEnd, setAtEnd] = useState(true)
   const thread = params.get('thread')
+  // One comes to see a message, which may be far from the end: what came after it is not read by that.
+  const at = params.get('at')
+  const [arrived, setArrived] = useState<string | null>(null)
   const exchange = thread ? null : params.get('exchange')
   // What is open beside it takes the place of the details.
   const details = !thread && !exchange && params.has('details')
@@ -90,8 +93,8 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
   }, [conversation, room.role])
 
   useEffect(() => {
-    if (state.status === 'ready' && visible && atEnd) conversation.markRead()
-  }, [conversation, state.status, state.seq, visible, atEnd])
+    if (state.status === 'ready' && visible && atEnd && (!at || arrived === at)) conversation.markRead()
+  }, [conversation, state.status, state.seq, visible, atEnd, arrived, at])
 
   return (
     <PicturesAround value={pictures}>
@@ -117,6 +120,11 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
             state={state}
             canPost={canPost}
             label="Messages"
+            at={at ?? undefined}
+            onArrive={(seq) => {
+              setArrived(at)
+              if (seq) conversation.markRead(seq)
+            }}
             empty={shown ? 'Nothing has happened in this session yet.' : own ? undefined : 'Nobody has said anything yet.'}
             onEnd={setAtEnd}
             toAgent={subject.kind === 'agent'}
@@ -346,7 +354,7 @@ function Thread({
   // On a phone it is all there is in sight, so closing it goes to where it was opened.
   const narrow = useNarrow()
   const { key } = useLocation()
-  const back = narrow && cameFrom(key) === '/threads' ? '/threads' : '?'
+  const back = (narrow && cameFromActivity(key)) || '?'
 
   useEffect(() => {
     if (open) void conversation.openThread(id)

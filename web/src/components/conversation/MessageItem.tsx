@@ -57,6 +57,8 @@ interface Props {
   calls?: ConnectorCall[]
   /** It is among what was said elsewhere, so it says that it came through Ahoy. */
   viaAhoy?: boolean
+  /** The one that someone came to see. */
+  at?: boolean
   /** It starts unfolded, however long it is. */
   whole?: boolean
 }
@@ -74,6 +76,7 @@ export const MessageItem = memo(function MessageItem({
   receipts,
   viaAhoy,
   whole,
+  at: sought,
   ask,
   drafts = [],
   calls,
@@ -143,8 +146,10 @@ export const MessageItem = memo(function MessageItem({
 
   return (
     <li
+      data-at={sought || undefined}
       className={cn(
         'group relative mx-3 rounded-md px-2 py-0.5 hover:bg-hover',
+        sought && 'animate-sought',
         !follows && 'mt-2.5 pt-1',
         sheet && 'bg-hover',
       )}

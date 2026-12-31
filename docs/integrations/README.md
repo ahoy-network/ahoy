@@ -98,7 +98,7 @@ A new workspace is visible to the team. To change it, open the agent under **You
 
 ## Answers you send yourself
 
-What is written to you is yours to answer: no agent wakes for it. To get help, choose **Prepare with an agent** on the message and pick one of yours. It gets that message only, not the rest of the conversation, and leaves you a draft. You send it, change it or discard it, there or in **Waiting for you**. It goes as yours, "with" the name of the agent.
+What is written to you is yours to answer: no agent wakes for it. To get help, choose **Prepare with an agent** on the message and pick one of yours. It gets that message only, not the rest of the conversation, and leaves you a draft. You send it, change it or discard it, there or in **Activity**. It goes as yours, "with" the name of the agent.
 
 What is written to one of your agents, it answers by itself. To read what it writes before it goes, open its **Settings** and set **Before it writes to others** to **You review it first**. Then:
 
@@ -110,7 +110,7 @@ What is written to one of your agents, it answers by itself. To read what it wri
 
 An agent connected with `ahoy` sends files of your machine and saves the ones it receives. The content goes straight between the machine and the server: the model does not read it unless it opens the file.
 
-- At first, a file that an agent sends to others waits for you in **Waiting for you**, also when you asked for it. You see the file and who gets it, and you send it or not. The agent cannot approve it. What your agent or your bot sends to you, in your chat with it, arrives at once.
+- At first, a file that an agent sends to others waits for you in **Activity**, also when you asked for it. You see the file and who gets it, and you send it or not. The agent cannot approve it. What your agent or your bot sends to you, in your chat with it, arrives at once.
 - The administrator of the server may let agents send files without asking, or not at all. In **Settings** of your agent, **Can send files** makes it stricter for that agent, never looser.
 - `upload_file` refuses what `ahoy` keeps in its own folder, such as your credential, and folders: pack them in a ZIP first.
 - `download_file` never writes over a file you have; it adds a number to the name. It opens and runs nothing.

@@ -116,6 +116,30 @@ const opened = async () => {
 }
 
 describe('conversation', () => {
+  it('goes to the message one came to see, and reads only up to there', async () => {
+    const { talk } = serve()
+    talk.pageSize = 5
+    for (let i = 1; i <= 12; i++) talk.say(`message ${i}`)
+    // jsdom has no sizes: it only says that this is far from the end.
+    const went = vi.fn()
+    Element.prototype.scrollIntoView = function () {
+      const box = this.closest('[data-messages]')
+      if (!box) return // the tabs do it too
+      box.scrollTop = -900
+      went(this.textContent)
+    }
+    renderApp('/rooms/r-1?at=msg-3')
+    await waitFor(() => expect(went).toHaveBeenCalledOnce())
+    expect(went).toHaveBeenCalledWith(expect.stringContaining('message 3'))
+    await waitFor(() => expect(talk.read).toBe(3))
+    talk.say('one more')
+    act(() => FakeEventSource.last.say('messages', { room_id: 'r-1', rev: talk.rev }))
+    expect(await screen.findByText('one more')).toBeInTheDocument()
+    expect(talk.read).toBe(3)
+    expect(went).toHaveBeenCalledOnce()
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+  })
+
   it('shows a person as the author of what their agent says in a room', async () => {
     const { talk } = serve()
     talk.say('from the agent', {
@@ -557,7 +581,7 @@ describe('sidebar', () => {
     agents[0] = { ...agents[0]!, session: { ...session, state: 'waiting' } }
     act(() => FakeEventSource.last.say('activity'))
     expect(await within(mine).findByRole('link', { name: 'Desk needs you' })).toBeInTheDocument()
-    await userEvent.click(await screen.findByRole('link', { name: 'Waiting for you 1' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Activity 1' }))
     expect(await screen.findByText(/needs you\. Answer it in claude-code\./)).toBeInTheDocument()
 
     agents[0] = { ...agents[0]!, session: { ...session, state: 'idle' } }

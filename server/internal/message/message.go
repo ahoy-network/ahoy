@@ -242,9 +242,41 @@ type ThreadSum struct {
 	Unread int
 }
 
-// Threads is a page of the threads of a person.
-type Threads struct {
-	Items []View // the messages that began them
+// ActivityKind is why something is in the activity of a person.
+type ActivityKind string
+
+// What the activity of a person has.
+const (
+	ActivityMention ActivityKind = "mention" // a message that calls them
+	ActivityThread  ActivityKind = "thread"  // the message that began a thread of theirs
+)
+
+// ParseActivityKind reads one; empty is every kind.
+func ParseActivityKind(raw string) (ActivityKind, error) {
+	switch k := ActivityKind(raw); k {
+	case "", ActivityMention, ActivityThread:
+		return k, nil
+	}
+	return "", errx.Validation("kind must be mention or thread").WithDetail("field", "kind")
+}
+
+// Activity is something said that is for a person.
+type Activity struct {
+	Kind    ActivityKind
+	Message Message
+	Unread  bool // of a mention; what is new in a thread is in its ThreadSum
+}
+
+// ActivityView is an Activity as that person sees it.
+type ActivityView struct {
+	Kind ActivityKind
+	View
+	Unread bool
+}
+
+// ActivityPage is a page of the activity of a person.
+type ActivityPage struct {
+	Items []ActivityView
 	More  bool
 }
 
@@ -420,6 +452,6 @@ type Membership struct {
 type Unread struct {
 	Room     identity.RoomID
 	Messages int // outside of threads
-	Mentions int // of the person, among Messages
+	Mentions int // of the person, among Messages; none in a direct message, where all is for them
 	Threads  int // replies in threads of theirs
 }

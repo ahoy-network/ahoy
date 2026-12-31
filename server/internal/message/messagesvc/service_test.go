@@ -268,10 +268,13 @@ func TestReadingAThread(t *testing.T) {
 	owner := w.who["owner"].User
 	talk := func() *message.Talk {
 		t.Helper()
-		found, err := w.svc.Threads(ctx, w.tenant, owner, query.Pagination{})
+		found, err := w.svc.Activity(ctx, w.tenant, owner, message.ActivityThread, query.Pagination{})
 		w.ok(err)
 		if len(found.Items) != 1 || found.Items[0].ID != root.ID || found.Items[0].Talk == nil {
 			t.Fatalf("threads: %+v", found)
+		}
+		if found.Items[0].Unread != (found.Items[0].Talk.Unread > 0) {
+			t.Fatalf("unread: %+v", found)
 		}
 		return found.Items[0].Talk
 	}
@@ -298,7 +301,7 @@ func TestReadingAThread(t *testing.T) {
 		t.Fatal("whoever sees the last reply does not hear that it changed")
 	}
 	w.reply("member", root.ID, "three")
-	w.ok(w.svc.ReadThreads(ctx, w.tenant, owner))
+	w.ok(w.svc.ReadActivity(ctx, w.tenant, owner))
 	if got := talk(); got.Unread != 0 {
 		t.Fatalf("after reading all: %+v", got)
 	}
@@ -308,7 +311,7 @@ func TestReadingAThread(t *testing.T) {
 	if err := read(w.who["outsider"].User, message.Read{Seq: 1, Thread: root.ID}); code(err) != "NOT_FOUND" {
 		t.Fatalf("outsider: %v", err)
 	}
-	if found, err := w.svc.Threads(ctx, w.tenant, w.who["observer"].User, query.Pagination{}); err != nil || len(found.Items) != 0 {
+	if found, err := w.svc.Activity(ctx, w.tenant, w.who["observer"].User, "", query.Pagination{}); err != nil || len(found.Items) != 0 {
 		t.Fatalf("of someone who has no part in it: %+v (%v)", found, err)
 	}
 	page, err := w.svc.List(ctx, w.tenant, w.who["bot"], w.room, message.Range{})

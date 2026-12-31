@@ -5,6 +5,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/message"
@@ -26,8 +27,8 @@ func (r *Repository) MarkRead(_ context.Context, tenant identity.TenantID, in id
 	return nil
 }
 
-// MarkThreadsRead implements message.Repository.
-func (r *Repository) MarkThreadsRead(_ context.Context, tenant identity.TenantID, rooms []identity.RoomID, user identity.UserID) error {
+// MarkActivityRead implements message.Repository.
+func (r *Repository) MarkActivityRead(_ context.Context, tenant identity.TenantID, rooms []identity.RoomID, user identity.UserID) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, in := range rooms {
@@ -70,7 +71,6 @@ func (r *Repository) unread(tenant identity.TenantID, user identity.UserID, x me
 
 // Unread implements message.Repository.
 func (r *Repository) Unread(_ context.Context, tenant identity.TenantID, user identity.UserID, rooms []message.Membership) ([]message.Unread, error) {
-	me := room.Participant{User: user}
 	out := []message.Unread{}
 	for _, x := range rooms {
 		u, mine := message.Unread{Room: x.Room}, map[identity.MessageID]bool{}
@@ -81,7 +81,7 @@ func (r *Repository) Unread(_ context.Context, tenant identity.TenantID, user id
 			switch {
 			case m.Thread.IsZero() || x.OnlyPeople:
 				u.Messages++
-				if slices.ContainsFunc(m.Mentions, func(x message.Mention) bool { return x.Participant == me }) {
+				if !x.Direct && calls(user, m) && m.Seq > r.threads[reader{room: x.Room, user: user}] {
 					u.Mentions++
 				}
 			case mine[m.Thread]:
@@ -96,6 +96,10 @@ func (r *Repository) Unread(_ context.Context, tenant identity.TenantID, user id
 	return out, nil
 }
 
+func calls(user identity.UserID, m message.Message) bool {
+	return slices.ContainsFunc(m.Mentions, func(x message.Mention) bool { return x.Participant == room.Participant{User: user} })
+}
+
 // threadsIn returns the messages that began a thread of user in a room.
 func (r *Repository) threadsIn(tenant identity.TenantID, user identity.UserID, x message.Membership) []message.Message {
 	said := r.filter(tenant, x.Room, func(message.Message) bool { return true })
@@ -108,15 +112,35 @@ func (r *Repository) threadsIn(tenant identity.TenantID, user identity.UserID, x
 	})
 }
 
-// Threads implements message.Repository.
-func (r *Repository) Threads(_ context.Context, tenant identity.TenantID, user identity.UserID, rooms []message.Membership, page query.Pagination) ([]message.Message, bool, error) {
+// Activity implements message.Repository.
+func (r *Repository) Activity(_ context.Context, tenant identity.TenantID, user identity.UserID, rooms []message.Membership, kind message.ActivityKind, page query.Pagination) ([]message.Activity, bool, error) {
 	page = page.Normalize()
-	out := []message.Message{}
+	out := []message.Activity{}
 	for _, x := range rooms {
-		out = append(out, r.threadsIn(tenant, user, x)...)
+		if kind != message.ActivityMention {
+			for _, m := range r.threadsIn(tenant, user, x) {
+				out = append(out, message.Activity{Kind: message.ActivityThread, Message: m})
+			}
+		}
+		if kind == message.ActivityThread || x.Direct {
+			continue
+		}
+		for _, m := range r.filter(tenant, x.Room, func(m message.Message) bool {
+			return calls(user, m) && m.CreatedAt.After(x.Since) && m.DeletedAt == nil && !m.By(room.Participant{User: user}) &&
+				(kind == message.ActivityMention || m.Thread.IsZero())
+		}) {
+			read := max(r.reads[reader{x.Room, user, m.Thread}], r.threads[reader{room: x.Room, user: user}])
+			out = append(out, message.Activity{Kind: message.ActivityMention, Message: m, Unread: m.Seq > read})
+		}
 	}
-	slices.SortFunc(out, func(a, b message.Message) int {
-		return cmp.Or(b.LastReplyAt.Compare(*a.LastReplyAt), strings.Compare(a.ID.String(), b.ID.String()))
+	at := func(a message.Activity) time.Time {
+		if a.Kind == message.ActivityThread {
+			return *a.Message.LastReplyAt
+		}
+		return a.Message.CreatedAt
+	}
+	slices.SortFunc(out, func(a, b message.Activity) int {
+		return cmp.Or(at(b).Compare(at(a)), strings.Compare(a.Message.ID.String(), b.Message.ID.String()), strings.Compare(string(a.Kind), string(b.Kind)))
 	})
 	out = out[min(page.Offset, len(out)):]
 	return out[:min(page.Limit, len(out))], len(out) > page.Limit, nil

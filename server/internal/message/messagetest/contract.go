@@ -463,9 +463,14 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		rooms := []message.Membership{{Room: in, Since: at}, {Room: dm, Since: at, Direct: true}}
 		threads := func(tn identity.TenantID, page query.Pagination) ([]string, bool) {
 			t.Helper()
-			got, more, err := repo.Threads(ctx, tn, bob.User, rooms, page)
+			got, more, err := repo.Activity(ctx, tn, bob.User, rooms, message.ActivityThread, page)
 			ok(t, err)
-			return bodies(got), more
+			said := make([]message.Message, len(got))
+			for i, a := range got {
+				same(t, "what it is", a.Kind, message.ActivityThread)
+				said[i] = a.Message
+			}
+			return bodies(said), more
 		}
 		got, more := threads(tenant, query.Pagination{})
 		same(t, "the ones of bob", got, []string{"a system tells", "in private", "bob asks", "ann tells"})
@@ -518,8 +523,8 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 			ok(t, err)
 			same(t, "read up to", seq, want)
 		}
-		ok(t, repo.MarkThreadsRead(ctx, other, []identity.RoomID{in, dm}, bob.User))
-		ok(t, repo.MarkThreadsRead(ctx, tenant, []identity.RoomID{in, dm}, bob.User))
+		ok(t, repo.MarkActivityRead(ctx, other, []identity.RoomID{in, dm}, bob.User))
+		ok(t, repo.MarkActivityRead(ctx, tenant, []identity.RoomID{in, dm}, bob.User))
 		same(t, "all of them", unread(), map[identity.RoomID]message.Unread{dm: {Room: dm, Messages: 1}})
 		seq, err := repo.ReadUpTo(ctx, tenant, in, bob.User, called.ID)
 		ok(t, err)
@@ -527,5 +532,92 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		late := reply(called, 21, ann, "one more")
 		ok(t, repo.Add(ctx, late))
 		same(t, "what comes next", unread()[in], message.Unread{Room: in, Threads: 1})
+	})
+
+	t.Run("activity", func(t *testing.T) {
+		repo, addRoom := newRepo(t)
+		in, dm := identity.NewRoomID(), identity.NewRoomID()
+		for _, id := range []identity.RoomID{in, dm} {
+			addRoom(tenant, id)
+			s, err := repo.Lock(ctx, tenant, id)
+			ok(t, err)
+			s.Seq, s.Rev = 20, 20
+			ok(t, repo.UpdateStream(ctx, s))
+		}
+		call := func(in identity.RoomID, seq int64, who, whom room.Participant, body string) message.Message {
+			m := say(in, seq, who, body)
+			m.Mentions = []message.Mention{{Participant: whom, Handle: "x"}, {Participant: whom, Handle: "x"}}
+			return m
+		}
+		first := call(in, 2, ann, bob, "first")
+		asked := call(in, 3, ann, bob, "asked")
+		when := at.Add(10 * time.Minute)
+		asked.Replies, asked.LastReplyAt = 2, &when
+		within := call(in, 9, bot, bob, "within")
+		within.Thread = asked.ID
+		answer := say(in, 10, bob, "bob answers")
+		answer.Thread = asked.ID
+		gone := call(in, 7, ann, bob, "")
+		gone.DeletedAt = &when
+		for _, m := range []message.Message{
+			call(in, 1, ann, bob, "before bob joined"), first, asked, call(in, 4, ann, ann, "of someone else"),
+			call(in, 5, ann, room.Participant{User: bob.User, Workspace: identity.NewWorkspaceID()}, "of his agent"),
+			call(in, 6, bob, bob, "himself"), gone, within, answer, call(in, 11, bot, bob, "last"), call(dm, 12, ann, bob, "in private"),
+		} {
+			ok(t, repo.Add(ctx, m))
+		}
+		rooms := []message.Membership{{Room: in, Since: at.Add(90 * time.Second)}, {Room: dm, Since: at, Direct: true}}
+		list := func(kind message.ActivityKind, page query.Pagination) ([]string, bool) {
+			t.Helper()
+			got, more, err := repo.Activity(ctx, tenant, bob.User, rooms, kind, page)
+			ok(t, err)
+			out := []string{}
+			for _, a := range got {
+				line := string(a.Kind) + ": " + a.Message.Body
+				if a.Unread {
+					line += " (new)"
+				}
+				out = append(out, line)
+			}
+			return out, more
+		}
+		all := func() []string {
+			got, _ := list("", query.Pagination{})
+			return got
+		}
+		same(t, "all", all(), []string{"mention: last (new)", "thread: asked", "mention: asked (new)", "mention: first (new)"})
+		got, more := list(message.ActivityMention, query.Pagination{})
+		same(t, "mentions", got, []string{"mention: last (new)", "mention: within (new)", "mention: asked (new)", "mention: first (new)"})
+		same(t, "no more", more, false)
+		got, more = list("", query.Pagination{Limit: 2, Offset: 1})
+		same(t, "a page", got, []string{"thread: asked", "mention: asked (new)"})
+		same(t, "more", more, true)
+		elsewhere, _, err := repo.Activity(ctx, other, bob.User, rooms, "", query.Pagination{})
+		ok(t, err)
+		same(t, "another tenant", len(elsewhere), 0)
+
+		mentions := func() int {
+			t.Helper()
+			found, err := repo.Unread(ctx, tenant, bob.User, rooms)
+			ok(t, err)
+			n := 0
+			for _, u := range found {
+				n += u.Mentions
+			}
+			return n
+		}
+		same(t, "unread", mentions(), 3)
+		ok(t, repo.MarkRead(ctx, tenant, in, bob.User, message.Read{Seq: 3}))
+		same(t, "read with the room", all(), []string{"mention: last (new)", "thread: asked", "mention: asked", "mention: first"})
+		same(t, "unread then", mentions(), 1)
+		ok(t, repo.MarkRead(ctx, tenant, in, bob.User, message.Read{Seq: 9, Thread: asked.ID}))
+		got, _ = list(message.ActivityMention, query.Pagination{})
+		same(t, "read with its thread", got[:2], []string{"mention: last (new)", "mention: within"})
+		ok(t, repo.MarkActivityRead(ctx, tenant, []identity.RoomID{in, dm}, bob.User))
+		same(t, "read at once", all()[0], "mention: last")
+		same(t, "nothing unread", mentions(), 0)
+		found, err := repo.Unread(ctx, tenant, bob.User, rooms[:1])
+		ok(t, err)
+		same(t, "the rest of the room is still unread", found[0].Messages, 3)
 	})
 }
