@@ -61,6 +61,9 @@ type Agent struct {
 	ReviewAnswers *bool     `json:"review_answers,omitempty"`
 	Files         string    `json:"files,omitempty"`
 	Session       *Presence `json:"session"`
+	// LastSeenAt is only of one without a session: when the last one it had was
+	// alive. Without it, it never had one.
+	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
 }
 
 func (d *Directory) list(c fiber.Ctx) error {
@@ -88,6 +91,10 @@ func (d *Directory) list(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+	seen, err := d.sessions.LastSeen(c.Context(), p.Tenant, ids)
+	if err != nil {
+		return err
+	}
 	byWorkspace := make(map[identity.WorkspaceID]agentsession.Presence, len(there))
 	for _, s := range there {
 		byWorkspace[s.Workspace] = s
@@ -107,6 +114,8 @@ func (d *Directory) list(c fiber.Ctx) error {
 			if s.Online {
 				a.Session.State = string(s.State)
 			}
+		} else if at, ok := seen[w.ID]; ok {
+			a.LastSeenAt = &at
 		}
 		out.Items = append(out.Items, a)
 	}

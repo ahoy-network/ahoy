@@ -110,6 +110,7 @@ export interface Status {
 /** The line under an agent's name: whether it is there, and what decides what reaches it. */
 export function agentStatus(agent: TeamAgent, owner: string, now = Date.now()): Status {
   const s = agent.session
+  const seen = s?.last_seen_at ?? agent.last_seen_at
   let status: Status
   if (agent.paused) status = { text: `Paused by ${owner}`, tone: 'attention' }
   else if (s?.online && s.via !== 'machine' && !agent.bot) {
@@ -121,7 +122,7 @@ export function agentStatus(agent: TeamAgent, owner: string, now = Date.now()): 
       tone: s.state === 'waiting' ? 'attention' : 'online',
     }
   }
-  else if (s) status = { text: `Offline · ${ago(s.last_seen_at, now)}` }
+  else if (seen) status = { text: `Offline · ${ago(seen, now)}` }
   else status = { text: 'Never connected' }
   if (agent.needs_approval) status.text += agent.mine ? ' · asks for your permission' : ` · ${owner} decides what reaches it`
   return status

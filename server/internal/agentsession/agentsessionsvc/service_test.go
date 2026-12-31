@@ -234,6 +234,31 @@ func TestDetachLeavesTheWorkspace(t *testing.T) {
 	}
 }
 
+func TestWhenItWasLastSeenOutlivesTheSession(t *testing.T) {
+	f := newFixture(t)
+	seen := func() map[identity.WorkspaceID]time.Time {
+		t.Helper()
+		got, err := f.svc.LastSeen(ctx, f.tenant, []identity.WorkspaceID{f.backend, f.laptop})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	chat := f.chat()
+	f.attach(chat, f.backend)
+	if len(seen()) != 0 {
+		t.Fatalf("nobody has left: %v", seen())
+	}
+	last := f.now
+	f.now = f.now.Add(time.Hour) // silent since then, and only now it is taken out
+	if err := f.svc.EndCredential(ctx, f.desk); err != nil {
+		t.Fatal(err)
+	}
+	if got := seen(); len(got) != 1 || !got[f.backend].Equal(last) {
+		t.Fatalf("last seen %v, want %v in %s", got, last, f.backend)
+	}
+}
+
 func TestARevokedCredentialTakesItsSessionsOutAndNoOthers(t *testing.T) {
 	f := newFixture(t)
 	gone, stays := f.chat(), agentsession.Ref{ID: identity.NewAgentSessionID(), Credential: agentsession.Credential{Machine: identity.NewMachineID()}}

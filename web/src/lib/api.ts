@@ -150,6 +150,8 @@ export interface TeamAgent {
   review_answers?: boolean
   files?: AgentFiles
   session: (Pick<AgentSession, 'online' | 'last_seen_at' | 'via' | 'tool'> & { state: AgentState }) | null
+  /** Only without a session: when the last one it had was alive. Without it, it never had one. */
+  last_seen_at?: string
 }
 
 /** What became of a message in one agent's inbox, as its author sees it. */

@@ -281,6 +281,10 @@ func (s *Service) peers(ctx context.Context, a gateway.Agent, circle identity.Ci
 	if err != nil {
 		return query.Paginated[gateway.Peer]{}, err
 	}
+	seen, err := s.presence.LastSeen(ctx, a.Tenant, ids)
+	if err != nil {
+		return query.Paginated[gateway.Peer]{}, err
+	}
 	known, attached := map[identity.UserID]person.Person{}, map[identity.WorkspaceID]*agentsession.Presence{}
 	for _, p := range people {
 		known[p.User] = p
@@ -291,7 +295,11 @@ func (s *Service) peers(ctx context.Context, a gateway.Agent, circle identity.Ci
 	out := query.Paginated[gateway.Peer]{Items: []gateway.Peer{}, Page: found.Page}
 	for _, w := range found.Items {
 		if owner, ok := known[w.Owner]; ok { // without one it has no handle to write to
-			out.Items = append(out.Items, gateway.Peer{Workspace: w, Owner: owner, Session: attached[w.ID]})
+			p := gateway.Peer{Workspace: w, Owner: owner, Session: attached[w.ID], LastSeen: seen[w.ID]}
+			if p.Session != nil {
+				p.LastSeen = p.Session.LastSeen()
+			}
+			out.Items = append(out.Items, p)
 		}
 	}
 	return out, nil

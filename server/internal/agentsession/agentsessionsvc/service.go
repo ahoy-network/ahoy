@@ -289,6 +289,11 @@ func (s *Service) presence(there []agentsession.Session) []agentsession.Presence
 	return agentsession.Gather(out)
 }
 
+// LastSeen returns when the last session that left each workspace was alive.
+func (s *Service) LastSeen(ctx context.Context, tenant identity.TenantID, workspaces []identity.WorkspaceID) (map[identity.WorkspaceID]time.Time, error) {
+	return s.repo.LastSeen(ctx, tenant, workspaces)
+}
+
 // Alive returns the environments of a bot that are there.
 func (s *Service) Alive(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) ([]int, error) {
 	there, err := s.repo.FindMany(ctx, tenant, []identity.WorkspaceID{workspace})

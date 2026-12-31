@@ -285,6 +285,7 @@ Two checks, both required: the team permission from the token (the route's guard
 - A session is its id **and** its credential. The id comes from the `Ahoy-Session` header of a machine, or is the MCP session's; it is a secret of its chat, so the API and the logs do not tell it.
 - A key attaches to its workspace when its session starts, and to no other. An account attaches when the person asks (`attach_workspace`), and only an account creates workspaces (`create_workspace`), with the owner's current `ahoy:workspace:write`.
 - Online is a row that has not expired; every request renews it. An expired row stays, shows as offline and comes back with the next request, so expiring publishes nothing and the web asks again from time to time.
+- A session that ends goes, and leaves when it was last alive (`agent_last_seen`, `Queries.LastSeen`). Only an agent without that either was never connected: having no session does not say so.
 - Revoking a key or a machine detaches its sessions, in every team, through the outbox. Leaving a team detaches only those in it.
 
 ## The session of an agent (`sessionview`)

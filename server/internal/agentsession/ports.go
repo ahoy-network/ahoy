@@ -46,6 +46,10 @@ type Queries interface {
 	// Presence returns the sessions in the given workspaces, whoever owns them,
 	// in no particular order. The caller answers for who may see the result.
 	Presence(ctx context.Context, tenant identity.TenantID, workspaces []identity.WorkspaceID) ([]Presence, error)
+	// LastSeen returns when the last session that left each of the given
+	// workspaces was last alive. One that no session has left is not in it. The
+	// caller answers for who may see the result.
+	LastSeen(ctx context.Context, tenant identity.TenantID, workspaces []identity.WorkspaceID) (map[identity.WorkspaceID]time.Time, error)
 	// Alive returns which environments of a bot gave a sign of life just now.
 	Alive(ctx context.Context, tenant identity.TenantID, workspace identity.WorkspaceID) ([]int, error)
 }
@@ -64,7 +68,11 @@ type Repository interface {
 	// Add returns Conflict when the place in the workspace or the session is
 	// taken.
 	Add(ctx context.Context, session Session) error
-	// Remove takes the session out; one that is not there changes nothing.
+	// LastSeen returns when the last session removed from each of the given
+	// workspaces was last alive, without those that had none.
+	LastSeen(ctx context.Context, tenant identity.TenantID, workspaces []identity.WorkspaceID) (map[identity.WorkspaceID]time.Time, error)
+	// Remove takes the session out and keeps when it was last alive; one that is
+	// not there changes nothing.
 	Remove(ctx context.Context, session Session) error
 	// Renew moves the expiry forward, never back.
 	Renew(ctx context.Context, tenant identity.TenantID, ref Ref, until time.Time) error

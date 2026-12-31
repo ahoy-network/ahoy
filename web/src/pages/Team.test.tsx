@@ -60,6 +60,13 @@ describe('team page', () => {
     vi.useRealTimers()
   })
 
+  it('tells one that left from one that was never there', async () => {
+    serve([ann], [agent({ id: 'w-3', last_seen_at: '2026-01-02T10:00:00Z' }), agent({ id: 'w-4', name: 'New' })])
+    renderApp('/team')
+    expect(await screen.findByText('Offline · 2 hours ago')).toBeInTheDocument()
+    expect(screen.getAllByText('Never connected')).toHaveLength(1)
+  })
+
   it('groups the agents under their owners, the caller first, and says how each one is', async () => {
     serve([bob, ann, cy], [laptop, desk])
     renderApp('/team')
