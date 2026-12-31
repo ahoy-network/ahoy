@@ -482,6 +482,9 @@ func (s *Service) Answer(ctx context.Context, app notice.Source, id identity.Con
 
 // Asked returns the calls that wait for user.
 func (s *Service) Asked(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]notice.CallView, error) {
+	if err := s.expire(ctx, tenant); err != nil {
+		return nil, err
+	}
 	calls, err := s.repo.CallsAsked(ctx, tenant, user, askedAtOnce)
 	if err != nil {
 		return nil, err
@@ -501,6 +504,68 @@ func (s *Service) Asked(ctx context.Context, tenant identity.TenantID, user iden
 		}
 	}
 	return s.callViews(ctx, tenant, waiting)
+}
+
+// expire ends what waited too long. Nothing looks at it by itself: it is done
+// before anyone does.
+func (s *Service) expire(ctx context.Context, tenant identity.TenantID) error {
+	at := s.now()
+	return s.repo.ExpireCalls(ctx, tenant, at.Add(-notice.DecideIn), at)
+}
+
+// Decided returns the calls of agent that were not approved and it has to hear of.
+func (s *Service) Decided(ctx context.Context, tenant identity.TenantID, agent room.Participant) ([]notice.CallView, error) {
+	if err := s.expire(ctx, tenant); err != nil {
+		return nil, err
+	}
+	calls, err := s.repo.CallsToTell(ctx, tenant, agent, askedAtOnce)
+	if err != nil || len(calls) == 0 {
+		return nil, err
+	}
+	out, err := s.callViews(ctx, tenant, calls)
+	if err != nil {
+		return nil, err
+	}
+	ids := []identity.MessageID{}
+	for _, c := range out {
+		if !c.Message.IsZero() {
+			ids = append(ids, c.Message)
+		}
+	}
+	said, err := s.said.GetMany(ctx, tenant, ids)
+	if err != nil {
+		return nil, err
+	}
+	places := []identity.RoomID{}
+	for _, m := range said {
+		places = append(places, m.Room)
+	}
+	rooms, err := s.rooms.GetMany(ctx, tenant, places)
+	if err != nil {
+		return nil, err
+	}
+	for i, c := range out {
+		m := slices.IndexFunc(said, func(m message.Message) bool { return m.ID == c.Message && m.DeletedAt == nil })
+		if m < 0 {
+			continue
+		}
+		if r := slices.IndexFunc(rooms, func(r room.Room) bool { return r.ID == said[m].Room }); r >= 0 {
+			out[i].Attended, out[i].Where = said[m], rooms[r]
+		}
+	}
+	return out, nil
+}
+
+// Heard notes what agent was told of its calls.
+func (s *Service) Heard(ctx context.Context, tenant identity.TenantID, agent room.Participant, ids []identity.ConnectorCallID, read bool) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	left := notice.TellRead
+	if read {
+		left = notice.TellNothing
+	}
+	return s.repo.TellCalls(ctx, tenant, agent, ids, left)
 }
 
 func hasTool(given []notice.Offered, c notice.Call) bool {
@@ -530,7 +595,13 @@ func (s *Service) callViews(ctx context.Context, tenant identity.TenantID, calls
 }
 
 // Decide is what the owner of an agent says about a call.
-func (s *Service) Decide(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.ConnectorCallID, approve bool) (notice.CallView, error) {
+func (s *Service) Decide(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.ConnectorCallID, input notice.Decision) (notice.CallView, error) {
+	if err := input.Validate(); err != nil {
+		return notice.CallView{}, err
+	}
+	if err := s.expire(ctx, tenant); err != nil {
+		return notice.CallView{}, err
+	}
 	call, err := s.repo.FindCall(ctx, tenant, id)
 	if err != nil {
 		return notice.CallView{}, err
@@ -538,12 +609,15 @@ func (s *Service) Decide(ctx context.Context, tenant identity.TenantID, user ide
 	if call.Owner != user {
 		return notice.CallView{}, notice.ErrNoCall()
 	}
+	if call.State == notice.CallExpired {
+		return notice.CallView{}, errx.Conflict("nobody decided this in 24 hours, so it can no longer be done; your agent may ask again")
+	}
 	source, err := s.repo.Find(ctx, tenant, call.Source)
 	if err != nil {
 		return notice.CallView{}, err
 	}
 	if call.State == notice.CallAsked {
-		if call, err = s.decide(ctx, source, call, approve); err != nil {
+		if call, err = s.decide(ctx, source, call, input); err != nil {
 			return notice.CallView{}, err
 		}
 	}
@@ -554,9 +628,9 @@ func (s *Service) Decide(ctx context.Context, tenant identity.TenantID, user ide
 	return views[0], nil
 }
 
-func (s *Service) decide(ctx context.Context, source notice.Source, call notice.Call, approve bool) (notice.Call, error) {
+func (s *Service) decide(ctx context.Context, source notice.Source, call notice.Call, input notice.Decision) (notice.Call, error) {
 	next := notice.CallRefused
-	if approve {
+	if input.Approve {
 		next = notice.CallQueued
 		// What it was given may have been taken away while it waited.
 		given, err := s.granted(ctx, call.Tenant, agentOf(call))
@@ -571,6 +645,12 @@ func (s *Service) decide(ctx context.Context, source notice.Source, call notice.
 		}
 	}
 	call.State, call.UpdatedAt = next, s.now()
+	if !input.Approve {
+		call.Result, call.Tell = message.Clean(input.Reason), notice.TellRead
+		if call.Result != "" {
+			call.Tell = notice.TellWake
+		}
+	}
 	err := s.tx.Do(ctx, func(ctx context.Context) error {
 		moved, err := s.repo.Move(ctx, call, notice.CallAsked)
 		if err != nil {
@@ -579,9 +659,9 @@ func (s *Service) decide(ctx context.Context, source notice.Source, call notice.
 		if !moved {
 			return errx.Conflict("this was decided already")
 		}
-		return s.events.Publish(ctx, notice.NewCallDecided(source, call, approve))
+		return s.events.Publish(ctx, notice.NewCallDecided(source, call, input.Approve))
 	})
-	if err != nil || !approve {
+	if err != nil || !input.Approve {
 		return call, err
 	}
 	if call, err = s.outcome(ctx, call); err != nil {

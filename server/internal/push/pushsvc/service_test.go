@@ -287,8 +287,8 @@ func TestWhatANoticeSays(t *testing.T) {
 	_, err := w.svc.SendDue(ctx)
 	w.ok(err)
 	sent := w.sender.Take()
-	if len(sent) != 2 || sent[0].Text.Tag != sent[1].Text.Tag {
-		t.Fatalf("sent %+v, want two with one tag", sent)
+	if len(sent) != 2 || sent[0].Text.Tag == sent[1].Text.Tag {
+		t.Fatalf("sent %+v, want one of the conversation and one of its thread", sent)
 	}
 	urls := []string{}
 	for _, s := range sent {
@@ -321,7 +321,7 @@ func TestANoticeGoesWithoutItsNumber(t *testing.T) {
 func TestOnlyWhatStillMattersIsSent(t *testing.T) {
 	for name, meanwhile := range map[string]func(*world, message.View){
 		"it was read": func(w *world, m message.View) {
-			w.ok(w.messages.MarkRead(ctx, w.tenant, w.who["carol"].User, w.launch, m.Seq))
+			w.ok(w.messages.MarkRead(ctx, w.tenant, w.who["carol"].User, w.launch, message.Read{Seq: m.Seq}))
 		},
 		"it was deleted": func(w *world, m message.View) {
 			w.ok(w.messages.Delete(ctx, w.tenant, w.who["bob"], w.launch, m.ID))

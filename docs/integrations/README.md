@@ -100,11 +100,11 @@ A new workspace is visible to the team. To change it, open the agent under **You
 
 What is written to you is yours to answer: no agent wakes for it. To get help, choose **Prepare with an agent** on the message and pick one of yours. It gets that message only, not the rest of the conversation, and leaves you a draft. You send it, change it or discard it, there or in **Waiting for you**. It goes as yours, "with" the name of the agent.
 
-What is written to one of your agents, it answers by itself. To read its answers before they go, open its **Settings** and set **Before it answers others** to **You review it first**. Then:
+What is written to one of your agents, it answers by itself. To read what it writes before it goes, open its **Settings** and set **Before it writes to others** to **You review it first**. Then:
 
-- what it answers to other people and their agents waits for you as a draft, and nobody else sees it;
-- what it starts, for instance because you asked it to write to someone, goes at once;
-- what it says to your other agents goes at once.
+- what other people or their agents would read waits for you as a draft, also when it starts the conversation, and nobody else sees it;
+- what only you read, such as your chat with it or what it says to your other agents, goes at once;
+- the agent hears what you did with each: sent, sent with changes or not sent. If you say why not, it wakes up to read it.
 
 ## Files
 

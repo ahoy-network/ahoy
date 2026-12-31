@@ -160,7 +160,7 @@ func TestConversation(t *testing.T) {
 func TestReadAndUnread(t *testing.T) {
 	a := newAPI(t)
 	a.must(201, "ann", "POST", a.base+"/messages", `{"body":"hi @bob"}`)
-	want := []any{map[string]any{"room_id": strings.TrimPrefix(a.base, "/rooms/"), "messages": 1.0, "mentions": 1.0}}
+	want := []any{map[string]any{"room_id": strings.TrimPrefix(a.base, "/rooms/"), "messages": 1.0, "mentions": 1.0, "threads": 0.0}}
 	if got := a.must(200, "bob", "GET", "/unread", "")["items"]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("unread: %v", got)
 	}
@@ -168,6 +168,38 @@ func TestReadAndUnread(t *testing.T) {
 	if got := a.must(200, "bob", "GET", "/unread", "")["items"].([]any); len(got) != 0 {
 		t.Fatalf("after reading: %v", got)
 	}
+}
+
+func TestThreadsOfSomeone(t *testing.T) {
+	a := newAPI(t)
+	root := a.must(201, "bob", "POST", a.base+"/messages", `{"body":"who comes?"}`)["id"]
+	long := strings.Repeat("ñ", 300)
+	a.must(201, "ann", "POST", a.base+"/messages", fmt.Sprintf(`{"body":%q,"thread_id":%q}`, long, root))
+	threads := func() map[string]any {
+		t.Helper()
+		found := a.must(200, "bob", "GET", "/threads", "")
+		if items := found["items"].([]any); len(items) == 1 && found["page"].(map[string]any)["more"] == false {
+			return items[0].(map[string]any)["thread"].(map[string]any)
+		}
+		t.Fatalf("threads: %v", found)
+		return nil
+	}
+	got := threads()
+	last, authors := got["last"].(map[string]any), got["authors"].([]any)
+	if got["unread"] != 1.0 || last["seq"] != 2.0 || last["text"] != strings.Repeat("ñ", 200) || len(authors) != 1 || authors[0].(map[string]any)["handle"] != "ann" {
+		t.Fatalf("thread: %v", got)
+	}
+	a.must(204, "bob", "PUT", a.base+"/read", fmt.Sprintf(`{"seq":2,"thread_id":%q}`, root))
+	if got := threads(); got["unread"] != 0.0 {
+		t.Fatalf("after reading it: %v", got)
+	}
+	a.must(201, "ann", "POST", a.base+"/messages", fmt.Sprintf(`{"body":"me","thread_id":%q}`, root))
+	a.must(204, "bob", "PUT", "/threads/read", "")
+	if got := threads(); got["unread"] != 0.0 {
+		t.Fatalf("after reading all: %v", got)
+	}
+	a.must(400, "bob", "PUT", a.base+"/read", `{"seq":2,"thread_id":"nope"}`)
+	a.must(404, "eve", "PUT", a.base+"/read", fmt.Sprintf(`{"seq":2,"thread_id":%q}`, root))
 }
 
 func TestRefusals(t *testing.T) {

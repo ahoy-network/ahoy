@@ -61,6 +61,8 @@ type Commands interface {
 	Show(ctx context.Context, c Connection, update sessionview.Update) error
 	// Deliver notes that the agent read those things by itself.
 	Deliver(ctx context.Context, agent Agent, heard Heard) error
+	// Told notes that the agent read what was decided.
+	Told(ctx context.Context, agent Agent, decided Decided) error
 	// Send opens the direct message with who it is for when there is none. An
 	// answer of an agent whose owner reviews them waits for the owner.
 	Send(ctx context.Context, agent Agent, input Send) (Sent, error)
@@ -96,6 +98,9 @@ type Queries interface {
 	Inbox(ctx context.Context, agent Agent, state inbox.State, page query.Pagination) (query.Paginated[inbox.View], error)
 	// Asked returns what the owner asked the agent to prepare, from the newest.
 	Asked(ctx context.Context, agent Agent, page query.Pagination) (query.Paginated[draft.View], error)
+	// Decided returns what the owner did with what waited for them, until the
+	// agent is told.
+	Decided(ctx context.Context, agent Agent) (Decided, error)
 	// File returns a file of a message the agent may read, or of one its owner
 	// asked it about, to read it from there on.
 	File(ctx context.Context, agent Agent, id identity.FileID, from int64) (file.Info, io.ReadSeekCloser, error)

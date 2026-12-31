@@ -59,8 +59,8 @@ func TestAFileWaitsForTheOwner(t *testing.T) {
 	if _, err := w.svc.Send(ctx, laptop, gateway.Send{Room: w.room, Body: "x", Files: send.Files}); code(err) != "CONFLICT" {
 		t.Fatalf("the approval is for one place: %v", err)
 	}
-	if held, err := w.svc.Send(ctx, laptop, gateway.Send{To: "ann/spare", Files: []identity.FileID{w.upload(laptop, "b")}}); err != nil || held.Held == nil {
-		t.Fatalf("to another agent of the same owner: %v", err)
+	if own, err := w.svc.Send(ctx, laptop, gateway.Send{To: "ann/spare", Files: []identity.FileID{w.upload(laptop, "b")}}); err != nil || own.Held != nil || len(own.Files) != 1 {
+		t.Fatalf("only its owner reads what it says to another agent of theirs: %v", err)
 	}
 	if page, err := w.svc.History(ctx, server, s.Held.Room, gateway.Range{}); err != nil || len(page.Items) != 0 {
 		t.Fatalf("nobody has it yet: %v %+v", err, page.Items)
@@ -71,7 +71,7 @@ func TestAFileWaitsForTheOwner(t *testing.T) {
 
 	open, err := w.drafts.List(ctx, w.tenant, ann, query.Pagination{})
 	w.ok(err)
-	v := open.Items[1]
+	v := open.Items[0]
 	if v.ID != s.Held.ID || !v.Message.IsZero() || len(v.To) != 2 {
 		t.Fatalf("its owner sees what goes, and to whom: %+v", v)
 	}
@@ -151,6 +151,25 @@ func TestAFileForTheOwnerDoesNotWait(t *testing.T) {
 	}
 	if s, err := send("bob"); err != nil || s.Held == nil {
 		t.Fatalf("to someone else: %v %+v", err, s)
+	}
+	alone, err := w.rooms.Create(ctx, w.tenant, laptop.Owner, room.Settings{Slug: "alone", Name: "Alone", Visibility: room.VisibilityPrivate})
+	w.ok(err)
+	_, err = w.rooms.AddAgent(ctx, w.tenant, laptop.Owner, alone.ID, room.AddAgent{Workspace: laptop.Workspace})
+	w.ok(err)
+	there := func() gateway.Sent {
+		t.Helper()
+		s, err := w.svc.Send(ctx, laptop, gateway.Send{Room: alone.ID, Files: []identity.FileID{w.upload(laptop, "a")}})
+		w.ok(err)
+		return s
+	}
+	if s := there(); s.Held != nil {
+		t.Fatalf("a channel of its own, that nobody else sees: %+v", s)
+	}
+	open := room.VisibilityTeam
+	_, err = w.rooms.Update(ctx, w.tenant, laptop.Owner, alone.ID, room.Update{Visibility: &open})
+	w.ok(err)
+	if s := there(); s.Held == nil {
+		t.Fatal("anyone in the team may look in it")
 	}
 	id := w.upload(laptop, "a")
 	w.only(laptop, file.AgentsNone)

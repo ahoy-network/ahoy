@@ -7,6 +7,7 @@ export const TOP = [
   '/chats',
   '/team',
   '/waiting',
+  '/threads',
   '/rooms',
   '/me',
   '/inbox',

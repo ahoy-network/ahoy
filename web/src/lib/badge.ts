@@ -15,7 +15,7 @@ export function useBadge(): void {
   const unread = useQuery({ queryKey: unreadKey, queryFn: fetchUnread, enabled: can(Permission.RoomRead) }).data
   const waiting = useWaitingCount()
   const elsewhere = useServers().servers.reduce((n, s) => n + (s.current ? 0 : s.pending), 0)
-  const count = unread && unread.reduce((n, u) => n + u.messages, 0) + waiting + elsewhere
+  const count = unread && unread.reduce((n, u) => n + u.messages + (u.threads ?? 0), 0) + waiting + elsewhere
 
   useEffect(() => {
     if (count !== undefined) setBadge(count)

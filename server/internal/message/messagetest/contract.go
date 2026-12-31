@@ -346,7 +346,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		got, more = list(tenant, query.Pagination{Limit: 2, Offset: 1})
 		same(t, "a page", got, want[1:3])
 		same(t, "more", more, true)
-		ok(t, repo.MarkRead(ctx, tenant, in, ann.User, 9))
+		ok(t, repo.MarkRead(ctx, tenant, in, ann.User, message.Read{Seq: 9}))
 		if got, _ = list(tenant, query.Pagination{}); got[2].Unread {
 			t.Fatal("it was read")
 		}
@@ -360,7 +360,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		in, quiet := identity.NewRoomID(), identity.NewRoomID()
 		addRoom(tenant, in)
 		addRoom(tenant, quiet)
-		ok(t, repo.MarkRead(ctx, tenant, quiet, bob.User, 5)) // nobody has spoken: nothing to read
+		ok(t, repo.MarkRead(ctx, tenant, quiet, bob.User, message.Read{Seq: 5})) // nobody has spoken: nothing to read
 		s, err := repo.Lock(ctx, tenant, in)
 		ok(t, err)
 
@@ -390,19 +390,19 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		check("bob", bob, tenant, message.Unread{Room: in, Messages: 3, Mentions: 1})
 		check("ann hears her agent", ann, tenant, message.Unread{Room: in, Messages: 2})
 		check("another tenant", bob, other)
-		ok(t, repo.MarkRead(ctx, other, in, bob.User, 6))
-		ok(t, repo.MarkRead(ctx, tenant, in, bob.User, 4))
-		ok(t, repo.MarkRead(ctx, tenant, in, bob.User, 2)) // never goes back
+		ok(t, repo.MarkRead(ctx, other, in, bob.User, message.Read{Seq: 6}))
+		ok(t, repo.MarkRead(ctx, tenant, in, bob.User, message.Read{Seq: 4}))
+		ok(t, repo.MarkRead(ctx, tenant, in, bob.User, message.Read{Seq: 2})) // never goes back
 		check("after reading", bob, tenant, message.Unread{Room: in, Messages: 1})
 		for who, want := range map[identity.TenantID]int64{tenant: 4, identity.NewTenantID(): 0} {
-			seq, err := repo.ReadUpTo(ctx, who, in, bob.User)
+			seq, err := repo.ReadUpTo(ctx, who, in, bob.User, identity.MessageID{})
 			ok(t, err)
 			same(t, "read up to", seq, want)
 		}
-		seq, err := repo.ReadUpTo(ctx, tenant, in, identity.NewUserID())
+		seq, err := repo.ReadUpTo(ctx, tenant, in, identity.NewUserID(), identity.MessageID{})
 		ok(t, err)
 		same(t, "read by someone who never did", seq, int64(0))
-		ok(t, repo.MarkRead(ctx, tenant, in, bob.User, 999)) // never past the end
+		ok(t, repo.MarkRead(ctx, tenant, in, bob.User, message.Read{Seq: 999})) // never past the end
 		check("all read", bob, tenant)
 		ok(t, repo.Add(ctx, say(in, 7, ann, "new")))
 		check("what comes next", bob, tenant, message.Unread{Room: in, Messages: 1})
@@ -410,12 +410,122 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) (repo messag
 		notice.Source = "Sentry"
 		ok(t, repo.Add(ctx, notice))
 		check("nobody wrote a notice", bob, tenant, message.Unread{Room: in, Messages: 2})
-		ok(t, repo.MarkRead(ctx, tenant, in, bob.User, 6))
+		ok(t, repo.MarkRead(ctx, tenant, in, bob.User, message.Read{Seq: 6}))
 		joined[0].OnlyPeople = true
 		ok(t, repo.Add(ctx, say(in, 8, bot, "an agent again")))
 		check("only what people say", bob, tenant, message.Unread{Room: in, Messages: 2})
 		none, err := repo.Unread(ctx, tenant, bob.User, nil)
 		ok(t, err)
 		same(t, "in no room", len(none), 0)
+	})
+
+	t.Run("threads", func(t *testing.T) {
+		repo, addRoom := newRepo(t)
+		in, dm := identity.NewRoomID(), identity.NewRoomID()
+		carl := room.Participant{User: identity.NewUserID()}
+		for _, id := range []identity.RoomID{in, dm} {
+			addRoom(tenant, id)
+			s, err := repo.Lock(ctx, tenant, id)
+			ok(t, err)
+			s.Seq, s.Rev = 20, 20
+			ok(t, repo.UpdateStream(ctx, s))
+		}
+		begin := func(in identity.RoomID, seq int64, who room.Participant, body string, replies int, last int64) message.Message {
+			m := say(in, seq, who, body)
+			when := at.Add(time.Duration(last) * time.Minute)
+			if m.Replies = replies; replies > 0 {
+				m.LastReplyAt = &when
+			}
+			return m
+		}
+		reply := func(root message.Message, seq int64, who room.Participant, body string) message.Message {
+			m := say(root.Room, seq, who, body)
+			m.Thread = root.ID
+			return m
+		}
+		mine := begin(in, 1, bob, "bob asks", 4, 9)
+		called := begin(in, 2, ann, "ann tells", 1, 5)
+		theirs := begin(in, 3, ann, "not of bob", 1, 6)
+		notice := begin(in, 4, ann, "a system tells", 1, 12)
+		notice.Source = "Sentry"
+		direct := begin(dm, 1, ann, "in private", 1, 11)
+		silent := begin(in, 13, bob, "nobody replied", 0, 0)
+		atBob := reply(called, 5, ann, "@bob")
+		atBob.Mentions = []message.Mention{{Participant: bob, Handle: "bob"}}
+		gone := reply(mine, 10, carl, "")
+		when := at.Add(time.Hour)
+		gone.DeletedAt = &when
+		first, second, third, fourth := reply(mine, 7, ann, "one"), reply(mine, 8, carl, "two"), reply(mine, 9, ann, "three"), reply(mine, 6, bot, "zero")
+		for _, m := range []message.Message{mine, called, theirs, notice, direct, silent, atBob, fourth, first, second, third, gone,
+			reply(theirs, 11, carl, "between them"), reply(notice, 12, carl, "seen"), reply(direct, 2, ann, "psst")} {
+			ok(t, repo.Add(ctx, m))
+		}
+		rooms := []message.Membership{{Room: in, Since: at}, {Room: dm, Since: at, Direct: true}}
+		threads := func(tn identity.TenantID, page query.Pagination) ([]string, bool) {
+			t.Helper()
+			got, more, err := repo.Threads(ctx, tn, bob.User, rooms, page)
+			ok(t, err)
+			return bodies(got), more
+		}
+		got, more := threads(tenant, query.Pagination{})
+		same(t, "the ones of bob", got, []string{"a system tells", "in private", "bob asks", "ann tells"})
+		same(t, "no more", more, false)
+		got, more = threads(tenant, query.Pagination{Limit: 2, Offset: 1})
+		same(t, "a page", got, []string{"in private", "bob asks"})
+		same(t, "more", more, true)
+		got, _ = threads(other, query.Pagination{})
+		same(t, "another tenant", len(got), 0)
+
+		sums := func() map[identity.MessageID]message.ThreadSum {
+			t.Helper()
+			found, err := repo.SumUp(ctx, tenant, bob.User, rooms, []identity.MessageID{mine.ID, theirs.ID, silent.ID, direct.ID})
+			ok(t, err)
+			out := map[identity.MessageID]message.ThreadSum{}
+			for _, x := range found {
+				out[x.Root] = x
+			}
+			return out
+		}
+		found := sums()
+		same(t, "summed up", len(found), 3)
+		same(t, "the last of each", found[mine.ID], message.ThreadSum{Root: mine.ID, Last: []identity.MessageID{third.ID, second.ID, fourth.ID}, Unread: 4})
+		elsewhere, err := repo.SumUp(ctx, tenant, bob.User, rooms[1:], []identity.MessageID{mine.ID})
+		ok(t, err)
+		same(t, "of a room that was not given", len(elsewhere), 0)
+
+		unread := func() map[identity.RoomID]message.Unread {
+			t.Helper()
+			found, err := repo.Unread(ctx, tenant, bob.User, rooms)
+			ok(t, err)
+			out := map[identity.RoomID]message.Unread{}
+			for _, u := range found {
+				out[u.Room] = u
+			}
+			return out
+		}
+		same(t, "unread", unread(), map[identity.RoomID]message.Unread{
+			in: {Room: in, Messages: 3, Threads: 6}, dm: {Room: dm, Messages: 1, Threads: 1},
+		})
+		ok(t, repo.MarkRead(ctx, tenant, in, bob.User, message.Read{Seq: 20}))
+		same(t, "reading the room does not read its threads", unread()[in], message.Unread{Room: in, Threads: 6})
+		ok(t, repo.MarkRead(ctx, tenant, in, bob.User, message.Read{Seq: 8, Thread: mine.ID}))
+		ok(t, repo.MarkRead(ctx, tenant, in, bob.User, message.Read{Seq: 7, Thread: mine.ID}))
+		ok(t, repo.MarkRead(ctx, tenant, dm, bob.User, message.Read{Seq: 20, Thread: mine.ID})) // it is not there
+		same(t, "one of its threads", unread()[in].Threads, 3)
+		same(t, "and in its sum", sums()[mine.ID].Unread, 1)
+		for thread, want := range map[identity.MessageID]int64{mine.ID: 8, called.ID: 0, {}: 20} {
+			seq, err := repo.ReadUpTo(ctx, tenant, in, bob.User, thread)
+			ok(t, err)
+			same(t, "read up to", seq, want)
+		}
+		ok(t, repo.MarkThreadsRead(ctx, other, []identity.RoomID{in, dm}, bob.User))
+		ok(t, repo.MarkThreadsRead(ctx, tenant, []identity.RoomID{in, dm}, bob.User))
+		same(t, "all of them", unread(), map[identity.RoomID]message.Unread{dm: {Room: dm, Messages: 1}})
+		seq, err := repo.ReadUpTo(ctx, tenant, in, bob.User, called.ID)
+		ok(t, err)
+		same(t, "each one", seq, int64(20))
+		late := reply(called, 21, ann, "one more")
+		ok(t, repo.Add(ctx, late))
+		same(t, "what comes next", unread()[in], message.Unread{Room: in, Threads: 1})
 	})
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/notice"
 	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/setting"
 )
 
@@ -467,6 +468,39 @@ func RunToolsContract(t *testing.T, newRepo func(t *testing.T, messages int) (no
 	if _, err := repo.FindCall(ctx, identity.NewTenantID(), old.ID); err == nil {
 		t.Fatal("another tenant found it")
 	}
+	mine := room.Participant{User: owner, Workspace: agent}
+	told := func(who room.Participant, want ...identity.ConnectorCallID) []notice.Call {
+		t.Helper()
+		got, err := repo.CallsToTell(ctx, c.Tenant, who, 9)
+		ok(err)
+		ids := []identity.ConnectorCallID{}
+		for _, x := range got {
+			ids = append(ids, x.ID)
+		}
+		if !slices.Equal(ids, want) {
+			t.Fatalf("to tell: %+v", got)
+		}
+		return got
+	}
+	told(mine)
+	newest.State, newest.Result, newest.Tell = notice.CallRefused, "not now", notice.TellWake
+	if moved, err := repo.Move(ctx, newest, notice.CallAsked); err != nil || !moved {
+		t.Fatalf("refused: %v %v", moved, err)
+	}
+	ok(repo.ExpireCalls(ctx, c.Tenant, asked.CreatedAt.Add(-time.Second), at))
+	told(mine, newest.ID)
+	ok(repo.ExpireCalls(ctx, c.Tenant, asked.CreatedAt, at.Add(time.Hour)))
+	if got := told(mine, newest.ID, asked.ID); got[0].Tell != notice.TellWake || got[0].Result != "not now" || got[1].Tell != notice.TellRead || got[1].State != notice.CallExpired {
+		t.Fatalf("to tell: %+v", got)
+	}
+	told(room.Participant{User: identity.NewUserID(), Workspace: agent})
+	all := []identity.ConnectorCallID{newest.ID, asked.ID, fresh.ID}
+	ok(repo.TellCalls(ctx, c.Tenant, mine, all, notice.TellRead))
+	if got := told(mine, newest.ID, asked.ID); got[0].Tell != notice.TellRead {
+		t.Fatalf("heard of: %+v", got)
+	}
+	ok(repo.TellCalls(ctx, c.Tenant, mine, all, notice.TellNothing))
+	told(mine)
 	ok(repo.Delete(ctx, c.Tenant, c.Source))
 	if _, err := repo.FindCall(ctx, c.Tenant, old.ID); err == nil {
 		t.Fatal("it outlived its source")

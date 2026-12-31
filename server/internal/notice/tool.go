@@ -264,7 +264,8 @@ const (
 	CallDone    CallState = "done"    // it did it
 	CallFailed  CallState = "failed"  // it did not
 	CallUnknown CallState = "unknown" // it took it, and never said
-	CallRefused CallState = "refused" // by the owner
+	CallRefused CallState = "refused" // by the owner; the result is why, when they said
+	CallExpired CallState = "expired" // its owner did not decide in time
 )
 
 // Over reports whether nothing else is expected of it.
@@ -287,8 +288,38 @@ type Call struct {
 	Customer  Customer // fixed when it is made; empty when the team asks
 	State     CallState
 	Result    string
+	Tell      Tell
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+// DecideIn is how long the owner of an agent has to decide about a call. What it
+// asks for may make no sense later.
+const DecideIn = 24 * time.Hour
+
+// Tell is what the agent has to hear of a call that its owner did not approve. Of
+// an approved one it hears in the room.
+type Tell string
+
+// Tells.
+const (
+	TellNothing Tell = ""     // or it has heard already
+	TellWake    Tell = "wake" // it is woken for it
+	TellRead    Tell = "read" // the next time it reads its inbox
+)
+
+// Decision is what the owner of an agent says about a call.
+type Decision struct {
+	Approve bool
+	Reason  string // why not; the agent reads it
+}
+
+// Validate checks the input.
+func (d Decision) Validate() error {
+	if len([]rune(d.Reason)) > 500 {
+		return errx.Validation("a reason has at most 500 characters").WithDetail("field", "reason")
+	}
+	return nil
 }
 
 // CallView is a call as the owner of the agent sees it.
@@ -296,6 +327,10 @@ type CallView struct {
 	Call
 	Source string // the name of the app
 	Agent  room.Named
+	// Of one that was decided: the message the agent attended to, and where it is.
+	// Empty when it attended to none, or that is gone.
+	Attended message.Message
+	Where    room.Room
 }
 
 // Requested is a call as the app gets it.

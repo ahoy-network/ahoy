@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { PanelRight, X } from 'lucide-react'
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { AgentBadge, Avatar } from '@/components/Avatar'
@@ -19,6 +19,8 @@ import { fetchEveryMember, type AgentState, type Room, type RoomMember } from '@
 import { agentStatus, ago, firstName, hintFor, presenceOf, useTeamAgents, type Hint, type Status } from '@/lib/agents'
 import { PicturesAround } from '@/lib/around'
 import type { Conversation, ConversationState } from '@/lib/conversation'
+import { useNarrow } from '@/lib/media'
+import { cameFrom } from '@/lib/motion'
 import { useDrafts } from '@/lib/drafts'
 import { idOf, useExchanges } from '@/lib/exchanges'
 import { isPicture } from '@/lib/files'
@@ -335,17 +337,29 @@ function Thread({
   const drafts = useDrafts().data?.filter((d) => d.message?.id === id)
   // Only once the room is followed: what is said from then on is not missed.
   const open = state.status === 'ready' && !state.threads[id]
+  const visible = useSyncExternalStore(onVisibility, isVisible)
+  const [atEnd, setAtEnd] = useState(true)
+  const seen = state.threads[id]?.status === 'ready' && visible && atEnd
+  const unread = root?.thread?.unread
+  // On a phone it is all there is in sight, so closing it goes to where it was opened.
+  const narrow = useNarrow()
+  const { key } = useLocation()
+  const back = narrow && cameFrom(key) === '/threads' ? '/threads' : '?'
 
   useEffect(() => {
     if (open) void conversation.openThread(id)
   }, [open, conversation, id])
+
+  useEffect(() => {
+    if (seen && unread) void conversation.markThreadRead(id)
+  }, [seen, unread, state.messages, conversation, id])
 
   return (
     <section aria-label="Thread" className="flex w-full min-w-0 flex-col border-l lg:w-96 lg:shrink-0">
       <header className="flex h-12 shrink-0 items-center justify-between border-b pr-2 pl-5">
         <h2 className="min-w-0 truncate font-semibold">{root?.outside ? `Thread with ${root.outside}` : 'Thread'}</h2>
         <Button asChild variant="ghost" size="icon">
-          <BackLink to="?" aria-label="Close thread">
+          <BackLink to={back} aria-label="Close thread">
             <X aria-hidden />
           </BackLink>
         </Button>
@@ -359,6 +373,7 @@ function Thread({
         asks={apart ? undefined : 'room'}
         label="Replies"
         empty="No replies yet."
+        onEnd={setAtEnd}
       >
         {root && (
           <ul aria-label="Thread start" className="border-b pt-4 pb-2">
@@ -368,6 +383,7 @@ function Thread({
               me={me}
               owner={ownerName}
               inThread
+              whole
               canPost={canPost}
               apart={apart}
               drafts={drafts}

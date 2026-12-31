@@ -132,7 +132,7 @@ export function Timeline({
     ready ? exchanges : [],
   )
   const drafts = useDrafts().data?.filter((d) => d.room.id === conversation.room)
-  // Files that answer nothing have no message to be under.
+  // What answers nothing has no message to be under.
   const loose = ready ? (drafts?.filter((d) => !d.message && d.thread_id === thread) ?? []) : []
   const helped = useTeamAgents(!!asks).data?.some((a) => a.mine) && canPost && !!asks
   const forMe = (m: Message) => asks === 'direct' || m.mentions.some((x) => x.user_id === me && !x.workspace_id)
@@ -153,6 +153,7 @@ export function Timeline({
     // and the place when older ones load.
     <div
       ref={box}
+      data-messages
       className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto"
       onScroll={(e) => {
         const end = Math.abs(e.currentTarget.scrollTop) < NEAR
@@ -235,6 +236,7 @@ export function Timeline({
                     ask={askFor(m)}
                     drafts={drafts?.filter((d) => d.message?.id === m.id && (!!thread || !d.thread_id || d.thread_id !== openThread))}
                     viaAhoy={!!session}
+                    whole={i === rows.length - 1}
                   />
                 )}
                 {row.kind === 'exchange' && <ExchangeLine exchange={row.exchange} open={opened === row.id} />}

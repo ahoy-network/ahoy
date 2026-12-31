@@ -27,6 +27,7 @@ import { ServerInvitationsPage } from '@/pages/ServerInvitationsPage'
 import { ServerMachinesPage } from '@/pages/ServerMachinesPage'
 import { ServerMembersPage } from '@/pages/ServerMembersPage'
 import { TeamPage } from '@/pages/TeamPage'
+import { ThreadsPage } from '@/pages/ThreadsPage'
 import { WaitingPage } from '@/pages/WaitingPage'
 
 function Shell() {
@@ -109,6 +110,7 @@ export function AppRoutes() {
           <Route element={<RequirePermission permission={Permission.RoomRead} />}>
             <Route path="rooms" element={<RoomsPage />} />
             <Route path="waiting" element={<WaitingPage />} />
+            <Route path="threads" element={<ThreadsPage />} />
             <Route path="rooms/:id" element={<RoomPage />} />
             <Route path="rooms/:id/settings" element={<RoomSettingsPage />} />
             <Route path="rooms/:id/context" element={<RoomContextPage />} />

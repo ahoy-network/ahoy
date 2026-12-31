@@ -117,7 +117,8 @@ type CallAgent struct {
 
 // Decision is the body of POST /connector-calls/:id.
 type Decision struct {
-	Approve *bool `json:"approve"`
+	Approve *bool  `json:"approve"`
+	Reason  string `json:"reason"` // why not; the agent reads it
 }
 
 // Issued is the answer to creating one: the only time its address, or its key,
@@ -312,7 +313,7 @@ func (h *Handler) decide(c fiber.Ctx) error {
 	if err := c.Bind().JSON(&body); err != nil || body.Approve == nil {
 		return errx.Validation("approve is required").WithDetail("field", "approve")
 	}
-	v, err := h.commands.Decide(c.Context(), p.Tenant, p.User, id, *body.Approve)
+	v, err := h.commands.Decide(c.Context(), p.Tenant, p.User, id, notice.Decision{Approve: *body.Approve, Reason: body.Reason})
 	if err != nil {
 		return err
 	}

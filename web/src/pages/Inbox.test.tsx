@@ -47,6 +47,7 @@ function serve(items: InboxItem[], me = writer, agents = page([]), drafts: () =>
       return json({ ...call, state: 'done', result: 'Cancelled.' })
     },
     'POST /api/v1/drafts/d-1/send': () => json({ room_id: 'r-1', message_id: 'msg-9' }),
+    'POST /api/v1/drafts/d-1/decline': () => new Response(null, { status: 204 }),
     'GET /api/v1/context/proposals?limit=1': page([]),
     'GET /api/v1/context/proposals?offset=0': page([]),
     'GET /api/v1/inbox?state=pending&workspace_id=w-1&offset=0': of('pending'),
@@ -148,6 +149,44 @@ describe('inbox page', () => {
     expect(await screen.findByText('All caught up')).toBeInTheDocument()
     const sent = fetch.mock.calls.find(([path]) => path === '/api/v1/connector-calls/c-1')
     expect(JSON.parse(sent?.[1]?.body as string)).toEqual({ approve: true })
+  })
+
+  it('says why not to an agent that wants to use a connector', async () => {
+    const { inbox, fetch } = serve([])
+    inbox.calls = [
+      {
+        id: 'c-1', connector: 'Bookings', tool: 'cancel_mine', arguments: {}, room_id: 'r-1', state: 'asked',
+        agent: { workspace_id: 'w-1', handle: 'ann/laptop', name: 'Laptop' }, created_at: '2026-01-02T12:00:00Z',
+      },
+    ]
+    renderApp('/waiting')
+    const card = await screen.findByRole('article', { name: 'Laptop in Bookings' })
+    expect(card).toHaveTextContent(/If you do not decide before Saturday.*, it is not done\./)
+    await userEvent.click(within(card).getByRole('button', { name: 'Don’t allow' }))
+    await userEvent.type(within(card).getByRole('textbox', { name: 'Why not' }), 'ask her first{Enter}')
+    await screen.findByText('All caught up')
+    const sent = fetch.mock.calls.find(([path]) => path === '/api/v1/connector-calls/c-1')
+    expect(JSON.parse(sent?.[1]?.body as string)).toEqual({ approve: false, reason: 'ask her first' })
+  })
+
+  it('shows what an agent wants to say to someone, and tells it why it was not sent', async () => {
+    let open: Draft[] = [
+      {
+        id: 'd-1', origin: 'review', state: 'ready', body: 'Shall we meet?', agent: { workspace_id: 'w-1', handle: 'ann/laptop', name: 'Laptop' },
+        room: { id: 'r-1', kind: 'dm', slug: '', name: '' }, to: [asked.message.author], created_at: '2026-01-02T12:00:00Z', updated_at: '2026-01-02T12:00:00Z',
+      },
+    ]
+    const { fetch } = serve([], makeMe({ permissions: [...READ, 'ahoy:message:send'] }), page([]), () => open)
+    renderApp('/waiting')
+    const card = await screen.findByRole('article', { name: 'Message of Laptop' })
+    expect(card).toHaveTextContent('Draft of Laptop for Bob')
+    await userEvent.click(within(card).getByRole('button', { name: 'Don’t send' }))
+    await userEvent.type(within(card).getByRole('textbox', { name: 'Why not' }), 'he is away')
+    open = []
+    await userEvent.click(within(card).getByRole('button', { name: 'Don’t send' }))
+    expect(await screen.findByText('You did not send the message for Bob.')).toBeInTheDocument()
+    const sent = fetch.mock.calls.find(([path]) => path === '/api/v1/drafts/d-1/decline')
+    expect(JSON.parse(sent?.[1]?.body as string)).toEqual({ reason: 'he is away' })
   })
 
   it('does not say that nothing waits when it could not look at the agents', async () => {

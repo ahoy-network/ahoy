@@ -1,9 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
 import { FormError } from '@/components/Field'
+import { Refuse } from '@/components/Refuse'
 import { Button } from '@/components/ui/button'
 import { decideConnectorCall, type ConnectorCall } from '@/lib/api'
 import { inboxKeys } from '@/lib/inbox'
@@ -11,12 +13,17 @@ import { nameOf } from '@/lib/rooms'
 
 const text = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value))
 
+const DAY = 24 * 60 * 60 * 1000 // what the server waits for a decision
+
+const until = (call: ConnectorCall) =>
+  new Date(Date.parse(call.created_at) + DAY).toLocaleString('en', { weekday: 'long', hour: 'numeric', minute: '2-digit' })
+
 /** What was decided about a call, and what came of it. */
 function outcome(call: ConnectorCall): string {
   const what = `${call.tool.replaceAll('_', ' ')} in ${call.connector}`
   switch (call.state) {
     case 'refused':
-      return `You refused ${what}.`
+      return `You did not allow ${what}.`
     case 'done':
       return `Done: ${what}.${call.result ? ` ${call.result}` : ''}`
     case 'failed':
@@ -29,8 +36,9 @@ function outcome(call: ConnectorCall): string {
 export function ConnectorAsk({ call, onDecided }: { call: ConnectorCall; onDecided: (note: string) => void }) {
   const me = useAuth().me?.user.id ?? ''
   const client = useQueryClient()
+  const [refusing, setRefusing] = useState(false)
   const decide = useMutation({
-    mutationFn: (approve: boolean) => decideConnectorCall(call.id, approve),
+    mutationFn: ({ approve, reason }: { approve: boolean; reason?: string }) => decideConnectorCall(call.id, approve, reason),
     onSuccess: (made) => onDecided(outcome(made)),
     // Also after a refusal of the server: it may have been decided elsewhere.
     onSettled: () => client.invalidateQueries({ queryKey: inboxKeys.calls }),
@@ -59,14 +67,25 @@ export function ConnectorAsk({ call, onDecided }: { call: ConnectorCall; onDecid
           ))}
         </dl>
       )}
-      <div className="flex gap-2">
-        <Button size="sm" disabled={decide.isPending} onClick={() => decide.mutate(true)}>
-          {decide.isPending && decide.variables ? 'Waiting for it…' : 'Approve'}
-        </Button>
-        <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => decide.mutate(false)}>
-          Refuse
-        </Button>
-      </div>
+      <p className="text-[13px] text-muted-foreground">If you do not decide before {until(call)}, it is not done.</p>
+      {refusing ? (
+        <Refuse
+          label="Don’t allow"
+          agent={agent}
+          disabled={decide.isPending}
+          onRefuse={(reason) => decide.mutate({ approve: false, reason: reason || undefined })}
+          onCancel={() => setRefusing(false)}
+        />
+      ) : (
+        <div className="flex gap-2">
+          <Button size="sm" disabled={decide.isPending} onClick={() => decide.mutate({ approve: true })}>
+            {decide.isPending ? 'Waiting for it…' : 'Approve'}
+          </Button>
+          <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => setRefusing(true)}>
+            Don’t allow
+          </Button>
+        </div>
+      )}
       <FormError error={decide.error} />
     </article>
   )

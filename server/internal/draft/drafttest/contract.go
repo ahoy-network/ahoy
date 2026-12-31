@@ -83,6 +83,7 @@ func RunRepositoryContract(t *testing.T, newRepo New) {
 	heard := at.Add(time.Hour)
 	a.Files = []file.Info{{ID: identity.NewFileID(), Name: "b.pdf", Size: 4}}
 	a.State, a.Body, a.Tool, a.Sent, a.UpdatedAt, a.DeliveredAt = draft.StateReady, "written", "codex", identity.NewMessageID(), heard, &heard
+	a.Edited, a.Reason, a.Tell = true, "too long", draft.TellWake
 	ok(t, repo.Update(ctx, a))
 	got, err := repo.Find(ctx, tenant, ann, a.ID)
 	ok(t, err)
@@ -113,6 +114,7 @@ func RunRepositoryContract(t *testing.T, newRepo New) {
 		"asked for":       {f: draft.Filter{Origin: draft.OriginAsked}, want: []draft.Draft{c, a}, total: 2},
 		"with a key":      {f: draft.Filter{Key: "k"}, want: []draft.Draft{b}, total: 1},
 		"not heard of":    {f: draft.Filter{Unheard: true}, want: []draft.Draft{c, b}, total: 2},
+		"to be told":      {f: draft.Filter{Untold: true}, want: []draft.Draft{a}, total: 1},
 		"a page":          {page: query.Pagination{Limit: 1, Offset: 1}, want: []draft.Draft{b}, total: 3},
 	} {
 		page, err := repo.List(ctx, tenant, tc.f, tc.page)

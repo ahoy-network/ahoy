@@ -10,6 +10,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/inbox"
 	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/notice"
 	"github.com/ahoy-network/ahoy/server/internal/picture"
 	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/team"
@@ -36,6 +37,8 @@ type pending struct {
 	drafts   draft.Queries
 	inboxes  inbox.Queries
 	contexts contextdoc.Queries
+	calls    notice.Queries
+	inviting team.Inviting
 }
 
 func (p pending) in(ctx context.Context, tenant identity.TenantID, user identity.UserID) (int, error) {
@@ -45,7 +48,7 @@ func (p pending) in(ctx context.Context, tenant identity.TenantID, user identity
 	}
 	n := 0
 	for _, u := range unread {
-		n += u.Messages
+		n += u.Messages + u.Threads
 	}
 	written, err := p.drafts.List(ctx, tenant, user, query.Pagination{Limit: query.MaxLimit})
 	if err != nil {
@@ -65,10 +68,16 @@ func (p pending) in(ctx context.Context, tenant identity.TenantID, user identity
 	if err != nil {
 		return 0, err
 	}
-	return n + held.Page.Total + proposed.Page.Total, nil
+	asked, err := p.calls.Asked(ctx, tenant, user)
+	if err != nil {
+		return 0, err
+	}
+	return n + held.Page.Total + proposed.Page.Total + len(asked), nil
 }
 
-// Pending implements push.Pending: it adds up every team of the person.
+// Pending implements push.Pending: it adds up every team of the person. The people
+// proposed for a team are only here: to know who decides may reach iamkit, and a
+// page asks for the glance by itself.
 func (p pending) Pending(ctx context.Context, user identity.UserID) (int, error) {
 	mine, err := p.places.Mine(ctx, user)
 	if err != nil {
@@ -80,7 +89,11 @@ func (p pending) Pending(ctx context.Context, user identity.UserID) (int, error)
 		if err != nil {
 			return 0, err
 		}
-		all += n
+		toDecide, err := p.inviting.ToDecide(ctx, t.Tenant, user)
+		if err != nil {
+			return 0, err
+		}
+		all += n + toDecide
 	}
 	return all, nil
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/query"
+	"github.com/ahoy-network/ahoy/server/internal/room"
 )
 
 // A program uploads beside the protocol, the agent sends the id, and its owner
@@ -63,6 +64,9 @@ func TestAProgramUploadsAndDownloadsFiles(t *testing.T) {
 		t.Fatalf("complete: %s", body)
 	}
 
+	if _, err := r.rooms.AddPerson(ctx, r.tenant, r.owner, r.room.ID, room.AddPerson{User: r.other, Role: room.RoleMember}); err != nil {
+		t.Fatal(err)
+	}
 	if _, failed := call(t, s, "send_message", map[string]any{"room_id": r.room.ID.String(), "files": []string{"nope"}}); !strings.Contains(failed, "upload_file") {
 		t.Fatalf("a bad id: %q", failed)
 	}

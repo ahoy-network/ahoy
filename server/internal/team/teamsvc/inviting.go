@@ -304,6 +304,31 @@ func (s *Service) Pending(ctx context.Context, tenant identity.TenantID, by iden
 	}), nil
 }
 
+// ToDecide implements team.Inviting.
+func (s *Service) ToDecide(ctx context.Context, tenant identity.TenantID, by identity.UserID) (int, error) {
+	all, err := s.repo.Invitations(ctx, tenant)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, i := range all {
+		if i.State == team.InvitationProposed {
+			n++
+		}
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	everyone, err := s.Colleagues(ctx, tenant)
+	if err != nil {
+		return 0, err
+	}
+	if role, _ := roleOf(everyone, by); !administers(role) {
+		return 0, nil
+	}
+	return n, nil
+}
+
 // Decide implements team.Inviting.
 func (s *Service) Decide(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.InvitationID, approve bool) (team.IssuedInvitation, error) {
 	return s.issuing(ctx, tenant, func(ctx context.Context, invited *team.Invited) (team.IssuedInvitation, error) {

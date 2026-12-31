@@ -33,6 +33,7 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Post("/drafts/:id/send", guard(permission.MessageSend), h.send)
 	r.Get("/drafts/:id/files/:file", guard(permission.RoomRead), h.file)
 	r.Delete("/drafts/:id", guard(permission.MessageSend), h.drop)
+	r.Post("/drafts/:id/decline", guard(permission.MessageSend), h.drop)
 }
 
 // Agent is the wire representation of who writes a draft.
@@ -218,6 +219,11 @@ func (h *Handler) send(c fiber.Ctx) error {
 	return c.JSON(Sent{RoomID: d.Room.String(), MessageID: d.Sent.String()})
 }
 
+// DeclineRequest is the body of POST /drafts/:id/decline.
+type DeclineRequest struct {
+	Reason string `json:"reason"` // the agent reads it
+}
+
 func (h *Handler) drop(c fiber.Ctx) error {
 	p, err := httpx.PrincipalOf(c)
 	if err != nil {
@@ -227,7 +233,13 @@ func (h *Handler) drop(c fiber.Ctx) error {
 	if err != nil {
 		return errx.NotFound("draft not found")
 	}
-	if err := h.commands.Drop(c.Context(), p.Tenant, p.User, id); err != nil {
+	var body DeclineRequest
+	if len(c.Body()) > 0 {
+		if err := c.Bind().JSON(&body); err != nil {
+			return errx.Validation("request body must be valid JSON")
+		}
+	}
+	if err := h.commands.Drop(c.Context(), p.Tenant, p.User, id, draft.Decline(body)); err != nil {
 		return err
 	}
 	return c.SendStatus(fiber.StatusNoContent)

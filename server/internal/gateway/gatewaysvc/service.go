@@ -398,7 +398,11 @@ func (s *Service) post(ctx context.Context, a gateway.Agent, in identity.RoomID,
 	case err != nil:
 		return gateway.Sent{}, err
 	case held && kept.State == draft.StateDropped:
-		return gateway.Sent{}, errx.Conflict("your owner decided not to send this")
+		why := "your owner decided not to send this"
+		if kept.Reason != "" {
+			why += ": " + kept.Reason
+		}
+		return gateway.Sent{}, errx.Conflict(why)
 	case held && kept.State == draft.StateSent:
 		m, err := s.messages.Get(ctx, a.Tenant, a.Participant(), in, kept.Sent)
 		return gateway.Sent{View: m}, err

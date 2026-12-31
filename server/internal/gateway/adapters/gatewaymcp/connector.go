@@ -154,9 +154,14 @@ func (h *Handler) useConnector(ctx context.Context, req *mcp.CallToolRequest) *m
 		}
 		return toolText(c.Result)
 	case notice.CallAsked:
-		return h.said(map[string]any{"waits_for_owner": true, "what_next": "It was not done: your owner decides. What becomes of it is said in the channel of the connector. Do not ask again."})
+		return h.said(map[string]any{"waits_for_owner": true, "waiting_id": c.ID.String(), "what_next": "It was not done: your owner decides. If they approve it, what becomes of it is said in the channel of the connector; if not, decided says so in your inbox. Do not ask again."})
 	case notice.CallRefused:
+		if c.Result != "" {
+			return toolError("your owner decided not to do this: " + c.Result)
+		}
 		return toolError("your owner decided not to do this")
+	case notice.CallExpired:
+		return toolError("your owner did not decide in 24 hours, so it was not done")
 	case notice.CallFailed:
 		return toolError("it was not done: " + c.Result)
 	}

@@ -26,7 +26,7 @@ func (s *Service) Answering(ctx context.Context, tenant identity.TenantID, agent
 	}
 	if input.ClientKey != "" {
 		if _, err := s.repo.FindByKey(ctx, tenant, in, agent, input.ClientKey); err == nil || !isNotFound(err) {
-			return none, false, err // it was already said
+			return message.Answer{Said: err == nil}, false, err
 		}
 	}
 	thread, between := input.Thread, access.Room.BetweenAgents()

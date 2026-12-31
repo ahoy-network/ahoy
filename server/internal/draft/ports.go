@@ -20,8 +20,9 @@ type Commands interface {
 	// Send posts it: as user when they asked for it, as the agent when it
 	// answered. It returns the draft with the message it became.
 	Send(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.DraftID, input Send) (Draft, error)
-	// Drop throws it away. Dropping it again is a no-op.
-	Drop(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.DraftID) error
+	// Drop throws it away. Dropping it again is a no-op. The agent hears of it,
+	// unless its owner had asked for it, and is woken when they say why.
+	Drop(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.DraftID, input Decline) error
 
 	// Withdraw drops the open drafts that answer a deleted message.
 	Withdraw(ctx context.Context, tenant identity.TenantID, message identity.MessageID) error
@@ -40,12 +41,15 @@ type AgentCommands interface {
 	// NotFound; one already written or dropped is a Conflict.
 	Prepare(ctx context.Context, tenant identity.TenantID, agent room.Participant, id identity.DraftID, input Written) (Draft, error)
 	// Hold keeps what agent wants to post when its owner has to see it first:
-	// they review its answers and this is one, it has files that need their
-	// approval, or ask says so. It reports false when it may be posted.
+	// they review what it writes, it has files that need their approval, or ask
+	// says so. What only the owner reads never waits, except for ask. It reports
+	// false when it may be posted.
 	Hold(ctx context.Context, tenant identity.TenantID, agent room.Participant, in identity.RoomID, input message.Post, ask bool) (Draft, bool, error)
-	// Deliver notes that the agent heard of what it was asked, so it no longer
-	// wakes it. Unknown ones are skipped.
+	// Deliver notes that the agent heard that there is something, asked or
+	// decided, so it no longer wakes it. Unknown ones are skipped.
 	Deliver(ctx context.Context, tenant identity.TenantID, agent room.Participant, ids []identity.DraftID) error
+	// Told notes that the agent read what was decided about those.
+	Told(ctx context.Context, tenant identity.TenantID, agent room.Participant, ids []identity.DraftID) error
 }
 
 // Queries read the open drafts of a person.
@@ -64,8 +68,11 @@ type AgentQueries interface {
 	Asked(ctx context.Context, tenant identity.TenantID, agent room.Participant, page query.Pagination) (query.Paginated[View], error)
 	// AskedFile returns a file of one of those messages.
 	AskedFile(ctx context.Context, tenant identity.TenantID, agent room.Participant, file identity.FileID) (file.Info, io.ReadSeekCloser, error)
-	// Waking returns what it has not heard of. While it is paused there is
-	// nothing.
+	// Decided returns what its owner decided about what it wrote and it has not
+	// read yet, from the newest.
+	Decided(ctx context.Context, tenant identity.TenantID, agent room.Participant) ([]Decided, error)
+	// Waking returns what it has not heard of: what it is asked, and what its
+	// owner did not send and said why. While it is paused there is nothing.
 	Waking(ctx context.Context, tenant identity.TenantID, agent room.Participant) (query.Paginated[Draft], error)
 }
 
@@ -75,8 +82,8 @@ type Repository interface {
 	// change takes it first.
 	Lock(ctx context.Context, tenant identity.TenantID, owner identity.UserID) error
 	Add(ctx context.Context, d Draft) error
-	// Update stores the state, the text, the files, the tool, the message it became and
-	// the times.
+	// Update stores everything that changes: the state, the text, the files, the
+	// tool, the message it became, what its owner decided and the times.
 	Update(ctx context.Context, d Draft) error
 	Find(ctx context.Context, tenant identity.TenantID, owner identity.UserID, id identity.DraftID) (Draft, error)
 	// List returns them from the newest.

@@ -170,6 +170,11 @@ func TestAProposalWaitsForAnAdministrator(t *testing.T) {
 	if _, err := s.svc.Decide(ctx, s.team.Tenant, s.member, p.ID, true); !isType(err, errx.TypeAuthorization) {
 		t.Fatalf("whoever proposed it: %v", err)
 	}
+	for who, want := range map[identity.UserID]int{s.admin: 1, s.owner: 1, s.member: 0} {
+		if n, err := s.svc.ToDecide(ctx, s.team.Tenant, who); err != nil || n != want {
+			t.Errorf("to decide: %d %v, want %d", n, err, want)
+		}
+	}
 	done, err := s.svc.Decide(ctx, s.team.Tenant, s.admin, p.ID, true)
 	if err != nil || done.State != team.InvitationOpen || done.Token == "" || done.DecidedBy != s.admin || !s.idp.Pending(bobs) {
 		t.Fatalf("%+v %v", done, err)

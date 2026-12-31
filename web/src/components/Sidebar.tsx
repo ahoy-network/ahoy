@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Inbox, LogOut, Moon, Plus, Search, Settings, Sun, UsersRound } from 'lucide-react'
+import { Inbox, LogOut, MessageSquareReply, Moon, Plus, Search, Settings, Sun, UsersRound } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 
@@ -44,7 +44,9 @@ export function Sidebar({ full = false }: { full?: boolean }) {
   const rooms = useQuery({ queryKey: roomKeys.joined, queryFn: fetchJoinedRooms, enabled: reads })
   const dms = useQuery({ queryKey: roomKeys.dms, queryFn: fetchDMs, enabled: reads })
   const unread = useQuery({ queryKey: unreadKey, queryFn: fetchUnread, enabled: reads })
-  const pending = new Map(unread.data?.map((u) => [u.room_id, u]))
+  // What is new in a thread is told in Threads, and by the message that began it.
+  const pending = new Map(unread.data?.filter((u) => u.messages > 0).map((u) => [u.room_id, u]))
+  const replies = unread.data?.reduce((n, u) => n + (u.threads ?? 0), 0) ?? 0
   const user = me?.user.id ?? ''
 
   const mine = agents.data?.filter((a) => a.mine && !a.bot) ?? []
@@ -131,6 +133,14 @@ export function Sidebar({ full = false }: { full?: boolean }) {
         onScroll={(e) => (down = e.currentTarget.scrollTop)}
       >
         {reads && <Waiting />}
+        {reads && (
+          <NavLink to="/threads" className={({ isActive }) => row(isActive, replies > 0 && 'font-semibold text-foreground')}>
+            <span className="grid w-[18px] shrink-0 place-items-center">
+              <MessageSquareReply className="size-[15px]" aria-hidden />
+            </span>
+            Threads {replies > 0 && <Count value={replies} />}
+          </NavLink>
+        )}
         {reads && (
           <NavLink to="/team" className={({ isActive }) => row(isActive || (!full && pathname === '/chats'))}>
             <span className="grid w-[18px] shrink-0 place-items-center">

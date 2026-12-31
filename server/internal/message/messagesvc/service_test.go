@@ -18,6 +18,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/person/adapters/personmem"
 	"github.com/ahoy-network/ahoy/server/internal/person/personsvc"
 	"github.com/ahoy-network/ahoy/server/internal/platform/adapters/platformoss"
+	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/room/adapters/roommem"
 	"github.com/ahoy-network/ahoy/server/internal/room/roomsvc"
@@ -258,6 +259,65 @@ func TestThreads(t *testing.T) {
 	}
 }
 
+func TestReadingAThread(t *testing.T) {
+	w := newWorld(t)
+	w.svc.WithClock(func() time.Time { return time.Now().Add(time.Minute) }) // after everyone joined
+	root := w.say("owner", "root")
+	first := w.reply("member", root.ID, "one")
+	last := w.reply("bot", root.ID, "two")
+	owner := w.who["owner"].User
+	talk := func() *message.Talk {
+		t.Helper()
+		found, err := w.svc.Threads(ctx, w.tenant, owner, query.Pagination{})
+		w.ok(err)
+		if len(found.Items) != 1 || found.Items[0].ID != root.ID || found.Items[0].Talk == nil {
+			t.Fatalf("threads: %+v", found)
+		}
+		return found.Items[0].Talk
+	}
+	if got := talk(); got.Unread != 2 || len(got.Authors) != 2 || got.Authors[0].ID != last.ID || got.Authors[1].By.Handle != first.By.Handle {
+		t.Fatalf("summed up: %+v", got)
+	}
+	read := func(user identity.UserID, input message.Read) error {
+		return w.svc.MarkRead(ctx, w.tenant, user, w.room, input)
+	}
+	w.ok(read(owner, message.Read{Seq: last.Seq}))
+	for m, want := range map[*message.View]bool{&root: true, &last: false} {
+		if got, err := w.svc.HasRead(ctx, owner, m.Message); err != nil || got != want {
+			t.Fatalf("read %q: %v (%v)", m.Body, got, err)
+		}
+	}
+	w.ok(read(owner, message.Read{Seq: last.Seq, Thread: root.ID}))
+	if got := talk(); got.Unread != 0 {
+		t.Fatalf("after reading it: %+v", got)
+	}
+	before := w.get(root.ID).Rev
+	_, err := w.svc.Edit(ctx, w.tenant, w.who["bot"], w.room, last.ID, message.Edit{Body: "changed"})
+	w.ok(err)
+	if got := w.get(root.ID); got.Rev <= before {
+		t.Fatal("whoever sees the last reply does not hear that it changed")
+	}
+	w.reply("member", root.ID, "three")
+	w.ok(w.svc.ReadThreads(ctx, w.tenant, owner))
+	if got := talk(); got.Unread != 0 {
+		t.Fatalf("after reading all: %+v", got)
+	}
+	if err := read(owner, message.Read{Seq: 1, Thread: first.ID}); code(err) != "VALIDATION" {
+		t.Fatalf("a reply is not a thread: %v", err)
+	}
+	if err := read(w.who["outsider"].User, message.Read{Seq: 1, Thread: root.ID}); code(err) != "NOT_FOUND" {
+		t.Fatalf("outsider: %v", err)
+	}
+	if found, err := w.svc.Threads(ctx, w.tenant, w.who["observer"].User, query.Pagination{}); err != nil || len(found.Items) != 0 {
+		t.Fatalf("of someone who has no part in it: %+v (%v)", found, err)
+	}
+	page, err := w.svc.List(ctx, w.tenant, w.who["bot"], w.room, message.Range{})
+	w.ok(err)
+	if page.Items[0].Talk != nil {
+		t.Fatal("an agent has no use for it")
+	}
+}
+
 func TestRetryingAPost(t *testing.T) {
 	w := newWorld(t)
 	post := func(who string) message.View {
@@ -322,14 +382,14 @@ func TestUnread(t *testing.T) {
 	if got := unread("outsider"); len(got) != 0 {
 		t.Fatalf("outsider: %+v", got)
 	}
-	w.ok(w.svc.MarkRead(ctx, w.tenant, w.who["owner"].User, w.room, last.Seq))
+	w.ok(w.svc.MarkRead(ctx, w.tenant, w.who["owner"].User, w.room, message.Read{Seq: last.Seq}))
 	if got := unread("owner"); len(got) != 0 {
 		t.Fatalf("after reading: %+v", got)
 	}
-	if err := w.svc.MarkRead(ctx, w.tenant, w.who["outsider"].User, w.room, 1); code(err) != "NOT_FOUND" {
+	if err := w.svc.MarkRead(ctx, w.tenant, w.who["outsider"].User, w.room, message.Read{Seq: 1}); code(err) != "NOT_FOUND" {
 		t.Fatalf("outsider: %v", err)
 	}
-	if err := w.svc.MarkRead(ctx, w.tenant, w.who["owner"].User, w.room, -1); code(err) != "VALIDATION" {
+	if err := w.svc.MarkRead(ctx, w.tenant, w.who["owner"].User, w.room, message.Read{Seq: -1}); code(err) != "VALIDATION" {
 		t.Fatalf("negative: %v", err)
 	}
 }

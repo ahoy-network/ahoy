@@ -83,11 +83,11 @@ export function setBadge(count: number): void {
   navigator.setAppBadge?.(count).catch(() => {})
 }
 
-/** Takes away the notices of a conversation that was read here. */
-export async function clearNotices(room: string): Promise<void> {
+/** Takes away the notices of a conversation, or of one of its threads, that was read here. */
+export async function clearNotices(room: string, thread?: string): Promise<void> {
   if (!deviceHere() || !canPush()) return
   const registration = await navigator.serviceWorker.getRegistration()
-  for (const n of (await registration?.getNotifications()) ?? []) if (n.tag.endsWith(`:${room}`)) n.close()
+  for (const n of (await registration?.getNotifications()) ?? []) if (n.tag.endsWith(thread ? `:${room}:${thread}` : `:${room}`)) n.close()
 }
 
 const isGone = (error: unknown) => error instanceof ApiError && error.status === 404

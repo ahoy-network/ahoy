@@ -31,6 +31,8 @@ export class FakeRoom {
   messages: Message[] = []
   rev = 0
   read = 0
+  /** Up to where each thread was read. */
+  readonly threads: Record<string, number> = {}
   /** Set to make every request fail before it reaches the server. */
   offline = false
   /** Set to leave every request without an answer. */
@@ -51,8 +53,13 @@ export class FakeRoom {
   /** Someone else, by default, says something. */
   say(body: string, overrides: Partial<Message> = {}): Message {
     const root = this.messages.find((m) => m.id === overrides.thread_id)
-    if (root) this.change(root.id, { replies: root.replies + 1 })
     const message = makeMessage(this.messages.length + 1, { body, rev: ++this.rev, ...overrides })
+    if (root) {
+      const { author, id, seq, created_at } = message
+      const authors = [author, ...(root.thread?.authors ?? []).filter((a) => a.handle !== author.handle)]
+      const unread = (root.thread?.unread ?? 0) + (author.user_id === 'u-1' ? 0 : 1)
+      this.change(root.id, { replies: root.replies + 1, thread: { authors, last: { id, seq, text: body, created_at }, unread } })
+    }
     this.messages.push(message)
     return message
   }
@@ -70,7 +77,12 @@ export class FakeRoom {
     this.requests.push(`${method} ${rest}${url.search}`)
     if (this.offline) throw new TypeError('Failed to fetch')
     if (method === 'PUT') {
-      this.read = (body as { seq: number }).seq
+      const { seq, thread_id: thread } = body as { seq: number; thread_id?: string }
+      const root = this.messages.find((m) => m.id === thread)
+      if (root?.thread) {
+        this.threads[root.id] = seq
+        root.thread = { ...root.thread, unread: 0 }
+      } else this.read = seq
       return new Response(null, { status: 204 })
     }
     if (method === 'POST') {

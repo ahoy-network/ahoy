@@ -1,3 +1,4 @@
+import { toString } from 'mdast-util-to-string'
 import type { Nodes, Root } from 'mdast'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { gfmFromMarkdown } from 'mdast-util-gfm'
@@ -66,6 +67,12 @@ function countBefore(places: number[], place: number): number {
 
 function tooManyMarks(text: string): boolean {
   return text.split(/\n[ \t]*\n/).some((part) => (part.match(/[*_~]+/g)?.length ?? 0) > MANY)
+}
+
+/** What it says in one line, without its marks. */
+export function plain(text: string): string {
+  const root = parse(text)?.root
+  return (root ? root.children.map((n) => toString(n)).join(' ') : text).replace(/\s+/g, ' ').trim()
 }
 
 /** Whether a text looks different once it is read as Markdown. */

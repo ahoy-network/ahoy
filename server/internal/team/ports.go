@@ -169,6 +169,9 @@ type Inviting interface {
 	// them to an administrator, and to anyone else their own. Whoever proposed
 	// one that was declined sees that too, for a while.
 	Pending(ctx context.Context, tenant identity.TenantID, by identity.UserID) ([]Invitation, error)
+	// ToDecide counts the proposals that wait for by, who administers the team;
+	// for anyone else there are none. It asks who they are only when there is one.
+	ToDecide(ctx context.Context, tenant identity.TenantID, by identity.UserID) (int, error)
 	// Decide approves or declines a proposal. Deciding the same again changes
 	// nothing.
 	Decide(ctx context.Context, tenant identity.TenantID, by identity.UserID, id identity.InvitationID, approve bool) (IssuedInvitation, error)

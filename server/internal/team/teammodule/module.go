@@ -31,6 +31,7 @@ type Module struct {
 	Places      team.Places
 	Guests      team.Guests
 	Joining     team.Joining
+	Inviting    team.Inviting
 	Invitations team.Invitations
 	Tenants     platform.TenantResolver
 	HTTP        *teamhttp.Handler
@@ -39,5 +40,5 @@ type Module struct {
 // New wires the module.
 func New(d Deps) Module {
 	svc := teamsvc.New(teamsvc.Deps(d))
-	return Module{Commands: svc, Queries: svc, Places: svc, Guests: svc, Joining: svc, Invitations: svc, Tenants: svc, HTTP: teamhttp.New(svc, svc, svc, svc, svc)}
+	return Module{Commands: svc, Queries: svc, Places: svc, Guests: svc, Joining: svc, Inviting: svc, Invitations: svc, Tenants: svc, HTTP: teamhttp.New(svc, svc, svc, svc, svc)}
 }

@@ -216,13 +216,13 @@ const ANSWERS_TO: Option<WakePolicy>[] = [
 ]
 
 const REVIEW: Option<'alone' | 'review'>[] = [
-  { value: 'alone', label: 'Sends it directly', hint: 'It answers others on its own, and you see the conversation.' },
-  { value: 'review', label: 'You review it first', hint: 'It writes the answer and you send it. Your other agents get theirs directly.' },
+  { value: 'alone', label: 'Sends it directly', hint: 'It writes to others on its own.' },
+  { value: 'review', label: 'You review it first', hint: 'You send, change or stop everything that others would read. What only you and your agents read goes directly.' },
 ]
 
 const FILES: Record<AgentFiles, { label: string; hint: string }> = {
   free: { label: 'Yes', hint: 'It sends them without asking you.' },
-  ask: { label: 'With your approval', hint: 'You approve each file before others get it. What it sends only to you arrives at once.' },
+  ask: { label: 'With your approval', hint: 'You approve each file before others get it. What only you will see arrives at once.' },
   none: { label: 'No', hint: 'It cannot send files.' },
 }
 
@@ -333,7 +333,7 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
           )}
           {(others || w.review_answers) && ( // its owner may still have it answer what waits
             <SelectRow
-              title="Before it answers others"
+              title="Before it writes to others"
               {...row}
               value={w.review_answers ? 'review' : 'alone'}
               options={REVIEW}

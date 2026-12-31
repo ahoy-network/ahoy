@@ -17,9 +17,11 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/room"
 )
 
+// reader is someone in a room, in one of its threads or outside of them.
 type reader struct {
-	room identity.RoomID
-	user identity.UserID
+	room   identity.RoomID
+	user   identity.UserID
+	thread identity.MessageID
 }
 
 // Repository is an in-memory message.Repository.
@@ -28,13 +30,14 @@ type Repository struct {
 	streams  map[identity.RoomID]message.Stream
 	messages []message.Message
 	reads    map[reader]int64
+	threads  map[reader]int64 // up to where all of a room were read at once
 }
 
 var _ message.Repository = (*Repository)(nil)
 
 // New returns an empty repository.
 func New() *Repository {
-	return &Repository{streams: map[identity.RoomID]message.Stream{}, reads: map[reader]int64{}}
+	return &Repository{streams: map[identity.RoomID]message.Stream{}, reads: map[reader]int64{}, threads: map[reader]int64{}}
 }
 
 // find expects the caller to hold the lock.
@@ -210,54 +213,6 @@ func (r *Repository) Changes(_ context.Context, tenant identity.TenantID, in ide
 	return found[:min(limit, len(found))], len(found) > limit, nil
 }
 
-// MarkRead implements message.Repository.
-func (r *Repository) MarkRead(_ context.Context, tenant identity.TenantID, in identity.RoomID, user identity.UserID, seq int64) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if s, ok := r.streams[in]; ok && s.Tenant == tenant {
-		key := reader{in, user}
-		r.reads[key] = max(r.reads[key], min(seq, s.Seq))
-	}
-	return nil
-}
-
-// ReadUpTo implements message.Repository.
-func (r *Repository) ReadUpTo(_ context.Context, tenant identity.TenantID, in identity.RoomID, user identity.UserID) (int64, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if s, ok := r.streams[in]; !ok || s.Tenant != tenant {
-		return 0, nil
-	}
-	return r.reads[reader{in, user}], nil
-}
-
-// Unread implements message.Repository.
-func (r *Repository) Unread(_ context.Context, tenant identity.TenantID, user identity.UserID, rooms []message.Membership) ([]message.Unread, error) {
-	me := room.Participant{User: user}
-	out := []message.Unread{}
-	for _, x := range rooms {
-		r.mu.Lock()
-		read := r.reads[reader{x.Room, user}]
-		r.mu.Unlock()
-		found := r.filter(tenant, x.Room, func(m message.Message) bool {
-			return m.Seq > read && m.CreatedAt.After(x.Since) && m.DeletedAt == nil && !m.By(me) &&
-				(!x.OnlyPeople || m.Author.Workspace.IsZero())
-		})
-		if len(found) == 0 {
-			continue
-		}
-		u := message.Unread{Room: x.Room, Messages: len(found)}
-		for _, m := range found {
-			if slices.ContainsFunc(m.Mentions, func(x message.Mention) bool { return x.Participant == me }) {
-				u.Mentions++
-			}
-		}
-		out = append(out, u)
-	}
-	slices.SortFunc(out, func(a, b message.Unread) int { return strings.Compare(a.Room.String(), b.Room.String()) })
-	return out, nil
-}
-
 // Exchanges implements message.Repository.
 func (r *Repository) Exchanges(_ context.Context, tenant identity.TenantID, who identity.UserID, rooms []identity.RoomID, page query.Pagination) ([]message.Exchange, bool, error) {
 	page = page.Normalize()
@@ -276,7 +231,7 @@ func (r *Repository) exchangesIn(tenant identity.TenantID, user identity.UserID,
 	said := r.filter(tenant, in, func(message.Message) bool { return true })
 	slices.SortFunc(said, func(a, b message.Message) int { return cmp.Compare(a.Seq, b.Seq) })
 	r.mu.Lock()
-	read, after := r.reads[reader{in, user}], r.streams[in].ThreadsAfter
+	read, after := r.reads[reader{room: in, user: user}], r.streams[in].ThreadsAfter
 	r.mu.Unlock()
 	seq := map[identity.MessageID]int64{}
 	found, agents := map[identity.MessageID]*message.Exchange{}, map[identity.MessageID]map[identity.WorkspaceID]bool{}

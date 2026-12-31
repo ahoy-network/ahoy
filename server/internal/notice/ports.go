@@ -45,8 +45,10 @@ type Commands interface {
 	// AgentHandedOver takes from an agent what its former owner gave it.
 	AgentHandedOver(ctx context.Context, tenant identity.TenantID, from identity.UserID, agent identity.WorkspaceID) error
 	// Decide is the answer of user to a call of their agent. When they approve it
-	// waits for what the app does, and tells the agent in the room.
-	Decide(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.ConnectorCallID, approve bool) (CallView, error)
+	// waits for what the app does, and tells the agent in the room. When not, the
+	// agent finds it in its inbox, and is woken if they say why. After DecideIn it
+	// is a Conflict.
+	Decide(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.ConnectorCallID, input Decision) (CallView, error)
 }
 
 // Administration is for an administrator of the team, whatever room a source is
@@ -96,6 +98,12 @@ type AgentTools interface {
 	// UseTool asks an app for something and waits for what it does. It is
 	// ErrNoTool for a tool the agent does not have there.
 	UseTool(ctx context.Context, tenant identity.TenantID, agent room.Participant, input Ask) (Used, error)
+	// Decided returns the calls that its owner refused, or did not decide in
+	// time, and it has not read about.
+	Decided(ctx context.Context, tenant identity.TenantID, agent room.Participant) ([]CallView, error)
+	// Heard notes that the agent was told that there is something in those, or,
+	// with read, what it is.
+	Heard(ctx context.Context, tenant identity.TenantID, agent room.Participant, ids []identity.ConnectorCallID, read bool) error
 }
 
 // Connector is what an app uses. It always calls: Ahoy never calls it.
@@ -233,7 +241,7 @@ type Repository interface {
 	// Ask stores a call, or returns the one that the agent made with that key.
 	Ask(ctx context.Context, call Call) (Call, error)
 	FindCall(ctx context.Context, tenant identity.TenantID, id identity.ConnectorCallID) (Call, error)
-	// Move stores the state and result of a call if it is still in from, and
+	// Move stores the state, the result and what to tell of a call if it is still in from, and
 	// reports whether it was.
 	Move(ctx context.Context, call Call, from CallState) (bool, error)
 	// TakeCalls gives a source, once, the calls that are queued after since.
@@ -241,4 +249,13 @@ type Repository interface {
 	// CallsAsked returns up to limit calls that wait for that owner, from the
 	// newest.
 	CallsAsked(ctx context.Context, tenant identity.TenantID, owner identity.UserID, limit int) ([]Call, error)
+	// ExpireCalls ends the calls that wait for an owner since before a moment.
+	// Their agents hear of it when they read their inbox.
+	ExpireCalls(ctx context.Context, tenant identity.TenantID, before, at time.Time) error
+	// CallsToTell returns up to limit calls that the agent has to hear of, from
+	// the newest.
+	CallsToTell(ctx context.Context, tenant identity.TenantID, agent room.Participant, limit int) ([]Call, error)
+	// TellCalls changes what is left to tell of those of the agent. One that it
+	// heard of already stays so.
+	TellCalls(ctx context.Context, tenant identity.TenantID, agent room.Participant, ids []identity.ConnectorCallID, tell Tell) error
 }

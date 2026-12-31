@@ -39,6 +39,8 @@ const (
 	imageHome = "/ahoy/home"
 
 	draftItem = "draft:"
+	// decidedItem begins the ones that the server tells once, and nobody closes.
+	decidedItem = "decided:"
 )
 
 var errReplaced = errors.New("another session took the place of this one, or its agent was deleted; a key runs one bot at a time")
@@ -123,6 +125,7 @@ type received struct {
 	text    string
 	unasked string // what to tell the bot when silence is an answer, as nobody spoke to it
 	files   []botFile
+	once    bool // the server tells it once, and there is nothing to close
 
 	// For the person in charge: where it was said, by whom and what.
 	where, by, body string
@@ -134,7 +137,7 @@ type progress int
 const (
 	inHand progress = iota
 	answered
-	prepared // a draft, which the server closes by itself
+	prepared // a draft or a decision, which the server closes by itself
 )
 
 type bot struct {
@@ -465,8 +468,27 @@ type botFile struct {
 	Name string `json:"name"`
 }
 
+// botDecided is what the person in charge did with what the bot left waiting.
+type botDecided struct {
+	Outcome string `json:"outcome"`
+	Reason  string `json:"reason"`
+	Room    struct {
+		ID   string `json:"id"`
+		Kind string `json:"kind"`
+		Slug string `json:"slug"`
+		Name string `json:"name"`
+	} `json:"room"`
+	Thread    string `json:"thread_id"`
+	Answers   string `json:"answers"`
+	Outside   string `json:"outside"`
+	Connector string `json:"connector"`
+	Tool      string `json:"tool"`
+	At        string `json:"at"`
+}
+
 type botInbox struct {
-	Total     int `json:"total"`
+	Decided   []botDecided `json:"decided"`
+	Total     int          `json:"total"`
 	ToPrepare []struct {
 		ID string `json:"id"`
 		By struct {
@@ -512,6 +534,7 @@ func (b *bot) take(ctx context.Context) error {
 		}
 		if len(all.Items) == 0 {
 			all.ToPrepare = page.ToPrepare
+			all.Decided = page.Decided
 			b.mu.Lock()
 			for _, id := range closing {
 				delete(b.items, id)
@@ -531,6 +554,9 @@ func (b *bot) take(ctx context.Context) error {
 			item: draftItem + d.ID, text: prepareText(d.By.Name, d.Body, d.Files),
 			where: "A draft for you", by: d.By.Name, body: shownBody(d.Body, d.Files),
 		})
+	}
+	for _, d := range all.Decided {
+		b.decided(ctx, d)
 	}
 	for i := len(all.Items) - 1; i >= 0; i-- { // the oldest first
 		v := all.Items[i]
@@ -562,6 +588,32 @@ func (b *bot) take(ctx context.Context) error {
 		b.give(ctx, to.Room+"/"+to.Thread, to, what)
 	}
 	return nil
+}
+
+// decided goes on with the conversation where the person in charge did not let
+// something go and said why. Without a reason there is nothing to do about it.
+func (b *bot) decided(ctx context.Context, d botDecided) {
+	if d.Reason == "" || d.Room.ID == "" {
+		return
+	}
+	to := answering{Room: d.Room.ID, Thread: d.Thread, Outside: d.Outside}
+	if to.Thread == "" && d.Room.Kind != "dm" {
+		to.Thread = d.Answers
+	}
+	what := "did not send what you wrote here"
+	if d.Tool != "" {
+		what = "did not let you use " + d.Tool + " of " + d.Connector
+	}
+	where := "a direct message"
+	if d.Room.Kind != "dm" {
+		where = "#" + cmp.Or(d.Room.Slug, d.Room.Name)
+	}
+	b.give(ctx, to.Room+"/"+to.Thread, to, received{
+		item: decidedItem + d.Answers + d.Tool + d.At, message: d.Answers, once: true,
+		text:    "The person in charge of you " + what + ", and says why:\n\n" + d.Reason + "\n\nNobody else has seen this. If they ask for something else, do it, and answer with reply when you have what goes in its place.",
+		unasked: "If there is nothing to do about it, say nothing.",
+		where:   where, by: "You", body: d.Reason,
+	})
 }
 
 func messageText(where string, m botMessage) string {
@@ -688,7 +740,7 @@ func (b *bot) converse(ctx context.Context, t *conversation) {
 		b.mu.Lock()
 		for _, r := range batch {
 			b.items[r.item] = answered
-			if t.to.Draft != "" {
+			if t.to.Draft != "" || r.once {
 				b.items[r.item] = prepared
 			}
 		}

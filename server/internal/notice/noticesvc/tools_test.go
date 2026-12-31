@@ -320,11 +320,11 @@ func TestTheOwnerDecidesACallThatAsks(t *testing.T) {
 	if got, err := s.svc.Asked(ctx, s.tenant, s.bob); err != nil || len(got) != 0 {
 		t.Errorf("of another: %+v %v", got, err)
 	}
-	if _, err := s.svc.Decide(ctx, s.tenant, s.bob, first.ID, true); code(err) != "NOT_FOUND" {
+	if _, err := s.svc.Decide(ctx, s.tenant, s.bob, first.ID, notice.Decision{Approve: true}); code(err) != "NOT_FOUND" {
 		t.Errorf("bob: %v", err)
 	}
 	served := s.serve(s.bookings, notice.Outcome{Done: true, Text: "cancelled"})
-	done, err := s.svc.Decide(ctx, s.tenant, s.ann, first.ID, true)
+	done, err := s.svc.Decide(ctx, s.tenant, s.ann, first.ID, notice.Decision{Approve: true})
 	s.ok(err)
 	if got := <-served; done.State != notice.CallDone || got.Customer.ID != "519" {
 		t.Errorf("got %+v %+v", done, got)
@@ -334,17 +334,62 @@ func TestTheOwnerDecidesACallThatAsks(t *testing.T) {
 	if n := len(page.Items); n != 1 || !strings.Contains(page.Items[0].Body, "cancelled") || page.Items[0].Delivery != "" {
 		t.Errorf("the team and the agent hear of it, and Ana does not: %+v", page.Items)
 	}
-	refused, err := s.svc.Decide(ctx, s.tenant, s.ann, second.ID, false)
+	refused, err := s.svc.Decide(ctx, s.tenant, s.ann, second.ID, notice.Decision{Approve: false})
 	s.ok(err)
 	if refused.State != notice.CallRefused {
 		t.Errorf("got %+v", refused)
 	}
 	s.link(s.bookings, s.bot, nil) // now it only hears
-	if _, err := s.svc.Decide(ctx, s.tenant, s.ann, third.ID, true); code(err) != "CONFLICT" {
+	if _, err := s.svc.Decide(ctx, s.tenant, s.ann, third.ID, notice.Decision{Approve: true}); code(err) != "CONFLICT" {
 		t.Errorf("it no longer has the tool: %v", err)
 	}
 	if got, err := s.svc.Asked(ctx, s.tenant, s.ann); err != nil || len(got) != 0 {
 		t.Errorf("got %+v %v", got, err)
+	}
+}
+
+func TestAnAgentHearsOfACallThatWasNotApproved(t *testing.T) {
+	s := newScene(t, notice.Grants{"cancel_mine": notice.GrantAsk})
+	ask := func(key string) notice.Call {
+		used, err := s.svc.UseTool(ctx, s.tenant, s.bot, notice.Ask{Name: "bookings_cancel_mine", Messages: []identity.MessageID{s.ana.ID}, ClientKey: key})
+		s.ok(err)
+		return used.Call
+	}
+	heard := func() []notice.CallView {
+		t.Helper()
+		got, err := s.svc.Decided(ctx, s.tenant, s.bot)
+		s.ok(err)
+		return got
+	}
+	refused, late := ask("1"), ask("2")
+	if got := heard(); len(got) != 0 {
+		t.Fatalf("nothing was decided: %+v", got)
+	}
+	_, err := s.svc.Decide(ctx, s.tenant, s.ann, refused.ID, notice.Decision{Reason: "she has to call"})
+	s.ok(err)
+	got := heard()
+	if len(got) != 1 || got[0].ID != refused.ID || got[0].Result != "she has to call" || got[0].Tell != notice.TellWake || got[0].Attended.ID != s.ana.ID || got[0].Where.ID != s.room {
+		t.Fatalf("refused: %+v", got)
+	}
+	s.ok(s.svc.Heard(ctx, s.tenant, s.bot, []identity.ConnectorCallID{refused.ID}, false))
+	if got = heard(); len(got) != 1 || got[0].Tell != notice.TellRead {
+		t.Fatalf("it was woken, and has not read it: %+v", got)
+	}
+	s.ok(s.svc.Heard(ctx, s.tenant, s.bot, []identity.ConnectorCallID{refused.ID}, true))
+
+	s.now = s.now.Add(notice.DecideIn - time.Second)
+	if asked, err := s.svc.Asked(ctx, s.tenant, s.ann); err != nil || len(asked) != 1 || len(heard()) != 0 {
+		t.Fatalf("there is still time: %+v %v", asked, err)
+	}
+	s.now = s.now.Add(time.Second)
+	if _, err := s.svc.Decide(ctx, s.tenant, s.ann, late.ID, notice.Decision{Approve: true}); code(err) != "CONFLICT" {
+		t.Fatalf("too late: %v", err)
+	}
+	if asked, err := s.svc.Asked(ctx, s.tenant, s.ann); err != nil || len(asked) != 0 {
+		t.Fatalf("it no longer waits: %+v %v", asked, err)
+	}
+	if got = heard(); len(got) != 1 || got[0].ID != late.ID || got[0].State != notice.CallExpired || got[0].Tell != notice.TellRead {
+		t.Fatalf("expired: %+v", got)
 	}
 }
 

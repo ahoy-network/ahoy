@@ -101,7 +101,12 @@ func (s *Service) Post(ctx context.Context, tenant identity.TenantID, who room.P
 				return message.View{}, err
 			}
 		}
-		claim := file.Claim{By: file.By(who), Room: in, Files: input.Files, Draft: input.Draft, ToOwner: access.Room.WithOwner(who)}
+		claim := file.Claim{By: file.By(who), Room: in, Files: input.Files, Draft: input.Draft}
+		if !who.Workspace.IsZero() && !input.ToOutside {
+			if claim.ToOwner, err = s.rooms.OnlyOwner(ctx, tenant, who, in); err != nil {
+				return message.View{}, err
+			}
+		}
 		if m.Files, err = s.sending.Claim(ctx, tenant, claim); err != nil {
 			return message.View{}, err
 		}
@@ -196,6 +201,15 @@ func (s *Service) Edit(ctx context.Context, tenant identity.TenantID, who room.P
 		if err := s.touch(ctx, &stream, &m); err != nil {
 			return err
 		}
+		if !m.Thread.IsZero() { // which shows its last replies
+			root, err := s.repo.Find(ctx, tenant, in, m.Thread)
+			if err != nil {
+				return err
+			}
+			if err := s.touch(ctx, &stream, &root); err != nil {
+				return err
+			}
+		}
 		if err := s.repo.UpdateStream(ctx, stream); err != nil {
 			return err
 		}
@@ -253,17 +267,6 @@ func (s *Service) touch(ctx context.Context, stream *message.Stream, m *message.
 	stream.Rev++
 	m.Rev = stream.Rev
 	return s.repo.Update(ctx, *m)
-}
-
-// MarkRead records how far user has read.
-func (s *Service) MarkRead(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID, seq int64) error {
-	if seq < 0 {
-		return errx.Validation("seq must not be negative").WithDetail("field", "seq")
-	}
-	if _, err := s.rooms.Access(ctx, tenant, room.Participant{User: user}, in); err != nil {
-		return err
-	}
-	return s.repo.MarkRead(ctx, tenant, in, user, seq)
 }
 
 // Get returns one message.
@@ -363,35 +366,6 @@ func (s *Service) Changes(ctx context.Context, tenant identity.TenantID, who roo
 	return message.Page{Items: items, More: more, Rev: rev, Seq: stream.Seq}, err
 }
 
-// Unread returns the rooms where user has something to read.
-func (s *Service) Unread(ctx context.Context, tenant identity.TenantID, user identity.UserID) ([]message.Unread, error) {
-	joined, err := s.rooms.Joined(ctx, tenant, user)
-	if err != nil {
-		return nil, err
-	}
-	ids, in := make([]identity.RoomID, len(joined)), make([]message.Membership, len(joined))
-	for i, m := range joined {
-		ids[i] = m.Room
-	}
-	rooms, err := s.rooms.GetMany(ctx, tenant, ids)
-	if err != nil {
-		return nil, err
-	}
-	between := map[identity.RoomID]bool{}
-	for _, r := range rooms {
-		between[r.ID] = r.BetweenAgents()
-	}
-	for i, m := range joined {
-		in[i] = message.Membership{Room: m.Room, Since: m.JoinedAt, OnlyPeople: between[m.Room]}
-	}
-	return s.repo.Unread(ctx, tenant, user, in)
-}
-
-// ReadUpTo returns how far user has read.
-func (s *Service) ReadUpTo(ctx context.Context, tenant identity.TenantID, user identity.UserID, in identity.RoomID) (int64, error) {
-	return s.repo.ReadUpTo(ctx, tenant, in, user)
-}
-
 // GetMany returns messages for another domain, whoever may read them.
 func (s *Service) GetMany(ctx context.Context, tenant identity.TenantID, ids []identity.MessageID) ([]message.Message, error) {
 	return s.repo.FindMany(ctx, tenant, ids)
@@ -441,9 +415,13 @@ func (s *Service) views(ctx context.Context, access room.Access, found []message
 	if err != nil {
 		return nil, err
 	}
+	talks, err := s.talks(ctx, access, found)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]message.View, len(found))
 	for i, m := range found {
-		out[i] = message.View{Message: m, By: m.Signed(names[who[i]]), Actions: m.Allowed(access)}
+		out[i] = message.View{Message: m, By: m.Signed(names[who[i]]), Actions: m.Allowed(access), Talk: talks[m.ID]}
 		if !m.PreparedWith.IsZero() {
 			out[i].With = names[helperOf(m)]
 		}

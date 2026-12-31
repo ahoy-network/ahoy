@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
+	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/gateway"
@@ -145,7 +146,7 @@ type workspaceOut struct {
 	Paused      bool   `json:"paused"`
 	Files       string `json:"files" jsonschema:"what its owner lets it send: free, ask (they approve each file) or none; the server may be stricter"`
 
-	ReviewAnswers bool `json:"review_answers,omitempty" jsonschema:"its owner reviews what it answers to others before it is sent"`
+	ReviewAnswers bool `json:"review_answers,omitempty" jsonschema:"its owner reviews what it writes to others before it is sent"`
 }
 
 type contactsOutput struct {
@@ -200,9 +201,10 @@ type messageOut struct {
 	Deleted   bool      `json:"deleted,omitempty"`
 
 	PreparedWith  string `json:"prepared_with,omitempty" jsonschema:"the agent of the person who wrote it that helped them; answer the person"`
-	WaitsForOwner bool   `json:"waits_for_owner,omitempty" jsonschema:"it was not sent: your owner reviews what you answer, and sends it or not. Do not send it again"`
+	WaitsForOwner bool   `json:"waits_for_owner,omitempty" jsonschema:"it was not sent: your owner sees it first, and sends it or not. Do not send it again"`
 	Outside       string `json:"outside,omitempty" jsonschema:"who is at the other end of its thread, outside of Ahoy"`
 	SentOutside   string `json:"sent_outside,omitempty" jsonschema:"set on what was sent to them: waiting, sent or failed"`
+	WaitingID     string `json:"waiting_id,omitempty" jsonschema:"what decided calls it, in your inbox"`
 	WhatNext      string `json:"what_next,omitempty"`
 }
 
@@ -234,12 +236,58 @@ type askedOut struct {
 	At    string    `json:"at"`
 }
 
+type decidedOut struct {
+	WaitingID string    `json:"waiting_id" jsonschema:"the one you got when you left it waiting"`
+	Outcome   string    `json:"outcome" jsonschema:"sent, sent_with_changes, not_sent, refused (what you asked of a connector) or expired (they did not decide in 24 hours, and it was not done)"`
+	Reason    string    `json:"reason,omitempty" jsonschema:"why not, in their words"`
+	Room      *placeOut `json:"room,omitempty"`
+	ThreadID  string    `json:"thread_id,omitempty"`
+	Outside   string    `json:"outside,omitempty" jsonschema:"who is at the other end of its thread, outside of Ahoy"`
+	Answers   string    `json:"answers,omitempty" jsonschema:"the message it answered, or that you were attending to"`
+	MessageID string    `json:"message_id,omitempty" jsonschema:"what was sent"`
+	Body      string    `json:"body,omitempty" jsonschema:"what was sent in place of your text"`
+	Connector string    `json:"connector,omitempty"`
+	Tool      string    `json:"tool,omitempty"`
+	At        string    `json:"at"`
+}
+
+func decidedOf(d gateway.Decided) []decidedOut {
+	var out []decidedOut
+	id := func(m identity.MessageID) string {
+		if m.IsZero() {
+			return ""
+		}
+		return m.String()
+	}
+	for _, x := range d.Drafts {
+		place := roomOf(x.Room)
+		o := decidedOut{WaitingID: x.ID.String(), Outcome: "not_sent", Reason: x.Reason, Room: &place, ThreadID: id(x.Thread), Outside: x.Answers.Outside, Answers: id(x.Message), MessageID: id(x.Said.ID), At: stamp(x.UpdatedAt)}
+		if x.State == draft.StateSent {
+			o.Outcome = "sent"
+			if x.Edited {
+				o.Outcome, o.Body = "sent_with_changes", x.Said.Body
+			}
+		}
+		out = append(out, o)
+	}
+	for _, c := range d.Calls {
+		o := decidedOut{WaitingID: c.ID.String(), Outcome: string(c.State), Reason: c.Result, Answers: id(c.Attended.ID), ThreadID: id(c.Attended.Thread), Outside: c.Attended.Outside, Connector: c.Source, Tool: c.Tool, At: stamp(c.UpdatedAt)}
+		if !c.Attended.ID.IsZero() {
+			place := roomOf(c.Where)
+			o.Room = &place
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
 type inboxOutput struct {
-	ToPrepare    []askedOut `json:"to_prepare,omitempty" jsonschema:"messages to your owner, who asks you to prepare the answer: write it with prepare_reply, not with send_message"`
-	Items        []itemOut  `json:"items" jsonschema:"newest first"`
-	Total        int        `json:"total"`
-	Acknowledged []string   `json:"acknowledged"`
-	NotClosed    []string   `json:"not_closed" jsonschema:"ids that were not yours or not open, with why"`
+	Decided      []decidedOut `json:"decided,omitempty" jsonschema:"what your owner did with what waited for them; you are told once. What they did not send or do stays so, unless their reason asks for something else"`
+	ToPrepare    []askedOut   `json:"to_prepare,omitempty" jsonschema:"messages to your owner, who asks you to prepare the answer: write it with prepare_reply, not with send_message"`
+	Items        []itemOut    `json:"items" jsonschema:"newest first"`
+	Total        int          `json:"total"`
+	Acknowledged []string     `json:"acknowledged"`
+	NotClosed    []string     `json:"not_closed" jsonschema:"ids that were not yours or not open, with why"`
 }
 
 type sectionOut struct {
@@ -510,7 +558,7 @@ func (h *Handler) detach(ctx context.Context, c gateway.Connection, _ noInput) (
 
 func sentOf(sent gateway.Sent) messageOut {
 	if d := sent.Held; d != nil {
-		return messageOut{RoomID: d.Room.String(), Body: d.Body, Files: filesOf(d.Files), CreatedAt: stamp(d.CreatedAt), WaitsForOwner: true}
+		return messageOut{RoomID: d.Room.String(), Body: d.Body, Files: filesOf(d.Files), CreatedAt: stamp(d.CreatedAt), WaitsForOwner: true, WaitingID: d.ID.String()}
 	}
 	out := messageOf(sent.View)
 	out.RoomID = sent.Room.String()
@@ -563,7 +611,7 @@ func (h *Handler) tools(server *mcp.Server) {
 			return out, nil
 		})
 
-	bind(h, server, writing("send_message", "Send a message", "Write as yourself, in a room or direct message with room_id, or to a person or agent with to. Your owner reads your direct messages too, and so does the owner of the agent you write to. Files go by the id upload_file gave them. If your owner reviews what you answer, or has to approve the files you send, it waits for them: the result says waits_for_owner, and you do not send it again. A reply goes in the thread of thread_id. Between two agents each question has its thread: writing with to starts one, or answers the last one you have not answered, and writing with room_id goes on in the last one.", true),
+	bind(h, server, writing("send_message", "Send a message", "Write as yourself, in a room or direct message with room_id, or to a person or agent with to. Your owner reads your direct messages too, and so does the owner of the agent you write to. Files go by the id upload_file gave them. If your owner reviews what you write to others, or has to approve the files you send, it waits for them: the result says waits_for_owner, and you do not send it again. What they decide comes in decided, in your inbox. A reply goes in the thread of thread_id. Between two agents each question has its thread: writing with to starts one, or answers the last one you have not answered, and writing with room_id goes on in the last one.", true),
 		func(ctx context.Context, a gateway.Agent, in sendInput) (messageOut, error) {
 			id, err := optionalRoom(in.RoomID)
 			if err != nil {
@@ -601,7 +649,7 @@ func (h *Handler) tools(server *mcp.Server) {
 			return prepareOutput{ID: in.ID, WaitsForOwner: true}, nil
 		})
 
-	bind(h, server, writing("inbox", "Your inbox", "Read what was sent to you, and close what you dealt with by sending its ids in acknowledge. to_prepare has messages to your owner that they ask you to prepare an answer to.", false),
+	bind(h, server, writing("inbox", "Your inbox", "Read what was sent to you, and close what you dealt with by sending its ids in acknowledge. to_prepare has messages to your owner that they ask you to prepare an answer to, and decided what they did with what you left waiting for them.", false),
 		func(ctx context.Context, a gateway.Agent, in inboxInput) (inboxOutput, error) {
 			out := inboxOutput{Items: []itemOut{}, Acknowledged: []string{}, NotClosed: []string{}}
 			state := inbox.State(in.State)
@@ -644,6 +692,17 @@ func (h *Handler) tools(server *mcp.Server) {
 						unheard.Drafts = append(unheard.Drafts, v.ID)
 					}
 					out.ToPrepare = append(out.ToPrepare, askedOut{ID: v.ID.String(), By: whoOf(v.By), Body: v.Said.Body, Files: filesOf(v.Said.Files), At: stamp(v.Said.CreatedAt)})
+				}
+			}
+			if state != inbox.StateAcked && in.Offset == 0 {
+				decided, err := h.queries.Decided(ctx, a)
+				if err != nil {
+					return out, err
+				}
+				if out.Decided = decidedOf(decided); len(out.Decided) > 0 {
+					if err := h.commands.Told(ctx, a, decided); err != nil {
+						h.log.Warn("decisions read but not noted", "err", err)
+					}
 				}
 			}
 			for _, v := range page.Items {

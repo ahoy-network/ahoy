@@ -33,6 +33,8 @@ func New(commands message.Commands, queries message.Queries) *Handler {
 // Register mounts the routes on an authenticated router (e.g. /api/v1).
 func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Get("/unread", guard(permission.RoomRead), h.unread)
+	r.Get("/threads", guard(permission.RoomRead), h.threads)
+	r.Put("/threads/read", guard(permission.RoomRead), h.readThreads)
 	r.Get("/exchanges", guard(permission.RoomRead), h.exchanges)
 	r.Put("/rooms/:id/read", guard(permission.RoomRead), h.markRead)
 	r.Get("/rooms/:id/messages", guard(permission.RoomRead), h.list)
@@ -95,7 +97,27 @@ type Message struct {
 	// Delivery is of a message sent to them: waiting, sent or failed.
 	Delivery      string `json:"delivery,omitempty"`
 	DeliveryError string `json:"delivery_error,omitempty"`
+	// Thread sums up its replies, when it has any.
+	Thread *Thread `json:"thread,omitempty"`
 }
+
+// Thread is the wire representation of what was said in reply to a message.
+type Thread struct {
+	Authors []Author `json:"authors"` // of the last to write, from the newest
+	Last    Reply    `json:"last"`
+	Unread  int      `json:"unread"`
+}
+
+// Reply is the last one of a thread; its author is the first of them.
+type Reply struct {
+	ID        string    `json:"id"`
+	Seq       int64     `json:"seq"`
+	Text      string    `json:"text"` // its beginning; empty when it only has files
+	Files     int       `json:"files,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+const replyLen = 200 // characters of a reply that sum it up
 
 // Helper is the wire representation of an agent that helped a person write.
 type Helper struct {
@@ -121,8 +143,9 @@ type List struct {
 // Unread is what the caller has not read in a room.
 type Unread struct {
 	RoomID   string `json:"room_id"`
-	Messages int    `json:"messages"`
+	Messages int    `json:"messages"` // outside of threads
 	Mentions int    `json:"mentions"`
+	Threads  int    `json:"threads"` // replies in threads of the caller
 }
 
 // PostRequest is the body of POST /rooms/:id/messages.
@@ -141,13 +164,38 @@ type EditRequest struct {
 
 // ReadRequest is the body of PUT /rooms/:id/read.
 type ReadRequest struct {
-	Seq int64 `json:"seq"`
+	Seq      int64              `json:"seq"`
+	ThreadID identity.MessageID `json:"thread_id"` // empty for what is outside of threads
+}
+
+func authorOf(m message.Message, by room.Named) Author {
+	out := Author{Kind: m.AuthorKind(), UserID: m.Writer(), Handle: by.Handle, Name: by.Name, Tool: m.Author.Tool, Deleted: by.Deleted, Bot: by.Bot, Guest: by.Guest, OutsideID: m.OutsiderID}
+	if !m.Author.Workspace.IsZero() {
+		out.WorkspaceID = m.Author.Workspace.String()
+	}
+	return out
+}
+
+func threadOf(t *message.Talk) *Thread {
+	if t == nil {
+		return nil
+	}
+	last := t.Authors[0].Message
+	text := []rune(last.Body)
+	out := &Thread{
+		Unread: t.Unread,
+		Last:   Reply{ID: last.ID.String(), Seq: last.Seq, Text: string(text[:min(len(text), replyLen)]), Files: len(last.Files), CreatedAt: last.CreatedAt},
+	}
+	for _, a := range t.Authors {
+		out.Authors = append(out.Authors, authorOf(a.Message, a.By))
+	}
+	return out
 }
 
 func toWire(v message.View) Message {
 	out := Message{
 		ID: v.ID.String(), RoomID: v.Room.String(), Seq: v.Seq, Rev: v.Rev, Body: v.Body, Files: v.Files, Mentions: []Mention{}, ClientKey: v.ClientKey,
-		Author:  Author{Kind: v.AuthorKind(), UserID: v.Writer(), Handle: v.By.Handle, Name: v.By.Name, Tool: v.Author.Tool, Deleted: v.By.Deleted, Bot: v.By.Bot, Guest: v.By.Guest, OutsideID: v.OutsiderID},
+		Author: authorOf(v.Message, v.By), Thread: threadOf(v.Talk),
 		Replies: v.Replies, LastReplyAt: v.LastReplyAt, Actions: v.Actions,
 		CreatedAt: v.CreatedAt, EditedAt: v.EditedAt, DeletedAt: v.DeletedAt, Reviewed: v.Reviewed, Scheduled: v.Scheduled,
 		Outside: v.Outside, Ours: v.Ours, Delivery: string(v.Delivery), DeliveryError: v.DeliveryError,
@@ -157,9 +205,6 @@ func toWire(v message.View) Message {
 	}
 	if !v.Thread.IsZero() {
 		out.ThreadID = v.Thread.String()
-	}
-	if !v.Author.Workspace.IsZero() {
-		out.Author.WorkspaceID = v.Author.Workspace.String()
 	}
 	for _, m := range v.Mentions {
 		w := Mention{UserID: m.User.String(), Handle: m.Handle}
@@ -369,7 +414,39 @@ func (h *Handler) markRead(c fiber.Ctx) error {
 	if err := bind(c, &body); err != nil {
 		return err
 	}
-	if err := h.commands.MarkRead(c.Context(), at.tenant, at.who.User, at.room, body.Seq); err != nil {
+	if err := h.commands.MarkRead(c.Context(), at.tenant, at.who.User, at.room, message.Read{Seq: body.Seq, Thread: body.ThreadID}); err != nil {
+		return err
+	}
+	return c.SendStatus(fiber.StatusNoContent)
+}
+
+// threads returns the threads of the caller.
+func (h *Handler) threads(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	page, err := httpx.ParsePagination(c)
+	if err != nil {
+		return err
+	}
+	found, err := h.queries.Threads(c.Context(), p.Tenant, p.User, page)
+	if err != nil {
+		return err
+	}
+	items := make([]Message, len(found.Items))
+	for i, v := range found.Items {
+		items[i] = toWire(v)
+	}
+	return c.JSON(fiber.Map{"items": items, "page": fiber.Map{"more": found.More}})
+}
+
+func (h *Handler) readThreads(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	if err := h.commands.ReadThreads(c.Context(), p.Tenant, p.User); err != nil {
 		return err
 	}
 	return c.SendStatus(fiber.StatusNoContent)
@@ -460,7 +537,7 @@ func (h *Handler) unread(c fiber.Ctx) error {
 	}
 	items := make([]Unread, len(found))
 	for i, u := range found {
-		items[i] = Unread{RoomID: u.Room.String(), Messages: u.Messages, Mentions: u.Mentions}
+		items[i] = Unread{RoomID: u.Room.String(), Messages: u.Messages, Mentions: u.Mentions, Threads: u.Threads}
 	}
 	return c.JSON(fiber.Map{"items": items})
 }

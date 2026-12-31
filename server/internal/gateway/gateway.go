@@ -133,11 +133,19 @@ type Waking struct {
 	Total int
 }
 
-// Heard is what an agent is told of: what it was sent, and what its owner asks
-// it to prepare.
+// Heard is what an agent is told of: what it was sent, what its owner asks it to
+// prepare or did not send, and what they did not let a connector do.
 type Heard struct {
 	Items  []identity.InboxItemID
 	Drafts []identity.DraftID
+	Calls  []identity.ConnectorCallID
+}
+
+// Decided is what the owner of an agent did with what waited for them, and the
+// agent has not read.
+type Decided struct {
+	Drafts []draft.Decided
+	Calls  []notice.CallView
 }
 
 // Sent is what became of a message of the agent. Held is set, and there is no

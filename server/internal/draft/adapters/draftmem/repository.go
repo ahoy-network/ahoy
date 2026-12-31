@@ -75,7 +75,7 @@ func (r *Repository) List(_ context.Context, tenant identity.TenantID, f draft.F
 		if d.Tenant == tenant && (f.Owner.IsZero() || d.Owner == f.Owner) && (f.Workspace.IsZero() || d.Workspace == f.Workspace) &&
 			(f.Message.IsZero() || d.Message == f.Message) && (f.Rooms == nil || slices.Contains(f.Rooms, d.Room)) &&
 			(f.Drafts == nil || slices.Contains(f.Drafts, d.ID)) && (len(f.States) == 0 || slices.Contains(f.States, d.State)) &&
-			(f.Origin == "" || d.Origin == f.Origin) && (f.Key == "" || d.ClientKey == f.Key) && (!f.Unheard || d.DeliveredAt == nil) {
+			(f.Origin == "" || d.Origin == f.Origin) && (f.Key == "" || d.ClientKey == f.Key) && (!f.Unheard || d.DeliveredAt == nil) && (!f.Untold || d.Tell != draft.TellNothing) {
 			found = append(found, d)
 		}
 	}

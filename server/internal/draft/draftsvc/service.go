@@ -211,7 +211,9 @@ func (s *Service) Send(ctx context.Context, tenant identity.TenantID, user ident
 			if d.Origin == draft.OriginAsked {
 				d.ToOutside = input.Outside
 			}
-			d.State, d.Body, d.UpdatedAt = draft.StateSending, message.Clean(input.Body), s.now()
+			body := message.Clean(input.Body)
+			d.Edited = d.Edited || d.Origin != draft.OriginAsked && body != d.Body
+			d.State, d.Body, d.UpdatedAt = draft.StateSending, body, s.now()
 			return true, nil
 		case draft.StateSending:
 			return false, nil
@@ -243,6 +245,9 @@ func (s *Service) Send(ctx context.Context, tenant identity.TenantID, user ident
 			return false, nil
 		}
 		d.State, d.Sent, d.Body, d.Files, d.UpdatedAt = draft.StateSent, sent.ID, "", nil, s.now()
+		if d.Origin != draft.OriginAsked {
+			d.Tell = draft.TellRead
+		}
 		return true, nil
 	}, draft.NewSent)
 }
@@ -253,10 +258,20 @@ func refused(err error) bool {
 	return errx.As(err, &e) && e.Type != errx.TypeInternal && e.Type != errx.TypeExternal
 }
 
-// Drop throws a draft away.
-func (s *Service) Drop(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.DraftID) error {
+// Drop throws a draft away. Without a reason there is nothing for the agent to
+// do about it, so it is not woken.
+func (s *Service) Drop(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.DraftID, input draft.Decline) error {
+	if err := input.Validate(); err != nil {
+		return err
+	}
 	_, err := s.change(ctx, tenant, user, id, func(d *draft.Draft) (bool, error) {
 		next, changed, err := d.Drop(s.now())
+		if changed && d.Origin != draft.OriginAsked {
+			next.Reason, next.Tell = message.Clean(input.Reason), draft.TellRead
+			if next.Reason != "" {
+				next.Tell = draft.TellWake
+			}
+		}
 		*d = next
 		return changed, err
 	}, draft.NewDropped)
@@ -368,13 +383,6 @@ func (s *Service) fileRule(ctx context.Context, tenant identity.TenantID, agent 
 	return rule, nil
 }
 
-// toOwner reports whether only the owner of agent reads what it says there, so
-// there is nobody to protect from it.
-func (s *Service) toOwner(ctx context.Context, tenant identity.TenantID, agent room.Participant, in identity.RoomID) (bool, error) {
-	found, err := s.rooms.GetMany(ctx, tenant, []identity.RoomID{in})
-	return len(found) == 1 && found[0].WithOwner(agent), err
-}
-
 // Hold keeps what agent wants to post when its owner has to see it first.
 func (s *Service) Hold(ctx context.Context, tenant identity.TenantID, agent room.Participant, in identity.RoomID, input message.Post, ask bool) (draft.Draft, bool, error) {
 	if err := input.Validate(); err != nil {
@@ -389,26 +397,26 @@ func (s *Service) Hold(ctx context.Context, tenant identity.TenantID, agent room
 	if err != nil {
 		return draft.Draft{}, false, err
 	}
+	// There is nobody to protect from what only its owner reads.
+	own := false
+	if !input.ToOutside && (w.ReviewAnswers || len(input.Files) > 0) {
+		if own, err = s.rooms.OnlyOwner(ctx, tenant, agent, in); err != nil {
+			return draft.Draft{}, false, err
+		}
+	}
 	files := false
 	if len(input.Files) > 0 {
 		rule, err := s.fileRule(ctx, tenant, agent)
 		if err != nil {
 			return draft.Draft{}, false, err
 		}
-		if rule == file.AgentsAsk {
-			toOwner, err := s.toOwner(ctx, tenant, agent, in)
-			if err != nil {
-				return draft.Draft{}, false, err
-			}
-			files = !toOwner
-		}
+		files = rule == file.AgentsAsk && !own
 	}
-	approve := files || ask
-	if !approve && !w.ReviewAnswers {
+	if !files && !ask && (own || !w.ReviewAnswers) {
 		return draft.Draft{}, false, nil
 	}
-	answer, found, err := s.messages.Answering(ctx, tenant, agent, in, input)
-	if err != nil || !found && !approve {
+	answer, _, err := s.messages.Answering(ctx, tenant, agent, in, input)
+	if err != nil || answer.Said {
 		return draft.Draft{}, false, err
 	}
 	if input.ToOutside && answer.To.Outside == "" {
@@ -460,21 +468,47 @@ func (s *Service) held(ctx context.Context, tenant identity.TenantID, agent room
 	return found.Items[0], true, nil
 }
 
-// Deliver notes that agent heard of what it was asked.
+// Deliver notes that agent heard that there is something.
 func (s *Service) Deliver(ctx context.Context, tenant identity.TenantID, agent room.Participant, ids []identity.DraftID) error {
+	at := s.now()
+	return s.note(ctx, tenant, agent, ids, func(d *draft.Draft) bool {
+		switch {
+		case d.State == draft.StateAsked && d.DeliveredAt == nil:
+			d.DeliveredAt = &at
+		case d.Tell == draft.TellWake:
+			d.Tell = draft.TellRead
+		default:
+			return false
+		}
+		return true
+	})
+}
+
+// Told notes that agent read what was decided.
+func (s *Service) Told(ctx context.Context, tenant identity.TenantID, agent room.Participant, ids []identity.DraftID) error {
+	return s.note(ctx, tenant, agent, ids, func(d *draft.Draft) bool {
+		changed := d.Tell != draft.TellNothing
+		d.Tell = draft.TellNothing
+		return changed
+	})
+}
+
+// note changes what agent has heard of its drafts. next reports whether it did.
+func (s *Service) note(ctx context.Context, tenant identity.TenantID, agent room.Participant, ids []identity.DraftID, next func(*draft.Draft) bool) error {
 	for some := range slices.Chunk(ids, query.MaxLimit) {
 		err := s.tx.Do(ctx, func(ctx context.Context) error {
 			if err := s.repo.Lock(ctx, tenant, agent.User); err != nil {
 				return err
 			}
-			f := draft.Filter{Owner: agent.User, Workspace: agent.Workspace, Drafts: some, States: []draft.State{draft.StateAsked}, Unheard: true}
+			f := draft.Filter{Owner: agent.User, Workspace: agent.Workspace, Drafts: some}
 			found, err := s.repo.List(ctx, tenant, f, query.Pagination{Limit: query.MaxLimit})
 			if err != nil {
 				return err
 			}
-			at := s.now()
 			for _, d := range found.Items {
-				d.DeliveredAt = &at
+				if !next(&d) {
+					continue
+				}
 				if err := s.repo.Update(ctx, d); err != nil {
 					return err
 				}
@@ -573,7 +607,68 @@ func (s *Service) Waking(ctx context.Context, tenant identity.TenantID, agent ro
 	if f.Rooms, err = s.joined(ctx, tenant, agent.User); err != nil {
 		return none, err
 	}
-	return s.repo.List(ctx, tenant, f, query.Pagination{Limit: query.MaxLimit})
+	out, err := s.repo.List(ctx, tenant, f, query.Pagination{Limit: query.MaxLimit})
+	if err != nil {
+		return none, err
+	}
+	decided, err := s.untold(ctx, tenant, agent, f.Rooms)
+	for _, d := range decided {
+		if d.Tell == draft.TellWake {
+			out.Items = append(out.Items, d)
+			out.Page.Total++
+		}
+	}
+	return out, err
+}
+
+func (s *Service) untold(ctx context.Context, tenant identity.TenantID, agent room.Participant, in []identity.RoomID) ([]draft.Draft, error) {
+	f := draft.Filter{Owner: agent.User, Workspace: agent.Workspace, Rooms: in, Untold: true}
+	found, err := s.repo.List(ctx, tenant, f, query.Pagination{Limit: query.MaxLimit})
+	return found.Items, err
+}
+
+// Decided returns what the owner of agent decided and it has not read.
+func (s *Service) Decided(ctx context.Context, tenant identity.TenantID, agent room.Participant) ([]draft.Decided, error) {
+	in, err := s.joined(ctx, tenant, agent.User)
+	if err != nil {
+		return nil, err
+	}
+	found, err := s.untold(ctx, tenant, agent, in)
+	if err != nil || len(found) == 0 {
+		return nil, err
+	}
+	places, about := []identity.RoomID{}, []identity.MessageID{}
+	for _, d := range found {
+		places = append(places, d.Room)
+		for _, id := range []identity.MessageID{d.Sent, d.Message} {
+			if !id.IsZero() {
+				about = append(about, id)
+			}
+		}
+	}
+	rooms, err := s.rooms.GetMany(ctx, tenant, places)
+	if err != nil {
+		return nil, err
+	}
+	said, err := s.messages.GetMany(ctx, tenant, about)
+	if err != nil {
+		return nil, err
+	}
+	messages := map[identity.MessageID]message.Message{}
+	for _, m := range said {
+		if m.DeletedAt == nil {
+			messages[m.ID] = m
+		}
+	}
+	out := []draft.Decided{}
+	for _, d := range found {
+		r := slices.IndexFunc(rooms, func(r room.Room) bool { return r.ID == d.Room })
+		if r < 0 {
+			continue
+		}
+		out = append(out, draft.Decided{Draft: d, Room: rooms[r], Said: messages[d.Sent], Answers: messages[d.Message]})
+	}
+	return out, nil
 }
 
 // views puts together what the drafts are about. One whose message has just
@@ -620,7 +715,7 @@ func (s *Service) views(ctx context.Context, tenant identity.TenantID, found []d
 			continue
 		}
 		v := draft.View{Draft: d, Agent: names[d.Agent()], Room: r, Said: m, By: m.Signed(names[m.Author.Participant])}
-		if len(d.Files) > 0 && r.Kind == room.KindDM {
+		if (len(d.Files) > 0 || d.Message.IsZero()) && r.Kind == room.KindDM {
 			if v.To, err = s.rooms.Everyone(ctx, tenant, d.Room); err != nil {
 				return nil, err
 			}

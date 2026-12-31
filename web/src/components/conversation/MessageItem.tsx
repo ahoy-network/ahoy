@@ -1,13 +1,15 @@
 import { useMutation } from '@tanstack/react-query'
 import { Copy, Pencil, Reply, Trash2 } from 'lucide-react'
 import { memo, useState, type MouseEvent, type PointerEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 
 import { AgentBadge, Avatar, GuestBadge } from '@/components/Avatar'
 import { ConfirmDialog } from '@/components/ConfirmButton'
 import { AskAgent } from '@/components/conversation/AskAgent'
 import { DraftCard } from '@/components/conversation/DraftCard'
 import { ActionBar, ActionSheet, MORE } from '@/components/conversation/MessageActions'
+import { Foldable } from '@/components/conversation/Foldable'
+import { ThreadLine } from '@/components/conversation/ThreadLine'
 import { Receipts } from '@/components/conversation/Receipts'
 import { FormError } from '@/components/Field'
 import { FileIcon, Files } from '@/components/Files'
@@ -52,6 +54,8 @@ interface Props {
   drafts?: Draft[]
   /** It is among what was said elsewhere, so it says that it came through Ahoy. */
   viaAhoy?: boolean
+  /** It starts unfolded, however long it is. */
+  whole?: boolean
 }
 
 export const MessageItem = memo(function MessageItem({
@@ -66,6 +70,7 @@ export const MessageItem = memo(function MessageItem({
   apart,
   receipts,
   viaAhoy,
+  whole,
   ask,
   drafts = [],
 }: Props) {
@@ -216,7 +221,9 @@ export const MessageItem = memo(function MessageItem({
         {editing && !message.deleted_at ? (
           <EditForm conversation={conversation} message={message} onDone={() => setEditing(false)} />
         ) : (
-          <Body message={message} me={me} />
+          <Foldable whole={whole}>
+            <Body message={message} me={me} />
+          </Foldable>
         )}
         {!message.deleted_at && <Files files={message.files} />}
         {ask === 'show' && !message.deleted_at && (
@@ -232,12 +239,7 @@ export const MessageItem = memo(function MessageItem({
         {!message.deleted_at && <Delivery message={message} />}
         {receipts && !message.deleted_at && <Receipts message={message} />}
         {!inThread && replies > 0 && (
-          <Link
-            to={thread}
-            className="text-[13px] font-medium text-link underline-offset-4 hover:underline"
-          >
-            {replies} {replies === 1 ? 'reply' : 'replies'}
-          </Link>
+          <ThreadLine message={message} to={thread} apart={apart} />
         )}
       </div>
       </div>

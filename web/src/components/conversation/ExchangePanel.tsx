@@ -129,6 +129,7 @@ export function ExchangePanel({ id, exchange }: { id: string; exchange?: Exchang
                 me={user}
                 owner={owner && nameOf(owner)}
                 inThread
+                whole
                 canPost={canPost}
                 apart
                 drafts={drafts}

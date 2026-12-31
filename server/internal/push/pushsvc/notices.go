@@ -179,7 +179,12 @@ func (s *Service) write(ctx context.Context, n push.Notice) (push.Text, bool, er
 	switch n.Kind {
 	case push.KindDirect, push.KindMention, push.KindReply:
 		tag = n.Room.String()
-		title, path, err = s.aboutMessage(ctx, n, r)
+		var thread identity.MessageID
+		title, path, thread, err = s.aboutMessage(ctx, n, r)
+		// A thread is read by itself, so its notice goes by itself too.
+		if !thread.IsZero() && !r.BetweenAgents() {
+			tag += ":" + thread.String()
+		}
 	case push.KindDraft:
 		title, err = s.aboutDraft(ctx, n)
 	case push.KindApproval:
@@ -197,22 +202,22 @@ func (s *Service) write(ctx context.Context, n push.Notice) (push.Text, bool, er
 
 // aboutMessage and the ones below return an empty title when there is nothing
 // to tell.
-func (s *Service) aboutMessage(ctx context.Context, n push.Notice, r room.Room) (title, path string, err error) {
+func (s *Service) aboutMessage(ctx context.Context, n push.Notice, r room.Room) (title, path string, thread identity.MessageID, err error) {
 	id, err := identity.ParseMessageID(n.Subject)
 	if err != nil {
-		return "", "", err
+		return "", "", thread, err
 	}
 	m, there, err := s.message(ctx, n.Tenant, id)
 	if err != nil || !there {
-		return "", "", err
+		return "", "", thread, err
 	}
-	read, err := s.Messages.ReadUpTo(ctx, n.Tenant, n.User, n.Room)
-	if err != nil || read >= m.Seq {
-		return "", "", err
+	read, err := s.Messages.HasRead(ctx, n.User, m)
+	if err != nil || read {
+		return "", "", thread, err
 	}
 	who, err := s.author(ctx, m, r)
 	if err != nil {
-		return "", "", err
+		return "", "", thread, err
 	}
 	path = "/rooms/" + r.ID.String()
 	if r.Kind == room.KindDM {
@@ -223,11 +228,11 @@ func (s *Service) aboutMessage(ctx context.Context, n push.Notice, r room.Room) 
 	}
 	switch n.Kind {
 	case push.KindMention:
-		return who + " mentioned you in " + r.Label(), path, nil
+		return who + " mentioned you in " + r.Label(), path, m.Thread, nil
 	case push.KindReply:
-		return who + " replied to you in " + r.Label(), path, nil
+		return who + " replied to you in " + r.Label(), path, m.Thread, nil
 	}
-	return who + " wrote to you", path, nil
+	return who + " wrote to you", path, m.Thread, nil
 }
 
 // author is who the web shows as such: in a channel, an agent of a person

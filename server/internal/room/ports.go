@@ -137,6 +137,9 @@ type Queries interface {
 	Everyone(ctx context.Context, tenant identity.TenantID, id identity.RoomID) ([]Profile, error)
 	// PeopleIn returns the ones among users who are in the room.
 	PeopleIn(ctx context.Context, tenant identity.TenantID, id identity.RoomID, users []identity.UserID) ([]identity.UserID, error)
+	// OnlyOwner reports whether nobody but the owner of agent reads what is said
+	// in the room: only they and their agents are in it, and nobody else can look.
+	OnlyOwner(ctx context.Context, tenant identity.TenantID, agent Participant, id identity.RoomID) (bool, error)
 	// Names returns how participants are called, in a room or not.
 	Names(ctx context.Context, tenant identity.TenantID, who []Participant) (map[Participant]Named, error)
 }

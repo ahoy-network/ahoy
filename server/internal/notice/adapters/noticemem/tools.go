@@ -9,6 +9,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/notice"
+	"github.com/ahoy-network/ahoy/server/internal/room"
 )
 
 // Link implements notice.Repository.
@@ -122,7 +123,7 @@ func (r *Repository) Move(_ context.Context, c notice.Call, from notice.CallStat
 	if i < 0 || r.calls[i].State != from {
 		return false, nil
 	}
-	r.calls[i].State, r.calls[i].Result, r.calls[i].UpdatedAt = c.State, c.Result, c.UpdatedAt
+	r.calls[i].State, r.calls[i].Result, r.calls[i].UpdatedAt, r.calls[i].Tell = c.State, c.Result, c.UpdatedAt, c.Tell
 	return true, nil
 }
 
@@ -151,4 +152,45 @@ func (r *Repository) CallsAsked(_ context.Context, tenant identity.TenantID, own
 		}
 	}
 	return out, nil
+}
+
+// ExpireCalls implements notice.Repository.
+func (r *Repository) ExpireCalls(_ context.Context, tenant identity.TenantID, before, at time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i, x := range r.calls {
+		if x.Tenant == tenant && x.State == notice.CallAsked && !x.CreatedAt.After(before) {
+			r.calls[i].State, r.calls[i].Tell, r.calls[i].UpdatedAt = notice.CallExpired, notice.TellRead, at
+		}
+	}
+	return nil
+}
+
+func toTell(x notice.Call, tenant identity.TenantID, agent room.Participant) bool {
+	return x.Tenant == tenant && x.Owner == agent.User && x.Workspace == agent.Workspace && x.Tell != notice.TellNothing
+}
+
+// CallsToTell implements notice.Repository.
+func (r *Repository) CallsToTell(_ context.Context, tenant identity.TenantID, agent room.Participant, limit int) ([]notice.Call, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []notice.Call{}
+	for _, x := range slices.Backward(r.calls) {
+		if toTell(x, tenant, agent) && len(out) < limit {
+			out = append(out, x)
+		}
+	}
+	return out, nil
+}
+
+// TellCalls implements notice.Repository.
+func (r *Repository) TellCalls(_ context.Context, tenant identity.TenantID, agent room.Participant, ids []identity.ConnectorCallID, tell notice.Tell) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i, x := range r.calls {
+		if toTell(x, tenant, agent) && slices.Contains(ids, x.ID) {
+			r.calls[i].Tell = tell
+		}
+	}
+	return nil
 }

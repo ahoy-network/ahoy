@@ -620,6 +620,19 @@ func (s *Service) Everyone(ctx context.Context, tenant identity.TenantID, id ide
 	return s.profiles(ctx, tenant, members)
 }
 
+// OnlyOwner reports whether only the owner of agent reads a room.
+func (s *Service) OnlyOwner(ctx context.Context, tenant identity.TenantID, agent room.Participant, id identity.RoomID) (bool, error) {
+	r, err := s.repo.Find(ctx, tenant, id)
+	if err != nil || r.Kind == room.KindRoom && r.Visibility != room.VisibilityPrivate {
+		return false, err
+	}
+	members, err := s.repo.MembersOf(ctx, tenant, []identity.RoomID{id})
+	if err != nil {
+		return false, err
+	}
+	return !slices.ContainsFunc(members, func(m room.Member) bool { return m.User != agent.User }), nil
+}
+
 // PeopleIn returns the ones among users who are in the room.
 func (s *Service) PeopleIn(ctx context.Context, tenant identity.TenantID, id identity.RoomID, users []identity.UserID) ([]identity.UserID, error) {
 	return s.repo.PeopleIn(ctx, tenant, id, users)

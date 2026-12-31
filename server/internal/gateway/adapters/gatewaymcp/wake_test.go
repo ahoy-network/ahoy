@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/live"
 	"github.com/ahoy-network/ahoy/server/internal/message"
+	"github.com/ahoy-network/ahoy/server/internal/query"
 	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 )
@@ -187,5 +189,30 @@ func TestAnAgentPreparesWhatItsOwnerAsks(t *testing.T) {
 	held := must(t, s, "send_message", map[string]any{"room_id": r.room.ID.String(), "thread_id": m.ID.String(), "body": "well too"})
 	if held["waits_for_owner"] != true || held["id"] != "" {
 		t.Fatalf("an answer waits: %v", held)
+	}
+	open, err := r.drafts.List(ctx, r.tenant, r.owner, query.Pagination{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waits := slices.IndexFunc(open.Items, func(v draft.View) bool { return v.Origin == draft.OriginReview })
+	if err := r.drafts.Drop(ctx, r.tenant, r.owner, open.Items[waits].ID, draft.Decline{Reason: "say when"}); err != nil {
+		t.Fatal(err)
+	}
+	if items, _ = r.waking(desk, id); len(items) != 1 {
+		t.Fatalf("a reason wakes it: %v", items)
+	}
+	if status, body := r.wake(http.MethodPost, desk, id, `{"items":["`+items[0]+`"]}`); status != http.StatusNoContent {
+		t.Fatalf("confirm: %d %s", status, body)
+	}
+	if items, _ = r.waking(desk, id); len(items) != 0 {
+		t.Fatalf("woken twice: %v", items)
+	}
+	decided, _ := must(t, s, "inbox", nil)["decided"].([]any)
+	if len(decided) != 1 || decided[0].(map[string]any)["outcome"] != "not_sent" || decided[0].(map[string]any)["reason"] != "say when" || decided[0].(map[string]any)["answers"] != m.ID.String() ||
+		held["waiting_id"] == nil || decided[0].(map[string]any)["waiting_id"] != held["waiting_id"] {
+		t.Fatalf("decided: %v", decided)
+	}
+	if left := must(t, s, "inbox", nil)["decided"]; left != nil {
+		t.Fatalf("told once: %v", left)
 	}
 }

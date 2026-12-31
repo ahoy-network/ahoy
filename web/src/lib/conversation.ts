@@ -62,7 +62,7 @@ export class Conversation {
   private state: ConversationState = { ...LOADING, messages: [], seq: 0, outbox: [], threads: {} }
   private readonly known = new Map<string, Message>()
   private readonly listeners = new Set<() => void>()
-  private readonly onRead: () => void
+  private readonly onRead: (thread?: string) => void
   private readonly shelf?: Shelf
   /** What is shown comes from the device, until the server answers. */
   private restored: Message[] | null = null
@@ -74,9 +74,10 @@ export class Conversation {
   private stale = false
   private loading = false
   private read = 0
+  private readingThread?: string
   private sending: Promise<void> = Promise.resolve()
 
-  constructor(room: string, onRead: () => void = () => {}, shelf?: Shelf) {
+  constructor(room: string, onRead: (thread?: string) => void = () => {}, shelf?: Shelf) {
     this.room = room
     this.onRead = onRead
     this.shelf = shelf
@@ -223,7 +224,30 @@ export class Conversation {
     })
   }
 
-  /** Records that the caller has seen everything there is. */
+  /** Records that the caller has seen a thread to its end. The room does not do it: it only shows that there is one. */
+  async markThreadRead(id: string) {
+    const root = this.known.get(id)
+    const last = this.state.messages.filter((m) => m.thread_id === id).at(-1)
+    if (!root?.thread?.unread || !last || this.readingThread === last.id) return
+    this.readingThread = last.id
+    try {
+      await markRead(this.room, last.seq, id)
+      this.sawThreads(id, last.seq)
+      this.onRead(id)
+    } catch {
+      this.readingThread = undefined // the next reply, or opening it again, tries again
+    }
+  }
+
+  /** A thread, or all of them, was read up to there. */
+  sawThreads(id?: string, seq = Infinity) {
+    const seen = [...this.known.values()].filter((m) => m.thread?.unread && (!id || m.id === id) && m.thread.last.seq <= seq)
+    if (!seen.length) return
+    for (const m of seen) this.known.set(m.id, { ...m, thread: { ...m.thread!, unread: 0 } })
+    this.merge([])
+  }
+
+  /** Records that the caller has seen everything there is outside of the threads. */
   markRead() {
     if (this.state.seq > this.read) this.sendRead()
   }

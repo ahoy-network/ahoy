@@ -110,7 +110,7 @@ describe('the settings of an agent of mine', () => {
     await waitFor(() => expect(who).toHaveTextContent('Everyone in the server'))
     await userEvent.click(screen.getByRole('switch', { name: 'Pause' }))
     expect(await screen.findByRole('switch', { name: 'Pause', checked: true })).toBeInTheDocument()
-    await choose(screen.getByRole('combobox', { name: 'Before it answers others' }), 'You review it first')
+    await choose(screen.getByRole('combobox', { name: 'Before it writes to others' }), 'You review it first')
     expect(sent(fetch, 'PATCH')).toEqual([
       { wake_policy: 'approval' },
       { visibility: 'team' }, // what it answers stays
@@ -125,7 +125,7 @@ describe('the settings of an agent of mine', () => {
     const who = await screen.findByRole('combobox', { name: 'Who can use it' })
     await choose(who, 'Only you')
     await waitFor(() => expect(screen.queryByRole('combobox', { name: 'What it answers' })).not.toBeInTheDocument())
-    expect(screen.queryByRole('combobox', { name: 'Before it answers others' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Before it writes to others' })).not.toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Can send files' })).toBeInTheDocument()
     await choose(who, 'People in its channels')
     expect(await screen.findByRole('combobox', { name: 'What it answers' })).toHaveTextContent('People and their agents')
@@ -140,7 +140,7 @@ describe('the settings of an agent of mine', () => {
     renderApp('/agents/w-1/settings')
     const who = await screen.findByRole('combobox', { name: 'Who can use it' })
     expect(who).toHaveTextContent('Only you, but everyone finds it')
-    expect(screen.getByRole('combobox', { name: 'Before it answers others' })).toHaveTextContent('You review it first')
+    expect(screen.getByRole('combobox', { name: 'Before it writes to others' })).toHaveTextContent('You review it first')
     expect(sent(fetch, 'PATCH')).toEqual([])
     await choose(who, 'Only you')
     await waitFor(() => expect(sent(fetch, 'PATCH')).toEqual([{ visibility: 'private', wake_policy: 'owner' }]))

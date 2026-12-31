@@ -222,6 +222,39 @@ describe('conversation', () => {
     await waitFor(() => expect(talk.messages[0]?.body).toBe('hey @bob/laptop hi'))
   })
 
+  it('says what is new in a thread, and reads it only when it is opened', async () => {
+    const { talk } = serve()
+    const root = talk.say('who comes?')
+    talk.say('**me** too', { thread_id: root.id })
+    talk.say('and I', { thread_id: root.id })
+    renderApp('/rooms/r-1')
+    const line = await within(await screen.findByRole('list', { name: 'Messages' })).findByRole('link', { name: /^2 replies/ })
+    expect(line).toHaveTextContent('2 new')
+    expect(line).toHaveTextContent('Bob: and I')
+    await waitFor(() => expect(talk.read).toBe(3))
+    expect(talk.threads).toEqual({})
+    await userEvent.click(line)
+    await waitFor(() => expect(talk.threads).toEqual({ [root.id]: 3 }))
+    await waitFor(() => expect(screen.getByRole('link', { name: /^2 replies/ })).not.toHaveTextContent('new'))
+  })
+
+  it('folds what is long, except the last one', async () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.textContent!.length > 100 ? 900 : 20
+    })
+    const { talk } = serve()
+    talk.say('long '.repeat(50))
+    talk.say('short')
+    talk.say('last '.repeat(50))
+    renderApp('/rooms/r-1')
+    const more = await screen.findByRole('button', { name: 'Show more' })
+    expect(more.closest('li')).toHaveTextContent('long long')
+    expect(screen.getByRole('button', { name: 'Show less' }).closest('li')).toHaveTextContent('last last')
+    await userEvent.click(more)
+    expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument()
+    height.mockRestore()
+  })
+
   it('replies in a thread', async () => {
     const { talk } = serve()
     talk.say('question')
@@ -237,7 +270,7 @@ describe('conversation', () => {
     expect(within(messages()).queryByText('answer')).not.toBeInTheDocument()
 
     act(() => FakeEventSource.last.open())
-    expect(await within(messages()).findByRole('link', { name: '1 reply' })).toHaveAttribute(
+    expect(await within(messages()).findByRole('link', { name: /^1 reply/ })).toHaveAttribute(
       'href',
       '/rooms/r-1?thread=msg-1',
     )

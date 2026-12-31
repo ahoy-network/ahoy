@@ -7,6 +7,7 @@ import { FormError } from '@/components/Field'
 import { Files } from '@/components/Files'
 import { Preview, PreviewButton } from '@/components/Preview'
 import { TextBox } from '@/components/TextBox'
+import { Refuse } from '@/components/Refuse'
 import { Button } from '@/components/ui/button'
 import { useTeamAgents } from '@/lib/agents'
 import type { Draft } from '@/lib/api'
@@ -37,7 +38,7 @@ function Asked({ draft }: { draft: Draft }) {
       <p role="status" className="min-w-0">
         {text}
       </p>
-      <Button variant="ghost" size="sm" disabled={drop.isPending} onClick={() => drop.mutate()}>
+      <Button variant="ghost" size="sm" disabled={drop.isPending} onClick={() => drop.mutate(undefined)}>
         Cancel
       </Button>
       <FormError error={drop.error} />
@@ -54,6 +55,7 @@ function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => vo
   const { can } = useAuth()
   const { text: kept, keep, send, drop } = useDraft(draft)
   const [text, setText] = useState(kept)
+  const [refusing, setRefusing] = useState(false)
   const preview = usePreview(text)
   const input = useRef<EditorView>(null)
   const name = nameOf(draft.agent)
@@ -78,7 +80,7 @@ function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => vo
               {goesTo(draft)}
             </>
           ) : (
-            draft.to_outside ? `Draft of ${name} for ${goesTo(draft)}` : `Draft of ${name}`
+            draft.to_outside || !draft.message ? `Draft of ${name} for ${goesTo(draft)}` : `Draft of ${name}`
           )}
         </span>
         <span className="ml-auto shrink-0 text-xs text-faint">Only you see it</span>
@@ -102,20 +104,31 @@ function Ready({ draft, onDone }: { draft: Draft; onDone?: (sent: boolean) => vo
           <Files files={files} url={(id) => draftFileUrl(draft.id, id)} />
         </div>
       )}
-      {can(Permission.MessageSend) && (
+      {can(Permission.MessageSend) && refusing && (
+        <div className="border-t p-2">
+          <Refuse
+            label="Don’t send"
+            agent={name}
+            disabled={busy}
+            onRefuse={(why) => drop.mutate(why, { onSuccess: () => onDone?.(false) })}
+            onCancel={() => setRefusing(false)}
+          />
+        </div>
+      )}
+      {can(Permission.MessageSend) && !refusing && (
         <div className="flex flex-wrap items-center justify-end gap-1.5 border-t p-2 pl-3">
           <p className="min-w-0 flex-1 text-xs text-faint">
             {noteOf(draft, refused)}
           </p>
           <PreviewButton preview={preview} input={input} />
-          {!decided && (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={() => drop.mutate(undefined, { onSuccess: () => onDone?.(false) })}
-            >
-              {draft.origin === 'file' ? 'Don’t send' : 'Discard'}
+          {!decided && draft.origin === 'asked' && (
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => drop.mutate(undefined, { onSuccess: () => onDone?.(false) })}>
+              Discard
+            </Button>
+          )}
+          {!decided && draft.origin !== 'asked' && (
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setRefusing(true)}>
+              Don’t send
             </Button>
           )}
           {!refused && (

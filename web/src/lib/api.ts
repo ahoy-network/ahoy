@@ -410,7 +410,7 @@ export interface ConnectorCall {
   for?: string
   /** What tells them from another with that name. */
   for_id?: string
-  state: 'asked' | 'queued' | 'taken' | 'done' | 'failed' | 'unknown' | 'refused'
+  state: 'asked' | 'queued' | 'taken' | 'done' | 'failed' | 'unknown' | 'refused' | 'expired'
   result?: string
   created_at: string
 }
@@ -590,6 +590,15 @@ export interface BotChanges {
   published?: Record<string, boolean>
 }
 
+/** What was said in reply to a message, summed up for the caller. */
+export interface ThreadSum {
+  /** The last to write, from the newest. */
+  authors: Message['author'][]
+  /** The last reply, by the first of them. */
+  last: { id: string; seq: number; text: string; files?: number; created_at: string }
+  unread: number
+}
+
 export interface Message {
   id: string
   room_id: string
@@ -624,6 +633,8 @@ export interface Message {
   client_key?: string
   replies: number
   last_reply_at?: string
+  /** Of one with replies. */
+  thread?: ThreadSum
   actions: ('edit' | 'delete')[]
   created_at: string
   edited_at?: string
@@ -678,8 +689,11 @@ export interface MessagePage {
 /** What the caller has not read in a room. */
 export interface Unread {
   room_id: string
+  /** Outside of threads. */
   messages: number
   mentions: number
+  /** Replies in threads of the caller. */
+  threads?: number
 }
 
 export type InboxState = 'awaiting_approval' | 'pending' | 'acked' | 'denied'
@@ -1199,9 +1213,16 @@ export function deleteMessage(id: string, messageId: string): Promise<void> {
   return request('DELETE', `${roomPath(id)}/messages/${messageId}`)
 }
 
-export function markRead(id: string, seq: number): Promise<void> {
-  return request('PUT', `${roomPath(id)}/read`, { seq })
+export function markRead(id: string, seq: number, thread?: string): Promise<void> {
+  return request('PUT', `${roomPath(id)}/read`, { seq, thread_id: thread })
 }
+
+/** The messages that began a thread of the caller, from the last one with a reply. */
+export function fetchThreads(offset = 0): Promise<{ items: Message[]; page: { more: boolean } }> {
+  return request('GET', `/api/v1/threads?offset=${offset}`)
+}
+
+export const readThreads = (): Promise<void> => request('PUT', '/api/v1/threads/read')
 
 /** The rooms where the caller has something to read. */
 export async function fetchUnread(): Promise<Unread[]> {
@@ -1329,8 +1350,8 @@ export async function fetchConnectorCalls(): Promise<ConnectorCall[]> {
 }
 
 /** Answers once the connector did it, or it is known that nobody can tell. */
-export function decideConnectorCall(id: string, approve: boolean): Promise<ConnectorCall> {
-  return request('POST', `/api/v1/connector-calls/${encodeURIComponent(id)}`, { approve })
+export function decideConnectorCall(id: string, approve: boolean, reason?: string): Promise<ConnectorCall> {
+  return request('POST', `/api/v1/connector-calls/${encodeURIComponent(id)}`, { approve, reason })
 }
 
 /** Asks a connector for a code, which it goes on giving while this is asked again. */
@@ -1511,6 +1532,9 @@ export function sendDraft(id: string, body: string, outside?: boolean): Promise<
 }
 
 export const dropDraft = (id: string): Promise<void> => request('DELETE', `/api/v1/drafts/${encodeURIComponent(id)}`)
+
+/** Does not send what an agent wrote. The agent hears of it, and why. */
+export const declineDraft = (id: string, reason?: string): Promise<void> => request('POST', `/api/v1/drafts/${encodeURIComponent(id)}/decline`, { reason })
 
 export const startUpload = (name: string, size: number): Promise<Upload> => request('POST', '/api/v1/files', { name, size })
 

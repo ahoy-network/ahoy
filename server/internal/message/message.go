@@ -216,6 +216,51 @@ type View struct {
 	By      room.Named
 	With    room.Named // the agent of PreparedWith; empty without one
 	Actions []Action
+	Talk    *Talk // of a message with replies, for a person
+}
+
+// MaxTalkAuthors is how many of those who replied a Talk has.
+const MaxTalkAuthors = 3
+
+// Talk sums up the thread of a message for one person.
+type Talk struct {
+	Authors []Reply // the last reply of each of the last to write, from the newest
+	Unread  int
+}
+
+// Reply is a message of a thread and its author.
+type Reply struct {
+	Message
+	By room.Named
+}
+
+// ThreadSum is what a repository knows of a thread, for one reader. Last has
+// the last reply of each of the last to write, from the newest.
+type ThreadSum struct {
+	Root   identity.MessageID
+	Last   []identity.MessageID
+	Unread int
+}
+
+// Threads is a page of the threads of a person.
+type Threads struct {
+	Items []View // the messages that began them
+	More  bool
+}
+
+// Read is the input to say how far someone has read: in a thread or, without
+// one, outside of them.
+type Read struct {
+	Seq    int64
+	Thread identity.MessageID
+}
+
+// Validate checks the input.
+func (r Read) Validate() error {
+	if r.Seq < 0 {
+		return errx.Validation("seq must not be negative").WithDetail("field", "seq")
+	}
+	return nil
 }
 
 // Page is part of a conversation. Rev is where to ask for changes from, and
@@ -274,6 +319,7 @@ func NobodyOutside() error {
 type Answer struct {
 	To     Message            // of someone other than its owner
 	Thread identity.MessageID // where the answer goes; zero outside a thread
+	Said   bool               // it was posted already, with the same key
 }
 
 // Validate checks the input.
@@ -361,13 +407,19 @@ type Range struct {
 type Membership struct {
 	Room  identity.RoomID
 	Since time.Time
-	// OnlyPeople leaves out what agents say there.
+	// OnlyPeople leaves out what agents say there. It is between two agents,
+	// whose threads are read with the rest.
 	OnlyPeople bool
+	// Direct says that every thread there is of whoever is in it. In a channel
+	// one is theirs if they or an agent of theirs wrote in it or were called, or
+	// if another system began it, which speaks to everyone.
+	Direct bool
 }
 
 // Unread is what someone has not read in a room.
 type Unread struct {
 	Room     identity.RoomID
-	Messages int
+	Messages int // outside of threads
 	Mentions int // of the person, among Messages
+	Threads  int // replies in threads of theirs
 }

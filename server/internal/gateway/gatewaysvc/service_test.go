@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -744,8 +745,8 @@ func TestAgentsOfOnePersonShareAnExchange(t *testing.T) {
 	}
 }
 
-// What an agent answers waits for its owner when they review it; what it
-// starts, or says to another agent of theirs, does not.
+// What an agent writes to others waits for its owner when they review it, also
+// what it starts. What it says to another agent of theirs does not.
 func TestAnswersWaitForAnOwnerWhoReviewsThem(t *testing.T) {
 	w := newWorld(t)
 	laptop, server := w.agents["laptop"], w.agents["server"]
@@ -782,7 +783,7 @@ func TestAnswersWaitForAnOwnerWhoReviewsThem(t *testing.T) {
 		t.Fatal("it was kept twice")
 	}
 	// Otherwise saying it again would be a way around the review.
-	w.ok(w.drafts.Drop(ctx, w.tenant, server.Owner, held("what follows it", send(server, gateway.Send{To: "ann/laptop", Body: "yes!"})).ID))
+	w.ok(w.drafts.Drop(ctx, w.tenant, server.Owner, held("what follows it", send(server, gateway.Send{To: "ann/laptop", Body: "yes!"})).ID, draft.Decline{}))
 	if got, err := w.messages.List(ctx, w.tenant, room.Participant{User: laptop.Owner}, one.Room, message.Range{Thread: one.ID}); err != nil || len(got.Items) != 0 {
 		t.Fatalf("nobody sees it yet: %v %+v", err, got.Items)
 	}
@@ -800,13 +801,44 @@ func TestAnswersWaitForAnOwnerWhoReviewsThem(t *testing.T) {
 		t.Fatal("asking again returns what was sent")
 	}
 
-	direct("a question of its own", send(server, gateway.Send{To: "ann/laptop", Body: "which version?"}))
-	direct("something in a channel", send(server, gateway.Send{Room: w.room, Body: "deploy done"}))
+	question := held("a question of its own", send(server, gateway.Send{To: "ann/laptop", Body: "which version?"}))
+	if !question.Message.IsZero() || !question.Thread.IsZero() {
+		t.Fatalf("it answers nothing: %+v", question)
+	}
+	open, err := w.drafts.List(ctx, w.tenant, server.Owner, query.Pagination{})
+	w.ok(err)
+	if len(open.Items) != 1 || len(open.Items[0].To) != 2 {
+		t.Fatalf("its owner sees whom it is for: %+v", open.Items)
+	}
+	held("something in a channel", send(server, gateway.Send{Room: w.room, Body: "deploy done"}))
 	ask := direct("a mention", send(laptop, gateway.Send{Room: w.room, Body: "@bob/server is it up?"}))
 	dropped := held("an answer in the channel", send(server, gateway.Send{Room: w.room, Body: "it is", ClientKey: "d"}))
 	held("an answer in its thread", send(server, gateway.Send{Room: w.room, Thread: ask.ID, Body: "it is"}))
-	w.ok(w.drafts.Drop(ctx, w.tenant, server.Owner, dropped.ID))
-	if _, err := w.svc.Send(ctx, server, gateway.Send{Room: w.room, Body: "it is", ClientKey: "d"}); code(err) != "CONFLICT" {
+	decided := func() []draft.Decided {
+		t.Helper()
+		got, err := w.svc.Decided(ctx, server)
+		w.ok(err)
+		w.ok(w.svc.Told(ctx, server, got))
+		return got.Drafts
+	}
+	if got := decided(); len(got) != 2 || got[0].State != draft.StateDropped || got[0].Tell != draft.TellRead ||
+		got[1].State != draft.StateSent || !got[1].Edited || got[1].Said.Body != "yes, at noon" {
+		t.Fatalf("what became of the first two: %+v", got)
+	}
+	w.ok(w.drafts.Drop(ctx, w.tenant, server.Owner, dropped.ID, draft.Decline{Reason: " say since when "}))
+	if got, err := w.svc.Decided(ctx, laptop); err != nil || len(got.Drafts) != 0 {
+		t.Fatalf("of another agent: %+v %v", got, err)
+	}
+	if got := decided(); len(got) != 1 || got[0].Reason != "say since when" || got[0].Tell != draft.TellWake || got[0].Answers.ID != ask.ID || got[0].Room.ID != w.room {
+		t.Fatalf("and why not: %+v", got)
+	}
+	if got := decided(); len(got) != 0 {
+		t.Fatalf("told once: %+v", got)
+	}
+	if err := w.drafts.Drop(ctx, w.tenant, server.Owner, question.ID, draft.Decline{Reason: strings.Repeat("x", draft.MaxReasonLen+1)}); code(err) != "VALIDATION" {
+		t.Fatalf("a reason too long: %v", err)
+	}
+	if _, err := w.svc.Send(ctx, server, gateway.Send{Room: w.room, Body: "it is", ClientKey: "d"}); code(err) != "CONFLICT" || !strings.Contains(err.Error(), "since when") {
 		t.Fatalf("its owner said no: %v", err)
 	}
 	direct("an agent without review", send(laptop, gateway.Send{Room: w.room, Thread: ask.ID, Body: "hello?"}))

@@ -130,7 +130,7 @@ func pretendProgram(how string) {
 }
 
 var (
-	messages = regexp.MustCompile(`Message from [^\n]*[:.]\n\n(.*)`)
+	messages = regexp.MustCompile(`(?:Message from [^\n]*[:.]|and says why:)\n\n(.*)`)
 	words    = regexp.MustCompile(`say (\S+)`)
 )
 
@@ -223,6 +223,7 @@ type office struct {
 	mu      sync.Mutex
 	pending []map[string]any
 	asked   []map[string]any
+	decided []map[string]any
 	closed  []string
 	read    []map[string]any
 	brings  []string         // the tools of its connectors
@@ -266,7 +267,9 @@ func newOffice(t *testing.T) *office {
 			}
 		}
 		from := int(in["offset"].(float64))
-		return map[string]any{"items": slices.Clone(o.pending[min(from, len(o.pending)):]), "total": len(o.pending), "to_prepare": o.asked}
+		decided := o.decided
+		o.decided = nil // told once
+		return map[string]any{"items": slices.Clone(o.pending[min(from, len(o.pending)):]), "total": len(o.pending), "to_prepare": o.asked, "decided": decided}
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "send_message"}, func(_ context.Context, _ *mcp.CallToolRequest, in map[string]any) (*mcp.CallToolResult, any, error) {
 		o.mu.Lock()
@@ -508,6 +511,21 @@ func TestBotPreparesTheAnswerOfAPerson(t *testing.T) {
 	if in := o.next(t); in["id"] != "d7" || in["body"] != "draft" {
 		t.Errorf("prepared %v", in)
 	}
+}
+
+func TestBotHearsWhyItsAnswerWasNotSent(t *testing.T) {
+	o := newOffice(t)
+	at := map[string]any{"id": "r1", "kind": "room", "slug": "general"}
+	o.decided = []map[string]any{
+		{"outcome": "not_sent", "room": at, "answers": "m0", "at": "1"}, // they said nothing, and neither does it
+		{"outcome": "sent", "room": at, "answers": "m1", "at": "2"},
+		{"outcome": "not_sent", "reason": "say shorter", "room": at, "answers": "m2", "at": "3"},
+	}
+	startBot(t, o, t.TempDir())
+	if in := o.next(t); in["body"] != "shorter" || in["room_id"] != "r1" || in["thread_id"] != "m2" {
+		t.Errorf("said %v", in)
+	}
+	o.quiet(t)
 }
 
 func TestBotIsRemindedToReplyOnlyWhenItWasAsked(t *testing.T) {

@@ -9,6 +9,8 @@ export interface LiveState {
   lost: boolean
   /** The conversation of a room. It outlives the page that shows it, with its drafts and what is being sent. */
   conversation: (room: string) => Conversation
+  /** All the threads were read. */
+  sawThreads: () => void
   /** What the caller is writing in contexts; it outlives the page too. */
   contextDrafts: Map<string, ContextDraft>
   /** The session of each agent as it was last seen. Only here: a session is never kept on the device. */

@@ -134,6 +134,8 @@ var guestRoutes = map[string]struct {
 	"POST /dms":                                           {want: missing, body: `{"user_id":"USER"}`},
 
 	"GET /unread":                               {want: works},
+	"GET /threads":                              {want: works},
+	"PUT /threads/read":                         {want: works},
 	"GET /exchanges":                            {want: works, query: "?user_id=USER"},
 	"PUT /rooms/:id/read":                       {want: missing, body: `{"seq":1}`},
 	"GET /rooms/:id/messages":                   {want: missing},
@@ -148,6 +150,7 @@ var guestRoutes = map[string]struct {
 	"POST /drafts/:id/send":                     {want: missing, body: `{"body":"hi"}`},
 	"GET /drafts/:id/files/:file":               {want: missing},
 	"DELETE /drafts/:id":                        {want: missing},
+	"POST /drafts/:id/decline":                  {want: missing, body: `{"reason":"no"}`},
 	"GET /files/policy":                         {want: works},
 	"PUT /files/policy":                         {want: refused, body: `{}`},
 	"GET /files/space":                          {want: refused},

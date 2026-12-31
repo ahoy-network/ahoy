@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/database"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
@@ -21,7 +20,7 @@ import (
 )
 
 // Repository stores conversations in the message_streams, messages,
-// message_mentions, message_files and message_reads tables.
+// message_mentions, message_files, message_reads and thread_reads tables.
 type Repository struct{ pool *pgxpool.Pool }
 
 var _ message.Repository = (*Repository)(nil)
@@ -323,40 +322,4 @@ func (r *Repository) Exchanges(ctx context.Context, tenant identity.TenantID, re
 		return out[:page.Limit], true, nil
 	}
 	return out, false, nil
-}
-
-// MarkRead implements message.Repository.
-func (r *Repository) MarkRead(ctx context.Context, tenant identity.TenantID, in identity.RoomID, user identity.UserID, seq int64) error {
-	return r.exec(ctx, "mark read", `INSERT INTO message_reads (room_id, tenant_id, user_id, seq)
-		SELECT room_id, tenant_id, $3, least($4, seq) FROM message_streams WHERE tenant_id = $1 AND room_id = $2
-		ON CONFLICT (room_id, user_id) DO UPDATE SET seq = greatest(message_reads.seq, excluded.seq)`, tenant, in, user, seq)
-}
-
-// ReadUpTo implements message.Repository.
-func (r *Repository) ReadUpTo(ctx context.Context, tenant identity.TenantID, in identity.RoomID, user identity.UserID) (int64, error) {
-	var seq int64
-	err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT coalesce(max(seq), 0) FROM message_reads WHERE tenant_id = $1 AND room_id = $2 AND user_id = $3`,
-		tenant, in, user).Scan(&seq)
-	return seq, errx.Wrap(err, "find what was read", errx.TypeInternal)
-}
-
-// Unread implements message.Repository.
-func (r *Repository) Unread(ctx context.Context, tenant identity.TenantID, user identity.UserID, rooms []message.Membership) ([]message.Unread, error) {
-	ids, since, people := make([]identity.RoomID, len(rooms)), make([]time.Time, len(rooms)), make([]bool, len(rooms))
-	for i, x := range rooms {
-		ids[i], since[i], people[i] = x.Room, x.Since, x.OnlyPeople
-	}
-	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT m.room_id, count(*), count(*) FILTER (WHERE EXISTS (
-			SELECT 1 FROM message_mentions x WHERE x.message_id = m.id AND x.user_id = $2 AND x.workspace_id IS NULL))
-		FROM unnest($3::uuid[], $4::timestamptz[], $5::boolean[]) AS joined(room_id, since, only_people)
-		LEFT JOIN message_reads r ON r.tenant_id = $1 AND r.room_id = joined.room_id AND r.user_id = $2
-		JOIN messages m ON m.room_id = joined.room_id AND m.seq > coalesce(r.seq, 0) AND m.created_at > joined.since
-		WHERE m.tenant_id = $1 AND m.deleted_at IS NULL AND NOT (m.author_user_id = $2 AND m.author_workspace_id IS NULL AND m.source = '')
-			AND NOT (joined.only_people AND m.author_workspace_id IS NOT NULL)
-		GROUP BY m.room_id ORDER BY m.room_id`, tenant, user, identity.Strings(ids), since, people)
-	if err != nil {
-		return nil, errx.Wrap(err, "count unread", errx.TypeInternal)
-	}
-	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[message.Unread])
-	return out, errx.Wrap(err, "count unread", errx.TypeInternal)
 }

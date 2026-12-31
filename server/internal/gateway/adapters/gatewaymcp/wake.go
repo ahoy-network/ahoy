@@ -24,6 +24,7 @@ const (
 	// draftPrefix tells what the owner asks for from what was sent to the
 	// agent. The program sends both back as they came.
 	draftPrefix = "draft:"
+	callPrefix  = "call:"
 )
 
 // wakeOut says how much there is, never what: the agent reads it with inbox.
@@ -70,12 +71,15 @@ func (h *Handler) wait(w http.ResponseWriter, r *http.Request, c gateway.Connect
 }
 
 func wakeOf(found gateway.Waking) wakeOut {
-	out := wakeOut{Items: make([]string, 0, len(found.Items)+len(found.Drafts)), Total: found.Total}
+	out := wakeOut{Items: make([]string, 0, len(found.Items)+len(found.Drafts)+len(found.Calls)), Total: found.Total}
 	for _, id := range found.Items {
 		out.Items = append(out.Items, id.String())
 	}
 	for _, id := range found.Drafts {
 		out.Items = append(out.Items, draftPrefix+id.String())
+	}
+	for _, id := range found.Calls {
+		out.Items = append(out.Items, callPrefix+id.String())
 	}
 	return out
 }
@@ -107,6 +111,14 @@ func heardOf(items []string) (gateway.Heard, error) {
 				return out, err
 			}
 			out.Drafts = append(out.Drafts, id)
+			continue
+		}
+		if call, ok := strings.CutPrefix(raw, callPrefix); ok {
+			id, err := identity.ParseConnectorCallID(call)
+			if err != nil {
+				return out, err
+			}
+			out.Calls = append(out.Calls, id)
 			continue
 		}
 		id, err := identity.ParseInboxItemID(raw)

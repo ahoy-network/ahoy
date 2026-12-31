@@ -55,6 +55,41 @@ type Draft struct {
 	DeliveredAt *time.Time // when the agent heard that it was asked
 	// ToOutside says that it goes to whoever is outside in its thread.
 	ToOutside bool
+	Edited    bool   // its owner changed the text of the agent before sending it
+	Reason    string // why its owner did not send it, when they said
+	Tell      Tell
+}
+
+// Tell is what the agent has to hear of what its owner decided.
+type Tell string
+
+// Tells.
+const (
+	TellNothing Tell = ""     // or it has heard already
+	TellWake    Tell = "wake" // it is woken for it
+	TellRead    Tell = "read" // the next time it reads its inbox
+)
+
+// Decline is the input of an owner who does not send a draft.
+type Decline struct{ Reason string }
+
+// MaxReasonLen is the longest reason, in characters.
+const MaxReasonLen = 500
+
+// Validate checks the input.
+func (d Decline) Validate() error {
+	if len([]rune(d.Reason)) > MaxReasonLen {
+		return errx.Validation("a reason has at most 500 characters").WithDetail("field", "reason")
+	}
+	return nil
+}
+
+// Decided is a draft that the agent hears of: what its owner did with it.
+type Decided struct {
+	Draft
+	Room    room.Room
+	Said    message.Message // what it became; empty when it was not sent, or is gone
+	Answers message.Message // empty when it answered nothing, or that is gone
 }
 
 // Agent is who wrote it, or is to.
@@ -124,7 +159,8 @@ type Send struct {
 func (s Send) Validate() error { return message.ValidateBody(s.Body) }
 
 // View is a draft with what it is about. Said and By are empty when it answers
-// nothing, and To are the others in the direct message its files go to.
+// nothing. To are the others in the direct message it goes to, when it answers
+// nothing or has files.
 type View struct {
 	Draft
 	Agent room.Named
@@ -145,6 +181,7 @@ type Filter struct {
 	Origin    Origin
 	Key       string // the client key
 	Unheard   bool   // only what the agent has not heard of
+	Untold    bool   // only what was decided and the agent has to hear
 }
 
 // Open are the states of a draft that is not decided.

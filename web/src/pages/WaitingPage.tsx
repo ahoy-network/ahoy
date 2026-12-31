@@ -111,8 +111,8 @@ export function WaitingPage() {
         )}
         <FormError error={drafts.error} />
         {answers.length > 0 && (
-          <section aria-label="Answers" className="space-y-3">
-            <h2 className="font-semibold">Answers to send</h2>
+          <section aria-label="Messages to send" className="space-y-3">
+            <h2 className="font-semibold">Messages to send</h2>
             <ul className="divide-y rounded-lg border">
               {answers.map((d) => (
                 <li key={d.id} className="px-4 py-3">
@@ -286,11 +286,11 @@ function Answer({ draft, onDecided }: { draft: Draft; onDecided: (note: string) 
   const place = room.kind === 'dm' ? `/dms/${room.id}` : `/rooms/${room.id}`
   const path = draft.thread_id ? `${place}?thread=${draft.thread_id}` : place
   const file = draft.origin === 'file'
-  const what = file ? `what ${nameOf(agent)} wanted for ${goesTo(draft)}` : `the answer to ${message ? nameOf(message.author) : goesTo(draft)}`
-  const card = <DraftCard draft={draft} onDone={(sent) => onDecided(`You ${sent ? 'sent' : 'discarded'} ${what}.`)} />
+  const what = file ? `what ${nameOf(agent)} wanted for ${goesTo(draft)}` : message ? `the answer to ${nameOf(message.author)}` : `the message for ${goesTo(draft)}`
+  const card = <DraftCard draft={draft} onDone={(sent) => onDecided(`You ${sent ? 'sent' : draft.origin === 'asked' ? 'discarded' : 'did not send'} ${what}.`)} />
   if (!message) {
     return (
-      <article aria-label={`Files of ${nameOf(agent)}`} className="w-full min-w-0 space-y-2">
+      <article aria-label={`${file ? 'Files' : 'Message'} of ${nameOf(agent)}`} className="w-full min-w-0 space-y-2">
         {card}
         <Link to={path} className="text-[13px] text-link underline-offset-4 hover:underline">
           See the conversation

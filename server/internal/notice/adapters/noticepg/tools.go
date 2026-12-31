@@ -10,6 +10,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/notice"
+	"github.com/ahoy-network/ahoy/server/internal/room"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -91,7 +92,7 @@ func (r *Repository) LinkedTo(ctx context.Context, tenant identity.TenantID, age
 }
 
 const callColumns = `id, tenant_id, source_id, room_id, message_id, thread, workspace_id, owner_id, client_key, tool, arguments,
-	customer_via, customer_id, customer_name, state, result, created_at, updated_at`
+	customer_via, customer_id, customer_name, state, result, created_at, updated_at, tell`
 
 func (r *Repository) calls(ctx context.Context, what, sql string, args ...any) ([]notice.Call, error) {
 	rows, err := database.Q(ctx, r.pool).Query(ctx, sql, args...)
@@ -102,7 +103,7 @@ func (r *Repository) calls(ctx context.Context, what, sql string, args ...any) (
 		var c notice.Call
 		var arguments []byte
 		err := row.Scan(&c.ID, &c.Tenant, &c.Source, &c.Room, &c.Message, &c.Thread, &c.Workspace, &c.Owner, &c.ClientKey, &c.Tool, &arguments,
-			&c.Customer.Via, &c.Customer.ID, &c.Customer.Name, &c.State, &c.Result, &c.CreatedAt, &c.UpdatedAt)
+			&c.Customer.Via, &c.Customer.ID, &c.Customer.Name, &c.State, &c.Result, &c.CreatedAt, &c.UpdatedAt, &c.Tell)
 		c.Arguments = arguments
 		return c, err
 	})
@@ -112,9 +113,9 @@ func (r *Repository) calls(ctx context.Context, what, sql string, args ...any) (
 // Ask implements notice.Repository.
 func (r *Repository) Ask(ctx context.Context, c notice.Call) (notice.Call, error) {
 	if err := r.exec(ctx, "insert call", `INSERT INTO notice_calls (`+callColumns+`)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) ON CONFLICT (tenant_id, workspace_id, client_key) DO NOTHING`,
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) ON CONFLICT (tenant_id, workspace_id, client_key) DO NOTHING`,
 		c.ID, c.Tenant, c.Source, c.Room, c.Message, c.Thread, c.Workspace, c.Owner, c.ClientKey, c.Tool, []byte(c.Arguments),
-		c.Customer.Via, c.Customer.ID, c.Customer.Name, string(c.State), c.Result, c.CreatedAt, c.UpdatedAt); err != nil {
+		c.Customer.Via, c.Customer.ID, c.Customer.Name, string(c.State), c.Result, c.CreatedAt, c.UpdatedAt, string(c.Tell)); err != nil {
 		return c, err
 	}
 	return first(r.calls(ctx, "find call", `SELECT `+callColumns+` FROM notice_calls WHERE tenant_id = $1 AND workspace_id = $2 AND client_key = $3`,
@@ -139,8 +140,8 @@ func (r *Repository) FindCall(ctx context.Context, tenant identity.TenantID, id 
 // Move implements notice.Repository.
 func (r *Repository) Move(ctx context.Context, c notice.Call, from notice.CallState) (bool, error) {
 	var id identity.ConnectorCallID
-	err := database.Q(ctx, r.pool).QueryRow(ctx, `UPDATE notice_calls SET state = $4, result = $5, updated_at = $6
-		WHERE tenant_id = $1 AND id = $2 AND state = $3 RETURNING id`, c.Tenant, c.ID, string(from), string(c.State), c.Result, c.UpdatedAt).Scan(&id)
+	err := database.Q(ctx, r.pool).QueryRow(ctx, `UPDATE notice_calls SET state = $4, result = $5, updated_at = $6, tell = $7
+		WHERE tenant_id = $1 AND id = $2 AND state = $3 RETURNING id`, c.Tenant, c.ID, string(from), string(c.State), c.Result, c.UpdatedAt, string(c.Tell)).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -161,4 +162,22 @@ func (r *Repository) TakeCalls(ctx context.Context, tenant identity.TenantID, id
 func (r *Repository) CallsAsked(ctx context.Context, tenant identity.TenantID, owner identity.UserID, limit int) ([]notice.Call, error) {
 	return r.calls(ctx, "list calls", `SELECT `+callColumns+` FROM notice_calls WHERE tenant_id = $1 AND owner_id = $2 AND state = 'asked'
 		ORDER BY created_at DESC, id DESC LIMIT $3`, tenant, owner, limit)
+}
+
+// ExpireCalls implements notice.Repository.
+func (r *Repository) ExpireCalls(ctx context.Context, tenant identity.TenantID, before, at time.Time) error {
+	return r.exec(ctx, "expire calls", `UPDATE notice_calls SET state = 'expired', tell = 'read', updated_at = $3
+		WHERE tenant_id = $1 AND state = 'asked' AND created_at <= $2`, tenant, before, at)
+}
+
+// CallsToTell implements notice.Repository.
+func (r *Repository) CallsToTell(ctx context.Context, tenant identity.TenantID, agent room.Participant, limit int) ([]notice.Call, error) {
+	return r.calls(ctx, "list calls to tell", `SELECT `+callColumns+` FROM notice_calls WHERE tenant_id = $1 AND owner_id = $2 AND workspace_id = $3 AND tell <> ''
+		ORDER BY created_at DESC, id DESC LIMIT $4`, tenant, agent.User, agent.Workspace, limit)
+}
+
+// TellCalls implements notice.Repository.
+func (r *Repository) TellCalls(ctx context.Context, tenant identity.TenantID, agent room.Participant, ids []identity.ConnectorCallID, tell notice.Tell) error {
+	return r.exec(ctx, "tell calls", `UPDATE notice_calls SET tell = $5 WHERE tenant_id = $1 AND owner_id = $2 AND workspace_id = $3 AND id = ANY($4::uuid[]) AND tell <> ''`,
+		tenant, agent.User, agent.Workspace, identity.Strings(ids), string(tell))
 }
