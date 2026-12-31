@@ -55,6 +55,16 @@ export function presenceOf(agent: TeamAgent): Presence {
   return via === 'machine' ? 'online' : 'key'
 }
 
+/** What the mark on a face means, for who does not see it. */
+export const PRESENCE: Record<Presence, string> = {
+  online: 'online',
+  working: 'working',
+  waiting: 'waiting for its owner',
+  key: 'online',
+  paused: 'paused',
+  offline: 'offline',
+}
+
 // In the language of the sentences around it.
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
 const STEPS: [Intl.RelativeTimeFormatUnit, number][] = [

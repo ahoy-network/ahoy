@@ -26,7 +26,7 @@ const cleo = person('u-3', 'Cleo')
 const launch = { ...dm('r-1'), kind: 'room', slug: 'launch', name: 'Launch', visibility: 'team', with: undefined }
 const list = (...items: unknown[]) => json({ items, page: { total: items.length, limit: 200, offset: 0 } })
 
-function serve({ latest = [] as Latest[], dms = [] as Room[], unread = [] as unknown[] } = {}) {
+function serve({ latest = [] as Latest[], dms = [] as Room[], unread = [] as unknown[], people = [] as unknown[], agents = [] as unknown[] } = {}) {
   vi.stubGlobal('matchMedia', (media: string) => ({ matches: narrow, media, addEventListener: () => {}, removeEventListener: () => {} }))
   const talk = new FakeRoom()
   const routes: Record<string, () => Response> = {
@@ -35,6 +35,8 @@ function serve({ latest = [] as Latest[], dms = [] as Room[], unread = [] as unk
     '/api/v1/rooms/r-1': () => json(launch),
     '/api/v1/dms': () => list(...dms),
     '/api/v1/dms/latest': () => json({ items: latest }),
+    '/api/v1/people': () => list(...people),
+    '/api/v1/team/agents': () => list(...agents),
     '/api/v1/unread': () => json({ items: unread }),
     '/api/v1/activity': () => json({ items: [], page: { more: false } }),
   }
@@ -98,6 +100,29 @@ describe('the messages', () => {
     expect(screen.getByText('Nobody here is called “bobx”.')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
     expect(names()).toEqual(['/agents/w-1', '/dms/d-4'])
+  })
+
+  it('show who is there and who is not, people and agents', async () => {
+    const session = { online: true, last_seen_at: at, via: 'machine', tool: '', state: 'idle' }
+    const team = (id: string, more: object) => ({ id, owner_id: 'u-1', handle: id, name: id, description: '', paused: false, needs_approval: false, mine: true, session: null, ...more })
+    serve({
+      dms: [
+        dm('d-1', bob), dm('d-2', cleo), dm('d-3', person('u-4', 'Hidden')), dm('d-4', bob, cleo),
+        ...['w-1', 'w-2', 'w-3'].map((w) => dm(`d-${w}`, agent(w, 'u-1', w))), dm('d-5', agent('w-4', 'u-2', 'Private'), bob),
+      ],
+      latest: ['d-1', 'd-2', 'd-3', 'd-4', 'd-w-1', 'd-w-2', 'd-w-3', 'd-5'].map((id) => said(id, bob, 'hello', at)),
+      people: [{ id: 'u-2', handle: 'bob', name: 'Bob', online: true }, { id: 'u-3', handle: 'cleo', name: 'Cleo', seen_at: at }, { id: 'u-4', handle: 'hidden', name: 'Hidden' }],
+      agents: [team('w-1', { session }), team('w-2', {}), team('w-3', { session: { ...session, state: 'working' } })],
+    })
+    renderApp('/messages')
+    const line = (id: string) => screen.getByRole('list', { name: 'Direct messages' }).querySelector(`a[href$="/${id}"]`)!
+    await waitFor(() => expect(line('w-1')).toHaveTextContent('online'))
+    await waitFor(() => expect(line('d-1')).toHaveTextContent('online'))
+    expect(line('d-2')).toHaveTextContent('offline')
+    expect(line('w-2')).toHaveTextContent('offline')
+    expect(line('w-3')).toHaveTextContent('working')
+    // Whoever hides it, several at once, and an agent the caller may not look up.
+    for (const id of ['d-3', 'd-4', 'd-5']) expect(line(id)).not.toHaveTextContent(/online|offline/)
   })
 
   it('say so when there are none', async () => {

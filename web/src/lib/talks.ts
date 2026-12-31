@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { useAuth } from '@/auth/context'
 import { fetchDMs, fetchLatest, fetchUnread, type Latest, type Room, type Unread } from '@/lib/api'
-import { useEveryone } from '@/lib/agents'
+import { presenceOf, useEveryone, useTeamAgents, type Presence } from '@/lib/agents'
 import { arrange } from '@/lib/exchanges'
 import { hereOf } from '@/lib/people'
 import { Permission } from '@/lib/permissions'
@@ -57,11 +57,18 @@ export function useTalks() {
   }
 }
 
-/** Whether the only person of a direct message has Ahoy open. Of several, or of an agent, it would not say who. */
-export function usePresenceIn(dm: Room) {
+/** How the only one in a direct message is. Of several it would not say who, and of who hides it nothing is known. */
+export function usePresenceIn(dm: Room): Presence | undefined {
   const everyone = useEveryone().data
-  const [first, ...more] = othersIn(dm)
-  return hereOf(everyone?.find((p) => first?.kind === 'person' && !more.length && p.id === first.user_id))
+  const agents = useTeamAgents().data
+  const [only, ...more] = othersIn(dm)
+  if (!only || more.length) return undefined
+  if (only.kind === 'agent') {
+    const agent = agents?.find((a) => a.id === only.workspace_id)
+    return agent && presenceOf(agent)
+  }
+  const person = everyone?.find((p) => p.id === only.user_id)
+  return person?.online || person?.seen_at ? hereOf(person) : undefined
 }
 
 const DAY = 86_400_000

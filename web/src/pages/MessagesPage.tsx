@@ -9,6 +9,7 @@ import { Page } from '@/components/Page'
 import { TalkFace, TalkName } from '@/components/Talk'
 import { Button } from '@/components/ui/button'
 import { Segmented } from '@/components/ui/segmented'
+import { PRESENCE } from '@/lib/agents'
 import type { Room } from '@/lib/api'
 import { isReady, useDrafts } from '@/lib/drafts'
 import { plain } from '@/lib/markdown'
@@ -138,7 +139,7 @@ function Line({ talk: { dm, last, unread }, draft }: { talk: Talk; draft: boolea
   const me = useAuth().me?.user.id ?? ''
   // The chat with an agent of theirs is one of its views.
   const own = ownAgentIn(dm, me)
-  const online = usePresenceIn(dm) === 'online'
+  const presence = usePresenceIn(dm)
   const files = last?.last.files ?? 0
   const text = last && (plain(last.last.text) || (files === 1 ? 'Sent a file' : files ? `Sent ${files} files` : ''))
   const who = last?.author.kind === 'person' && last.author.user_id === me ? 'You' : last && othersIn(dm).length > 1 ? nameOf(last.author) : ''
@@ -150,13 +151,13 @@ function Line({ talk: { dm, last, unread }, draft }: { talk: Talk; draft: boolea
           cn('flex items-center gap-3 rounded-[10px] px-3 py-2.5 select-none [-webkit-touch-callout:none] hover:bg-hover active:bg-selected', isActive && 'bg-selected')
         }
       >
-        <TalkFace dm={dm} size={40} />
+        <TalkFace dm={dm} size={40} offline />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
             <span className={cn('min-w-0 flex-1 truncate font-medium', unread > 0 && 'font-semibold')}>
               <TalkName dm={dm} />
             </span>{' '}
-            {online && <span className="sr-only">online</span>}{' '}
+            {presence && <span className="sr-only">{PRESENCE[presence]}</span>}{' '}
             {last && (
               <time dateTime={last.last.created_at} className={cn('shrink-0 text-xs text-faint', unread > 0 && 'font-medium text-link')}>
                 {whenOf(last.last.created_at)}

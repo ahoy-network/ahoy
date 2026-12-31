@@ -12,7 +12,7 @@ const DOT: Record<Presence, string> = {
   waiting: 'bg-attention-dot',
   key: 'border-2 border-online bg-[var(--ring)]',
   paused: 'bg-paused',
-  offline: '',
+  offline: 'border-2 border-faint bg-[var(--ring)]',
 }
 
 interface Props {
@@ -24,6 +24,8 @@ interface Props {
   kind?: 'person' | 'agent' | 'room' | 'notice' | 'outside'
   size?: number
   presence?: Presence
+  /** Marks also who is not there. */
+  offline?: boolean
   className?: string
 }
 
@@ -31,9 +33,9 @@ interface Props {
  * A round face for a person, an outlined square for an agent, with their
  * picture or their initials. It is decoration: the name next to it says who, and a word says how it is.
  */
-export function Avatar({ user, name, agent, kind = 'person', size = 32, presence, className }: Props) {
+export function Avatar({ user, name, agent, kind = 'person', size = 32, presence, offline, className }: Props) {
   const picture = usePicture(kind === 'agent' ? 'agent' : 'person', kind === 'agent' ? agent : kind === 'person' ? user : undefined)
-  const dot = presence && presence !== 'offline'
+  const dot = presence && (offline || presence !== 'offline')
   const side = Math.max(7, Math.round(size * 0.28))
   return (
     <span

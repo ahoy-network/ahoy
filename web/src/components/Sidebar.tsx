@@ -12,7 +12,7 @@ import { TalkFace, TalkName } from '@/components/Talk'
 import { YouLink } from '@/components/YouLink'
 import { fetchDMs, fetchJoinedRooms, fetchUnread, type Room, type RoomMember, type TeamAgent, type Unread } from '@/lib/api'
 import { useActivityCount } from '@/lib/activity'
-import { presenceOf, useEveryone, useTeamAgents, type Presence } from '@/lib/agents'
+import { PRESENCE, presenceOf, useEveryone, useTeamAgents, type Presence } from '@/lib/agents'
 import { useOpenDM, type DMWith } from '@/lib/dm'
 import { isReady, useDrafts } from '@/lib/drafts'
 import { arrange } from '@/lib/exchanges'
@@ -275,8 +275,8 @@ interface Says {
   direct?: boolean
   /** What an agent of the caller is doing. */
   doing?: Presence
-  /** A person who has Ahoy open: their face shows it, and this says it. */
-  here?: boolean
+  /** How they are, when their face shows it: this says it. */
+  here?: Presence
   /** An answer waits there for the caller to send it. */
   draft?: boolean
 }
@@ -318,7 +318,7 @@ function Line({ lead, label, unread, direct, doing, here, draft }: Says) {
   return (
     <>
       {lead}
-      <span className="min-w-0 truncate">{label}</span> {here && <span className="sr-only">online</span>}{' '}
+      <span className="min-w-0 truncate">{label}</span> {here && here !== 'offline' && <span className="sr-only">{PRESENCE[here]}</span>}{' '}
       {draft && !count && <span className="ml-auto shrink-0 text-xs font-medium text-attention">draft</span>}{' '}
       {doing && !count && !draft && (
         <span className={cn('ml-auto shrink-0 text-xs font-normal text-faint', doing === 'waiting' && 'font-medium text-attention')}>
@@ -346,7 +346,7 @@ function PersonEntry({ person, talk, unread }: { person: RoomMember; talk: Room;
     lead: <Avatar user={person.user_id} name={nameOf(person)} size={18} presence={presence} />,
     label: nameOf(person),
     unread,
-    here: presence === 'online',
+    here: presence,
     direct: true,
   }
   // Who may not write cannot open one, but reads what their agents said.
@@ -355,6 +355,6 @@ function PersonEntry({ person, talk, unread }: { person: RoomMember; talk: Room;
 }
 
 function DirectEntry({ dm, unread, draft }: { dm: Room; unread?: Unread; draft?: boolean }) {
-  const here = usePresenceIn(dm) === 'online'
+  const here = usePresenceIn(dm)
   return <Entry to={pathOf(dm)} lead={<TalkFace dm={dm} size={18} />} label={<TalkName dm={dm} />} unread={unread} draft={draft} here={here} direct />
 }

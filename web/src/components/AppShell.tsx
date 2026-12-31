@@ -80,7 +80,7 @@ export function AppShell() {
         )}
       >
         {docked && (
-          <div ref={column} className={cn('flex w-[320px] shrink-0 flex-col', beside && 'split:hidden', whole && 'pointer-coarse:max-lg:hidden')}>
+          <div ref={column} className={cn('flex w-[320px] shrink-0 flex-col [--ring:var(--bg-app)]', beside && 'split:hidden', whole && 'pointer-coarse:max-lg:hidden')}>
             {list.open === '/messages' ? <MessagesPage beside /> : list.open === '/activity' ? <Rest part="ActivityPage" beside /> : <Sidebar full />}
           </div>
         )}
