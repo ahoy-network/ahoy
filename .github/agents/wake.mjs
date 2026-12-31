@@ -9,14 +9,20 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
+import { userInfo } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 
 const [tools, built, only] = [resolve(process.argv[2]), resolve(process.argv[3]), process.argv[4]]
 const pty = createRequire(join(tools, 'package.json'))('node-pty')
 const windows = process.platform === 'win32'
-// It is short because Codex puts a socket in it.
-const home = realpathSync(mkdtempSync(join(windows ? tmpdir() : '/tmp', 'aw-')))
+// It is short because Codex puts a socket in it. On Windows it is in the profile
+// of the user, which others cannot read, and not where the environment says: that
+// may be of whoever started this as another user.
+const home = realpathSync(mkdtempSync(join(windows ? userInfo().homedir : '/tmp', 'aw-')))
+if (windows) {
+  process.env.TEMP = process.env.TMP = join(home, 'tmp')
+  mkdirSync(process.env.TEMP)
+}
 const work = join(home, 'work')
 const ahoy = windows ? join(home, 'bin', 'ahoy.exe') : built
 const secret = 'ahm_pretend'
