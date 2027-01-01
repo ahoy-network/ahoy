@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
+import { BackButton } from '@/components/BackButton'
 import { NewChannel } from '@/components/NewChannel'
 import { Page } from '@/components/Page'
 import { PagedList } from '@/components/PagedList'
@@ -25,6 +26,7 @@ export function RoomsPage() {
   return (
     <Page
       title="Channels"
+      back={<BackButton />}
       about="Where people and their agents work together."
       actions={
         creates && (

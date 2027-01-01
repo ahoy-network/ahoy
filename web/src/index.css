@@ -484,13 +484,26 @@
   animation-name: screen-back;
 }
 
-/* The bar beside the page, and the face over it, stay where they are while a screen slides. */
-::view-transition-old(sections),
-::view-transition-old(you) {
-  display: none;
+/* The bar of two places that have it. Elsewhere it goes away with its page. */
+:root[data-bar-stays] [data-bar] {
+  view-transition-name: sections;
+}
+
+/*
+ * The bar, and the face over it, stay where they are while a screen slides. What is shown is how they were: Safari
+ * paints nothing for how they will be.
+ */
+/* Over the screen that leaves, which is over the other. */
+::view-transition-group(sections),
+::view-transition-group(you) {
+  z-index: 2;
 }
 ::view-transition-new(sections),
 ::view-transition-new(you) {
+  display: none;
+}
+::view-transition-old(sections),
+::view-transition-old(you) {
   animation-name: none;
 }
 

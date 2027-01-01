@@ -17,17 +17,17 @@ function createHistory(basename: string, inside: (at: { pathname?: string; searc
   let next: To[] | undefined
   // While a section is put in its place, only the last of its screens is shown.
   let quiet = false
-  let moved = false
+  // Going from one section to another, which is there at once.
+  let changes = false
 
   const put = ([bottom, ...over]: To[]) => {
-    moved = true
     quiet = over.length > 0
     replace(bottom!)
     over.forEach((to, i) => {
       quiet = i < over.length - 1
       push(to)
     })
-    moved = false
+    changes = false
   }
   const fixed =
     (go: typeof push): typeof push =>
@@ -38,7 +38,8 @@ function createHistory(basename: string, inside: (at: { pathname?: string; searc
       const from = barOf(key, inside({ pathname }).pathname)
       const section = barOf('', place.pathname)
       // On its way to one, what is open was kept already.
-      if (!next && from !== section) leave(key)
+      if (!next) changes = from !== section
+      if (!next && changes) leave(key)
       const was = (state as Partial<Resume> | null)?.resume && from !== section ? leftIn(section) : undefined
       const all = was?.map((address) => (basename === '/' ? '' : basename) + address) ?? [to]
       // The router counts here the entries under this one, also when the page is loaded again.
@@ -57,7 +58,7 @@ function createHistory(basename: string, inside: (at: { pathname?: string; searc
     if (all) put(all)
     return !!all
   }
-  return { history, settle, isQuiet: () => quiet, isMoved: () => moved }
+  return { history, settle, isQuiet: () => quiet, isChange: () => changes }
 }
 
 /** BrowserRouter, which draws the new page at once and gives no place to move from one to the other. */
@@ -66,7 +67,7 @@ export function MovingRouter({ basename, children }: { basename: string; childre
     pathname: (basename !== '/' && pathname.startsWith(basename) ? pathname.slice(basename.length) : pathname) || '/',
     search,
   }))
-  const [{ history, settle, isQuiet, isMoved }] = useState(() => createHistory(basename, inside))
+  const [{ history, settle, isQuiet, isChange }] = useState(() => createHistory(basename, inside))
   const [now, setNow] = useState({ action: history.action, location: history.location })
 
   useLayoutEffect(() => watchPhone(), [])
@@ -84,10 +85,10 @@ export function MovingRouter({ basename, children }: { basename: string; childre
       shown = now
       const show = () => setNow({ action, location })
       // Another section is there at once, as it was. Its own list is under what was open.
-      if (isMoved() && !isSection(now.pathname)) show()
+      if (isChange()) show()
       else move(before, now, action === 'POP', show)
     })
-  }, [history, settle, isQuiet, isMoved, inside])
+  }, [history, settle, isQuiet, isChange, inside])
 
   return (
     <Router basename={basename} location={now.location} navigationType={now.action} navigator={history}>

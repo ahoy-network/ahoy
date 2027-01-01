@@ -1,13 +1,8 @@
-import { ChevronLeft } from 'lucide-react'
-import { Outlet, useLocation } from 'react-router-dom'
+import { Outlet } from 'react-router-dom'
 
-import { useAuth } from '@/auth/context'
-import { BackLink } from '@/components/BackLink'
+import { BackButton } from '@/components/BackButton'
 import { Page } from '@/components/Page'
 import { Tabs } from '@/components/Tabs'
-import { useNarrow } from '@/lib/media'
-import { cameFrom } from '@/lib/motion'
-import { Permission } from '@/lib/permissions'
 
 const TABS = [
   { to: '/me', label: 'Account' },
@@ -16,20 +11,8 @@ const TABS = [
 
 /** What the gear opens, or the face of the caller on a phone: the caller's account and where they are connected. */
 export function SettingsLayout() {
-  const { can } = useAuth()
-  const { key } = useLocation()
-  // Whoever may not read has nothing else.
-  const back = useNarrow() && can(Permission.RoomRead) && (
-    <BackLink
-      to={cameFrom(key) ?? '/chats'}
-      aria-label="Back"
-      className="-ml-3 -mr-2 grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-hover active:bg-selected"
-    >
-      <ChevronLeft className="size-6" aria-hidden />
-    </BackLink>
-  )
   return (
-    <Page title="Settings" back={back} tabs={<Tabs label="Settings" tabs={TABS} />}>
+    <Page title="Settings" back={<BackButton />} tabs={<Tabs label="Settings" tabs={TABS} />}>
       <Outlet />
     </Page>
   )
@@ -48,7 +31,7 @@ const SERVER_TABS = [
 /** The administration of the server, which its menu opens. */
 export function ServerSettingsLayout() {
   return (
-    <Page title="Server settings" tabs={<Tabs label="Server settings" tabs={SERVER_TABS} />}>
+    <Page title="Server settings" back={<BackButton />} tabs={<Tabs label="Server settings" tabs={SERVER_TABS} />}>
       <Outlet />
     </Page>
   )

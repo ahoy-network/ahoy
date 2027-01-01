@@ -7,7 +7,7 @@ const SECTIONS = ['/chats', '/messages', '/activity']
 
 export const isSection = (pathname: string) => SECTIONS.includes(pathname)
 
-/** Where a phone has its bottom bar; anything else fills the screen and goes back. */
+/** Where a phone has its bottom bar: the sections, and the lists that open over them. Anything else fills the screen. */
 export const TOP = [
   ...SECTIONS,
   '/rooms',
@@ -15,6 +15,7 @@ export const TOP = [
   '/admin/invitations',
   '/admin/members',
   '/admin/bots',
+  '/admin/tools',
   '/admin/connectors',
   '/admin/machines',
 ]
@@ -28,11 +29,15 @@ export interface Place {
   search: string
 }
 
-/** How many screens there are under this one. */
-function depth({ pathname, search }: Place): number {
+const hasPanel = (search: string) => {
   const params = new URLSearchParams(search)
-  const page = pathname === '/' || TOP.includes(pathname) ? 0 : 1
-  return page + (PANELS.some((p) => params.has(p)) ? 1 : 0)
+  return PANELS.some((p) => params.has(p))
+}
+
+/** How many screens there may be under this one: a list goes over a section, and what is opened from either, over both. */
+function depth({ pathname, search }: Place): number {
+  const page = pathname === '/' || isSection(pathname) ? 0 : TOP.includes(pathname) ? 1 : 2
+  return page + (hasPanel(search) ? 1 : 0)
 }
 
 /** Whether going from one place to another opens a screen over it, leaves one, or neither. */
@@ -84,11 +89,15 @@ export function move(from: Place, to: Place, popped: boolean, show: () => void):
   if (!which || already || !isNarrow() || isStill() || !document.startViewTransition) return show()
   const root = document.documentElement
   root.dataset.way = which
+  // The bar is in both, so only what is under it moves.
+  root.toggleAttribute('data-bar-stays', TOP.includes(from.pathname) && TOP.includes(to.pathname))
   const moving = document.startViewTransition(() => flushSync(show))
   // One that is cut by the next only skips its movement.
   moving.ready.catch(() => {})
   void moving.finished.catch(() => {}).then(() => {
-    if (current === moving) delete root.dataset.way
+    if (current !== moving) return
+    delete root.dataset.way
+    root.removeAttribute('data-bar-stays')
   })
   current = moving
 }
@@ -168,7 +177,10 @@ export function stepsTo(key: string, address: string): number | undefined {
   return at < 0 ? undefined : all.length - at
 }
 
-const isTop = (address: string) => depth(new URL(address, 'http://ahoy')) === 0
+const isTop = (address: string) => {
+  const { pathname, search } = new URL(address, 'http://ahoy')
+  return (pathname === '/' || TOP.includes(pathname)) && !hasPanel(search)
+}
 
-/** The last list, or other place without anything under it, that was open under an entry. */
+/** The last section or list that was open under an entry. */
 export const topUnder = (key: string) => under(key).filter((e) => isTop(e.address)).at(-1)?.address

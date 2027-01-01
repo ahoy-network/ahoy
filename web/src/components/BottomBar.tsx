@@ -69,6 +69,7 @@ export function BottomBar({ side, list }: Props) {
   }
   return (
     <div
+      data-bar
       className={cn(
         'pointer-events-none absolute inset-x-0 bottom-0 z-20 flex h-(--bar) items-end justify-center bg-linear-to-t to-transparent px-5 pb-(--bar-from) in-data-keyboard:hidden',
         pathname === '/chats' ? 'from-sidebar' : 'from-background',
