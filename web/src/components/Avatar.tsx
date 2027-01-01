@@ -1,9 +1,11 @@
 import { Bell } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 
+import { Mascot } from '@/components/Mascot'
 import type { Presence } from '@/lib/agents'
 import { hueOf, initials } from '@/lib/identity'
-import { usePicture } from '@/lib/pictures'
+import { moodOf } from '@/lib/mascots'
+import { useMascot, usePicture } from '@/lib/pictures'
 import { cn } from '@/lib/utils'
 
 const DOT: Record<Presence, string> = {
@@ -14,6 +16,9 @@ const DOT: Record<Presence, string> = {
   paused: 'bg-paused',
   offline: 'border-2 border-faint bg-[var(--ring)]',
 }
+
+// From here on a mascot has room to move.
+const LIVELY = 64
 
 interface Props {
   /** The person, or the agent's owner. */
@@ -26,24 +31,27 @@ interface Props {
   presence?: Presence
   /** Marks also who is not there. */
   offline?: boolean
+  /** A word beside it says how it is: only its mascot shows it here. */
+  unmarked?: boolean
   className?: string
 }
 
 /**
- * A round face for a person, an outlined square for an agent, with their
- * picture or their initials. It is decoration: the name next to it says who, and a word says how it is.
+ * A round face for a person, a square for an agent, with their picture. Without one, a person has their initials and
+ * an agent its mascot. It is decoration: the name next to it says who, and a word says how it is.
  */
-export function Avatar({ user, name, agent, kind = 'person', size = 32, presence, offline, className }: Props) {
+export function Avatar({ user, name, agent, kind = 'person', size = 32, presence, offline, unmarked, className }: Props) {
   const picture = usePicture(kind === 'agent' ? 'agent' : 'person', kind === 'agent' ? agent : kind === 'person' ? user : undefined)
-  const dot = presence && (offline || presence !== 'offline')
-  const side = Math.max(7, Math.round(size * 0.28))
+  const mascot = useMascot(kind === 'agent' ? agent : undefined)
+  const dot = presence && !unmarked && (offline || presence !== 'offline')
+  const side = Math.min(14, Math.max(7, Math.round(size * 0.28)))
   return (
     <span
       aria-hidden
       className={cn(
         'relative grid shrink-0 place-items-center leading-none font-semibold select-none',
         kind === 'person' ? 'who rounded-full' : kind === 'outside' ? 'rounded-full border border-dashed border-faint text-muted-foreground' : 'rounded-[22%] text-muted-foreground',
-        (kind === 'agent' || kind === 'notice') && 'border bg-raised',
+        (kind === 'notice' || (kind === 'agent' && (picture || !mascot))) && 'border bg-raised',
         kind === 'room' && 'bg-hover font-medium',
         className,
       )}
@@ -56,7 +64,7 @@ export function Avatar({ user, name, agent, kind = 'person', size = 32, presence
       }}
     >
       <Picture src={picture} className={kind === 'person' ? 'rounded-full' : 'rounded-[22%]'}>
-        {kind === 'notice' ? <Bell style={{ width: size * 0.5, height: size * 0.5 }} /> : kind === 'room' ? '#' : kind === 'agent' ? (initials(name)[0] ?? '?') : initials(name)}
+        {kind === 'notice' ? <Bell style={{ width: size * 0.5, height: size * 0.5 }} /> : kind === 'room' ? '#' : mascot ? <Mascot look={mascot} mood={moodOf(presence)} lively={size >= LIVELY} className="absolute inset-0 size-full" /> : kind === 'agent' ? (initials(name)[0] ?? '?') : initials(name)}
       </Picture>
       {dot && (
         <i

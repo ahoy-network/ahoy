@@ -292,7 +292,7 @@ function AgentDetails({ subject }: { subject: Extract<Subject, { kind: 'agent' }
             agent={member.workspace_id}
             name={nameOf(member)}
             kind="agent"
-            size={48}
+            size={72}
             presence={agent && presenceOf(agent)}
           />
         }

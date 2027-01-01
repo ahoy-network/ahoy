@@ -12,7 +12,7 @@ export function PicturesProvider({ children }: { children: ReactNode }) {
   const allowed = useAuth().can(Permission.RoomRead)
   const { data } = useQuery({ queryKey: picturesKey, queryFn: fetchPictures, enabled: allowed })
   const value = useMemo(
-    () => new Map(data?.map((p) => [pictureKey(p.kind, p.id), apiPath(`/api/v1/pictures/${p.kind}/${p.id}?v=${p.version}`)])),
+    () => new Map(data?.map((p) => [pictureKey(p.kind, p.id), p.mascot ?? apiPath(`/api/v1/pictures/${p.kind}/${p.id}?v=${p.version}`)])),
     [data],
   )
   return <PicturesContext.Provider value={value}>{children}</PicturesContext.Provider>

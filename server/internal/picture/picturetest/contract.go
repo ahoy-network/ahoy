@@ -72,6 +72,23 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) picture.Repo
 		}
 	})
 
+	t.Run("a mascot takes the place of the picture, and is told whole", func(t *testing.T) {
+		repo := newRepo(t)
+		save(t, repo, of(tenant, laptop, "one"))
+		mascot := picture.Mascot{Character: "octopus", Color: "lilac", Eyes: "round", Extra: "sailor"}.For(tenant, laptop.Workspace, at)
+		save(t, repo, mascot)
+		if got, err := repo.List(ctx, tenant); err != nil || len(got) != 1 || got[0] != mascot.Info || got[0].Mascot.Extra != "sailor" {
+			t.Fatalf("list: %+v %v", got, err)
+		}
+		if got, err := repo.Find(ctx, tenant, laptop); err != nil || got.Info != mascot.Info || got.ContentType != picture.MascotType {
+			t.Fatalf("find: %+v %v", got, err)
+		}
+		save(t, repo, of(tenant, laptop, "two"))
+		if got, err := repo.List(ctx, tenant); err != nil || len(got) != 1 || got[0].Mascot != (picture.Mascot{}) {
+			t.Fatalf("a picture again: %+v %v", got, err)
+		}
+	})
+
 	t.Run("delete", func(t *testing.T) {
 		repo := newRepo(t)
 		save(t, repo, of(tenant, ann, "one"))

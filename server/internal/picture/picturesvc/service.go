@@ -73,16 +73,28 @@ func (s *Service) Set(ctx context.Context, tenant identity.TenantID, user identi
 		Tenant: tenant, Info: picture.Info{Subject: subject, Version: picture.VersionOf(data)},
 		ContentType: contentType, Data: data, UpdatedAt: s.now(),
 	}
-	err = s.tx.Do(ctx, func(ctx context.Context) error {
+	return p.Info, s.save(ctx, user, p)
+}
+
+// SetMascot gives an agent of the user a mascot.
+func (s *Service) SetMascot(ctx context.Context, tenant identity.TenantID, user identity.UserID, workspace identity.WorkspaceID, input picture.Mascot) (picture.Info, error) {
+	if err := input.Validate(); err != nil {
+		return picture.Info{}, err
+	}
+	p := input.For(tenant, workspace, s.now())
+	if err := s.owned(ctx, tenant, user, p.Subject); err != nil {
+		return picture.Info{}, err
+	}
+	return p.Info, s.save(ctx, user, p)
+}
+
+func (s *Service) save(ctx context.Context, user identity.UserID, p picture.Picture) error {
+	return s.tx.Do(ctx, func(ctx context.Context) error {
 		if err := s.repo.Save(ctx, p); err != nil {
 			return err
 		}
-		return s.events.Publish(ctx, picture.NewChanged(tenant, user, subject, false, p.UpdatedAt))
+		return s.events.Publish(ctx, picture.NewChanged(p.Tenant, user, p.Subject, false, p.UpdatedAt))
 	})
-	if err != nil {
-		return picture.Info{}, err
-	}
-	return p.Info, nil
 }
 
 // Remove takes the picture of the subject away.
@@ -169,7 +181,7 @@ func (s *Service) Get(ctx context.Context, tenant identity.TenantID, viewer iden
 		}
 	}
 	p, err := s.repo.Find(ctx, tenant, subject)
-	if isNotFound(err) {
+	if isNotFound(err) || p.Mascot != (picture.Mascot{}) {
 		return picture.Picture{}, picture.NotFound()
 	}
 	return p, err

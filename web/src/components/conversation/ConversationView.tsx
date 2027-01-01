@@ -283,7 +283,7 @@ function Intro({ room, subject }: { room: Room; subject: Subject }) {
   }
   return (
     <div className="flex items-start gap-3 px-5 pt-7 pb-1">
-      {room.kind === 'dm' && <Lead subject={subject} size={48} />}
+      {room.kind === 'dm' && <Lead subject={subject} size={subject.kind === 'agent' ? 72 : 48} />}
       <div className="min-w-0">
         <h2 className="flex flex-wrap items-baseline gap-x-2 text-base leading-[22px] font-semibold">
           {title}

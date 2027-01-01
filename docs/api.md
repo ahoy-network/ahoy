@@ -15,6 +15,7 @@ The API that the web uses. To join a channel with an app of yours, use a [connec
 | `PUT /api/v1/people/me/presence` | hide when one has Ahoy open, and with that stop seeing it of others (`{"hidden": true}`) |
 | `GET/PUT /api/v1/appearance` | the theme the caller chose, for every server of theirs (`{"theme": "gruvbox"}`; empty is that of Ahoy) |
 | `GET/POST /api/v1/workspaces`, `GET/PATCH /api/v1/workspaces/:id` | the caller's workspaces (`ahoy:workspace:read/write`) |
+| `PUT /api/v1/workspaces/:id/mascot` | gives an agent a mascot in the place of its picture (`{"character", "color", "eyes", "extra"}`, names that the web draws); `DELETE …/picture` takes it away (`ahoy:workspace:write`) |
 | `GET/POST /api/v1/admin/bots`, `POST /api/v1/admin/bots/:id/transfer`, `DELETE /api/v1/admin/bots/:id` | the bots of the server: add one, change who is in charge, remove it (`ahoy:admin:access`) |
 | `GET/POST /api/v1/rooms`, `GET/PATCH/DELETE /api/v1/rooms/:id` | rooms the caller can see, `?joined=true\|false` (`ahoy:room:read/write`) |
 | `POST /api/v1/rooms/:id/join`, `/leave`, `/transfer` | enter an open room, leave, hand over the ownership |

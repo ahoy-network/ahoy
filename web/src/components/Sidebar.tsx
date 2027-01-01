@@ -95,7 +95,7 @@ export function Sidebar({ full = false, you = full }: { full?: boolean; you?: bo
   const agent = (a: TeamAgent) => {
     const dm = withAgent.get(a.id)
     const says = {
-      lead: <Avatar user={a.owner_id} agent={a.id} name={a.name || a.handle} kind="agent" size={18} />,
+      lead: <Avatar user={a.owner_id} agent={a.id} name={a.name || a.handle} kind="agent" size={18} presence={presenceOf(a)} unmarked />,
       label: a.bot ? (
         <>
           {a.name || a.handle} <span className="font-normal text-faint">· bot</span>

@@ -123,7 +123,8 @@ Two checks, both required: the team permission from the token (the route's guard
 - iamkit gives the name a person starts with; one they write in Ahoy is theirs (`name_chosen`) and signing in no longer refreshes it. The email is always iamkit's. What a profile says never goes in an event: `person.profile_changed` names the fields.
 - A `picture` belongs to a person, an agent (its workspace) or the team, and there is one each, in Postgres behind `picture.Repository`. A person sets their own and their agents'; the team's asks for `AdminAccess`.
 - What is stored is never the uploaded file: the server reads PNG, JPEG or WebP from the content, whatever the request calls it, checks the size in its header before decoding, and encodes a new square. No SVG.
-- People's and the team's pictures are for whoever reads rooms. An agent's is for its owner and, when the team may find it, for everyone: to anyone else it is `NotFound`, and the web shows its initial. A deleted agent loses its picture.
+- People's and the team's pictures are for whoever reads rooms. An agent's is for its owner and, when the team may find it, for everyone: to anyone else it is `NotFound`. A deleted agent loses its picture.
+- An agent may have a mascot in the place of its picture (`picture.Mascot`): four names, stored in its row and told whole by `GET /pictures`. The web draws it (`Mascot`) and knows which there are (`lib/mascots.ts`), so a name is never changed, and one it does not know is drawn as another. Without a picture nor a mascot an agent has one made from its id, the same for everyone. Small it keeps still; large it shows what its agent does.
 - An address carries the version of its content, so the browser keeps it for a day without asking. In the web, `Avatar` and `ServerLogo` find the picture by id; an agent's needs its workspace (`agent`).
 - The `people` notice says that some profile or picture changed, and `team` that the team, or who is in it and as what, did.
 

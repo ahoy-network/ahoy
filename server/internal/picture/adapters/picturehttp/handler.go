@@ -4,6 +4,7 @@ package picturehttp
 import (
 	"bytes"
 
+	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/httpx"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/permission"
@@ -31,20 +32,35 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Delete("/people/me/picture", h.remove(mine))
 	r.Put("/workspaces/:id/picture", guard(permission.WorkspaceWrite), h.set(agent))
 	r.Delete("/workspaces/:id/picture", guard(permission.WorkspaceWrite), h.remove(agent))
+	r.Put("/workspaces/:id/mascot", guard(permission.WorkspaceWrite), h.setMascot)
 	r.Put("/team/picture", guard(permission.AdminAccess), h.set(team))
 	r.Delete("/team/picture", guard(permission.AdminAccess), h.remove(team))
 }
 
 // Info is the wire representation of a picture there is. Its content is at
-// /pictures/<kind>/<id>?v=<version>.
+// /pictures/<kind>/<id>?v=<version>, unless it is a mascot, which is all here.
 type Info struct {
-	Kind    string `json:"kind"`
-	ID      string `json:"id"`
-	Version string `json:"version"`
+	Kind    string  `json:"kind"`
+	ID      string  `json:"id"`
+	Version string  `json:"version"`
+	Mascot  *Mascot `json:"mascot,omitempty"`
+}
+
+// Mascot is the wire representation of a mascot.
+type Mascot struct {
+	Character string `json:"character"`
+	Color     string `json:"color"`
+	Eyes      string `json:"eyes"`
+	Extra     string `json:"extra"`
 }
 
 func toWire(tenant identity.TenantID, i picture.Info) Info {
-	return Info{Kind: string(i.Subject.Kind), ID: i.Subject.ID(tenant), Version: i.Version}
+	out := Info{Kind: string(i.Subject.Kind), ID: i.Subject.ID(tenant), Version: i.Version}
+	if i.Mascot != (picture.Mascot{}) {
+		m := Mascot(i.Mascot)
+		out.Mascot = &m
+	}
+	return out
 }
 
 type subjectOf func(c fiber.Ctx, p identity.Principal) (picture.Subject, error)
@@ -78,6 +94,26 @@ func (h *Handler) set(of subjectOf) fiber.Handler {
 		}
 		return c.JSON(toWire(p.Tenant, info))
 	}
+}
+
+func (h *Handler) setMascot(c fiber.Ctx) error {
+	p, err := httpx.PrincipalOf(c)
+	if err != nil {
+		return err
+	}
+	id, err := identity.ParseWorkspaceID(c.Params("id"))
+	if err != nil {
+		return err
+	}
+	var body Mascot
+	if err := c.Bind().JSON(&body); err != nil {
+		return errx.Validation("request body must be valid JSON")
+	}
+	info, err := h.commands.SetMascot(c.Context(), p.Tenant, p.User, id, picture.Mascot(body))
+	if err != nil {
+		return err
+	}
+	return c.JSON(toWire(p.Tenant, info))
 }
 
 func (h *Handler) remove(of subjectOf) fiber.Handler {

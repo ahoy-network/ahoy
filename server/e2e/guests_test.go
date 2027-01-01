@@ -199,6 +199,7 @@ var guestRoutes = map[string]struct {
 	"PUT /workspaces/:id/tools/:tool":                    {want: missing, body: `{"values":{}}`},
 	"DELETE /workspaces/:id/tools/:tool":                 {want: missing},
 	"POST /workspaces/:id/tools/:tool/sign-in":           {want: missing},
+	"PUT /workspaces/:id/mascot":                         {want: missing, body: `{"character":"crab","color":"coral","eyes":"dots","extra":"none"}`},
 	"GET /workspaces/:id/keys":                           {want: missing},
 	"POST /workspaces/:id/keys":                          {want: missing, body: `{"name":"mine"}`},
 	"DELETE /workspaces/:id/keys/:key":                   {want: missing},

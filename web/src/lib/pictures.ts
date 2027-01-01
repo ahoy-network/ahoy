@@ -1,11 +1,14 @@
 import { createContext, useContext } from 'react'
 
+import type { Mascot } from '@/lib/api'
+import { knownMascot, mascotOf, type Look } from '@/lib/mascots'
+
 export type PictureKind = 'person' | 'agent' | 'team'
 
 export const picturesKey = ['pictures'] as const
 
-/** Where the picture of someone is, by "kind id". */
-export type Pictures = ReadonlyMap<string, string>
+/** Where the picture of someone is, or the mascot of an agent, by "kind id". */
+export type Pictures = ReadonlyMap<string, string | Mascot>
 
 export const pictureKey = (kind: PictureKind, id: string) => `${kind} ${id}`
 
@@ -14,7 +17,15 @@ export const PicturesContext = createContext<Pictures>(new Map())
 /** The address of a picture, or undefined when there is none the caller may see. */
 export function usePicture(kind: PictureKind, id: string | undefined): string | undefined {
   const pictures = useContext(PicturesContext)
-  return id ? pictures.get(pictureKey(kind, id)) : undefined
+  const found = id ? pictures.get(pictureKey(kind, id)) : undefined
+  return typeof found === 'string' ? found : undefined
+}
+
+/** The mascot of an agent: the one its owner made or, until then, the one it has by itself. */
+export function useMascot(agent: string | undefined): Look | undefined {
+  const found = useContext(PicturesContext).get(pictureKey('agent', agent ?? ''))
+  if (!agent) return undefined
+  return typeof found === 'object' ? knownMascot(found, agent) : mascotOf(agent)
 }
 
 // Twice the largest size shown. As a PNG it always fits in what the server takes.

@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useRef, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 
 import { FormError } from '@/components/Field'
+import { MascotDialog } from '@/components/MascotDialog'
 import { Button } from '@/components/ui/button'
 import { removePicture, setPicture } from '@/lib/api'
 import { picturesKey, shrink, usePicture, type PictureKind } from '@/lib/pictures'
@@ -12,11 +13,21 @@ const PATH: Record<PictureKind, (id: string) => string> = {
   team: () => '/api/v1/team/picture',
 }
 
+interface Props {
+  kind: PictureKind
+  id: string
+  label: string
+  /** How the agent is called, which may have a mascot instead. */
+  agent?: string
+  children: ReactNode
+}
+
 /** Shows a picture, as its children draw it, and changes it at once. */
-export function PictureField({ kind, id, label, children }: { kind: PictureKind; id: string; label: string; children: ReactNode }) {
+export function PictureField({ kind, id, label, agent, children }: Props) {
   const client = useQueryClient()
   const file = useRef<HTMLInputElement>(null)
   const has = !!usePicture(kind, id)
+  const [making, setMaking] = useState(false)
   const path = PATH[kind](id)
   const change = useMutation({
     mutationFn: async (chosen: File | undefined) => {
@@ -30,6 +41,11 @@ export function PictureField({ kind, id, label, children }: { kind: PictureKind;
       {children}
       <div className="min-w-0 space-y-1.5">
         <div className="flex flex-wrap gap-2">
+          {agent && (
+            <Button type="button" variant="outline" size="sm" disabled={change.isPending} onClick={() => setMaking(true)}>
+              {has ? 'Use a mascot' : 'Edit mascot'}
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -66,6 +82,7 @@ export function PictureField({ kind, id, label, children }: { kind: PictureKind;
           }}
         />
         <FormError error={change.error} />
+        {agent && making && <MascotDialog agent={id} name={agent} onClose={() => setMaking(false)} />}
       </div>
     </div>
   )

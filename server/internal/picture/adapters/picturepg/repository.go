@@ -53,27 +53,32 @@ func (r *Repository) Find(ctx context.Context, tenant identity.TenantID, subject
 	if err != nil {
 		return picture.Picture{}, errx.Wrap(err, "find picture", errx.TypeInternal)
 	}
+	if p.ContentType == picture.MascotType {
+		p.Mascot = picture.ParseMascot(string(p.Data))
+	}
 	return p, nil
 }
 
 // List implements picture.Repository.
 func (r *Repository) List(ctx context.Context, tenant identity.TenantID) ([]picture.Info, error) {
-	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT kind, subject_id::text, version FROM pictures WHERE tenant_id = $1 ORDER BY kind, subject_id`, tenant)
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT kind, subject_id::text, version,
+		CASE WHEN content_type = $2 THEN convert_from(data, 'UTF8') ELSE '' END
+		FROM pictures WHERE tenant_id = $1 ORDER BY kind, subject_id`, tenant, picture.MascotType)
 	if err != nil {
 		return nil, errx.Wrap(err, "list pictures", errx.TypeInternal)
 	}
 	defer rows.Close()
 	out := []picture.Info{}
 	for rows.Next() {
-		var kind, id, version string
-		if err := rows.Scan(&kind, &id, &version); err != nil {
+		var kind, id, version, mascot string
+		if err := rows.Scan(&kind, &id, &version, &mascot); err != nil {
 			return nil, errx.Wrap(err, "scan picture", errx.TypeInternal)
 		}
 		subject, err := picture.ParseSubject(tenant, picture.Kind(kind), id)
 		if err != nil {
 			return nil, errx.Wrap(err, "read the subject of a picture", errx.TypeInternal)
 		}
-		out = append(out, picture.Info{Subject: subject, Version: version})
+		out = append(out, picture.Info{Subject: subject, Version: version, Mascot: picture.ParseMascot(mascot)})
 	}
 	return out, errx.Wrap(rows.Err(), "list pictures", errx.TypeInternal)
 }

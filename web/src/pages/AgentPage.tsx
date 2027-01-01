@@ -307,8 +307,8 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
             )}
           </Row>
           {canWrite && (
-            <Row title="Image" hint="Shown next to its name.">
-              <PictureField kind="agent" id={w.id} label="Image">
+            <Row title="Face" hint="A mascot, which shows what it is doing, or an image.">
+              <PictureField kind="agent" id={w.id} label="Image" agent={name}>
                 <Avatar user={w.owner_id} agent={w.id} name={name} kind="agent" size={36} />
               </PictureField>
             </Row>

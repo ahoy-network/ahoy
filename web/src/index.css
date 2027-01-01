@@ -494,6 +494,77 @@
   animation-name: none;
 }
 
+/* What a mascot does, for who did not ask for less movement. */
+@media (prefers-reduced-motion: no-preference) {
+  .mascot [data-part] {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+  }
+  .mascot [data-part='all'] {
+    animation: mascot-breathe 3.4s ease-in-out infinite;
+  }
+  .mascot[data-mood='asleep'] [data-part='all'] {
+    animation-duration: 5s;
+  }
+  .mascot[data-mood='working'] [data-part='all'] {
+    animation: mascot-work 0.55s ease-in-out infinite alternate;
+  }
+  .mascot:not([data-mood='asleep']) [data-part='eyes'] {
+    transform-origin: center;
+    animation: mascot-blink 4.2s infinite;
+  }
+  .mascot [data-part='arm'] {
+    animation: mascot-wave 0.7s ease-in-out infinite alternate;
+  }
+  .mascot [data-part='z'] {
+    animation: mascot-sleep 3s ease-in-out infinite;
+  }
+  .mascot [data-part='z'] + [data-part='z'] {
+    animation-delay: 0.8s;
+  }
+}
+@keyframes mascot-breathe {
+  50% {
+    transform: scale(1.02, 0.975);
+  }
+}
+@keyframes mascot-work {
+  from {
+    transform: rotate(-2.5deg);
+  }
+  to {
+    transform: rotate(2.5deg) translateY(-2px);
+  }
+}
+@keyframes mascot-blink {
+  0%,
+  94%,
+  100% {
+    transform: scaleY(1);
+  }
+  97% {
+    transform: scaleY(0.08);
+  }
+}
+@keyframes mascot-wave {
+  from {
+    transform: rotate(-12deg);
+  }
+  to {
+    transform: rotate(16deg);
+  }
+}
+@keyframes mascot-sleep {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

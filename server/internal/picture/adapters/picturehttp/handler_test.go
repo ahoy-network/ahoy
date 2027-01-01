@@ -226,3 +226,35 @@ func TestADeletedAgentHasNoPicture(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAgentMayHaveAMascot(t *testing.T) {
+	w := newWorld(t)
+	path := "/workspaces/" + w.seen.ID.String()
+	octopus := []byte(`{"character":"octopus","color":"lilac","eyes":"round","extra":"sailor"}`)
+	w.want(200, "PUT", path+"/picture", dot(t))
+	var info picturehttp.Info
+	if err := json.Unmarshal(w.want(200, "PUT", path+"/mascot", octopus), &info); err != nil || info.Mascot == nil || info.Mascot.Extra != "sailor" {
+		t.Fatalf("set: %+v %v", info, err)
+	}
+	w.want(404, "GET", "/pictures/agent/"+w.seen.ID.String(), nil) // it is no image
+	for _, bad := range []string{`nope`, `{}`, `{"character":"<svg/>","color":"lilac","eyes":"round","extra":"none"}`, `{"character":"a/b","color":"lilac","eyes":"round","extra":"none"}`} {
+		w.want(400, "PUT", path+"/mascot", []byte(bad))
+	}
+	w.want(200, "PUT", "/workspaces/"+w.hidden.ID.String()+"/mascot", octopus)
+
+	w.as = w.bob
+	var got struct{ Items []picturehttp.Info }
+	if err := json.Unmarshal(w.want(200, "GET", "/pictures", nil), &got); err != nil || len(got.Items) != 1 || got.Items[0].Mascot == nil || *got.Items[0].Mascot != *info.Mascot {
+		t.Fatalf("bob sees that of the one he finds: %+v %v", got, err)
+	}
+	w.want(404, "PUT", path+"/mascot", octopus)
+
+	w.as = w.ann
+	w.want(204, "DELETE", path+"/picture", nil)
+	w.want(204, "DELETE", "/workspaces/"+w.hidden.ID.String()+"/picture", nil)
+	if got := w.kinds(); len(got) != 0 {
+		t.Fatalf("removed: %v", got)
+	}
+	w.authz = authfake.Allow(permission.RoomRead)
+	w.want(403, "PUT", path+"/mascot", octopus)
+}

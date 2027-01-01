@@ -85,6 +85,16 @@ export interface PictureInfo {
   kind: 'person' | 'agent' | 'team'
   id: string
   version: string
+  /** What an agent has in the place of an image. */
+  mascot?: Mascot
+}
+
+/** The names of its parts: `lib/mascots.ts` has those there are. */
+export interface Mascot {
+  character: string
+  color: string
+  eyes: string
+  extra: string
 }
 
 export interface Paginated<T> {
@@ -1075,6 +1085,9 @@ export async function fetchPictures(): Promise<PictureInfo[]> {
 }
 
 export const setPicture = (path: string, image: Blob): Promise<PictureInfo> => request('PUT', path, image)
+
+export const setMascot = (agent: string, mascot: Mascot): Promise<PictureInfo> =>
+  request('PUT', `/api/v1/workspaces/${agent}/mascot`, mascot)
 
 export const removePicture = (path: string): Promise<void> => request('DELETE', path)
 

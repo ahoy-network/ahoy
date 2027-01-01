@@ -87,6 +87,7 @@ func ParseSubject(tenant identity.TenantID, kind Kind, id string) (Subject, erro
 type Info struct {
 	Subject Subject
 	Version string
+	Mascot  Mascot // empty when it is an image
 }
 
 // Picture is a stored picture.
