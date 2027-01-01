@@ -5,6 +5,7 @@ package roomtest
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -544,6 +545,24 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) room.Reposit
 		ok(t, repo.Delete(ctx, tenant, r.ID))
 		_, err = repo.FindInvitation(ctx, tenant, link.ID)
 		want(t, errx.TypeNotFound, err)
+	})
+
+	t.Run("who creates rooms", func(t *testing.T) {
+		repo := newRepo(t)
+		has := func(tenant identity.TenantID, want room.Creation) {
+			t.Helper()
+			if got, err := repo.Creation(ctx, tenant); err != nil || got.Who != want.Who || !slices.Equal(got.People, want.People) {
+				t.Fatalf("got %+v, want %+v: %v", got, want, err)
+			}
+		}
+		has(tenant, room.DefaultCreation())
+		for _, c := range []room.Creation{
+			{Who: room.CreatorsChosen, People: []identity.UserID{bob, ann}}, {Who: room.CreatorsAdmins, People: []identity.UserID{bob}}, {Who: room.CreatorsEveryone},
+		} {
+			ok(t, repo.SaveCreation(ctx, tenant, c))
+			has(tenant, c)
+			has(other, room.DefaultCreation())
+		}
 	})
 
 	t.Run("owners except", func(t *testing.T) {

@@ -22,6 +22,7 @@ const (
 	EventInvitationCreated = "room.invitation_created"
 	EventInvitationRevoked = "room.invitation_revoked"
 	EventInvitationUsed    = "room.invitation_used"
+	EventCreationChanged   = "room.creation_changed"
 )
 
 // Created v1. Owner is who opened it when it is a direct message, which nobody
@@ -50,6 +51,12 @@ type Deleted struct {
 	Slug            string            `json:"slug"`
 	TeamInvitations []string          `json:"team_invitations"`
 	People          []identity.UserID `json:"people"`
+}
+
+// CreationChanged v1. People is how many were chosen.
+type CreationChanged struct {
+	Who    Creators `json:"who"`
+	People int      `json:"people"`
 }
 
 // Transferred v1.
@@ -159,6 +166,13 @@ func NewUpdated(r Room, by identity.UserID, changed []string) event.Event {
 func NewDeleted(r Room, by identity.UserID, teamInvitations []string, people []identity.UserID, at time.Time) event.Event {
 	return newEvent(EventDeleted, r, by, "Deleted room #"+r.Slug, at,
 		Deleted{Room: r.ID, Slug: r.Slug, TeamInvitations: teamInvitations, People: people})
+}
+
+// NewCreationChanged is published when admin changes who creates rooms.
+func NewCreationChanged(tenant identity.TenantID, admin identity.UserID, c Creation, at time.Time) event.Event {
+	return event.New(EventCreationChanged, 1, tenant, event.Actor{Tenant: tenant, User: admin},
+		event.Subject{Kind: "team", ID: tenant.String()}, "Changed who may create channels to "+string(c.Who), at,
+		CreationChanged{Who: c.Who, People: len(c.People)})
 }
 
 // NewTransferred is published when r passes from its owner to another person.

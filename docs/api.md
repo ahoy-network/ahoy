@@ -18,6 +18,8 @@ The API that the web uses. To join a channel with an app of yours, use a [connec
 | `PUT /api/v1/workspaces/:id/mascot` | gives an agent a mascot in the place of its picture (`{"character", "color", "eyes", "extra"}`, names that the web draws); `DELETE …/picture` takes it away (`ahoy:workspace:write`) |
 | `GET/POST /api/v1/admin/bots`, `POST /api/v1/admin/bots/:id/transfer`, `DELETE /api/v1/admin/bots/:id` | the bots of the server: add one, change who is in charge, remove it (`ahoy:admin:access`) |
 | `GET/POST /api/v1/rooms`, `GET/PATCH/DELETE /api/v1/rooms/:id` | rooms the caller can see, `?joined=true\|false` (`ahoy:room:read/write`) |
+| `GET /api/v1/rooms/creation` | whether the caller creates rooms (`{"allowed": true}`) |
+| `GET/PUT /api/v1/admin/rooms/creation` | who creates them: `everyone`, `admins`, or `chosen` with the ids in `people` (`ahoy:admin:access`). Administrators always do, and guests never |
 | `POST /api/v1/rooms/:id/join`, `/leave`, `/transfer` | enter an open room, leave, hand over the ownership |
 | `GET/POST /api/v1/rooms/:id/members`, `PATCH/DELETE /api/v1/rooms/:id/members/:member` | people and agents of a room, and their roles |
 | `GET /api/v1/rooms/:id/invitations`, `DELETE /api/v1/rooms/:id/invitations/:invitation` | the open invitations of a room, for whoever manages it (`ahoy:room:write`) |

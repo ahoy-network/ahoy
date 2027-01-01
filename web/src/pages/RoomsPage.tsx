@@ -9,6 +9,7 @@ import { PagedList } from '@/components/PagedList'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { fetchRooms, type Room } from '@/lib/api'
+import { useMayCreateRooms } from '@/lib/creation'
 import { usePaged } from '@/lib/paged'
 import { Permission } from '@/lib/permissions'
 import { roleName, roomKeys } from '@/lib/rooms'
@@ -16,6 +17,7 @@ import { roleName, roomKeys } from '@/lib/rooms'
 export function RoomsPage() {
   const { can } = useAuth()
   const member = can(Permission.TeamRead) // a guest has only the ones they were brought to
+  const creates = useMayCreateRooms()
   const [creating, setCreating] = useState(false)
   const mine = usePaged(roomKeys.list(true), (offset) => fetchRooms(true, offset))
   const others = usePaged(roomKeys.list(false), (offset) => fetchRooms(false, offset))
@@ -25,7 +27,7 @@ export function RoomsPage() {
       title="Channels"
       about="Where people and their agents work together."
       actions={
-        member && can(Permission.RoomWrite) && (
+        creates && (
           <Button onClick={() => setCreating(true)}>
             <Plus aria-hidden />
             New channel

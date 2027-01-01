@@ -11,7 +11,7 @@ import (
 // Commands change rooms on behalf of user. A room user cannot see is NotFound;
 // one they see but may not change is Forbidden.
 type Commands interface {
-	// Create makes user the owner.
+	// Create makes user the owner. Who may is the rule of the team (Creation).
 	Create(ctx context.Context, tenant identity.TenantID, user identity.UserID, input Settings) (View, error)
 	Update(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, input Update) (View, error)
 	Delete(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID) error
@@ -41,6 +41,10 @@ type Commands interface {
 	// RemoveMember removes a person with their agents, or one agent. Anyone may
 	// remove their own agents.
 	RemoveMember(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, member identity.MemberID) error
+
+	// SetCreation changes who creates rooms, for an administrator of the team.
+	// The rooms there are stay.
+	SetCreation(ctx context.Context, tenant identity.TenantID, admin identity.UserID, input Creation) (Creation, error)
 
 	// InviteByLink makes a link for people of the team.
 	InviteByLink(ctx context.Context, tenant identity.TenantID, user identity.UserID, id identity.RoomID, input InviteByLink) (IssuedInvitation, error)
@@ -127,6 +131,11 @@ type Queries interface {
 	// by slug, to an administrator of the team.
 	Ownerless(ctx context.Context, tenant identity.TenantID, admin identity.UserID) ([]Ownerless, error)
 
+	// Creation returns who creates rooms, to an administrator of the team.
+	Creation(ctx context.Context, tenant identity.TenantID, admin identity.UserID) (Creation, error)
+	// MayCreate reports whether user creates rooms.
+	MayCreate(ctx context.Context, tenant identity.TenantID, user identity.UserID) (bool, error)
+
 	// JoinedAgent returns the agent's own membership of every room and direct
 	// message, with the role its owner has there. Another person's agent is
 	// not found.
@@ -169,6 +178,9 @@ type Repository interface {
 	Defaults(ctx context.Context, tenant identity.TenantID) ([]Room, error)
 	// Empty reports whether the team has no room.
 	Empty(ctx context.Context, tenant identity.TenantID) (bool, error)
+	// Creation returns the default one to a team that never changed it.
+	Creation(ctx context.Context, tenant identity.TenantID) (Creation, error)
+	SaveCreation(ctx context.Context, tenant identity.TenantID, c Creation) error
 	// Find is Lock without holding the room.
 	Find(ctx context.Context, tenant identity.TenantID, id identity.RoomID) (Room, error)
 	// FindMany skips the ones it does not have.

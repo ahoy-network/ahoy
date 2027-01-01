@@ -99,6 +99,7 @@ function serve({ policy = POLICY, drafts = [] as Draft[] } = {}) {
       '/api/v1/files/policy': () => json(kept.policy),
       '/api/v1/files/space': () => json({ used_bytes: 3 * 2 ** 30 }),
       '/api/v1/rooms/r-1': () => json(launch),
+      '/api/v1/admin/rooms/creation': () => json({ who: 'everyone', people: [] }),
       '/api/v1/workspaces/w-1': () => json(desk),
       '/api/v1/drafts': () => list(...kept.drafts),
       '/api/v1/unread': () => json({ items: [] }),

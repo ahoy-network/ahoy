@@ -33,6 +33,7 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Post("/dms", guard(permission.MessageSend), h.openDM)
 	r.Get("/rooms", guard(permission.RoomRead), h.list)
 	r.Post("/rooms", guard(permission.RoomWrite), h.create)
+	h.registerCreation(r, guard) // before :id, which would take its path
 	r.Get("/rooms/:id", guard(permission.RoomRead), h.get)
 	r.Patch("/rooms/:id", guard(permission.RoomWrite), h.update)
 	r.Delete("/rooms/:id", guard(permission.RoomWrite), h.delete)

@@ -581,6 +581,10 @@ func subscribe(bus *event.Bus, r reactors) {
 	event.Subscribe(bus, room.EventUpdated, 1, "live.room_updated", func(ctx context.Context, e event.Event, p room.Updated) error {
 		return changed(ctx, e, p.Room)
 	})
+	// Without a room it is for the whole team: each one asks whether they may.
+	event.Subscribe(bus, room.EventCreationChanged, 1, "live.room_creation_changed", func(ctx context.Context, e event.Event, _ room.CreationChanged) error {
+		return changed(ctx, e, identity.RoomID{})
+	})
 	event.Subscribe(bus, room.EventTransferred, 1, "live.room_transferred", func(ctx context.Context, e event.Event, p room.Transferred) error {
 		return changed(ctx, e, p.Room)
 	})

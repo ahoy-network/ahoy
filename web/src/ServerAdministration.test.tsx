@@ -181,3 +181,45 @@ describe('the server itself', () => {
     expect(calls.filter((c) => c === 'GET /api/v1/me').length).toBe(before + 1)
   })
 })
+
+describe('who creates channels', () => {
+  const person = (id: string, name: string, more = {}) => ({ id, handle: name.toLowerCase(), name, email: '', last_seen_at: null, ...more })
+  const guest = person('u-4', 'Gus', { guest: true })
+  const dan = { user_id: 'u-5', name: 'Dan', email: 'dan@acme.test', role: 'member', manageable: true }
+
+  it('is everyone, the administrators, or also the people they choose', async () => {
+    let rule = { who: 'everyone', people: [] as string[] }
+    const { fetch } = serve({
+      members: [ann, bob, cat, dan],
+      more: {
+        'GET /api/v1/people?limit=200&offset=0': () =>
+          json({ items: [person('u-1', 'Ann'), person('u-2', 'Bob'), person('u-3', 'Cat'), guest, person('u-5', 'Dan')], page: { total: 5, limit: 200, offset: 0 } }),
+        'GET /api/v1/admin/rooms/creation': () => json(rule),
+        'PUT /api/v1/admin/rooms/creation': () => {
+          rule = JSON.parse(String(fetch.mock.calls.at(-1)![1]!.body))
+          return json(rule)
+        },
+      },
+    })
+    renderApp('/admin')
+    const rules = await screen.findByRole('list', { name: 'Channels' })
+    const who = within(rules).getByRole('combobox', { name: 'Who can create channels' })
+    expect(who).toHaveTextContent('Everyone')
+    expect(within(rules).queryByRole('button', { name: 'Choose people' })).not.toBeInTheDocument()
+
+    await choose(who, 'Only admins')
+    await waitFor(() => expect(rule).toEqual({ who: 'admins', people: [] }))
+    await choose(who, 'Admins and people you choose')
+    expect(await within(rules).findByText('Nobody yet, so only admins can.')).toBeInTheDocument()
+
+    // Administrators always can and guests never, so neither is there to choose.
+    await userEvent.click(within(rules).getByRole('button', { name: 'Choose people' }))
+    const dialog = screen.getByRole('dialog', { name: 'Who can create channels' })
+    await waitFor(() => expect(within(dialog).getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringContaining('Bob'), expect.stringContaining('Dan')]))
+    await userEvent.click(within(dialog).getByRole('option', { name: /Bob/ }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(await within(rules).findByText('Bob')).toBeInTheDocument()
+    expect(rule).toEqual({ who: 'chosen', people: ['u-2'] })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})

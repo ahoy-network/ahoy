@@ -21,12 +21,33 @@ type Repository struct {
 	rooms       []room.Room
 	members     []room.Member
 	invitations []room.Invitation
+	creation    map[identity.TenantID]room.Creation
 }
 
 var _ room.Repository = (*Repository)(nil)
 
 // New returns an empty repository.
-func New() *Repository { return &Repository{} }
+func New() *Repository { return &Repository{creation: map[identity.TenantID]room.Creation{}} }
+
+// Creation implements room.Repository.
+func (r *Repository) Creation(_ context.Context, tenant identity.TenantID) (room.Creation, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if c, ok := r.creation[tenant]; ok {
+		c.People = slices.Clone(c.People)
+		return c, nil
+	}
+	return room.DefaultCreation(), nil
+}
+
+// SaveCreation implements room.Repository.
+func (r *Repository) SaveCreation(_ context.Context, tenant identity.TenantID, c room.Creation) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c.People = slices.Clone(c.People)
+	r.creation[tenant] = c
+	return nil
+}
 
 // The helpers below expect the caller to hold the lock.
 

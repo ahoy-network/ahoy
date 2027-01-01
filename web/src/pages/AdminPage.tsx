@@ -3,6 +3,7 @@ import { useState } from 'react'
 
 import { useAuth } from '@/auth/context'
 import { ServerLogo } from '@/components/Avatar'
+import { ChannelRules } from '@/components/ChannelRules'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { Field, FormError } from '@/components/Field'
 import { FileRules } from '@/components/FileRules'
@@ -38,6 +39,7 @@ export function AdminPage() {
         <Name key={me.tenant.name} current={me.tenant.name} />
         </div>
       </Section>
+      <ChannelRules />
       <FileRules />
       {can(Permission.RoomAdmin) && <Ownerless />}
     </div>

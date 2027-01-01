@@ -197,6 +197,7 @@ func eventSamples() []event.Event {
 		agentsession.NewReturned(chat, at),
 		room.NewCreated(launch, user),
 		room.NewUpdated(launch, user, []string{"topic"}),
+		room.NewCreationChanged(tenant, user, room.Creation{Who: room.CreatorsChosen, People: []identity.UserID{bob}}, at),
 		room.NewDeleted(launch, user, []string{invitation.TeamInvitation}, []identity.UserID{user}, at),
 		room.NewTransferred(launch, user, bob, user, at),
 		room.NewInvitationCreated(launch, invitation),

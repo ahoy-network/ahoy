@@ -102,6 +102,9 @@ var guestRoutes = map[string]struct {
 
 	"GET /rooms":                                          {want: works},
 	"POST /rooms":                                         {want: refused, body: `{"slug":"mine","name":"Mine"}`},
+	"GET /rooms/creation":                                 {want: works},
+	"GET /admin/rooms/creation":                           {want: refused},
+	"PUT /admin/rooms/creation":                           {want: refused, body: `{"who":"admins"}`},
 	"GET /rooms/:id":                                      {want: missing},
 	"PATCH /rooms/:id":                                    {want: missing, body: `{"name":"Mine"}`},
 	"DELETE /rooms/:id":                                   {want: missing},
@@ -389,6 +392,27 @@ func TestAGuestAgainstRealIamkit(t *testing.T) {
 	member := s.signIn(strangerEmail)
 	bot := s.must("POST", api+"/workspaces", `{"handle":"`+unseen+`-bot","name":"`+unseen+`","visibility":"team"}`, member, "id")
 	s.must("POST", api+"/rooms/"+hidden+"/members", `{"workspace_id":"`+bot+`"}`, eventuallyInside(s, api, hidden, member), "")
+
+	// ── Who creates channels is a rule of the server ───────────────────
+	rule := func(body string, may bool, slug string) {
+		t.Helper()
+		s.must("PUT", api+"/admin/rooms/creation", body, owner, "")
+		if _, raw := s.ask("GET", api+"/rooms/creation", "", member); strings.Contains(string(raw), "true") != may {
+			t.Fatalf("%s: a member is told %s, want %v", body, raw, may)
+		}
+		status, raw := s.ask("POST", api+"/rooms", `{"slug":"`+slug+`","name":"`+unseen+`"}`, member)
+		if want := map[bool]int{true: http.StatusCreated, false: http.StatusForbidden}[may]; status != want {
+			t.Fatalf("%s: a member creates: %d %s, want %d", body, status, raw, want)
+		}
+		s.must("POST", api+"/rooms", `{"slug":"`+slug+`-owner","name":"`+unseen+`"}`, owner, "id")
+	}
+	rule(`{"who":"admins"}`, false, "rule-a")
+	rule(`{"who":"chosen","people":["`+stranger+`"]}`, true, "rule-b")
+	rule(`{"who":"chosen","people":[]}`, false, "rule-c")
+	if status, _ := s.ask("PUT", api+"/admin/rooms/creation", `{"who":"everyone"}`, member); status != http.StatusForbidden {
+		t.Fatalf("a member changes the rule: %d", status)
+	}
+	rule(`{"who":"everyone"}`, true, "rule-d")
 
 	// ── The guest arrives by an invitation to one channel ──────────────
 	guestID := account(guestEmail, "Gus")

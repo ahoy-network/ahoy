@@ -11,6 +11,9 @@ export const roomKeys = {
   panels: (id: string) => ['rooms', 'detail', id, 'panels'] as const,
   invitations: (id: string) => ['rooms', 'detail', id, 'invitations'] as const,
   ownerless: ['rooms', 'ownerless'] as const,
+  /** Who creates them, for who administers the server. */
+  creation: ['rooms', 'creation'] as const,
+  mayCreate: ['rooms', 'creation', 'mine'] as const,
   trusting: (agent: string) => ['rooms', 'trusting', agent] as const,
 }
 

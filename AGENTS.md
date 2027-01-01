@@ -77,6 +77,8 @@ People see a room as a "channel": visible text says channel, while code, routes,
 
 Two checks, both required: the team permission from the token (the route's guard) and the caller's role in the room (`room.Role.Can`, in the service). A private room is `NotFound` to anyone outside it, never `Forbidden`. An agent's effective role never exceeds its owner's, and it leaves with its owner. The UI shows what the API's `actions` allows; it does not repeat the role table.
 
+Who creates a room is a rule of each team (`room.Creation`): everyone, the administrators, or also the people they choose. It is asked on every `Create`, and who administers comes from `team.Queries`, so a role that changed counts at once. A guest never does. The room a new team starts with is not created by anyone, so it does not ask.
+
 ## Invitations
 
 ### To a channel, and in general

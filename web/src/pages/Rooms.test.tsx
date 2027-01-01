@@ -66,6 +66,7 @@ const github: Recipe = {
 }
 
 const room = (me = writer, r: Room = launch, members = [ann, bob, bot]) => ({
+  'GET /api/v1/rooms/creation': json({ allowed: true }),
   'GET /api/v1/me': json(me),
   'GET /api/v1/rooms/r-1': json(r),
   'GET /api/v1/rooms/r-1/members?limit=200&offset=0': list(...members),
@@ -138,6 +139,16 @@ describe('rooms page', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('there is already a channel #x')
     expect(sent(fetch, 'POST')).toMatchObject({ visibility: 'private', join_policy: 'invite' })
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('x')
+  })
+
+  it('does not offer to create when the server does not let the caller', async () => {
+    const { calls } = mockFetch({ ...room(), 'GET /api/v1/rooms/creation': json({ allowed: false }) })
+    renderApp('/rooms')
+    expect(await screen.findByText('You are not in any channel yet.')).toBeInTheDocument()
+    await waitFor(() => expect(calls).toContain('GET /api/v1/rooms/creation'))
+    expect(screen.queryByRole('button', { name: 'New channel' })).not.toBeInTheDocument()
+    // With nothing else to begin, there is no button over the list either.
+    expect(screen.queryByRole('button', { name: 'New' })).not.toBeInTheDocument()
   })
 
   it('does not offer to create without the permission', async () => {

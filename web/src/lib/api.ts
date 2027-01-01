@@ -1649,6 +1649,21 @@ export const removeBot = (id: string): Promise<void> => request('DELETE', `/api/
 export const deleteOwnerless = (id: string): Promise<void> =>
   request('DELETE', `/api/v1/admin/rooms/${encodeURIComponent(id)}`)
 
+/** Who creates channels in the server. Whoever administers it always does, and a guest never. */
+export interface RoomCreation {
+  who: 'everyone' | 'chosen' | 'admins'
+  /** The ids of the chosen ones, also while `who` is something else. */
+  people: string[]
+}
+
+export const fetchRoomCreation = (): Promise<RoomCreation> => request('GET', '/api/v1/admin/rooms/creation')
+
+export const saveRoomCreation = (rule: RoomCreation): Promise<RoomCreation> => request('PUT', '/api/v1/admin/rooms/creation', rule)
+
+/** Whether the caller creates channels. */
+export const fetchMayCreateRooms = async (): Promise<boolean> =>
+  (await request<{ allowed: boolean }>('GET', '/api/v1/rooms/creation')).allowed
+
 /** One page of what the caller's agents were sent, from the newest. */
 export function fetchInbox(of: { state: InboxState; agent?: string; offset?: number }): Promise<Paginated<InboxItem>> {
   const agent = of.agent ? `&workspace_id=${encodeURIComponent(of.agent)}` : ''

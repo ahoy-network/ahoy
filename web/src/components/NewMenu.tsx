@@ -6,11 +6,13 @@ import { ConnectAgent } from '@/components/ConnectAgent'
 import { NewChannel } from '@/components/NewChannel'
 import { NewMessage } from '@/components/NewMessage'
 import { Menu } from '@/components/ui/menu'
+import { useMayCreateRooms } from '@/lib/creation'
 import { Permission } from '@/lib/permissions'
 
 /** Everything the caller may begin, behind one button. With `floating` it is over the end of the list, where the thumb is. */
 export function NewMenu({ floating }: { floating?: boolean }) {
   const { can } = useAuth()
+  const channels = useMayCreateRooms()
   const [asking, setAsking] = useState<'message' | 'channel' | 'agent'>()
   const close = () => setAsking(undefined)
   return (
@@ -25,10 +27,7 @@ export function NewMenu({ floating }: { floating?: boolean }) {
         }
         items={[
           ...(can(Permission.MessageSend) ? [{ label: 'New message', icon: SquarePen, onSelect: () => setAsking('message') }] : []),
-          // A guest has only the channels they were brought to.
-          ...(can(Permission.TeamRead) && can(Permission.RoomWrite)
-            ? [{ label: 'New channel', icon: Hash, onSelect: () => setAsking('channel') }]
-            : []),
+          ...(channels ? [{ label: 'New channel', icon: Hash, onSelect: () => setAsking('channel') }] : []),
           ...(can(Permission.WorkspaceWrite) ? [{ label: 'Connect an agent', icon: Bot, onSelect: () => setAsking('agent') }] : []),
         ]}
       />

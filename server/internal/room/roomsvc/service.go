@@ -110,6 +110,11 @@ func (s *Service) Create(ctx context.Context, tenant identity.TenantID, user ide
 	} else if guest {
 		return room.View{}, errx.Forbidden("a guest of the server cannot create channels")
 	}
+	if may, err := s.MayCreate(ctx, tenant, user); err != nil {
+		return room.View{}, err
+	} else if !may {
+		return room.View{}, errx.Forbidden("this server does not let you create channels; ask an administrator")
+	}
 	if err := s.plans.Allow(ctx, tenant, platform.ResourceRoom, 1); err != nil {
 		return room.View{}, err
 	}
