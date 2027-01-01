@@ -5,12 +5,13 @@ import { Link, useSearchParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { AgentBadge, Avatar, BotBadge, GuestBadge } from '@/components/Avatar'
+import { BotPageFrame } from '@/components/conversation/BotPageFrame'
 import { PanelFrame } from '@/components/conversation/PanelFrame'
 import { SharedFiles } from '@/components/conversation/SharedFiles'
 import { MessageButton } from '@/components/MessageButton'
 import { BackLink } from '@/components/BackLink'
 import { Button } from '@/components/ui/button'
-import { fetchEveryMember, type Panel, type Person, type Room, type RoomMember, type TeamAgent } from '@/lib/api'
+import { fetchEveryMember, type Person, type Room, type RoomMember, type TeamAgent } from '@/lib/api'
 import {
   agentStatus,
   firstName,
@@ -20,6 +21,7 @@ import {
   useTeamAgents,
   type Status,
 } from '@/lib/agents'
+import { idOfPage, usePagesBeside } from '@/lib/botPages'
 import { idOfPanel, usePanels } from '@/lib/panels'
 import { hereOf, seenText, whereabouts } from '@/lib/people'
 import { Permission } from '@/lib/permissions'
@@ -31,20 +33,28 @@ import { cn } from '@/lib/utils'
 export function Details({ room, subject, files }: { room: Room; subject: Subject; /** How many are known. */ files: number }) {
   const [params] = useSearchParams()
   const { panels, loading } = usePanels(room)
+  const own = usePagesBeside(room)
   const wanted = params.get('details')
   const open = panels.find((p) => idOfPanel(p) === wanted)
   // One is on its way: what else goes here would only be seen for a moment.
-  const waiting = !!wanted && loading
+  const page = own.pages.find((p) => idOfPage(p) === wanted)
+  const waiting = !!wanted && !open && !page && (loading || own.loading)
+  const views = [
+    ...panels.map((p) => ({ id: idOfPanel(p), name: p.name })),
+    // In a channel there may be several bots.
+    ...own.pages.map((p) => ({ id: idOfPage(p), name: room.kind === 'dm' ? p.page.name : `${p.page.name} · ${p.of}` })),
+  ]
   return (
     <aside
       aria-label="Details"
       className={cn(
-        open || waiting ? 'md:w-[420px]' : 'md:w-[312px]',
+        // What a bot shows is often a screen, as that of its browser.
+        page ? 'md:w-[min(720px,55vw)]' : open || waiting ? 'md:w-[420px]' : 'md:w-[312px]',
         'fixed inset-y-0 right-0 z-30 flex w-full flex-col overflow-y-auto border-l bg-background shadow-overlay max-xl:pt-(--above) max-xl:pr-[env(safe-area-inset-right)] max-xl:pb-(--below) max-md:pl-[env(safe-area-inset-left)] one:static one:z-auto one:w-auto one:min-w-0 one:flex-1 one:border-l-0 one:p-0 one:shadow-none split:static split:z-auto split:w-auto split:min-w-0 split:flex-1 split:p-0 split:shadow-none xl:static xl:z-auto xl:shrink-0 xl:shadow-none',
       )}
     >
       {/* As tall as the header of the conversation, with its views or without. */}
-      <header className={cn('flex h-12 shrink-0 items-center justify-between pr-2 pl-5 finger:h-14', panels.length === 0 && 'border-b')}>
+      <header className={cn('flex h-12 shrink-0 items-center justify-between pr-2 pl-5 finger:h-14', views.length === 0 && 'border-b')}>
         <h2 className="font-semibold">{subject.kind === 'person' ? 'Profile' : 'Details'}</h2>
         <Button asChild variant="ghost" size="icon">
           <BackLink to="?" aria-label="Close details">
@@ -52,9 +62,11 @@ export function Details({ room, subject, files }: { room: Room; subject: Subject
           </BackLink>
         </Button>
       </header>
-      {panels.length > 0 && <Views panels={panels} open={open} />}
+      {views.length > 0 && <Views views={views} open={page ? idOfPage(page) : open && idOfPanel(open)} />}
       {open ? (
         <PanelFrame key={idOfPanel(open)} room={room} panel={open} wider />
+      ) : page ? (
+        <BotPageFrame key={idOfPage(page)} beside={page} />
       ) : waiting ? null : subject.kind === 'agent' ? (
         <AgentDetails subject={subject} />
       ) : subject.kind === 'person' ? (
@@ -62,14 +74,14 @@ export function Details({ room, subject, files }: { room: Room; subject: Subject
       ) : (
         <Members room={room} />
       )}
-      {!open && !waiting && <SharedFiles room={room.id} count={files} />}
+      {!open && !page && !waiting && <SharedFiles room={room.id} count={files} />}
     </aside>
   )
 }
 
-/** What there is beside the conversation: who is in it, and the panels of its connectors. */
-function Views({ panels, open }: { panels: Panel[]; open?: Panel }) {
-  const all = [{ to: '?details', label: 'About', on: !open }, ...panels.map((p) => ({ to: `?details=${idOfPanel(p)}`, label: p.name, on: p === open }))]
+/** What there is beside the conversation: who is in it, the panels of its connectors and the pages of one's bots. */
+function Views({ views, open }: { views: { id: string; name: string }[]; open?: string }) {
+  const all = [{ to: '?details', label: 'About', on: !open }, ...views.map((v) => ({ to: `?details=${v.id}`, label: v.name, on: v.id === open }))]
   return (
     <nav aria-label="Beside the conversation" className="-mt-px flex shrink-0 gap-[18px] overflow-x-auto border-b px-5 [scrollbar-width:none]">
       {all.map((v) => (

@@ -87,6 +87,7 @@ settings:
 web:
   - {id: chrome, name: Chrome, port: 6080, path: "/vnc.html?autoconnect=1"}
   - {id: links, name: Links, port: 8000, access: public, env: LINKS_URL}
+  - {id: orders, name: Orders, port: 3000, beside: shared}
 scale:
   conversations: {default: 2, max: 4}
 size: {memory: 2g, cpu: 0.5}
@@ -106,6 +107,7 @@ func TestWhatAPackageDeclares(t *testing.T) {
 		Pages: []botpack.Page{
 			{ID: "chrome", Name: "Chrome", Port: 6080, Path: "/vnc.html?autoconnect=1", Access: "owner"},
 			{ID: "links", Name: "Links", Port: 8000, Path: "/", Access: "public", Env: "LINKS_URL"},
+			{ID: "orders", Name: "Orders", Port: 3000, Path: "/", Access: "owner", Beside: "shared"},
 		},
 		Scale: botpack.Scale{Conversations: botpack.Range{Default: 2, Max: 4}, Environments: botpack.Range{Default: 1, Max: 1}},
 		Size:  botpack.Size{Memory: "2g", MemoryMB: 2048, CPU: 0.5},
@@ -196,6 +198,9 @@ func TestAManifestThatIsNotRight(t *testing.T) {
 		web("{id: a, name: a, port: 8000, path: '//evil.test'}"):                              "path must start",
 		web("{id: a, name: a, port: 8000, access: all}"):                                      "access must be",
 		web("{id: a, name: a, port: 8000, access: channel}"):                                  "is for connectors",
+		web("{id: a, name: a, port: 8000, beside: turns}"):                                    "beside must be shared",
+		web("{id: a, name: a, port: 8000, beside: {turns: {time_limit: 10m}}}"):               "it should be a text, not fields",
+		web("{id: a, name: a, port: 8000, access: public, beside: shared}"):                   "only a page with access owner",
 	} {
 		if _, err := botpack.Read(bot(t, manifest)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s:\n got %v\nwant %q", manifest, err, want)
@@ -225,6 +230,7 @@ func TestAConnectorComesTheSameWay(t *testing.T) {
 		"both":     {packed(t, docker, entry{name: "bot.yaml", body: small}, entry{name: "connector.yaml", body: small}), "a bot.yaml and a connector.yaml"},
 		"scale":    {packed(t, docker, entry{name: "connector.yaml", body: "{version: 1, name: x, scale: {environments: {default: 2, max: 2}}}"}), "connector.yaml: scale is for bots"},
 		"its name": {packed(t, docker, entry{name: "connector.yaml", body: "{version: 1}"}), "connector.yaml: name must have"},
+		"beside":   {packed(t, docker, entry{name: "connector.yaml", body: "{version: 1, name: x, web: [{id: a, name: a, port: 8000, beside: shared}]}"}), "connector.yaml: web a: beside is for bots"},
 	} {
 		if _, err := botpack.Read(c.content); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: got %v, want %q", name, err, c.want)

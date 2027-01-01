@@ -3,6 +3,10 @@ import { useQuery } from '@tanstack/react-query'
 import { fetchPanels, openPanel, type Panel, type Room } from '@/lib/api'
 import { roomKeys } from '@/lib/rooms'
 
+// It is code of others in an address of its own, which `allow-same-origin` lets
+// it keep. A window that it opens, as to sign in somewhere, is a common one.
+export const SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox'
+
 /** How the address of the page names one. */
 export const idOfPanel = (p: Pick<Panel, 'source' | 'page'>) => `${p.source}/${p.page}`
 

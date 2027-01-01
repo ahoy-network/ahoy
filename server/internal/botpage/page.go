@@ -46,6 +46,9 @@ type Page struct {
 	// has its address, and says nothing of anybody; what it asks its connector
 	// carries who looks.
 	Channel bool
+	// Beside is that Ahoy may show it beside the conversation with its bot. It
+	// is still only for the person in charge.
+	Beside bool
 }
 
 // Seen is a panel for someone who sees it.

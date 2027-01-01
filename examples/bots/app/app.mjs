@@ -134,5 +134,6 @@ http.createServer((req, res) => {
     })
   }
   if (req.method !== 'GET' || req.url !== '/') return res.writeHead(404).end()
-  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" }).end(panel())
+  // Nothing about who may show it inside of another page: Ahoy says that only it may.
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'" }).end(panel())
 }).listen(3000, '127.0.0.1')

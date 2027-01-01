@@ -374,6 +374,20 @@ web:
 
 With `env`, the bot gets the address of the page, only while it is on. Each environment has its own. WebSockets work.
 
+With `beside: shared`, a page with access `owner` also opens beside the conversations with the bot, in **Details**, on a phone too. In a channel, only the person in charge has it there. Without it, the page opens in another tab.
+
+```yaml
+web:
+  - id: orders
+    name: Orders
+    port: 3000
+    beside: shared
+```
+
+- **Shared** means that you and the bot may use it at once, and nothing makes one wait for the other. It suits a panel, or something that is only to look at.
+- It needs https and a browser that keeps a cookie for a page inside of another one, as Chrome does, and Safari since 26.2. In any other, the page says so, and the button above it opens it in another tab.
+- Ahoy adds `frame-ancestors` to the page, so that only Ahoy can show it inside. If your program sends `X-Frame-Options`, or a `frame-ancestors` of its own, take it out.
+
 Who installed Ahoy says where these addresses are:
 
 | | |

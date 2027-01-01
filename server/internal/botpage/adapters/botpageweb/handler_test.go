@@ -60,6 +60,7 @@ func (w *town) Of(_ context.Context, tenant identity.TenantID, id identity.Progr
 	return botpack.Setup{Tenant: w.tenant, Program: w.bot, Environments: 2, Published: map[string]bool{"links": w.public.Load()}, Manifest: botpack.Manifest{Pages: []botpack.Page{
 		{ID: "chrome", Port: 6080, Path: "/vnc.html?resize=scale", Access: botpack.AccessOwner}, {ID: "links", Port: 8000, Path: "/", Access: botpack.AccessPublic},
 		{ID: "today", Port: 3000, Path: "/", Access: w.today()},
+		{ID: "orders", Port: 3001, Path: "/all", Access: botpack.AccessOwner, Beside: botpack.BesideShared},
 	}}}, nil
 }
 
@@ -91,9 +92,11 @@ type rig struct {
 	ann  identity.UserID
 }
 
-func newRig(t *testing.T) *rig {
+func newRig(t *testing.T) *rig { t.Helper(); return newRigAt(t, "http://*.bots.test") }
+
+func newRigAt(t *testing.T, pages string) *rig {
 	t.Helper()
-	site, err := botpack.NewSite("http://*.bots.test")
+	site, err := botpack.NewSite(pages)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +142,8 @@ func (r *rig) at(page string, place int) botpack.PlacePage {
 }
 
 func (r *rig) host(page string, place int) string {
-	return strings.TrimPrefix(r.site.Address(r.at(page, place)), "http://")
+	_, host, _ := strings.Cut(r.site.Address(r.at(page, place)), "://")
+	return host
 }
 
 func (r *rig) do(method, host, path, body string, header ...string) (*http.Response, string) {
@@ -249,6 +253,63 @@ func TestOnlyWhoIsInChargeGetsIn(t *testing.T) {
 	r.owner.Store(&bob)
 	if got := status("chrome", 1, "Cookie", cookie); got != http.StatusForbidden {
 		t.Errorf("the bot is of someone else now: %d", got)
+	}
+}
+
+func TestAPageBesideTheConversation(t *testing.T) {
+	r := newRigAt(t, "https://*.bots.test")
+	frame := func(site string, more ...string) []string {
+		return append([]string{"Sec-Fetch-Site", site, "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "iframe"}, more...)
+	}
+	fromAhoy, fromItself := frame("cross-site"), frame("same-origin")
+	enter := func(page string, header ...string) *http.Cookie {
+		t.Helper()
+		_, pass, err := r.svc.Open(t.Context(), r.tenant, r.ann, r.at(page, 1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, body := r.do("POST", r.host(page, 1), "/.ahoy/enter", url.Values{"pass": {pass}}.Encode(), append(header, "Origin", "https://ahoy.test")...)
+		if len(res.Cookies()) != 1 {
+			t.Fatalf("%d %v", res.StatusCode, res.Header)
+		}
+		// In the frame the page goes on by itself, and is not sent there by Ahoy.
+		if inside := page == "orders" && len(header) > 0; inside != (res.StatusCode == http.StatusOK) || inside != strings.Contains(body, "0;url=/all") {
+			t.Errorf("%s: %d %s", page, res.StatusCode, body)
+		}
+		return res.Cookies()[0]
+	}
+	// Only inside of Ahoy, and only for a page that is shown there.
+	c := enter("orders", fromAhoy...)
+	if !c.Partitioned || c.SameSite != http.SameSiteNoneMode || !c.Secure || !c.HttpOnly || c.Name != "__Host-ahoy_page" {
+		t.Errorf("in the frame: %+v", c)
+	}
+	for name, other := range map[string]*http.Cookie{"in a tab": enter("orders"), "a page that is not": enter("chrome", fromAhoy...)} {
+		if other.Partitioned || other.SameSite != http.SameSiteLaxMode {
+			t.Errorf("%s: %+v", name, other)
+		}
+	}
+	cookie := []string{"Cookie", c.Name + "=" + c.Value}
+	res, _ := r.do("GET", r.host("orders", 1), "/all", "", frame("same-origin", cookie...)...)
+	if got := res.Header.Values("Content-Security-Policy"); res.StatusCode != http.StatusOK || len(got) != 2 || got[1] != "frame-ancestors https://ahoy.test" {
+		t.Errorf("%d %q", res.StatusCode, got)
+	}
+	if res, body := r.do("GET", r.host("orders", 1), "/all", "", fromItself...); res.StatusCode != http.StatusForbidden || !strings.Contains(body, "another tab") {
+		t.Errorf("a browser that keeps no cookie there: %d %s", res.StatusCode, body)
+	}
+	if res, _ := r.do("GET", r.host("orders", 1), "/all", "", "Origin", r.site.Address(r.at("links", 1)), "Cookie", c.Name+"="+c.Value); res.StatusCode != http.StatusForbidden {
+		t.Errorf("the script of another bot: %d", res.StatusCode)
+	}
+	// A frame that the page of another bot makes carries the cookie too. From
+	// inside of one more that is sandboxed, it says that it is of another site.
+	for _, site := range []string{"same-site", "cross-site"} {
+		if res, _ := r.do("GET", r.host("orders", 1), "/all", "", frame(site, cookie...)...); res.StatusCode != http.StatusForbidden {
+			t.Errorf("a frame of another bot, %s: %d", site, res.StatusCode)
+		}
+	}
+	bob := identity.NewUserID()
+	r.owner.Store(&bob)
+	if res, _ := r.do("GET", r.host("orders", 1), "/all", "", frame("same-origin", cookie...)...); res.StatusCode != http.StatusForbidden {
+		t.Errorf("the bot is of someone else now: %d", res.StatusCode)
 	}
 }
 

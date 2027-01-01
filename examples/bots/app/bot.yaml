@@ -25,6 +25,7 @@ web:
     name: Expenses
     port: 3000
     access: owner
+    beside: shared                       # next to the conversation, for the person in charge
 
 scale:
   conversations: {default: 4, max: 10}

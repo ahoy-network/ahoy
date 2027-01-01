@@ -7,7 +7,8 @@ import { FormError } from '@/components/Field'
 import { Row, Rows, SwitchRow } from '@/components/Rows'
 import { Section } from '@/components/Section'
 import { Button } from '@/components/ui/button'
-import { configureBot, fetchBotRun, fetchBotSetup, openBotPage, type BotPage, type ProgramKind } from '@/lib/api'
+import { configureBot, fetchBotRun, fetchBotSetup, type BotPage, type ProgramKind } from '@/lib/api'
+import { openInTab } from '@/lib/botPages'
 import { botRunKey, botSetupKey } from '@/lib/bots'
 import { Permission } from '@/lib/permissions'
 
@@ -25,7 +26,7 @@ export function BotPages({ bot, kind = 'bot' }: { bot: string; kind?: ProgramKin
       void client.invalidateQueries({ queryKey: botRunKey(bot) })
     },
   })
-  const open = useMutation({ mutationFn: ({ page, place }: { page: string; place: number }) => enter(bot, page, place, kind) })
+  const open = useMutation({ mutationFn: ({ page, place }: { page: string; place: number }) => openInTab(bot, page, place, kind) })
   const pages = setup.data?.pages ?? []
   if (pages.length === 0) return null
 
@@ -56,7 +57,7 @@ export function BotPages({ bot, kind = 'bot' }: { bot: string; kind?: ProgramKin
             )
           }
           return (
-            <Row key={p.id} title={p.name} hint={up ? `${only}.` : `${only}, while the ${kind} is on.`}>
+            <Row key={p.id} title={p.name} hint={`${only}${up ? '' : `, while the ${kind} is on`}.${p.beside ? ' It is also beside the conversations with the bot, in Details.' : ''}`}>
               <div className="flex flex-wrap gap-2">
                 {p.addresses.map((_, i) => (
                   <Button
@@ -103,31 +104,4 @@ function Addresses({ of }: { of: string[] }) {
       ))}
     </>
   )
-}
-
-/** Opens a page in a tab. Its pass goes in a form, so no address has it. */
-async function enter(bot: string, page: string, place: number, kind: ProgramKind) {
-  // The tab opens with the click: later, the browser would block it.
-  const name = `ahoy-page-${bot}-${page}-${place}`
-  const tab = window.open('', name)
-  if (!tab) throw new Error('The browser did not let the page open. Allow this site to open tabs.')
-  try {
-    const { address, pass } = await openBotPage(bot, page, place, kind)
-    const form = document.createElement('form')
-    form.method = 'post'
-    form.action = address
-    form.target = name
-    const field = document.createElement('input')
-    field.type = 'hidden'
-    field.name = 'pass'
-    field.value = pass
-    form.append(field)
-    document.body.append(form)
-    form.submit()
-    form.remove()
-    tab.opener = null
-  } catch (err) {
-    tab.close()
-    throw err
-  }
 }

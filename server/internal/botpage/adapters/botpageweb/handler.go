@@ -81,8 +81,8 @@ func New(commands botpage.Commands, queries botpage.Queries, line botrun.Line, s
 		// What only one person may see is not kept by what is in between, and
 		// their browser asks again, so that it is known who asks.
 		ModifyResponse: func(r *http.Response) error {
-			if pageOf(r.Request.Context()).Channel {
-				// Added to what the panel says, so it can only be stricter.
+			if p := pageOf(r.Request.Context()); p.Channel || p.Beside {
+				// Added to what the page says, so it can only be stricter.
 				r.Header.Add("Content-Security-Policy", "frame-ancestors "+home)
 			}
 			if !pageOf(r.Request.Context()).Public && !strings.Contains(strings.ToLower(r.Header.Get("Cache-Control")), "no-store") {
@@ -156,6 +156,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		visit = c.Value
 	}
 	if err := h.queries.Check(ctx, page, visit); err != nil {
+		if visit == "" && framed(r, page) {
+			h.say(w, http.StatusForbidden, "It cannot be shown here now", "Load it again, with the button above. If it says this again, your browser does not let it open inside of Ahoy: open it in another tab, with the button next to it.")
+			return
+		}
 		h.refuse(w, r, err)
 		return
 	}
@@ -173,9 +177,14 @@ func (h *Handler) certify(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// framed reports whether a request opens a page beside the conversation.
+func framed(r *http.Request, page botpage.Page) bool {
+	return page.Beside && r.Header.Get("Sec-Fetch-Dest") == "iframe"
+}
+
 // own reports whether a request comes from the page itself, or opens it in a
 // tab. The pages of other bots are of the same site, so the browser would send
-// the cookie with what they ask here.
+// the cookie with what they ask here, and also from a frame inside of theirs.
 func (h *Handler) own(r *http.Request, page botpage.Page) bool {
 	if from := r.Header.Get("Origin"); from != "" {
 		return from == h.site.Address(page.PlacePage)
@@ -227,11 +236,25 @@ func (h *Handler) enter(w http.ResponseWriter, r *http.Request, page botpage.Pag
 		h.refuse(w, r, err)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{
+	c := &http.Cookie{
 		Name: h.cookie(), Value: visit, Path: "/", MaxAge: int(botpage.VisitLasts.Seconds()),
 		HttpOnly: true, Secure: h.site.Secure(), SameSite: http.SameSiteLaxMode,
-	})
+	}
+	if framed(r, page) && c.Secure {
+		// Inside of Ahoy it is a cookie of another site. Partitioned, it is only
+		// kept and sent there. Safari takes one since 26.2.
+		c.SameSite, c.Partitioned = http.SameSiteNoneMode, true
+	}
+	http.SetCookie(w, c)
 	w.Header().Set("Cache-Control", "no-store")
+	if framed(r, page) {
+		// Not a redirect: that one still comes from Ahoy, and own cannot tell it
+		// from a frame that another bot makes. This one comes from the page.
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors "+h.home)
+		_, _ = io.WriteString(w, `<!doctype html><title>Opening</title><meta http-equiv="refresh" content="0;url=`+html.EscapeString(page.Path)+`">`)
+		return
+	}
 	w.Header().Set("Location", page.Path)
 	w.WriteHeader(http.StatusSeeOther)
 }

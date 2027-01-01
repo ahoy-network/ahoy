@@ -8,13 +8,9 @@ import { FormError } from '@/components/Field'
 import { Button } from '@/components/ui/button'
 import { fetchPanels, openPanel, type Panel, type Room } from '@/lib/api'
 import { useNarrow } from '@/lib/media'
-import { idOfPanel, reachPanel } from '@/lib/panels'
+import { idOfPanel, reachPanel, SANDBOX } from '@/lib/panels'
 import { pathOf, roomKeys } from '@/lib/rooms'
 import { currentMode } from '@/lib/theme'
-
-// It is code of others in an address of its own, which `allow-same-origin` lets
-// it keep. A window that it opens, as to sign in somewhere, is a common one.
-const SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox'
 
 /** A panel of a connector. Above it, always, whose it is: what is inside may look like anything. */
 export function PanelFrame({ room, panel, wider }: { room: Room; panel: Panel; /** It is beside the conversation. */ wider?: boolean }) {

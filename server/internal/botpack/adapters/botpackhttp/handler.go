@@ -101,6 +101,7 @@ type Page struct {
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
 	Access    string   `json:"access"` // owner, public or channel
+	Beside    string   `json:"beside"` // shared, or empty for one that opens in another tab
 	On        bool     `json:"on"`
 	Addresses []string `json:"addresses"`
 }
@@ -127,7 +128,7 @@ func (h *Handler) setupToWire(s botpack.Setup) Setup {
 		UpdatedAt:     s.UpdatedAt,
 	}
 	for i, p := range s.Manifest.Pages {
-		w := Page{ID: p.ID, Name: p.Name, Access: string(p.Access), On: s.Serves(p), Addresses: []string{}}
+		w := Page{ID: p.ID, Name: p.Name, Access: string(p.Access), Beside: string(p.Beside), On: s.Serves(p), Addresses: []string{}}
 		for n := 1; n <= environments && h.site.Has(); n++ {
 			address := h.site.Address(botpack.PlacePage{Program: s.Program, Page: p.ID, Place: n})
 			w.Addresses = append(w.Addresses, address+p.Path)

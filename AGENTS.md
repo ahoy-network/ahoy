@@ -414,6 +414,8 @@ Who creates a room is a rule of each team (`room.Creation`): everyone, the admin
 - The pages of all bots are one site for a browser, so a request that another page makes is refused (`own`), and Ahoy's cookie never reaches the bot.
 - The same listener tells the proxy which names may have a certificate (`CertificatePath`), only when it is asked by another host than those of the pages.
 - A `public` page is off until the person in charge turns it on, and the bot knows its address only while it is on.
+- An `owner` page with `beside: shared` also opens beside the conversations with its bot (`BotPageFrame`), for the person in charge and nobody else, in a channel too. It takes the same pass, in a form sent to the frame. There the cookie is `SameSite=None; Partitioned`, so it is only kept inside of Ahoy, and `frame-ancestors` lets only Ahoy show it. A frame that another bot makes there carries that cookie too, so `own` lets no frame in unless the page itself asks for it: after the pass, the page goes on by itself (a refresh) instead of being redirected. It is not the token of the panels, because what a bot shows (noVNC, a WebSocket) cannot carry a header. A browser that keeps no such cookie is told to open it in a tab.
+- A change in that is tried over https in Chrome and in the WebKit of a Mac: over http the cookie is another, and the WebKit of Playwright keeps none that is partitioned.
 
 ### Panels of connectors (`panel`)
 

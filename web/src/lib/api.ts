@@ -538,6 +538,8 @@ export interface BotPage {
   name: string
   /** Of a connector, `channel`: who manages its channel shows it there. */
   access: 'owner' | 'public' | 'channel'
+  /** `shared` opens beside the conversations with its bot, for its person in charge. Without it, in another tab. */
+  beside?: 'shared' | ''
   on: boolean
   /** One for each environment. None when this server has no place for pages. */
   addresses: string[]
