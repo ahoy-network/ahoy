@@ -43,6 +43,19 @@ test('the app takes what the keyboard leaves, with the field in view, and all of
   expect(root).not.toHaveAttribute('data-keyboard')
 })
 
+test('says when the keyboard leaves little to see', () => {
+  const field = document.querySelector('input')!
+  field.scrollIntoView = vi.fn()
+  field.focus()
+
+  leaves(460)
+  expect(root).not.toHaveAttribute('data-tight')
+  leaves(205)
+  expect(root).toHaveAttribute('data-tight')
+  leaves(800)
+  expect(root).not.toHaveAttribute('data-tight')
+})
+
 test('a bar of the browser and a zoom are not a keyboard', () => {
   leaves(740)
   expect(root).not.toHaveAttribute('data-keyboard')

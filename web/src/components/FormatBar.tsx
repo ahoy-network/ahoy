@@ -14,6 +14,7 @@ import {
 import type { RefObject } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { apply, boxOf, format, keysOf, type Format } from '@/lib/writing'
 
 const FORMATS: [Format, string, LucideIcon][] = [
@@ -29,9 +30,17 @@ const FORMATS: [Format, string, LucideIcon][] = [
 ]
 
 /** Gives a format to what is selected in a text box. */
-export function FormatBar({ input, disabled }: { input: RefObject<EditorView | null>; disabled?: boolean }) {
+export function FormatBar({
+  input,
+  disabled,
+  className,
+}: {
+  input: RefObject<EditorView | null>
+  disabled?: boolean
+  className?: string
+}) {
   return (
-    <div role="group" aria-label="Format" className="mb-1 flex gap-0.5 overflow-x-auto border-b pb-1">
+    <div role="group" aria-label="Format" className={cn('flex gap-0.5 overflow-x-auto', className)}>
       {FORMATS.map(([as, name, Icon]) => (
         <Button
           key={as}

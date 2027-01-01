@@ -1,9 +1,12 @@
 // Less than this is a bar of the browser that comes or goes, not a keyboard.
 const KEYBOARD = 120
+// With less than this left, the name of a conversation would leave no place for what is said in it.
+const TIGHT = 320
 
 /**
  * The keyboard of a phone covers the page and pushes it up, with the header and what was just said. While it is open
- * the app takes only what is left to see (`--seen`), and `data-keyboard` tells the styles.
+ * the app takes only what is left to see (`--seen`), and `data-keyboard` tells the styles, with `data-tight` when that
+ * is little.
  */
 export function startKeyboard(): void {
   const seen = window.visualViewport
@@ -17,6 +20,7 @@ export function startKeyboard(): void {
       Math.abs(seen.scale - 1) < 0.01 &&
       root.clientHeight - seen.height > KEYBOARD
     root.toggleAttribute('data-keyboard', open)
+    root.toggleAttribute('data-tight', open && seen.height < TIGHT)
     if (!open) {
       root.style.removeProperty('--seen')
       root.style.removeProperty('--seen-from')

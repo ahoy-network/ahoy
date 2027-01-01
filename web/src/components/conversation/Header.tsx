@@ -29,7 +29,7 @@ export function Header({ lead, title, badge, status, tabs, opens, children }: Pr
   const narrow = useNarrow()
   const back = topUnder(useLocation().key) ?? '/chats'
   return (
-    <header className="shrink-0 border-b short:flex short:h-11 short:items-center short:gap-2.5 short:px-2">
+    <header className="shrink-0 border-b short:flex short:h-11 short:items-center short:gap-2.5 short:px-2 in-data-tight:hidden!">
       <div className={cn('flex h-12 items-center gap-2.5 px-2 finger:h-14 short:contents', !narrow && 'pl-5')}>
         {narrow && (
           <BackLink

@@ -79,9 +79,17 @@ const theme = EditorView.theme({
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
+  '[data-placeholder]::before': { content: 'attr(data-placeholder)' },
 })
 
 const settings = new Compartment()
+
+/** A placeholder that is not text of the page: the keyboard of a phone would take it for what one wrote, and suggest it. */
+function shown(placeholder: string): HTMLElement {
+  const el = document.createElement('span')
+  el.dataset.placeholder = placeholder
+  return el
+}
 
 const written = (text: string) => text.replace(/\r\n?/g, '\n')
 
@@ -153,9 +161,10 @@ export function Editor({
   const set = () => [
     EditorState.readOnly.of(readOnly),
     people.of(mentions),
-    placeholder ? placeholderOf(placeholder) : [],
+    placeholder ? placeholderOf(shown(placeholder)) : [],
     EditorView.contentAttributes.of({
       'aria-label': label,
+      ...(placeholder && { 'aria-placeholder': placeholder }),
       ...(autocomplete && { 'aria-autocomplete': autocomplete }),
       ...(controls && { 'aria-controls': controls }),
       ...(active && { 'aria-activedescendant': active }),

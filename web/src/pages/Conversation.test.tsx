@@ -487,6 +487,31 @@ describe('conversation', () => {
     expect(await shown('done with the project')).toHaveTextContent('Old · deleted')
   })
 
+  it('keeps the focus, and the keyboard of a phone with it, when one presses a button of the box', async () => {
+    const { talk } = serve()
+    renderApp('/rooms/r-1')
+    const input = await box()
+    // The keyboard of a phone suggests what it reads in the box, and this is not what one wrote.
+    expect(input).toHaveTextContent('')
+    expect(input.querySelector('[data-placeholder]')).toHaveAttribute('data-placeholder', input.getAttribute('aria-label'))
+
+    const send = () => screen.getByRole('button', { name: 'Send' })
+    expect(send()).toHaveClass('finger:hidden')
+    await userEvent.click(input)
+    expect(send()).not.toHaveClass('finger:hidden')
+    await userEvent.type(input, 'one')
+    await userEvent.click(screen.getByRole('button', { name: 'Formatting' }))
+    expect(input).toHaveFocus()
+    await userEvent.click(screen.getByRole('button', { name: 'Formatting' }))
+    await userEvent.click(send())
+    await waitFor(() => expect(talk.messages[0]?.body).toBe('one'))
+    expect(input).toHaveFocus()
+
+    act(() => input.blur())
+    expect(send()).toHaveClass('finger:hidden')
+    localStorage.clear()
+  })
+
   it('never turns a message into markup', async () => {
     const { talk } = serve()
     talk.say('<img src=x onerror=alert(1)> javascript:alert(1)')

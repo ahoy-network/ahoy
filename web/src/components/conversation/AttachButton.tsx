@@ -1,4 +1,4 @@
-import { Camera, File as Document, Image, Paperclip, type LucideIcon } from 'lucide-react'
+import { Camera, File as Document, Image, Paperclip, Plus, type LucideIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 
 import { Sheet } from '@/components/Sheet'
@@ -9,7 +9,17 @@ import { useTouch } from '@/lib/media'
 const PHOTOS = 'image/jpeg,image/png,image/gif,image/webp,video/*'
 
 /** Chooses files. A phone keeps its photos, its camera and its documents in different places, so there one says which. */
-export function AttachButton({ title, disabled, onChoose }: { title: string; disabled: boolean; onChoose: (files: File[]) => void }) {
+export function AttachButton({
+  title,
+  disabled,
+  className,
+  onChoose,
+}: {
+  title: string
+  disabled: boolean
+  className?: string
+  onChoose: (files: File[]) => void
+}) {
   const touch = useTouch()
   const [asking, setAsking] = useState(false)
   const any = useRef<HTMLInputElement>(null)
@@ -37,9 +47,10 @@ export function AttachButton({ title, disabled, onChoose }: { title: string; dis
         aria-label="Attach files"
         title={title}
         disabled={disabled}
+        className={className}
         onClick={() => (touch ? setAsking(true) : any.current?.click())}
       >
-        <Paperclip aria-hidden />
+        {touch ? <Plus aria-hidden /> : <Paperclip aria-hidden />}
       </Button>
       <input ref={any} {...field} multiple aria-label="Files" />
       <input ref={photos} {...field} multiple accept={PHOTOS} aria-label="Photos" />

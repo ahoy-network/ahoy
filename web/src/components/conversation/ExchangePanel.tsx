@@ -78,7 +78,7 @@ export function ExchangePanel({ id, exchange }: { id: string; exchange?: Exchang
 
   return (
     <section aria-label="Between agents" className="flex w-full min-w-0 flex-col border-l one:border-l-0 lg:w-96 lg:shrink-0">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b pr-2 pl-5 finger:h-14">
+      <header className="flex h-12 shrink-0 items-center justify-between border-b pr-2 pl-5 finger:h-14 in-data-tight:hidden!">
         <h2 className="font-semibold">Between agents</h2>
         <Button asChild variant="ghost" size="icon">
           <BackLink to="?" aria-label="Close">

@@ -24,7 +24,8 @@ const MAX = 16_000 // characters, as the server counts them
 
 /**
  * Where one writes to a room or a thread. Enter sends and Shift+Enter breaks the
- * line; in a block of code, and on a phone, Enter breaks it too.
+ * line; in a block of code, and on a phone, Enter breaks it too. With a finger it is
+ * one line until one writes; then the text has the whole width, and the buttons go under it.
  */
 export function Composer({
   conversation,
@@ -65,6 +66,8 @@ export function Composer({
   const [bar, setBar] = useFormatBar()
   const preview = usePreview(text)
   const empty = length === 0 && files.length === 0
+  const [focused, setFocused] = useState(false)
+  const open = focused || !empty
   const blocked = empty || length > MAX || files.some((f) => !f.ready)
 
   const attach = (chosen: File[]) => {
@@ -119,7 +122,7 @@ export function Composer({
 
   return (
     <form
-      className="relative mx-auto w-full max-w-[840px] px-3 pt-2 pb-3 sm:px-5 sm:pb-4 short:pt-1 short:pb-2"
+      className="relative mx-auto w-full max-w-[840px] px-3 pt-2 pb-3 sm:px-5 sm:pb-4 short:pt-1 short:pb-2 in-data-keyboard:pt-1! in-data-keyboard:pb-1.5!"
       onSubmit={(e) => {
         e.preventDefault()
         send()
@@ -187,11 +190,36 @@ export function Composer({
           'rounded-lg border border-input bg-raised p-1.5 focus-within:border-faint finger:rounded-[24px] finger:border-transparent finger:bg-sunk finger:p-1',
           over && 'border-ring bg-link-soft',
         )}
+        // A button keeps the keyboard open, and so nothing moves under the finger.
+        onMouseDown={(e) => {
+          if (!(e.target as Element).closest('.cm-content, [role=region]')) e.preventDefault()
+        }}
+        onFocus={(e) => {
+          // What opens over the page, to attach a file, is in here too, and one is not writing in it.
+          if (!e.target.closest('dialog')) setFocused(true)
+        }}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false)
+        }}
       >
-        {bar && <FormatBar input={input} disabled={preview.on} />}
-        <div className="flex items-end gap-0.5">
+        <div className="flex flex-wrap items-end gap-x-0.5">
+          {bar && (
+            <FormatBar
+              input={input}
+              disabled={preview.on}
+              className={cn(
+                'mb-1 basis-full border-b pb-1 finger:order-1 finger:mb-0 finger:min-w-0 finger:flex-1 finger:border-b-0 finger:pb-0',
+                !open && 'finger:hidden',
+              )}
+            />
+          )}
           {policy?.people && (
-            <AttachButton title={`Up to ${sizeText(policy.max_bytes)} each`} disabled={files.length >= MAX_FILES} onChoose={attach} />
+            <AttachButton
+              title={`Up to ${sizeText(policy.max_bytes)} each`}
+              disabled={files.length >= MAX_FILES}
+              className={cn('finger:rounded-full', bar && open && 'finger:hidden')}
+              onChoose={attach}
+            />
           )}
           <Button
             type="button"
@@ -200,14 +228,13 @@ export function Composer({
             aria-label="Formatting"
             aria-pressed={bar}
             title={bar ? 'Hide formatting' : 'Show formatting'}
-            className={cn(bar && 'bg-selected text-foreground')}
-            onMouseDown={(e) => e.preventDefault()}
+            className={cn('finger:rounded-full', bar && 'bg-selected text-foreground', !open && 'finger:hidden')}
             onClick={() => setBar(!bar)}
           >
             <ALargeSmall aria-hidden />
           </Button>
           {preview.on && (
-            <Preview text={text} mentions={members.data} className="max-h-60 min-w-0 flex-1 px-1.5 py-1" />
+            <Preview text={text} mentions={members.data} className="max-h-60 min-w-0 flex-1 px-1.5 py-1 finger:-order-1 finger:basis-full finger:px-3 finger:py-2 in-data-tight:max-h-24" />
           )}
           <TextBox
             ref={input}
@@ -217,7 +244,11 @@ export function Composer({
             aria-autocomplete="list"
             aria-controls={active && listId}
             aria-activedescendant={active && `${listId}-${options.indexOf(active)}`}
-            className="max-h-60 min-w-0 flex-1 text-[15px] leading-[22px] finger:leading-[1.35] [&_.cm-content]:px-1.5! [&_.cm-content]:py-1! finger:[&_.cm-content]:py-2!"
+            className={cn(
+              'max-h-60 min-w-0 flex-1 text-[15px] leading-[22px] finger:leading-[1.35] in-data-tight:max-h-24 [&_.cm-content]:px-1.5! [&_.cm-content]:py-1! finger:[&_.cm-content]:py-2!',
+              open && 'finger:-order-1 finger:basis-full',
+              (open || !policy?.people) && 'finger:[&_.cm-content]:px-3!',
+            )}
             value={text}
             mentions={members.data}
             onWrite={write}
@@ -230,14 +261,20 @@ export function Composer({
               return true
             }}
           />
-          <PreviewButton preview={preview} input={input} icon />
+          <span className="contents finger:order-1 finger:ml-auto finger:flex">
+            <PreviewButton preview={preview} input={input} icon />
+          </span>
           <Button
             type="submit"
             size="icon"
             variant={outside ? 'outline' : undefined}
             aria-label={outside ? 'Send to your team' : 'Send'}
             title={outside && 'Only your team reads it'}
-            className="ml-1 finger:rounded-full"
+            className={cn(
+              'ml-1 finger:order-1 finger:rounded-full',
+              blocked && !outside && 'finger:bg-transparent finger:text-muted-foreground',
+              !open && 'finger:hidden',
+            )}
             disabled={blocked}
           >
             <ArrowUp aria-hidden />
