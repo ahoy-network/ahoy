@@ -31,6 +31,15 @@ export function MascotDialog({ agent, name, onClose }: { agent: string; name: st
     <Dialog
       title={`Mascot of ${name}`}
       onClose={onClose}
+      above={
+        <div className="flex items-center justify-center gap-5">
+          <Mascot look={look} mood={mood} lively className="size-28 shrink-0 short:size-16" />
+          <Button variant="outline" size="sm" onClick={() => setLook(anyMascot())}>
+            <Dices aria-hidden />
+            Surprise me
+          </Button>
+        </div>
+      }
       actions={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -42,20 +51,13 @@ export function MascotDialog({ agent, name, onClose }: { agent: string; name: st
         </>
       }
     >
-      <div className="flex flex-col items-center gap-3">
-        <Mascot look={look} mood={mood} lively className="mt-2 size-32" />
-        <div role="group" aria-label="See it" className="grid grid-cols-2 gap-1 sm:flex">
-          {namesOf(MOODS).map((m) => (
-            <Choice key={m} on={m === mood} className="h-8 rounded-full px-3 text-[13px] finger:h-10" onClick={() => setMood(m)}>
-              {MOODS[m]}
-            </Choice>
-          ))}
-        </div>
-        <Button variant="outline" size="sm" onClick={() => setLook(anyMascot())}>
-          <Dices aria-hidden />
-          Surprise me
-        </Button>
-      </div>
+      <Part title="See it">
+        {namesOf(MOODS).map((m) => (
+          <Choice key={m} on={m === mood} className="h-8 rounded-full px-3 text-[13px] finger:h-10" onClick={() => setMood(m)}>
+            {MOODS[m]}
+          </Choice>
+        ))}
+      </Part>
       <Part title="Character">
         {namesOf(CHARACTERS).map((character) => (
           <Choice key={character} label={CHARACTERS[character]} on={look.character === character} onClick={() => setLook({ ...look, character })}>

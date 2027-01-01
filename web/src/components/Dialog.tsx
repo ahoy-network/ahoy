@@ -7,12 +7,15 @@ import { cn } from '@/lib/utils'
 /** Asks for something over the page, until it is answered or closed. */
 export function Dialog({
   title,
+  above,
   actions,
   wide,
   onClose,
   children,
 }: {
   title: string
+  /** What stays in sight while the rest scrolls. */
+  above?: ReactNode
   actions?: ReactNode
   /** For what is read in long lines. */
   wide?: boolean
@@ -40,6 +43,7 @@ export function Dialog({
           <X aria-hidden />
         </Button>
       </header>
+      {above && <div className="shrink-0 border-b px-5 py-3">{above}</div>}
       <div className="min-h-0 space-y-4 overflow-y-auto px-5 py-4">{children}</div>
       {actions && <footer className="flex justify-end gap-2 border-t px-5 py-3">{actions}</footer>}
     </dialog>
