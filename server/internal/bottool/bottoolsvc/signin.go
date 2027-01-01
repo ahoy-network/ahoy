@@ -100,8 +100,13 @@ func (s *Service) Register(ctx context.Context, tenant identity.TenantID, by ide
 }
 
 // SignIn begins to let a bot in with the account of its owner.
-func (s *Service) SignIn(ctx context.Context, tenant identity.TenantID, owner identity.UserID, bot identity.WorkspaceID, id identity.BotToolID) (bottool.Attempt, string, error) {
+func (s *Service) SignIn(ctx context.Context, tenant identity.TenantID, owner identity.UserID, bot identity.WorkspaceID, id identity.BotToolID, mode bottool.Mode) (bottool.Attempt, string, error) {
 	none := func(err error) (bottool.Attempt, string, error) { return bottool.Attempt{}, "", err }
+	if mode != "" {
+		if err := mode.Validate(); err != nil {
+			return none(err)
+		}
+	}
 	if err := s.mine(ctx, tenant, owner, bot); err != nil {
 		return none(err)
 	}
@@ -136,7 +141,7 @@ func (s *Service) SignIn(ctx context.Context, tenant identity.TenantID, owner id
 	if err != nil {
 		return none(err)
 	}
-	a.Tenant, a.User, a.Bot, a.Tool = tenant, owner, bot, id
+	a.Tenant, a.User, a.Bot, a.Tool, a.Mode = tenant, owner, bot, id, mode
 	return a, page, nil
 }
 
@@ -169,9 +174,15 @@ func (s *Service) Finish(ctx context.Context, a bottool.Attempt, back bottool.Re
 		if err != nil {
 			return err
 		}
-		c = c.Enter(t.Offer, a.User, g, s.now())
+		was := c.Rules.Mode
+		c = c.Enter(t.Offer, a.User, g, a.Mode, s.now())
 		if err := s.repo.Update(ctx, c); err != nil {
 			return err
+		}
+		if c.Rules.Mode != was {
+			if err := s.ruled(ctx, t, c, a.User); err != nil {
+				return err
+			}
 		}
 		return s.events.Publish(ctx, bottool.NewConnected(t, a.Bot, a.User, c.UpdatedAt))
 	})

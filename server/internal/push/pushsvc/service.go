@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ahoy-network/ahoy/server/internal/bottool"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
@@ -39,6 +40,7 @@ type Deps struct {
 	Inboxes    inbox.Queries
 	Contexts   contextdoc.Queries
 	Calls      notice.Queries
+	Tools      bottool.Queries
 	Places     team.Places
 	Pending    push.Pending
 	Tx         txn.Runner

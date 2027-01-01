@@ -126,8 +126,8 @@ describe('the tools of a bot', () => {
     created_at: '2026-01-02T12:00:00Z',
     updated_at: '2026-01-02T12:00:00Z',
   } satisfies Workspace
-  const has = (k: KnownTool, more: Partial<BotTool> = {}): BotTool => ({ ...k, id: `t-${k.id}`, reviewed: true, signs_in: k.sign_in === 'open', connected: true, signed_in: false, state: 'ok', tools: 3, ...more })
-  const free = (k: KnownTool, more: Partial<BotTool> = {}) => has(k, { connected: false, state: '', tools: 0, ...more })
+  const has = (k: KnownTool, more: Partial<BotTool> = {}): BotTool => ({ ...k, id: `t-${k.id}`, reviewed: true, signs_in: k.sign_in === 'open', connected: true, signed_in: false, state: 'ok', tools: 3, mode: 'ask', exceptions: {}, actions: [], ...more })
+  const free = (k: KnownTool, more: Partial<BotTool> = {}) => has(k, { connected: false, state: '', tools: 0, mode: '', ...more })
   const serve = (have: () => BotTool[], more: Parameters<typeof mockFetch>[0] = {}, permissions = OWNER) =>
     mockFetch({
       'GET /api/v1/me': json(makeMe({ permissions })),
@@ -156,7 +156,7 @@ describe('the tools of a bot', () => {
     await userEvent.type(dialog.getByLabelText('Key'), 'ghp_1')
     await userEvent.click(dialog.getByRole('button', { name: 'Connect' }))
     expect(await screen.findByText('Not tried yet. Helper tries it as soon as it is running.')).toBeInTheDocument()
-    expect(bodies(fetch, 'PUT')).toEqual([{ values: { authorization: 'ghp_1' } }])
+    expect(bodies(fetch, 'PUT')).toEqual([{ values: { authorization: 'ghp_1' }, mode: 'ask' }])
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
@@ -193,7 +193,7 @@ describe('the tools of a bot', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Use a key instead' }))
     await userEvent.type(screen.getByLabelText('Key'), 'ghp_1')
     await userEvent.click(screen.getByRole('button', { name: 'Connect' }))
-    await waitFor(() => expect(bodies(fetch, 'PUT')).toEqual([{ values: { authorization: 'ghp_1' } }]))
+    await waitFor(() => expect(bodies(fetch, 'PUT')).toEqual([{ values: { authorization: 'ghp_1' }, mode: 'ask' }]))
   })
 
   it('wait for an administrator where Ahoy has to be registered', async () => {
@@ -235,7 +235,7 @@ describe('the tools of a bot', () => {
     serve(() => now)
     renderApp('/agents/w-1/settings')
     const tools = await section()
-    expect(await tools.findByText('3 tools · With a key')).toBeInTheDocument()
+    expect(await tools.findByText('Asks before changes · With a key · 3 tools')).toBeInTheDocument()
     expect(tools.getByText('It cannot be reached. Helper answers without it, and keeps trying.')).toBeInTheDocument()
     now = [has(github, { state: 'denied', asks: [{ ...key, chosen: true }] })]
     act(() => FakeEventSource.last.say('agents'))
@@ -255,6 +255,50 @@ describe('the tools of a bot', () => {
     expect(dialog).toHaveTextContent('the access you gave it is deleted from Ahoy')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
     await waitFor(() => expect(calls).toContain('DELETE /api/v1/workspaces/w-1/tools/t-github'))
+  })
+
+  const actions = [
+    { name: 'list_issues', title: '', kind: 'read' as const },
+    { name: 'create_issue', title: 'Create an issue', kind: 'change' as const },
+    { name: 'delete_issue', title: '', kind: 'delete' as const },
+  ]
+
+  it('do what one says when they are given', async () => {
+    const { fetch } = serve(() => [free(deepwiki)], { 'PUT /api/v1/workspaces/w-1/tools/t-deepwiki': json(has(deepwiki)) })
+    renderApp('/agents/w-1/settings')
+    await userEvent.click(await (await section()).findByRole('button', { name: 'Add' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add DeepWiki' }))
+    const choice = within(await screen.findByRole('group', { name: 'What can Helper do in DeepWiki?' }))
+    expect(choice.getByRole('radio', { name: /^Ask me before changes/ })).toBeChecked()
+    await userEvent.click(choice.getByRole('radio', { name: /^Only read/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await waitFor(() => expect(bodies(fetch, 'PUT')).toEqual([{ values: {}, mode: 'read' }]))
+  })
+
+  it('have exceptions to what they may do', async () => {
+    const { fetch } = serve(() => [has(github, { actions, exceptions: { gone: 'never', list_issues: 'ask' } })], { 'PUT /api/v1/workspaces/w-1/tools/t-github/rules': json(has(github)) })
+    renderApp('/agents/w-1/settings')
+    const tools = await section()
+    expect(await tools.findByText(/^Asks before changes, with 2 exceptions/)).toBeInTheDocument()
+    await userEvent.click(tools.getByRole('button', { name: 'More about GitHub' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'What it may do…' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'What Helper may do in GitHub' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Add an exception' }))
+    await userEvent.click(dialog.getByRole('combobox', { name: 'Action' }))
+    expect(screen.queryByRole('option', { name: /List issues/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('option', { name: /Create an issue/ }))
+    expect(dialog.getByRole('combobox', { name: 'Create an issue' })).toHaveTextContent('On its own')
+    await userEvent.click(dialog.getByRole('button', { name: 'More about Gone' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove the exception' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(bodies(fetch, 'PUT')).toEqual([{ exceptions: { gone: null, create_issue: 'free' } }]))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('say when the bot is too old to be given them', async () => {
+    serve(() => [has(github, { state: 'outdated' })])
+    renderApp('/agents/w-1/settings')
+    expect(await (await section()).findByText(/cannot ask for permission, so it does not get it/)).toBeInTheDocument()
   })
 
   it('are not offered to an agent, which has those of its program', async () => {

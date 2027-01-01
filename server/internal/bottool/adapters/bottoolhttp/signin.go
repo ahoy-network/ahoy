@@ -74,7 +74,13 @@ func (h *Handler) signIn(c fiber.Ctx) error {
 	if err != nil {
 		return bottool.NotFound()
 	}
-	attempt, page, err := h.commands.SignIn(c.Context(), p.Tenant, p.User, ws, id)
+	var in SignInRequest
+	if len(c.Body()) > 0 {
+		if err := body(c, &in); err != nil {
+			return err
+		}
+	}
+	attempt, page, err := h.commands.SignIn(c.Context(), p.Tenant, p.User, ws, id, bottool.Mode(in.Mode))
 	if err != nil {
 		return err
 	}

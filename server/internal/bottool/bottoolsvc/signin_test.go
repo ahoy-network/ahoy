@@ -26,7 +26,7 @@ func (w *world) opens(address, register string) {
 
 func (w *world) begin(tool identity.BotToolID) (bottool.Attempt, url.Values) {
 	w.t.Helper()
-	a, page, err := w.svc.SignIn(w.t.Context(), w.tenant, w.ann, w.helper, tool)
+	a, page, err := w.svc.SignIn(w.t.Context(), w.tenant, w.ann, w.helper, tool, "")
 	w.ok(err)
 	at, err := url.Parse(page)
 	w.ok(err)
@@ -110,7 +110,7 @@ func TestWhoIsNotInChargeAnyMoreDoesNotFinish(t *testing.T) {
 	a, _ := w.begin(notion.ID)
 	w.bots.all[0].Owner = identity.NewUserID()
 	w.is(w.svc.Finish(t.Context(), a, bottool.Return{State: a.State, Code: "c", Issuer: a.Issuer}), errx.TypeNotFound)
-	_, _, err := w.svc.SignIn(t.Context(), w.tenant, w.ann, w.helper, notion.ID)
+	_, _, err := w.svc.SignIn(t.Context(), w.tenant, w.ann, w.helper, notion.ID, "")
 	w.is(err, errx.TypeNotFound)
 }
 
@@ -140,7 +140,7 @@ func TestAnAdministratorRegistersAhoyWhereItCannotIntroduceItself(t *testing.T) 
 	w := newWorld(t)
 	w.opens(githubAt, "")
 	github := w.add("github")
-	_, _, err := w.svc.SignIn(t.Context(), w.tenant, w.ann, w.helper, github.ID)
+	_, _, err := w.svc.SignIn(t.Context(), w.tenant, w.ann, w.helper, github.ID, "")
 	w.is(err, errx.TypeBusiness)
 	w.is(w.svc.Register(t.Context(), w.tenant, w.ann, github.ID, bottool.App{ID: " "}), errx.TypeValidation)
 	w.ok(w.svc.Register(t.Context(), w.tenant, w.ann, github.ID, bottool.App{ID: "Iv1", Secret: "s"}))
@@ -155,7 +155,7 @@ func TestAnAdministratorRegistersAhoyWhereItCannotIntroduceItself(t *testing.T) 
 	r := w.doors.Realms[githubAt]
 	r.Issuer = "https://evil.test"
 	w.doors.Realms[githubAt] = r
-	_, _, err = w.svc.SignIn(t.Context(), w.tenant, w.ann, w.helper, github.ID)
+	_, _, err = w.svc.SignIn(t.Context(), w.tenant, w.ann, w.helper, github.ID, "")
 	w.is(err, errx.TypeBusiness)
 }
 
@@ -180,7 +180,7 @@ func TestAnAccessIsRenewedBeforeItEnds(t *testing.T) {
 	// Several replicas may be asked at once, and the service takes each once.
 	var wg sync.WaitGroup
 	for range 5 {
-		wg.Go(func() { _, _ = w.svc.Kit(t.Context(), w.tenant, w.helper) })
+		wg.Go(func() { _, _ = w.svc.Kit(t.Context(), w.tenant, w.helper, true) })
 	}
 	wg.Wait()
 	if got := w.doors.Asked(); !slices.Equal(got, []string{"renew refresh-1", "renew refresh-1"}) {
@@ -230,12 +230,12 @@ func TestAnAccessThatEndedAsksToSignInAgain(t *testing.T) {
 	w.signIn(notion.ID)
 	w.now = w.now.Add(time.Hour)
 	w.doors.Fail(bottool.ErrOver)
-	if k := w.kit(); !k.Ended || w.has(notion.ID).State != bottool.StateDenied {
+	if k := w.kit(); !k.News || w.has(notion.ID).State != bottool.StateDenied {
 		t.Errorf("it is %+v", w.has(notion.ID))
 	}
 	w.doors.Asked()
 	w.now = w.now.Add(time.Hour)
-	if k := w.kit(); k.Ended || len(w.doors.Asked()) != 0 {
+	if k := w.kit(); k.News || len(w.doors.Asked()) != 0 {
 		t.Error("it goes on asking")
 	}
 	w.doors.Fail(nil)
@@ -256,7 +256,7 @@ func TestABotThatHangsUpLosesNoRenewal(t *testing.T) {
 	ctx, hangUp := context.WithCancel(t.Context())
 	gone := make(chan error)
 	go func() {
-		_, err := w.svc.Kit(ctx, w.tenant, w.helper)
+		_, err := w.svc.Kit(ctx, w.tenant, w.helper, true)
 		gone <- err
 	}()
 	for len(w.doors.Asked()) < 1 {
@@ -287,6 +287,6 @@ func TestOneOfTheirsSignsPeopleInWhereItWasSaid(t *testing.T) {
 	r := w.doors.Realms[at]
 	r.Authorize = "https://mcp.notion.com/authorize"
 	w.doors.Realms[at] = r
-	_, _, err = w.svc.SignIn(t.Context(), w.tenant, w.ann, w.helper, tool.ID)
+	_, _, err = w.svc.SignIn(t.Context(), w.tenant, w.ann, w.helper, tool.ID, "")
 	w.is(err, errx.TypeBusiness)
 }

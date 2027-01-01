@@ -132,6 +132,7 @@ type (
 	botRunnerTag       struct{}
 	programTag         struct{}
 	botToolTag         struct{}
+	botToolCallTag     struct{}
 )
 
 func tagName[T any]() string {
@@ -261,6 +262,9 @@ type ScheduleID = ID[scheduleTag]
 // BotToolID identifies something that the bots of a team may be given to use.
 type BotToolID = ID[botToolTag]
 
+// BotToolCallID identifies something that a bot asks to do with one.
+type BotToolCallID = ID[botToolCallTag]
+
 // PushDeviceID identifies a browser where a person gets notices.
 type PushDeviceID = ID[pushDeviceTag]
 
@@ -353,6 +357,8 @@ func NewBotRunnerID() BotRunnerID                              { return NewID[bo
 func NewBotPackageID() BotPackageID                            { return NewID[botPackageTag]() }
 func ParseBotPackageID(raw string) (BotPackageID, error)       { return ParseID[botPackageTag](raw) }
 func NewBotToolID() BotToolID                                  { return NewID[botToolTag]() }
+func NewBotToolCallID() BotToolCallID                          { return NewID[botToolCallTag]() }
+func ParseBotToolCallID(raw string) (BotToolCallID, error)     { return ParseID[botToolCallTag](raw) }
 func ParseBotToolID(raw string) (BotToolID, error)             { return ParseID[botToolTag](raw) }
 func NewInvitationID() InvitationID                            { return NewID[invitationTag]() }
 func ParseInvitationID(raw string) (InvitationID, error)       { return ParseID[invitationTag](raw) }

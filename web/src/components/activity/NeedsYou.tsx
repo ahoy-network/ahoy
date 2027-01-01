@@ -6,7 +6,7 @@ import { useAuth } from '@/auth/context'
 import { AskCard } from '@/components/AskCard'
 import { Avatar } from '@/components/Avatar'
 import { ConfirmButton } from '@/components/ConfirmButton'
-import { ConnectorAsk } from '@/components/ConnectorCalls'
+import { CallAsk } from '@/components/CallAsk'
 import { Diff } from '@/components/context/Diff'
 import { useDecide } from '@/components/context/hooks'
 import { DraftCard } from '@/components/conversation/DraftCard'
@@ -36,7 +36,7 @@ import { usePaged } from '@/lib/paged'
 import { Permission } from '@/lib/permissions'
 import { nameOf } from '@/lib/rooms'
 import { useMembers } from '@/lib/servers'
-import { useConnectorCalls, useNeedy } from '@/lib/waiting'
+import { useAsked, useNeedy } from '@/lib/waiting'
 
 const FEW = 3 // how many are shown over the rest of the activity
 
@@ -58,11 +58,11 @@ export function NeedsYou({ all, notes, onNote, invited, onInvited }: Props) {
   const messages = usePaged(inboxKeys.list('awaiting_approval', ''), (offset) => fetchInbox({ state: 'awaiting_approval', offset }), asks)
   const proposals = usePaged(contextKeys.waiting, fetchWaitingProposals)
   const drafts = useDrafts()
-  const calls = useConnectorCalls()
+  const calls = useAsked()
   const people = useProposed()
   const agents = useNeedy()
-  const settled = (!asks || messages.isSuccess) && proposals.isSuccess && drafts.isSuccess && calls.isSuccess && agents.settled && people.settled
-  const errors = [agents.error, people.error, drafts.error, calls.error, messages.error, proposals.error].filter((e) => !!e)
+  const settled = (!asks || messages.isSuccess) && proposals.isSuccess && drafts.isSuccess && calls.settled && agents.settled && people.settled
+  const errors = [agents.error, people.error, drafts.error, ...calls.errors, messages.error, proposals.error].filter((e) => !!e)
 
   const cards: { id: string; at: string; card: ReactNode }[] = [
     // Nobody knows since when, and it cannot go on.
@@ -81,7 +81,7 @@ export function NeedsYou({ all, notes, onNote, invited, onInvited }: Props) {
       ),
     })),
     ...(drafts.data ?? []).filter(isReady).map((d) => ({ id: d.id, at: d.created_at, card: <Answer draft={d} onDecided={onNote} /> })),
-    ...(calls.data ?? []).map((c) => ({ id: c.id, at: c.created_at, card: <ConnectorAsk call={c} onDecided={onNote} /> })),
+    ...calls.data.map((c) => ({ id: c.id, at: c.at, card: <CallAsk call={c} onDecided={onNote} /> })),
     ...(messages.data?.pages ?? []).flatMap((p) => p.items).map((i) => ({ id: i.id, at: i.created_at, card: <ToAgent item={i} onDecided={onNote} /> })),
     ...(proposals.data?.pages ?? []).flatMap((p) => p.items).map((p) => ({ id: p.id, at: p.created_at, card: <Proposal proposal={p} onDecided={onNote} /> })),
   ].sort((a, b) => a.at.localeCompare(b.at))

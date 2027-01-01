@@ -31,13 +31,13 @@ type signing struct {
 	fails   error
 }
 
-func (s *signing) SignIn(_ context.Context, tenant identity.TenantID, owner identity.UserID, bot identity.WorkspaceID, id identity.BotToolID) (bottool.Attempt, string, error) {
-	s.attempt = bottool.Attempt{State: "st", Verifier: "very-secret", Tenant: tenant, User: owner, Bot: bot, Tool: id, EndsAt: time.Now().Add(time.Minute)}
+func (s *signing) SignIn(_ context.Context, tenant identity.TenantID, owner identity.UserID, bot identity.WorkspaceID, id identity.BotToolID, mode bottool.Mode) (bottool.Attempt, string, error) {
+	s.attempt = bottool.Attempt{State: "st", Verifier: "very-secret", Tenant: tenant, User: owner, Bot: bot, Tool: id, Mode: mode, EndsAt: time.Now().Add(time.Minute)}
 	return s.attempt, "https://id.test/authorize?state=st", nil
 }
 
 func (s *signing) Finish(_ context.Context, a bottool.Attempt, r bottool.Return) error {
-	if a.Verifier != s.attempt.Verifier || a.Bot != s.attempt.Bot || a.Tool != s.attempt.Tool || a.User != s.attempt.User {
+	if a.Verifier != s.attempt.Verifier || a.Bot != s.attempt.Bot || a.Tool != s.attempt.Tool || a.User != s.attempt.User || a.Mode != s.attempt.Mode {
 		return errx.Validation("it is another attempt")
 	}
 	s.back = append(s.back, r)

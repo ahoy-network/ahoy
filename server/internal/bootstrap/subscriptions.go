@@ -289,11 +289,21 @@ func subscribe(bus *event.Bus, r reactors) {
 		}
 		return r.sources.AgentLeft(ctx, e.Tenant, p.Room, p.Workspace)
 	})
+	event.Subscribe(bus, room.EventMemberRemoved, 1, "bottool.member_removed", func(ctx context.Context, e event.Event, p room.MemberRemoved) error {
+		if p.Workspace.IsZero() {
+			return nil
+		}
+		return r.tools.ForgetRoom(ctx, e.Tenant, p.Room, p.Workspace)
+	})
 	event.Subscribe(bus, workspace.EventHandedOver, 1, "notice.agent_handed_over", func(ctx context.Context, e event.Event, p workspace.HandedOver) error {
 		return r.sources.AgentHandedOver(ctx, e.Tenant, p.From, p.Workspace)
 	})
 	event.Subscribe(bus, notice.EventCallRequested, 1, "push.connector_call", func(ctx context.Context, e event.Event, p notice.CallRequested) error {
 		return r.pushes.Left(ctx, e.Tenant, push.Waits{Kind: push.KindCall, User: p.Owner, Room: p.Room, Subject: p.Call.String(), At: e.OccurredAt})
+	})
+
+	event.Subscribe(bus, bottool.EventCallAsked, 1, "push.bottool_call", func(ctx context.Context, e event.Event, p bottool.CallMoved) error {
+		return r.pushes.Left(ctx, e.Tenant, push.Waits{Kind: push.KindTool, User: p.Owner, Room: p.Room, Subject: p.Call.String(), At: e.OccurredAt})
 	})
 
 	event.Subscribe(bus, message.EventPosted, 1, "file.message_posted", func(ctx context.Context, e event.Event, p message.Posted) error {
@@ -514,6 +524,21 @@ func subscribe(bus *event.Bus, r reactors) {
 	arrived := func(ctx context.Context, e event.Event, owner identity.UserID) error {
 		return notices.Announce(ctx, live.Notice{Tenant: e.Tenant, Topic: live.TopicInbox, Users: []identity.UserID{owner}})
 	}
+	event.Subscribe(bus, bottool.EventCallAsked, 1, "live.bottool_call_asked", func(ctx context.Context, e event.Event, p bottool.CallMoved) error {
+		return arrived(ctx, e, p.Owner)
+	})
+	event.Subscribe(bus, bottool.EventCallDecided, 1, "live.bottool_call_decided", func(ctx context.Context, e event.Event, p bottool.CallMoved) error {
+		if err := moved(ctx, e, p.Owner); err != nil {
+			return err
+		}
+		return arrived(ctx, e, p.Owner)
+	})
+	event.Subscribe(bus, bottool.EventRuled, 1, "live.bottool_ruled", func(ctx context.Context, e event.Event, p bottool.Moved) error {
+		if err := moved(ctx, e, p.User); err != nil {
+			return err
+		}
+		return arrived(ctx, e, p.User)
+	})
 	event.Subscribe(bus, notice.EventCallRequested, 1, "live.connector_call", func(ctx context.Context, e event.Event, p notice.CallRequested) error {
 		return arrived(ctx, e, p.Owner)
 	})

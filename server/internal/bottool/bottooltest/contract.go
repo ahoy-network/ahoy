@@ -17,6 +17,7 @@ import (
 type Bot struct {
 	Tenant identity.TenantID
 	ID     identity.WorkspaceID
+	Room   identity.RoomID // one of its team
 }
 
 // Tool returns one that asks for a key.
@@ -45,7 +46,7 @@ func RunRepositoryContract(t *testing.T, open func(t *testing.T, bots ...Bot) bo
 	t.Helper()
 	ctx, at := t.Context(), time.Now().UTC().Truncate(time.Microsecond)
 	here, other := identity.NewTenantID(), identity.NewTenantID()
-	helper, second := Bot{here, identity.NewWorkspaceID()}, Bot{here, identity.NewWorkspaceID()}
+	helper, second := Bot{here, identity.NewWorkspaceID(), identity.NewRoomID()}, Bot{Tenant: here, ID: identity.NewWorkspaceID()}
 	repo := open(t, helper, second)
 	ok := func(err error) {
 		t.Helper()
@@ -89,14 +90,14 @@ func RunRepositoryContract(t *testing.T, open func(t *testing.T, bots ...Bot) bo
 	tools(here, art, zoo)
 
 	connections(helper)
-	a := bottool.Connection{Tenant: here, Bot: helper.ID, Tool: zoo.ID, Values: map[string]string{"key": "k"}, KeyBy: identity.NewUserID(), State: bottool.StateOK, Count: 3, UpdatedAt: at}
-	b := bottool.Connection{Tenant: here, Bot: helper.ID, Tool: art.ID, Values: map[string]string{}, UpdatedAt: at}
-	c := bottool.Connection{Tenant: here, Bot: second.ID, Tool: zoo.ID, Values: map[string]string{"key": "other"}, UpdatedAt: at}
+	a := bottool.Connection{Tenant: here, Bot: helper.ID, Tool: zoo.ID, Values: map[string]string{"key": "k"}, KeyBy: identity.NewUserID(), State: bottool.StateOK, Count: 3, UpdatedAt: at, Rules: bottool.Rules{Mode: bottool.ModeRead, Exceptions: map[string]bottool.Permit{"feed": bottool.PermitAsk}}, Actions: []bottool.Action{{Name: "feed", Title: "Feed", Destroys: new(bool)}}}
+	b := bottool.Connection{Tenant: here, Bot: helper.ID, Tool: art.ID, Values: map[string]string{}, UpdatedAt: at, Rules: bottool.Rules{Mode: bottool.ModeAsk, Exceptions: map[string]bottool.Permit{}}, Actions: []bottool.Action{}}
+	c := bottool.Connection{Tenant: here, Bot: second.ID, Tool: zoo.ID, Values: map[string]string{"key": "other"}, UpdatedAt: at, Rules: bottool.Rules{Mode: bottool.ModeFree, Exceptions: map[string]bottool.Permit{}}, Actions: []bottool.Action{}}
 	for _, x := range []bottool.Connection{a, b, c} {
 		ok(repo.Update(ctx, x))
 	}
 	connections(helper, a, b)
-	connections(Bot{other, helper.ID})
+	connections(Bot{Tenant: other, ID: helper.ID})
 	a.Values, a.State, a.Count, a.UpdatedAt = map[string]string{"key": "new"}, bottool.StateDenied, 0, at.Add(time.Hour)
 	ok(repo.Update(ctx, a))
 	connections(helper, a, b)
@@ -120,6 +121,43 @@ func RunRepositoryContract(t *testing.T, open func(t *testing.T, bots ...Bot) bo
 	is(t, "remove it again", repo.Remove(ctx, here, helper.ID, art.ID), errx.TypeNotFound)
 	connections(helper, a)
 
+	calls := func(when string, want ...bottool.Call) {
+		t.Helper()
+		of, err := repo.CallsOf(ctx, here, helper.ID)
+		ok(err)
+		same("calls of the bot "+when, of, append([]bottool.Call{}, want...))
+	}
+	ann, bob := identity.NewUserID(), identity.NewUserID()
+	first := bottool.Call{
+		ID: identity.NewBotToolCallID(), Tenant: here, Bot: helper.ID, Tool: zoo.ID, Owner: ann, Room: helper.Room, Message: identity.NewMessageID(), Thread: identity.NewMessageID(),
+		Action: "feed", Arguments: []byte(`{"z":1,"a":12345678901234567890}`), State: bottool.CallAsked, CreatedAt: at,
+	}
+	later := first
+	later.ID, later.Owner, later.Thread, later.CreatedAt = identity.NewBotToolCallID(), bob, identity.MessageID{}, at.Add(time.Minute)
+	ok(repo.AddCall(ctx, later))
+	ok(repo.AddCall(ctx, first))
+	calls("as they came", first, later)
+	hers, err := repo.CallsFor(ctx, here, ann)
+	ok(err)
+	same("calls for ann", hers, []bottool.Call{first})
+	hers, err = repo.CallsFor(ctx, other, ann)
+	ok(err)
+	same("calls in another team", hers, []bottool.Call{})
+	first.State, first.Reason, first.StartedAt = bottool.CallRefused, "no", at.Add(time.Hour)
+	ok(repo.UpdateCall(ctx, first))
+	taken := first
+	taken.Tenant = other
+	is(t, "change one of another team", repo.UpdateCall(ctx, taken), errx.TypeNotFound)
+	is(t, "delete one of another team", repo.DeleteCall(ctx, other, first.ID), errx.TypeNotFound)
+	calls("once refused", first, later)
+	ok(repo.DeleteCall(ctx, here, first.ID))
+	is(t, "delete it twice", repo.DeleteCall(ctx, here, first.ID), errx.TypeNotFound)
+	calls("once it is over", later)
+	ok(repo.Remove(ctx, here, helper.ID, zoo.ID))
+	calls("without its tool")
+	ok(repo.Update(ctx, a))
+	ok(repo.AddCall(ctx, later))
+
 	is(t, "delete one of another team", repo.Delete(ctx, other, zoo.ID), errx.TypeNotFound)
 	ok(repo.Delete(ctx, here, zoo.ID))
 	is(t, "delete it again", repo.Delete(ctx, here, zoo.ID), errx.TypeNotFound)
@@ -127,4 +165,5 @@ func RunRepositoryContract(t *testing.T, open func(t *testing.T, bots ...Bot) bo
 	tools(other, foreign)
 	connections(helper)
 	connections(second)
+	calls("once the tool is gone")
 }

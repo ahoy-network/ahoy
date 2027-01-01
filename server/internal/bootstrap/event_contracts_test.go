@@ -123,6 +123,11 @@ func eventSamples() []event.Event {
 	packed := botpack.Setup{
 		Tenant: tenant, Program: identity.ProgramOf(ws), Package: must(identity.ParseBotPackageID("90909090-9090-4090-8090-909090909090")), UpdatedAt: at,
 	}
+	wanted := bottool.Call{
+		ID: must(identity.ParseBotToolCallID("93939393-9393-4393-8393-939393939393")), Tenant: tenant, Bot: ws, Owner: user, CreatedAt: at,
+		Tool: must(identity.ParseBotToolID("92929292-9292-4292-8292-929292929292")), Room: must(identity.ParseRoomID("94949494-9494-4494-8494-949494949494")),
+		State: bottool.CallApproved,
+	}
 	linear := bottool.Tool{
 		ID: must(identity.ParseBotToolID("92929292-9292-4292-8292-929292929292")), Tenant: tenant, AddedBy: user, AddedAt: at,
 		Offer: bottool.Offer{Name: "app.linear/linear", Title: "Linear", Address: "https://mcp.linear.app/mcp"},
@@ -223,6 +228,9 @@ func eventSamples() []event.Event {
 		bottool.NewRegistered(linear, user, at),
 		bottool.NewConnected(linear, ws, user, at),
 		bottool.NewDisconnected(linear, ws, user, at),
+		bottool.NewRuled(linear, ws, user, at),
+		bottool.NewCallAsked(linear, wanted),
+		bottool.NewCallDecided(linear, wanted, at),
 		schedule.NewCreated(standup),
 		botpack.NewInstalled(packed, user),
 		botpack.NewConfigured(packed, user, []string{"tone", "conversations"}),

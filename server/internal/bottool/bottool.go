@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"reflect"
 	"strings"
 	"time"
 
@@ -110,6 +111,9 @@ const (
 	StateOK          State = "ok"
 	StateDenied      State = "denied" // it does not take the access
 	StateUnreachable State = "unreachable"
+	// StateOutdated is that the bot runs an `ahoy` from before there were rules, so
+	// it is not given a tool that has them.
+	StateOutdated State = "outdated"
 )
 
 // Connection is a tool in a bot, with the access it uses.
@@ -124,6 +128,10 @@ type Connection struct {
 	KeyBy identity.UserID
 	State State
 	Count int // the tools that the bot found in it
+	// Rules say what the bot may do with it, and Actions what the bot found that it
+	// can do.
+	Rules   Rules
+	Actions []Action
 	// UpdatedAt is when it was connected, or its access changed. It says which
 	// access a state is about.
 	UpdatedAt time.Time
@@ -133,6 +141,7 @@ type Connection struct {
 // as it was, and nil takes it away.
 type Connect struct {
 	Values map[string]*string
+	Mode   Mode // empty leaves the one it has, or ModeAsk
 }
 
 // Validate checks the input.
@@ -140,13 +149,16 @@ func (c Connect) Validate() error {
 	if len(c.Values) > setting.MaxSpecs {
 		return errx.Validation("there are too many values")
 	}
-	return nil
+	if c.Mode == "" {
+		return nil
+	}
+	return c.Mode.Validate()
 }
 
 // Take returns the connection with what by wrote. A key takes the place of the
 // access of someone who signed in.
 func (c Connection) Take(o Offer, by identity.UserID, input Connect, at time.Time) (Connection, error) {
-	next := c
+	next := c.ruled(input.Mode)
 	next.Values = map[string]string{}
 	for _, a := range o.Asks {
 		if given := input.Values[a.ID]; a.Type == setting.Secret && given != nil && *given != "" {
@@ -183,6 +195,14 @@ func (c Connection) Take(o Offer, by identity.UserID, input Connect, at time.Tim
 	}
 	next.State, next.Count, next.UpdatedAt = StateUntried, 0, at
 	return next, nil
+}
+
+// ruled returns the connection with a mode, if there is one.
+func (c Connection) ruled(m Mode) Connection {
+	if m != "" {
+		c.Rules.Mode = m
+	}
+	return c
 }
 
 func (c Connection) keyed(o Offer) bool {
@@ -231,11 +251,12 @@ type Access struct {
 	// Fresh is when it was last renewed, if it is. That changes the headers and
 	// nothing else.
 	Fresh time.Time
+	Rules Allowed
 }
 
 // Access returns what the bot needs to use it.
 func (c Connection) Access(t Tool) Access {
-	out := Access{Tool: t.ID, Title: t.Title, Address: t.Address, Headers: t.Fill(c.Values), At: c.UpdatedAt}
+	out := Access{Tool: t.ID, Title: t.Title, Address: t.Address, Headers: t.Fill(c.Values), At: c.UpdatedAt, Rules: c.Rules.Allowed(t)}
 	if c.Grant != nil {
 		maps.DeleteFunc(out.Headers, func(name, _ string) bool { return strings.EqualFold(name, "Authorization") })
 		out.Headers["Authorization"], out.Fresh = "Bearer "+c.Grant.Access, c.Grant.At
@@ -246,15 +267,21 @@ func (c Connection) Access(t Tool) Access {
 // Kit is everything that a bot has.
 type Kit struct {
 	Items []Access
-	// Ended is that an access was found to have ended just now.
-	Ended bool
+	// Calls are the requests that were decided, for the bot to go on with.
+	Calls []Call
+	// News is that an access was found to have ended just now, or that the bot
+	// cannot be given one of its tools.
+	News bool
 }
 
 // Mark changes whenever something in the kit does.
 func (k Kit) Mark() string {
 	sum := sha256.New()
 	for _, a := range k.Items {
-		_, _ = fmt.Fprintf(sum, "%s %d %d\n", a.Tool, a.At.UnixMicro(), a.Fresh.UnixMicro())
+		_, _ = fmt.Fprintf(sum, "%s %d %d %v\n", a.Tool, a.At.UnixMicro(), a.Fresh.UnixMicro(), a.Rules) // maps are printed in order
+	}
+	for _, c := range k.Calls {
+		_, _ = fmt.Fprintf(sum, "%s %s\n", c.ID, c.State)
 	}
 	return hex.EncodeToString(sum.Sum(nil)[:12])
 }
@@ -266,6 +293,8 @@ type Report struct {
 	Fresh time.Time // the same, of one that is renewed
 	State State
 	Count int
+	// Actions is what it can do; nil when the bot does not say.
+	Actions []Action
 }
 
 // Validate checks the report.
@@ -277,6 +306,14 @@ func (r Report) Validate() error {
 	}
 	if r.Count < 0 || r.Count > MaxCount {
 		return errx.Validation("tools is not a number of tools")
+	}
+	if len(r.Actions) > MaxActions {
+		return errx.Validation("there are too many actions")
+	}
+	for _, a := range r.Actions {
+		if !validAction(a.Name) || len(a.Title) > 2*MaxActionLen {
+			return errx.Validation("an action has a name, and it is short")
+		}
 	}
 	return nil
 }
@@ -299,18 +336,22 @@ func (c Connection) Note(r Report, at time.Time) (Connection, bool) {
 		case r.State == StateOK && g.Doubted:
 			g.Doubted = false
 			c.Grant = &g
-			c.State, c.Count = r.State, r.Count
-			return c, true
+			return c.found(r), true
 		}
 	}
 	if r.State != StateOK {
 		r.Count = c.Count
 	}
-	if c.State == r.State && c.Count == r.Count {
-		return c, false
-	}
+	next := c.found(r)
+	return next, c.State != next.State || c.Count != next.Count || !reflect.DeepEqual(c.Actions, next.Actions)
+}
+
+func (c Connection) found(r Report) Connection {
 	c.State, c.Count = r.State, r.Count
-	return c, true
+	if r.State == StateOK && r.Actions != nil {
+		c.Actions = r.Actions
+	}
+	return c
 }
 
 // NotFound is the answer about a tool that the team, or the bot, does not have.

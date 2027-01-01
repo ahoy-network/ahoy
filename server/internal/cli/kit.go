@@ -63,6 +63,8 @@ type lent struct {
 	// Fresh changes when Ahoy renews the access of an account. Only the headers do
 	// with it.
 	Fresh string `json:"fresh,omitempty"`
+	// Rules are nil from a server that has none.
+	Rules *allowed `json:"rules,omitempty"`
 }
 
 // kit is what the bot was given. Its program never gets the address or the
@@ -72,6 +74,8 @@ type kit struct {
 	server func() (*api, error)
 	http   *http.Client
 	loaded chan struct{} // closed once it is known what there is, or that it cannot be
+	// decided takes what the person in charge answered.
+	decided func(context.Context, answeredCall)
 
 	mu   sync.Mutex
 	has  map[string]*gadget
@@ -112,24 +116,34 @@ func (k *kit) look(ctx context.Context) error {
 		return err
 	}
 	var now struct {
-		Mark  string `json:"mark"`
-		Items []lent `json:"items"`
+		Mark  string         `json:"mark"`
+		Items []lent         `json:"items"`
+		Calls []answeredCall `json:"calls"`
 	}
 	k.mu.Lock()
 	have := k.mark
 	k.mu.Unlock()
-	if err := server.call(ctx, http.MethodGet, "/mcp/tools?have="+url.QueryEscape(have), nil, &now); err != nil {
+	if err := server.call(ctx, http.MethodGet, "/mcp/tools?rules=1&have="+url.QueryEscape(have), nil, &now); err != nil {
 		return err
 	}
 	if now.Mark == have {
 		return nil
 	}
+	k.take(ctx, now.Mark, now.Items)
+	for _, c := range now.Calls {
+		k.decided(ctx, c)
+	}
+	return nil
+}
+
+func (k *kit) take(ctx context.Context, mark string, items []lent) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	next := map[string]*gadget{}
-	for _, l := range now.Items {
+	for _, l := range items {
 		if had := k.has[l.ID]; had != nil && had.At == l.At {
 			had.renew(l)
+			had.rule(l)
 			next[l.ID] = had
 			continue
 		}
@@ -144,8 +158,16 @@ func (k *kit) look(ctx context.Context) error {
 			had.leave()
 		}
 	}
-	k.has, k.mark = next, now.Mark
-	return nil
+	k.has, k.mark = next, mark
+}
+
+// again makes the server repeat what there is, in a while.
+func (k *kit) again() {
+	time.AfterFunc(tryAgain, func() {
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		k.mark = ""
+	})
 }
 
 // all returns what there is, always in the same order.
@@ -229,7 +251,7 @@ type gadget struct {
 	tools    []json.RawMessage
 	guide    string
 	told     string // the last state the server knows of
-	toldMany int
+	toldWhat string
 	fresh    chan struct{} // closed when the access is renewed
 }
 
@@ -338,7 +360,7 @@ func (g *gadget) shape() (string, bool) {
 	}
 	sum := sha256.New()
 	_, _ = io.WriteString(sum, g.At)
-	for _, t := range g.tools {
+	for _, t := range g.seen() {
 		_, _ = sum.Write(t)
 	}
 	return hex.EncodeToString(sum.Sum(nil)[:12]), true
@@ -357,7 +379,10 @@ func (g *gadget) tell(ctx context.Context, used string, went error) bool {
 	g.mu.Lock()
 	many := len(g.tools)
 	news := g.told != state
-	same := !news && g.toldMany == many || g.Fresh != used
+	actions, ruled := g.actions(), g.Rules != nil
+	said, _ := json.Marshal(actions)
+	what := fmt.Sprintf("%d %s", many, said)
+	same := !news && g.toldWhat == what || g.Fresh != used
 	g.mu.Unlock()
 	if same {
 		return false
@@ -368,6 +393,9 @@ func (g *gadget) tell(ctx context.Context, used string, went error) bool {
 	server, err := g.kit.server()
 	if err == nil {
 		report := map[string]any{"id": g.ID, "at": g.At, "state": state, "tools": many}
+		if ruled && went == nil {
+			report["actions"] = actions
+		}
 		if used != "" { // only an access that is renewed has it
 			report["fresh"] = used
 		}
@@ -379,13 +407,13 @@ func (g *gadget) tell(ctx context.Context, used string, went error) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.Fresh == used {
-		g.told, g.toldMany = state, many
+		g.told, g.toldWhat = state, what
 	}
 	return true
 }
 
 // answer is what the program of the bot gets when it asks this tool.
-func (g *gadget) answer(ctx context.Context, method string, params json.RawMessage) (any, error) {
+func (g *gadget) answer(ctx context.Context, in *conversation, method string, params json.RawMessage) (any, error) {
 	switch method {
 	case "initialize":
 		var hello struct {
@@ -409,16 +437,13 @@ func (g *gadget) answer(ctx context.Context, method string, params json.RawMessa
 	case "tools/list":
 		g.mu.Lock()
 		defer g.mu.Unlock()
-		return map[string]any{"tools": append([]json.RawMessage{}, g.tools...)}, nil
+		return map[string]any{"tools": g.seen()}, nil
 	case "tools/call":
-		var call struct {
-			Name      string          `json:"name"`
-			Arguments json.RawMessage `json:"arguments,omitempty"`
-		}
+		var call toolCall
 		if json.Unmarshal(params, &call) != nil {
 			return nil, errParams
 		}
-		return g.use(ctx, call.Name, call)
+		return g.try(ctx, in, call)
 	}
 	return nil, errNoMethod
 }

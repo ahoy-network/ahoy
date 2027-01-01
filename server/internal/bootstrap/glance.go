@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 
 	"github.com/ahoy-network/ahoy/server/internal/auth/adapters/authhttp"
+	"github.com/ahoy-network/ahoy/server/internal/bottool"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
@@ -38,6 +39,7 @@ type pending struct {
 	inboxes  inbox.Queries
 	contexts contextdoc.Queries
 	calls    notice.Queries
+	tools    bottool.Queries
 	inviting team.Inviting
 }
 
@@ -72,7 +74,11 @@ func (p pending) in(ctx context.Context, tenant identity.TenantID, user identity
 	if err != nil {
 		return 0, err
 	}
-	return n + held.Page.Total + proposed.Page.Total + len(asked), nil
+	wanted, err := p.tools.Asked(ctx, tenant, user)
+	if err != nil {
+		return 0, err
+	}
+	return n + held.Page.Total + proposed.Page.Total + len(asked) + len(wanted), nil
 }
 
 // Pending implements push.Pending: it adds up every team of the person. The people

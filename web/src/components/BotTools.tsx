@@ -9,11 +9,12 @@ import { FormError } from '@/components/Field'
 import { Row, Rows } from '@/components/Rows'
 import { Section } from '@/components/Section'
 import { SettingField } from '@/components/SettingField'
+import { ChooseMode, ToolRules } from '@/components/ToolRules'
 import { Button } from '@/components/ui/button'
 import { Menu } from '@/components/ui/menu'
-import { connectBotTool, disconnectBotTool, fetchBotTools, signInToBotTool, type BotTool, type Workspace } from '@/lib/api'
+import { connectBotTool, disconnectBotTool, fetchBotTools, signInToBotTool, type BotTool, type ToolMode, type Workspace } from '@/lib/api'
 import { Permission } from '@/lib/permissions'
-import { botToolsKey, needs } from '@/lib/tools'
+import { botToolsKey, MODES, needs } from '@/lib/tools'
 
 type Bot = Pick<Workspace, 'id' | 'name'>
 
@@ -25,6 +26,7 @@ export function BotTools({ bot }: { bot: Bot }) {
   const tools = useQuery({ queryKey, queryFn: () => fetchBotTools(bot.id) })
   const [choosing, setChoosing] = useState(false)
   const [linking, setLinking] = useState<BotTool>()
+  const [ruling, setRuling] = useState<BotTool>()
   const [removing, setRemoving] = useState<BotTool>()
   const [params, setParams] = useSearchParams()
   const how = params.get('sign_in')
@@ -82,6 +84,7 @@ export function BotTools({ bot }: { bot: Bot }) {
                   <Menu
                     label={`More about ${t.title}`}
                     items={[
+                      { label: 'What it may do…', onSelect: () => setRuling(t) },
                       ...(t.asks.length > 0 || t.signs_in ? [{ label: 'Change its access…', onSelect: () => setLinking(t) }] : []),
                       { label: 'Remove…', danger: true, onSelect: () => setRemoving(t) },
                     ]}
@@ -100,6 +103,7 @@ export function BotTools({ bot }: { bot: Bot }) {
         <FormError error={tools.error} />
         {choosing && !linking && <Choose bot={bot} tools={tools.data ?? []} onChoose={setLinking} onClose={() => setChoosing(false)} />}
         {linking && <Connect bot={bot} tool={linking} onDone={done} onClose={close} />}
+        {ruling && <ToolRules bot={bot} tool={ruling} onClose={() => setRuling(undefined)} />}
         {removing && (
           <ConfirmDialog
             title={`Remove ${removing.title} from ${bot.name}?`}
@@ -122,7 +126,13 @@ export function BotTools({ bot }: { bot: Bot }) {
 function Standing({ tool: t, bot }: { tool: BotTool; bot: string }) {
   switch (t.state) {
     case 'ok':
-      return `${t.tools} ${t.tools === 1 ? 'tool' : 'tools'}${t.signed_in ? ' · With an account' : t.asks.some((a) => a.type === 'secret' && a.chosen) ? ' · With a key' : ''}`
+      return [
+        may(t),
+        t.signed_in ? 'With an account' : t.asks.some((a) => a.type === 'secret' && a.chosen) && 'With a key',
+        `${t.tools} ${t.tools === 1 ? 'tool' : 'tools'}`,
+      ]
+        .filter(Boolean)
+        .join(' · ')
     case 'denied':
       if (t.signed_in) return <span className="text-attention">The sign-in has ended. Until someone signs in again, {bot} answers without it.</span>
       return (
@@ -132,9 +142,22 @@ function Standing({ tool: t, bot }: { tool: BotTool; bot: string }) {
       )
     case 'unreachable':
       return <span className="text-attention">It cannot be reached. {bot} answers without it, and keeps trying.</span>
+    case 'outdated':
+      return (
+        <span className="text-attention">
+          {bot} runs a version of ahoy that cannot ask for permission, so it does not get it. Update its image, or let it do everything on its own.
+        </span>
+      )
     default:
       return `Not tried yet. ${bot} tries it as soon as it is running.`
   }
+}
+
+/** What it may do there, in a few words. */
+function may({ mode, exceptions }: BotTool): string {
+  const many = Object.keys(exceptions).length
+  const general = MODES.find((m) => m.value === mode)?.short ?? ''
+  return many === 0 ? general : `${general}, with ${many} ${many === 1 ? 'exception' : 'exceptions'}`
 }
 
 function Choose({ bot, tools, onChoose, onClose }: { bot: Bot; tools: BotTool[]; onChoose: (t: BotTool) => void; onClose: () => void }) {
@@ -179,8 +202,11 @@ function Connect({ bot, tool: t, onDone, onClose }: { bot: Bot; tool: BotTool; o
   // Whoever uses a key goes on with one, unless they say otherwise.
   const [byKey, setByKey] = useState(!t.signs_in || t.asks.some((a) => a.type === 'secret' && a.chosen))
   const [drafts, setDrafts] = useState<Record<string, string | null>>({})
-  const save = useMutation({ mutationFn: () => connectBotTool(bot.id, t.id, drafts), onSuccess: onDone })
-  const signIn = useMutation({ mutationFn: () => signInToBotTool(bot.id, t.id), onSuccess: (url) => window.location.assign(url) })
+  const [mode, setMode] = useState<ToolMode>('ask')
+  // One that is connected keeps what it may do: it is changed by itself.
+  const first = t.connected ? undefined : mode
+  const save = useMutation({ mutationFn: () => connectBotTool(bot.id, t.id, drafts, first), onSuccess: onDone })
+  const signIn = useMutation({ mutationFn: () => signInToBotTool(bot.id, t.id, first), onSuccess: (url) => window.location.assign(url) })
   const missing = t.asks.some((a) => a.required && !a.default && (a.id in drafts ? !drafts[a.id]?.trim() : !a.chosen))
   const closed = t.sign_in === 'app' && !t.signs_in && t.asks.length === 0
   const required = t.asks.some((a) => a.required)
@@ -258,6 +284,7 @@ function Connect({ bot, tool: t, onDone, onClose }: { bot: Bot; tool: BotTool; o
           {byKey ? 'Sign in with an account instead' : required ? 'Use a key instead' : 'Continue without an account'}
         </Button>
       )}
+      {!closed && !t.connected && <ChooseMode bot={bot.name} tool={t.title} value={mode} onChange={setMode} />}
       {!closed && (t.asks.length > 0 || t.signs_in) && (
         <p className="rounded-md bg-hover px-3 py-2.5 text-[13px]">
           Everyone who can write to {bot.name} uses it with this access. {byKey ? 'Give it no more than they may do.' : 'Choose an account that can do no more than they may, not your own.'}

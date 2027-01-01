@@ -154,7 +154,7 @@ func (t *toolbox) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if id, other := strings.CutPrefix(r.URL.Path, "/mcp/tools/"); !other {
 		result, err = t.answer(r.Context(), in, m.Method, m.Params)
 	} else if g := t.borrow(in, id); g != nil {
-		result, err = g.answer(r.Context(), m.Method, m.Params)
+		result, err = g.answer(r.Context(), in, m.Method, m.Params)
 	} else {
 		err = errors.New("the bot does not have that tool any more")
 	}

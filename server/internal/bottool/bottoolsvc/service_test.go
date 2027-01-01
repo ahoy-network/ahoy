@@ -14,7 +14,6 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/event/eventtest"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
-	"github.com/ahoy-network/ahoy/server/internal/txn"
 	"github.com/ahoy-network/ahoy/server/internal/workspace"
 )
 
@@ -37,6 +36,15 @@ func (b *bots) GetMany(_ context.Context, _ identity.TenantID, ids []identity.Wo
 	return slices.DeleteFunc(slices.Clone(b.all), func(w workspace.Workspace) bool { return !slices.Contains(ids, w.ID) }), nil
 }
 
+// inTurn runs one transaction at a time, as the lock of the real repository does.
+type inTurn struct{ one sync.Mutex }
+
+func (r *inTurn) Do(ctx context.Context, run func(context.Context) error) error {
+	r.one.Lock()
+	defer r.one.Unlock()
+	return run(ctx)
+}
+
 const redirect = "https://ahoy.test/auth/tools/callback"
 
 type world struct {
@@ -51,11 +59,13 @@ type world struct {
 	ann    identity.UserID
 	helper identity.WorkspaceID
 	agent  identity.WorkspaceID
+	room   identity.RoomID
+	said   identity.MessageID
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{t: t, events: &eventtest.Recorder{}, now: time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC), tenant: identity.NewTenantID(), ann: identity.NewUserID(), helper: identity.NewWorkspaceID(), agent: identity.NewWorkspaceID()}
+	w := &world{t: t, events: &eventtest.Recorder{}, now: time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC), tenant: identity.NewTenantID(), ann: identity.NewUserID(), helper: identity.NewWorkspaceID(), agent: identity.NewWorkspaceID(), room: identity.NewRoomID(), said: identity.NewMessageID()}
 	w.bots = &bots{all: []workspace.Workspace{
 		{ID: w.helper, Tenant: w.tenant, Owner: w.ann, Name: "Helper", Bot: true},
 		{ID: w.agent, Tenant: w.tenant, Owner: w.ann, Name: "Laptop"},
@@ -65,7 +75,7 @@ func newWorld(t *testing.T) *world {
 		defer w.clock.Unlock()
 		return w.now
 	}}
-	w.svc = bottoolsvc.New(bottoolsvc.Deps{Repository: bottoolmem.New(), Workspaces: w.bots, Tx: txn.Inline{}, Events: w.events, Doors: w.doors, Redirect: redirect}).WithClock(func() time.Time {
+	w.svc = bottoolsvc.New(bottoolsvc.Deps{Repository: bottoolmem.New(), Workspaces: w.bots, Tx: &inTurn{}, Events: w.events, Doors: w.doors, Redirect: redirect}).WithClock(func() time.Time {
 		w.clock.Lock()
 		defer w.clock.Unlock()
 		w.now = w.now.Add(time.Second)
@@ -102,7 +112,7 @@ func key(value string) bottool.Connect {
 
 func (w *world) kit() bottool.Kit {
 	w.t.Helper()
-	k, err := w.svc.Kit(w.t.Context(), w.tenant, w.helper)
+	k, err := w.svc.Kit(w.t.Context(), w.tenant, w.helper, true)
 	w.ok(err)
 	return k
 }

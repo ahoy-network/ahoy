@@ -3,6 +3,7 @@ package bottoolhttp
 
 import (
 	"log/slog"
+	"maps"
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/bottool"
@@ -15,7 +16,8 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-// Handler serves /catalog/tools, /admin/tools and /workspaces/:id/tools.
+// Handler serves /catalog/tools, /admin/tools, /workspaces/:id/tools and
+// /tool-calls.
 type Handler struct {
 	commands bottool.Commands
 	queries  bottool.Queries
@@ -47,6 +49,9 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 	r.Put("/workspaces/:id/tools/:tool", guard(permission.WorkspaceWrite), h.connect)
 	r.Post("/workspaces/:id/tools/:tool/sign-in", guard(permission.WorkspaceWrite), h.signIn)
 	r.Delete("/workspaces/:id/tools/:tool", guard(permission.WorkspaceWrite), h.disconnect)
+	r.Put("/workspaces/:id/tools/:tool/rules", guard(permission.WorkspaceWrite), h.rule)
+	r.Get("/tool-calls", guard(permission.WorkspaceRead), h.asked)
+	r.Post("/tool-calls/:id", guard(permission.WorkspaceWrite), h.decide)
 }
 
 // Offer is what a tool says of itself.
@@ -90,8 +95,12 @@ type Choice struct {
 	SignsIn   bool   `json:"signs_in"` // one may sign in now
 	Connected bool   `json:"connected"`
 	SignedIn  bool   `json:"signed_in"` // it uses the account of who signed in, and no key
-	State     string `json:"state"`     // ok, denied, unreachable, or empty until the bot tries
+	State     string `json:"state"`     // ok, denied, unreachable, outdated, or empty until the bot tries
 	Tools     int    `json:"tools"`     // how many the bot found in it
+	// What the bot may do with it, and what it found that it can do.
+	Mode       string                    `json:"mode"`
+	Exceptions map[string]bottool.Permit `json:"exceptions"`
+	Actions    []Action                  `json:"actions"`
 }
 
 // Items is the answer of every list.
@@ -109,6 +118,7 @@ type AddRequest struct {
 // ConnectRequest is the body of PUT /workspaces/:id/tools/:tool.
 type ConnectRequest struct {
 	Values map[string]*string `json:"values"`
+	Mode   string             `json:"mode"` // as in the rules; left out, it stays, or is ask
 }
 
 func offer(o bottool.Offer, in bottool.SignIn, at string, asks []setting.Field) Offer {
@@ -131,10 +141,15 @@ func (h *Handler) tool(u bottool.Used) Tool {
 }
 
 func choice(v bottool.View) Choice {
-	out := Choice{ID: v.ID.String(), Offer: offer(v.Offer, v.SignIn, v.SignInAt, v.Fields()), Reviewed: v.Reviewed, SignsIn: v.SignsIn()}
+	out := Choice{ID: v.ID.String(), Offer: offer(v.Offer, v.SignIn, v.SignInAt, v.Fields()), Reviewed: v.Reviewed, SignsIn: v.SignsIn(), Exceptions: map[string]bottool.Permit{}, Actions: []Action{}}
 	if v.Connected != nil {
 		out.Connected, out.State, out.Tools = true, string(v.Connected.State), v.Connected.Count
 		out.SignedIn = v.Connected.Grant != nil
+		out.Mode = string(v.Connected.Rules.Mode)
+		maps.Copy(out.Exceptions, v.Connected.Rules.Exceptions)
+		for _, a := range v.Connected.Actions {
+			out.Actions = append(out.Actions, Action{Name: a.Name, Title: a.Title, Kind: string(v.Known(a).Kind())})
+		}
 	}
 	return out
 }
@@ -259,7 +274,7 @@ func (h *Handler) connect(c fiber.Ctx) error {
 	if err := body(c, &in); err != nil {
 		return err
 	}
-	v, err := h.commands.Connect(c.Context(), p.Tenant, p.User, ws, id, bottool.Connect{Values: in.Values})
+	v, err := h.commands.Connect(c.Context(), p.Tenant, p.User, ws, id, bottool.Connect{Values: in.Values, Mode: bottool.Mode(in.Mode)})
 	if err != nil {
 		return err
 	}

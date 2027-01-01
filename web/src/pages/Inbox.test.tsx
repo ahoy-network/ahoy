@@ -1,7 +1,7 @@
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-import type { ConnectorCall, Draft, InboxItem } from '@/lib/api'
+import type { ConnectorCall, Draft, InboxItem, ToolCall } from '@/lib/api'
 import { FakeEventSource } from '@/test/eventSource'
 import { json, makeMe, mockFetch, renderApp, writeIn } from '@/test/utils'
 
@@ -30,7 +30,7 @@ const page = (items: unknown[]) => json({ items, page: { total: items.length, li
 
 /** The inbox as the server keeps it. */
 function serve(items: InboxItem[], me = writer, agents = page([]), drafts: () => Draft[] = () => []) {
-  const inbox = { items, calls: [] as ConnectorCall[] }
+  const inbox = { items, calls: [] as ConnectorCall[], tools: [] as ToolCall[] }
   const of = (state: string) => () => page(inbox.items.filter((i) => i.state === state))
   const mock = mockFetch({
     'GET /api/v1/me': json(me),
@@ -42,6 +42,11 @@ function serve(items: InboxItem[], me = writer, agents = page([]), drafts: () =>
     'GET /api/v1/team/agents?limit=200&offset=0': agents,
     'GET /api/v1/drafts?limit=200&offset=0': () => page(drafts()),
     'GET /api/v1/connector-calls': () => json({ items: inbox.calls }),
+    'GET /api/v1/tool-calls': () => json({ items: inbox.tools }),
+    'POST /api/v1/tool-calls/t-1': () => {
+      inbox.tools = []
+      return new Response(null, { status: 204 })
+    },
     'POST /api/v1/connector-calls/c-1': () => {
       const [call] = inbox.calls
       inbox.calls = []
@@ -170,6 +175,30 @@ describe('what agents were sent, and what waits for the caller', () => {
     await userEvent.click(within(card).getByRole('button', { name: 'Approve' }))
     await screen.findByText(/^Done: book in Bookings/)
     const sent = fetch.mock.calls.find(([path]) => path === '/api/v1/connector-calls/c-1')
+    expect(JSON.parse(sent?.[1]?.body as string)).toEqual({ approve: true, always: true })
+  })
+
+  it('asks before a bot changes something with a tool, and warns of what cannot be undone', async () => {
+    const { inbox, fetch } = serve([])
+    const call: ToolCall = {
+      id: 't-1', tool: 'Linear', action: 'create_issue', kind: 'change', arguments: [{ name: 'id', value: '12345678901234567890' }, { name: 'title', value: 'Broken \u202esign-in' }], room_id: 'r-1', message_id: 'm-1', always: true,
+      bot: { workspace_id: 'w-1', handle: 'ann/helper', name: 'Helper' }, created_at: '2026-01-02T12:00:00Z', ends_at: '2026-01-03T12:00:00Z',
+    }
+    inbox.tools = [call, { ...call, id: 't-2', tool: 'Notion', action: 'deletePage', kind: 'delete', always: false }]
+    renderApp('/activity?show=needs')
+    const card = await screen.findByRole('article', { name: 'Helper in Linear' })
+    expect(card).toHaveTextContent('Helper wants to create issue in Linear')
+    expect(card).toHaveTextContent('titleBroken \\u202esign-in')
+    expect(card).toHaveTextContent('12345678901234567890')
+    expect(card).not.toHaveTextContent('undo')
+    const other = screen.getByRole('article', { name: 'Helper in Notion' })
+    expect(other).toHaveTextContent('Helper wants to delete page in Notion')
+    expect(other).toHaveTextContent('It may not be possible to undo it.')
+    expect(within(other).queryByRole('checkbox')).not.toBeInTheDocument()
+    await userEvent.click(within(card).getByRole('checkbox', { name: 'Don’t ask again to create issue in Linear' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Approve' }))
+    expect(await screen.findByText('You approved create issue in Linear. Helper does it now, and answers in the conversation.')).toBeInTheDocument()
+    const sent = fetch.mock.calls.find(([path]) => path === '/api/v1/tool-calls/t-1')
     expect(JSON.parse(sent?.[1]?.body as string)).toEqual({ approve: true, always: true })
   })
 

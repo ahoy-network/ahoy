@@ -151,6 +151,17 @@ func obey(at tools, session, text string, ask func() string) {
 		reply("late")
 		return
 	}
+	switch {
+	case strings.Contains(text, "approved it, and it has been done, once") && strings.Contains(text, "from buy") && strings.Contains(text, `{"what":"a hat"}`):
+		reply("went on")
+		return
+	case strings.Contains(text, "approved it, but it failed"):
+		reply("it failed")
+		return
+	case strings.Contains(text, "may have been done or not"):
+		reply("was cut")
+		return
+	}
 	heard := ""
 	for _, m := range messages.FindAllStringSubmatch(text, -1) {
 		heard += m[1] + "\n"
@@ -255,6 +266,9 @@ type office struct {
 	shown   chan string
 	kit     string   // what it is given, as the server says it
 	tried   []string // how it said that it went
+	report  string   // the last time, as it came
+	put     []string // what it asked to be approved, and did with it
+	over    bool     // what was approved is over when it begins
 }
 
 // look has somebody look at the last entries of what the bot does.
@@ -351,6 +365,18 @@ func newOffice(t *testing.T) *office {
 			defer o.mu.Unlock()
 			_, _ = io.WriteString(w, o.looking)
 		case "/mcp/tools":
+			if r.Method == http.MethodPut {
+				raw, _ := io.ReadAll(r.Body)
+				o.mu.Lock()
+				defer o.mu.Unlock()
+				o.put = append(o.put, string(raw))
+				if o.over {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 			if r.Method == http.MethodPost {
 				var in struct {
 					ID, State string
@@ -364,6 +390,7 @@ func newOffice(t *testing.T) *office {
 				_ = json.Unmarshal(raw, &in)
 				o.mu.Lock()
 				defer o.mu.Unlock()
+				o.report = string(raw)
 				o.tried = append(o.tried, fmt.Sprintf("%s %s %d", in.ID, in.State, in.Tools))
 				w.WriteHeader(http.StatusNoContent)
 				return

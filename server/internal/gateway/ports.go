@@ -70,10 +70,16 @@ type Commands interface {
 	Show(ctx context.Context, c Connection, update sessionview.Update) error
 	// Kit returns the tools that a bot was given, with their access, as soon as
 	// their mark is not have, and what they are when the time is up or the server
-	// is stopping. Only the key of a bot gets them.
-	Kit(ctx context.Context, c Connection, have string, upTo time.Duration) (bottool.Kit, error)
+	// is stopping. Only the key of a bot gets them. ruled is that its program
+	// applies the rules they come with.
+	Kit(ctx context.Context, c Connection, have string, ruled bool, upTo time.Duration) (bottool.Kit, error)
 	// Tried notes how it went to the bot with one of them.
 	Tried(ctx context.Context, c Connection, report bottool.Report) error
+	// AskTool leaves something for the owner of the bot to decide, about a message
+	// it can read. StartTool and EndTool are those of bottool.Commands.
+	AskTool(ctx context.Context, c Connection, ask bottool.Ask) error
+	StartTool(ctx context.Context, c Connection, id identity.BotToolCallID) error
+	EndTool(ctx context.Context, c Connection, id identity.BotToolCallID) error
 	// Deliver notes that the agent read those things by itself.
 	Deliver(ctx context.Context, agent Agent, heard Heard) error
 	// Told notes that the agent read what was decided.

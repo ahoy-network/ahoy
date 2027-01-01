@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom'
 
 import { AgentBadge, Avatar, GuestBadge } from '@/components/Avatar'
 import { ConfirmDialog } from '@/components/ConfirmButton'
-import { AskedHere } from '@/components/ConnectorCalls'
+import { AskedHere } from '@/components/CallAsk'
 import { AskAgent } from '@/components/conversation/AskAgent'
 import { DraftCard } from '@/components/conversation/DraftCard'
 import { ActionBar, ActionSheet, MORE } from '@/components/conversation/MessageActions'
@@ -19,7 +19,8 @@ import { TextBox } from '@/components/TextBox'
 import { Button } from '@/components/ui/button'
 import type { MenuItem } from '@/components/ui/menu'
 import { firstName } from '@/lib/agents'
-import { deleteMessage, editMessage, type ConnectorCall, type Draft, type Message } from '@/lib/api'
+import { deleteMessage, editMessage, type Draft, type Message } from '@/lib/api'
+import type { Asked } from '@/lib/asked'
 import type { Conversation, Outgoing } from '@/lib/conversation'
 import { useCopy } from '@/lib/copy'
 import { useSwipe } from '@/lib/drag'
@@ -54,7 +55,7 @@ interface Props {
   /** An answer to it that only the caller sees. */
   drafts?: Draft[]
   /** What agents of the caller ask to do about it. */
-  calls?: ConnectorCall[]
+  calls?: Asked[]
   /** It is among what was said elsewhere, so it says that it came through Ahoy. */
   viaAhoy?: boolean
   /** The one that someone came to see. */

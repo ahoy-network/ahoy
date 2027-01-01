@@ -38,6 +38,13 @@ func with(t *testing.T, bots ...bottooltest.Bot) *pgxpool.Pool {
 		}); err != nil {
 			t.Fatal(err)
 		}
+		if b.Room.IsZero() {
+			continue
+		}
+		if _, err := pool.Exec(t.Context(), `INSERT INTO rooms (id, tenant_id, slug, name, visibility, join_policy, kind, created_at, updated_at)
+			VALUES ($1, $2, $3, $3, 'team', 'open', 'room', now(), now())`, b.Room, b.Tenant, handle); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return pool
 }

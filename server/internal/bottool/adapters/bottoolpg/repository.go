@@ -109,7 +109,7 @@ func (r *Repository) Delete(ctx context.Context, tenant identity.TenantID, id id
 
 // Connections implements bottool.Repository.
 func (r *Repository) Connections(ctx context.Context, tenant identity.TenantID, bot identity.WorkspaceID) ([]bottool.Connection, error) {
-	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT tool_id, sealed, key_by, state, tools, updated_at
+	rows, err := database.Q(ctx, r.pool).Query(ctx, `SELECT tool_id, sealed, key_by, state, tools, updated_at, mode, exceptions, actions
 		FROM bot_tool_connections WHERE tenant_id = $1 AND workspace_id = $2 ORDER BY created_at, tool_id`, tenant, bot)
 	if err != nil {
 		return nil, errx.Wrap(err, "list connections of bot", errx.TypeInternal)
@@ -118,7 +118,7 @@ func (r *Repository) Connections(ctx context.Context, tenant identity.TenantID, 
 		c := bottool.Connection{Tenant: tenant, Bot: bot, Values: map[string]string{}}
 		var sealed []byte
 		var by *identity.UserID
-		if err := row.Scan(&c.Tool, &sealed, &by, &c.State, &c.Count, &c.UpdatedAt); err != nil {
+		if err := row.Scan(&c.Tool, &sealed, &by, &c.State, &c.Count, &c.UpdatedAt, &c.Rules.Mode, &c.Rules.Exceptions, &c.Actions); err != nil {
 			return c, err
 		}
 		c.UpdatedAt = c.UpdatedAt.UTC()
@@ -163,12 +163,20 @@ func (r *Repository) Update(ctx context.Context, c bottool.Connection) error {
 	if !c.KeyBy.IsZero() {
 		by = &c.KeyBy
 	}
-	_, err = database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO bot_tool_connections AS had (tenant_id, workspace_id, tool_id, sealed, key_by, state, tools, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+	exceptions, actions := c.Rules.Exceptions, c.Actions
+	if exceptions == nil {
+		exceptions = map[string]bottool.Permit{}
+	}
+	if actions == nil {
+		actions = []bottool.Action{}
+	}
+	_, err = database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO bot_tool_connections AS had (tenant_id, workspace_id, tool_id, sealed, key_by, state, tools, updated_at, mode, exceptions, actions)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
 		ON CONFLICT (workspace_id, tool_id) DO UPDATE SET sealed = EXCLUDED.sealed, key_by = EXCLUDED.key_by, state = EXCLUDED.state,
-			tools = EXCLUDED.tools, updated_at = EXCLUDED.updated_at
+			tools = EXCLUDED.tools, updated_at = EXCLUDED.updated_at,
+			mode = EXCLUDED.mode, exceptions = EXCLUDED.exceptions, actions = EXCLUDED.actions
 		WHERE had.tenant_id = EXCLUDED.tenant_id`,
-		c.Tenant, c.Bot, c.Tool, sealed, by, c.State, c.Count, c.UpdatedAt)
+		c.Tenant, c.Bot, c.Tool, sealed, by, c.State, c.Count, c.UpdatedAt, c.Rules.Mode, exceptions, actions)
 	return errx.Wrap(err, "save connection of bot", errx.TypeInternal)
 }
 

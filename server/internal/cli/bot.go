@@ -125,7 +125,8 @@ type received struct {
 	text    string
 	unasked string // what to tell the bot when silence is an answer, as nobody spoke to it
 	files   []botFile
-	once    bool // the server tells it once, and there is nothing to close
+	once    bool   // the server tells it once, and there is nothing to close
+	then    func() // what follows its turn
 
 	// For the person in charge: where it was said, by whom and what.
 	where, by, body string
@@ -158,6 +159,7 @@ type bot struct {
 	talks    map[string]*conversation
 	bySecret map[string]*conversation
 	told     string // the state the server was last told
+	closing  bool   // it waits for its turns, so no other may begin
 }
 
 type botOptions struct {
@@ -266,6 +268,7 @@ func (b *bot) run(ctx context.Context) error {
 	defer end()
 	go reap(work)
 	b.kit = newKit(c, b.relay.server)
+	b.kit.decided = b.allow
 	b.tools = &toolbox{list: b.list, run: b.use, of: b.of, said: b.said, lent: b.kit.one}
 	if err := b.tools.serve(work); err != nil {
 		return err
@@ -292,12 +295,12 @@ func (b *bot) run(ctx context.Context) error {
 		case <-ctx.Done():
 			if err := context.Cause(ctx); !errors.Is(err, context.Canceled) {
 				end() // it can no longer answer
-				b.turns.Wait()
+				b.finish()
 				return err
 			}
 			late := time.AfterFunc(cmp.Or(c.Farewell, farewell), end)
 			defer late.Stop()
-			b.turns.Wait()
+			b.finish()
 			b.settle(ctx)
 			return nil
 		case <-b.look:
@@ -311,6 +314,14 @@ func (b *bot) run(ctx context.Context) error {
 			}
 		}
 	}
+}
+
+// finish waits for what was begun.
+func (b *bot) finish() {
+	b.mu.Lock()
+	b.closing = true
+	b.mu.Unlock()
+	b.turns.Wait()
 }
 
 // settle closes what was answered since the inbox was last read, so that the
@@ -678,6 +689,11 @@ func (b *bot) give(ctx context.Context, id string, to answering, what received) 
 		return
 	}
 	b.items[what.item] = inHand
+	b.queue(ctx, id, to, what)
+}
+
+// queue is give for something that is in hand already. The caller has the lock.
+func (b *bot) queue(ctx context.Context, id string, to answering, what received) {
 	t := b.talks[id]
 	if t == nil {
 		t = &conversation{id: id, to: to, secret: uuid.NewString()}
@@ -748,6 +764,11 @@ func (b *bot) converse(ctx context.Context, t *conversation) {
 			}
 		}
 		b.mu.Unlock()
+		for _, r := range batch {
+			if r.then != nil {
+				r.then()
+			}
+		}
 		b.nudge()
 	}
 }

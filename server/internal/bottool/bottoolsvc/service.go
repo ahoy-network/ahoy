@@ -161,12 +161,18 @@ func (s *Service) Connect(ctx context.Context, tenant identity.TenantID, owner i
 		if err != nil {
 			return err
 		}
+		was := c.Rules.Mode
 		if c, err = c.Take(t.Offer, owner, input, s.now()); err != nil {
 			return err
 		}
 		out = bottool.View{Tool: t, Connected: &c}
 		if err := s.repo.Update(ctx, c); err != nil {
 			return err
+		}
+		if c.Rules.Mode != was {
+			if err := s.ruled(ctx, t, c, owner); err != nil {
+				return err
+			}
 		}
 		return s.events.Publish(ctx, bottool.NewConnected(t, bot, owner, c.UpdatedAt))
 	})
@@ -181,7 +187,10 @@ func place(have []bottool.Connection, tenant identity.TenantID, bot identity.Wor
 	if len(have) >= bottool.MaxConnections {
 		return bottool.Connection{}, errx.Business("this bot has as many tools as it can; remove one first")
 	}
-	return bottool.Connection{Tenant: tenant, Bot: bot, Tool: id}, nil
+	return bottool.Connection{
+		Tenant: tenant, Bot: bot, Tool: id, Actions: []bottool.Action{},
+		Rules: bottool.Rules{Mode: bottool.ModeAsk, Exceptions: map[string]bottool.Permit{}},
+	}, nil
 }
 
 // Disconnect takes a tool from a bot.
@@ -239,7 +248,10 @@ func (s *Service) ForgetBot(ctx context.Context, tenant identity.TenantID, bot i
 
 // ForgetKeys disconnects what a bot used with a secret that from wrote, or as from.
 func (s *Service) ForgetKeys(ctx context.Context, tenant identity.TenantID, from identity.UserID, bot identity.WorkspaceID) error {
-	return s.forget(ctx, tenant, bot, func(c bottool.Connection) bool { return c.KeyBy == from })
+	if err := s.forget(ctx, tenant, bot, func(c bottool.Connection) bool { return c.KeyBy == from }); err != nil {
+		return err
+	}
+	return s.drop(ctx, tenant, bot, func(c bottool.Call) bool { return c.Owner == from })
 }
 
 func (s *Service) forget(ctx context.Context, tenant identity.TenantID, bot identity.WorkspaceID, goes func(bottool.Connection) bool) error {
@@ -322,18 +334,31 @@ func (s *Service) Of(ctx context.Context, tenant identity.TenantID, owner identi
 }
 
 // Kit returns what a bot has, after renewing what is about to end.
-func (s *Service) Kit(ctx context.Context, tenant identity.TenantID, bot identity.WorkspaceID) (bottool.Kit, error) {
+func (s *Service) Kit(ctx context.Context, tenant identity.TenantID, bot identity.WorkspaceID, ruled bool) (bottool.Kit, error) {
 	all, have, err := s.read(ctx, tenant, bot)
 	if err != nil {
 		return bottool.Kit{}, err
 	}
 	var out bottool.Kit
-	if out.Ended, err = s.renew(ctx, have); err != nil {
+	if out.News, err = s.renew(ctx, have); err != nil {
 		return out, err
 	}
 	for _, t := range all {
-		if c, ok := have[t.ID]; ok {
+		c, ok := have[t.ID]
+		switch {
+		case ok && !ruled && !c.Rules.Free():
+			news, err := s.outdated(ctx, c)
+			if err != nil {
+				return out, err
+			}
+			out.News = out.News || news
+		case ok:
 			out.Items = append(out.Items, c.Access(t))
+		}
+	}
+	if ruled {
+		if out.Calls, err = s.decided(ctx, tenant, bot); err != nil {
+			return out, err
 		}
 	}
 	// By id: their names may repeat, and the program of the bot tells them apart

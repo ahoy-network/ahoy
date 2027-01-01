@@ -159,6 +159,7 @@ type Attempt struct {
 	Token    string               `json:"token"`
 	Resource string               `json:"resource"`
 	App      App                  `json:"app"`
+	Mode     Mode                 `json:"mode,omitempty"` // what the bot may do, as Connect
 	EndsAt   time.Time            `json:"ends_at"`
 }
 
@@ -221,7 +222,8 @@ func (a Attempt) Check(r Return, at time.Time) error {
 
 // Enter returns the connection with the access of someone who signed in, in
 // place of any key.
-func (c Connection) Enter(o Offer, by identity.UserID, g Grant, at time.Time) Connection {
+func (c Connection) Enter(o Offer, by identity.UserID, g Grant, m Mode, at time.Time) Connection {
+	c = c.ruled(m)
 	values := map[string]string{}
 	for _, a := range o.Asks {
 		if v := c.Values[a.ID]; v != "" && a.Type != setting.Secret {

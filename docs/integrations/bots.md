@@ -294,6 +294,24 @@ Everyone who can write to the bot uses it with that access: give it a key, or an
 
 Ahoy keeps the access encrypted and does not show it again. Neither the model nor the program of the bot gets it. When the bot goes to someone else, what it used with your keys or your accounts is disconnected.
 
+### What it may do with each one
+
+You choose it when you add the tool, and later in **Settings → Tools → ⋯ → What it may do…**:
+
+| | It reads | It creates, changes or deletes |
+| --- | --- | --- |
+| **Ask me before changes** | on its own | you approve each time |
+| **Only read** | on its own | it cannot |
+| **Everything on its own** | on its own | on its own |
+
+An **exception** sets one action apart: on its own, ask me, or never.
+
+What waits for you is in **Activity** and under the message that the bot was answering, with exactly what it will do. If you approve it, the bot does that once and goes on with the conversation. If you do not, you may say why. It ends by itself after 24 hours. **Don’t ask again** makes an exception of that action; it is not there for what deletes.
+
+- Each service says which of its actions only read. Ahoy believes it of the tools that come with it. With one that you add yourself, the bot asks before those too.
+- It holds for the tools given here. What comes in the zip of the bot, such as a command with its own token, does not ask.
+- The bot needs `ahoy` 0.9.0 or later. One with an earlier version does not get the tools that have rules, and its settings say so.
+
 Ahoy renews the access of an account by itself. When it ends for good, for example because you took it away in the service, the settings of the bot say **Sign in again**. Removing the tool from the bot deletes the access from Ahoy; to end it in the service too, take Ahoy out of the connected apps of that account.
 
 ### Where Ahoy has to be registered

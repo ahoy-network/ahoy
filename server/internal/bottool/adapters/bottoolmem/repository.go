@@ -19,6 +19,7 @@ type Repository struct {
 	mu          sync.Mutex
 	tools       []bottool.Tool
 	connections []bottool.Connection
+	calls       []bottool.Call
 }
 
 var _ bottool.Repository = (*Repository)(nil)
@@ -78,6 +79,7 @@ func (r *Repository) Delete(_ context.Context, tenant identity.TenantID, id iden
 		return bottool.NotFound()
 	}
 	r.connections = slices.DeleteFunc(r.connections, func(c bottool.Connection) bool { return c.Tool == id })
+	r.calls = slices.DeleteFunc(r.calls, func(c bottool.Call) bool { return c.Tool == id })
 	return nil
 }
 
@@ -136,5 +138,6 @@ func (r *Repository) Remove(_ context.Context, tenant identity.TenantID, bot ide
 	if len(r.connections) == had {
 		return bottool.NotFound()
 	}
+	r.calls = slices.DeleteFunc(r.calls, func(c bottool.Call) bool { return c.Bot == bot && c.Tool == id })
 	return nil
 }

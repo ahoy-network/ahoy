@@ -596,8 +596,46 @@ export interface BotTool extends KnownTool {
   /** It uses the account of who signed in, and no key. */
   signed_in: boolean
   /** How it went the last time. Empty until the bot tries. */
-  state: '' | 'ok' | 'denied' | 'unreachable'
+  state: '' | 'ok' | 'denied' | 'unreachable' | 'outdated'
   tools: number
+  /** What the bot may do with it, empty while it is not connected. */
+  mode: ToolMode | ''
+  /** The actions that do not follow the mode, by name. */
+  exceptions: Record<string, ToolPermit>
+  /** What the bot found that it can do. */
+  actions: ToolAction[]
+}
+
+/** It asks before it changes anything, only reads, or does everything by itself. */
+export type ToolMode = 'ask' | 'read' | 'free'
+export type ToolPermit = 'free' | 'ask' | 'never'
+
+export interface ToolAction {
+  name: string
+  title: string
+  kind: 'read' | 'change' | 'delete'
+}
+
+/** What a bot wants to do with one of its tools, for the caller to decide. */
+export interface ToolCall {
+  id: string
+  tool: string
+  action: string
+  kind: ToolAction['kind']
+  /** Exactly what is done if it is approved, already as text: a long number would be rounded here. */
+  arguments: { name: string; value: string }[]
+  bot: { workspace_id: string; handle: string; name: string }
+  room_id: string
+  message_id: string
+  always: boolean
+  created_at: string
+  ends_at: string
+}
+
+export interface Decision {
+  approve: boolean
+  reason?: string
+  always?: boolean
 }
 
 /** How a bot has to be, and what the machine that runs it says of it. */
@@ -1453,7 +1491,7 @@ export async function fetchConnectorCalls(): Promise<ConnectorCall[]> {
 }
 
 /** Answers once the connector did it, or it is known that nobody can tell. */
-export function decideConnectorCall(id: string, decision: { approve: boolean; reason?: string; always?: boolean }): Promise<ConnectorCall> {
+export function decideConnectorCall(id: string, decision: Decision): Promise<ConnectorCall> {
   return request('POST', `/api/v1/connector-calls/${encodeURIComponent(id)}`, decision)
 }
 
@@ -1879,11 +1917,19 @@ export const removeServerTool = (id: string): Promise<void> => request('DELETE',
 export const fetchBotTools = (bot: string) => itemsOf<BotTool>(botToolPath(bot))
 
 /** What is not in `values` stays as it was, and null takes it away. */
-export const connectBotTool = (bot: string, tool: string, values: Record<string, string | null>): Promise<BotTool> =>
-  request('PUT', botToolPath(bot, tool), { values })
+export const connectBotTool = (bot: string, tool: string, values: Record<string, string | null>, mode?: ToolMode): Promise<BotTool> =>
+  request('PUT', botToolPath(bot, tool), { values, mode })
 
 /** Returns where to go to sign in. The browser comes back to the settings of the bot. */
-export const signInToBotTool = async (bot: string, tool: string): Promise<string> =>
-  (await request<{ url: string }>('POST', `${botToolPath(bot, tool)}/sign-in`)).url
+export const signInToBotTool = async (bot: string, tool: string, mode?: ToolMode): Promise<string> =>
+  (await request<{ url: string }>('POST', `${botToolPath(bot, tool)}/sign-in`, { mode })).url
+
+/** Changes what a bot may do with a tool it has. What is not named stays, and null takes an exception away. */
+export const setBotToolRules = (bot: string, tool: string, change: { mode?: ToolMode; exceptions: Record<string, ToolPermit | null> }): Promise<BotTool> =>
+  request('PUT', `${botToolPath(bot, tool)}/rules`, change)
+
+export const fetchToolCalls = () => itemsOf<ToolCall>('/api/v1/tool-calls')
+
+export const decideToolCall = (id: string, decision: Decision): Promise<void> => request('POST', `/api/v1/tool-calls/${encodeURIComponent(id)}`, decision)
 
 export const disconnectBotTool = (bot: string, tool: string): Promise<void> => request('DELETE', botToolPath(bot, tool))

@@ -14,6 +14,9 @@ const (
 	EventRegistered   = "bottool.registered"
 	EventConnected    = "bottool.connected"
 	EventDisconnected = "bottool.disconnected"
+	EventRuled        = "bottool.ruled"
+	EventCallAsked    = "bottool.call_asked"
+	EventCallDecided  = "bottool.call_decided"
 )
 
 // Changed v1 is the payload of added, removed and registered. Add fields freely; renaming or
@@ -67,4 +70,40 @@ func NewConnected(t Tool, bot identity.WorkspaceID, by identity.UserID, at time.
 // NewDisconnected says that a bot does not have it any more.
 func NewDisconnected(t Tool, bot identity.WorkspaceID, by identity.UserID, at time.Time) event.Event {
 	return moved(EventDisconnected, "Disconnected a bot from "+t.Name, t, bot, by, at)
+}
+
+// NewRuled says that what a bot may do with a tool changed.
+func NewRuled(t Tool, bot identity.WorkspaceID, by identity.UserID, at time.Time) event.Event {
+	return moved(EventRuled, "Changed what a bot may do in "+t.Name, t, bot, by, at)
+}
+
+// CallMoved v1 is the payload of call_asked and call_decided. What the bot wants
+// to do is not in it.
+type CallMoved struct {
+	Call      identity.BotToolCallID `json:"call"`
+	Tool      identity.BotToolID     `json:"tool"`
+	Workspace identity.WorkspaceID   `json:"workspace"`
+	Owner     identity.UserID        `json:"owner"`
+	Room      identity.RoomID        `json:"room"`
+	Approved  bool                   `json:"approved"`
+}
+
+func called(typ, summary string, actor event.Actor, t Tool, c Call, at time.Time) event.Event {
+	actor.Tenant = c.Tenant
+	return event.New(typ, 1, c.Tenant, actor, event.Subject{Kind: "workspace", ID: c.Bot.String()}, summary+t.Name, at,
+		CallMoved{Call: c.ID, Tool: c.Tool, Workspace: c.Bot, Owner: c.Owner, Room: c.Room, Approved: c.State == CallApproved})
+}
+
+// NewCallAsked says that a bot wants to do something.
+func NewCallAsked(t Tool, c Call) event.Event {
+	return called(EventCallAsked, "A bot asked to do something in ", event.Actor{User: c.Owner, Workspace: c.Bot}, t, c, c.CreatedAt)
+}
+
+// NewCallDecided says what its owner answered.
+func NewCallDecided(t Tool, c Call, at time.Time) event.Event {
+	what := "Did not let a bot do something in "
+	if c.State == CallApproved {
+		what = "Let a bot do something in "
+	}
+	return called(EventCallDecided, what, event.Actor{User: c.Owner}, t, c, at)
 }

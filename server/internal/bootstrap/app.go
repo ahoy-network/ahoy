@@ -447,10 +447,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Files: fileMod.Queries, Sending: fileMod.Commands,
 	})
 	contextMod := contextdocmodule.New(contextdocmodule.Deps{Pool: pool, Tx: tx, Events: events, Rooms: roomMod.Queries})
-	waits := pending{places: teamMod.Places, messages: messageMod.Queries, drafts: draftMod.Queries, inboxes: inboxMod.Queries, contexts: contextMod.Queries, calls: noticeMod.Queries, inviting: teamMod.Inviting}
+	waits := pending{places: teamMod.Places, messages: messageMod.Queries, drafts: draftMod.Queries, inboxes: inboxMod.Queries, contexts: contextMod.Queries, calls: noticeMod.Queries, tools: toolMod.Queries, inviting: teamMod.Inviting}
 	pushMod, err := pushmodule.New(pushmodule.Deps{
 		Pool: pool, Tx: tx, Events: events, Box: box, Secret: cfg.SessionSecret, PublicURL: cfg.PublicURL, Rooms: roomMod.Queries, Messages: messageMod.Queries,
-		Drafts: draftMod.Queries, Inboxes: inboxMod.Queries, Contexts: contextMod.Queries, Calls: noticeMod.Queries, Places: teamMod.Places, Pending: waits, Log: log,
+		Drafts: draftMod.Queries, Inboxes: inboxMod.Queries, Contexts: contextMod.Queries, Calls: noticeMod.Queries, Tools: toolMod.Queries, Places: teamMod.Places, Pending: waits, Log: log,
 	})
 	if err != nil {
 		return nil, err

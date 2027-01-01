@@ -28,6 +28,7 @@ type shop struct {
 	scant  bool // its key is not enough to use anything
 	forget bool // it forgets the session of the next request
 	seen   []http.Header
+	done   []string
 	server *mcp.Server
 }
 
@@ -76,11 +77,25 @@ func peek(r *http.Request) []byte {
 
 func (o *shop) sells(name string) {
 	mcp.AddTool(o.server, &mcp.Tool{Name: name}, func(_ context.Context, _ *mcp.CallToolRequest, _ map[string]any) (*mcp.CallToolResult, any, error) {
+		o.be(func(o *shop) { o.done = append(o.done, name) })
 		if name == "tardy" {
 			time.Sleep(300 * time.Millisecond)
 		}
 		return &mcp.CallToolResult{IsError: name == "broken", Content: []mcp.Content{&mcp.TextContent{Text: "from " + name}}}, nil, nil
 	})
+}
+
+// calls says how many times something was done.
+func (o *shop) calls(name string) int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	n := 0
+	for _, d := range o.done {
+		if d == name {
+			n++
+		}
+	}
+	return n
 }
 
 func (o *shop) be(change func(*shop)) {
