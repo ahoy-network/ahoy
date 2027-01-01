@@ -30,7 +30,7 @@ describe('agents in Settings', () => {
     }
     const { calls } = mockFetch({
       'GET /api/v1/me': json(makeMe({ permissions: ['ahoy:workspace:read', 'ahoy:workspace:write'] })),
-      'GET /api/v1/workspaces?offset=0': () => list(...stored),
+      'GET /api/v1/workspaces?limit=200&offset=0': () => list(...stored),
       'DELETE /api/v1/workspaces/w-1': gone,
       'DELETE /api/v1/workspaces/w-2': gone,
     })
@@ -49,14 +49,26 @@ describe('agents in Settings', () => {
     ])
   })
 
+  it('are apart from the bots they are in charge of', async () => {
+    mockFetch({
+      'GET /api/v1/me': json(makeMe()),
+      'GET /api/v1/workspaces?limit=200&offset=0': list(agent('w-1', 'laptop'), { ...agent('w-2', 'helper'), bot: true }),
+    })
+    renderApp('/me')
+    const names = async (label: string) => within(await screen.findByRole('list', { name: label })).getAllByRole('link').map((a) => a.textContent)
+    expect(await names('Agents')).toEqual(['laptop'])
+    expect(await names('Bots')).toEqual(['helper'])
+  })
+
   it('are listed without a delete button to whoever may not change them', async () => {
     mockFetch({
       'GET /api/v1/me': json(makeMe()),
-      'GET /api/v1/workspaces?offset=0': list(agent('w-1', 'old-project')),
+      'GET /api/v1/workspaces?limit=200&offset=0': list(agent('w-1', 'old-project')),
     })
     renderApp('/me')
     const agents = await screen.findByRole('list', { name: 'Agents' })
     expect(within(agents).getByText('old-project')).toBeInTheDocument()
     expect(within(agents).queryByRole('button')).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Bots' })).not.toBeInTheDocument()
   })
 })

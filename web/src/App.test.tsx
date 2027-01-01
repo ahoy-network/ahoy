@@ -17,7 +17,7 @@ describe('route guard', () => {
   it('lets a signed-in user through to the shell', async () => {
     mockFetch({ 'GET /api/v1/me': json(makeMe()) })
     renderApp('/rooms')
-    expect(await screen.findByRole('heading', { name: 'Channels' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Channels' })).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument()
   })
 
@@ -99,8 +99,8 @@ describe('app shell sidebar', () => {
     renderApp('/me')
     await userEvent.click(await screen.findByRole('link', { name: 'Connections' }))
     expect(await screen.findByRole('heading', { name: 'Connections' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('link', { name: 'Find or create a channel' }))
-    expect(await screen.findByRole('heading', { name: 'Channels' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('link', { name: 'Channels' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Channels' })).toBeInTheDocument()
   })
 
   it('opens on what is for the caller, or on the account without it, and shows 404 inside the shell', async () => {

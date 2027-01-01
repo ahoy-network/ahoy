@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import type { Draft, Exchange, Paginated, Room, RoomMember, TeamAgent, Unread } from '@/lib/api'
 import { FakeEventSource } from '@/test/eventSource'
 import { FakeRoom } from '@/test/room'
-import { json, makeMe, mockFetch, renderApp, writeIn, writtenIn } from '@/test/utils'
+import { begin, json, makeMe, mockFetch, renderApp, writeIn, writtenIn } from '@/test/utils'
 
 const PERMISSIONS = ['ahoy:workspace:read', 'ahoy:room:read', 'ahoy:team:read', 'ahoy:room:write', 'ahoy:message:send']
 
@@ -58,6 +58,8 @@ const dm = (id: string, ...others: RoomMember[]): Room => ({
 
 interface Setup {
   room?: Room
+  /** The channels in the list, when it is not only that one. */
+  rooms?: Room[]
   dms?: Room[]
   agents?: TeamAgent[]
   unread?: Unread[]
@@ -68,14 +70,14 @@ interface Setup {
 }
 
 /** A server with one room and its conversation. */
-function serve({ room = launch, dms = [], agents = [], unread = [], permissions = PERMISSIONS, members = [ann, bob, bot], online = false }: Setup = {}) {
+function serve({ room = launch, rooms = room.kind === 'room' ? [room] : [], dms = [], agents = [], unread = [], permissions = PERMISSIONS, members = [ann, bob, bot], online = false }: Setup = {}) {
   const talk = new FakeRoom()
   const sent: { key: string; body: unknown }[] = []
   const routes: Record<string, () => Response> = {
     'GET /api/v1/me': () => json(makeMe({ permissions })),
     'GET /api/v1/rooms/r-1': () => json(room),
     'GET /api/v1/rooms/r-1/members': () => list(...members),
-    'GET /api/v1/rooms': () => list(...(room.kind === 'room' ? [room] : [])),
+    'GET /api/v1/rooms': () => list(...rooms),
     'GET /api/v1/dms': () => list(...dms),
     'GET /api/v1/unread': () => json({ items: unread }),
     'GET /api/v1/people': () => list({ id: 'u-2', handle: 'bob', name: 'Bob', email: '', last_seen_at: launch.created_at, online }),
@@ -592,11 +594,52 @@ describe('sidebar', () => {
   })
 })
 
+describe('the sections of the list', () => {
+  afterEach(() => localStorage.clear())
+  const other: Room = { ...launch, id: 'r-5', slug: 'quiet', name: 'Quiet' }
+  const inside = (name: string) => within(screen.getByRole('region', { name })).queryAllByRole('link').map((a) => a.getAttribute('href'))
+
+  it('fold to what has something new, and stay so', async () => {
+    const unread = [{ room_id: 'r-1', messages: 2, mentions: 0 }]
+    serve({ rooms: [launch, other], unread, dms: [dm('r-2', bob)] })
+    const { unmount } = renderApp('/activity')
+    await waitFor(() => expect(inside('Channels')).toEqual(['/rooms', '/rooms/r-1', '/rooms/r-5']))
+    const fold = screen.getByRole('button', { name: 'List of channels' })
+    expect(fold).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.click(fold)
+    expect(fold).toHaveAttribute('aria-expanded', 'false')
+    expect(inside('Channels')).toEqual(['/rooms', '/rooms/r-1'])
+    await userEvent.click(screen.getByRole('button', { name: 'Direct messages' }))
+    expect(inside('Direct messages')).toEqual([])
+
+    // What has just arrived comes out by itself, and what was read goes back.
+    unread.splice(0, 1, { room_id: 'r-2', messages: 1, mentions: 0 })
+    act(() => FakeEventSource.last.say('messages', { room_id: 'r-2', rev: 1 }))
+    await waitFor(() => expect(inside('Direct messages')).toEqual(['/dms/r-2']))
+    expect(inside('Channels')).toEqual(['/rooms'])
+
+    unmount()
+    renderApp('/activity')
+    await waitFor(() => expect(inside('Direct messages')).toEqual(['/dms/r-2']))
+    expect(inside('Channels')).toEqual(['/rooms'])
+    await userEvent.click(screen.getByRole('button', { name: 'List of channels' }))
+    expect(inside('Channels')).toEqual(['/rooms', '/rooms/r-1', '/rooms/r-5'])
+  })
+
+  it('keep what is open in sight when they are folded', async () => {
+    serve({ rooms: [launch, other] })
+    renderApp('/rooms/r-1')
+    await waitFor(() => expect(inside('Channels')).toHaveLength(3))
+    await userEvent.click(screen.getByRole('button', { name: 'List of channels' }))
+    expect(inside('Channels')).toEqual(['/rooms', '/rooms/r-1'])
+  })
+})
+
 describe('direct messages', () => {
   it('open by choosing someone, called after the other person, and their name opens what there is of them', async () => {
     const { sent } = serve({ room: dm('r-1', bob), agents: [agent({})] })
     renderApp('/chats')
-    await userEvent.click(await screen.findByRole('button', { name: 'New direct message' }))
+    await begin('New message')
     await userEvent.click(await screen.findByRole('option', { name: 'Bob' }))
     const title = await screen.findByRole('heading', { level: 1, name: 'Bob' })
     expect(screen.getByText('A direct message between you and Bob.')).toBeInTheDocument()
@@ -683,7 +726,7 @@ describe('direct messages', () => {
     serve({ permissions: ['ahoy:room:read', 'ahoy:team:read'], agents: [agent({})] })
     renderApp('/chats')
     await screen.findByRole('heading', { name: 'Activity' })
-    expect(screen.queryByRole('button', { name: 'New direct message' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Go to/ }))
     const results = screen.getByRole('listbox', { name: 'Results' })
     expect(await within(results).findByText('#launch')).toBeInTheDocument()
@@ -697,7 +740,7 @@ describe('direct messages', () => {
     serve({ permissions: ['ahoy:room:read', 'ahoy:team:read'] })
     renderApp('/chats')
     expect(await screen.findByRole('region', { name: 'Direct messages' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'New direct message' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New' })).not.toBeInTheDocument()
   })
 })
 

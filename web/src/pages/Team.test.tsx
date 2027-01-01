@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import type { Person, TeamAgent } from '@/lib/api'
-import { json, makeMe, mockFetch, renderApp, noPush } from '@/test/utils'
+import { begin, json, makeMe, mockFetch, noPush, renderApp } from '@/test/utils'
 
 const NOW = Date.parse('2026-01-02T12:00:00Z')
 const reader = makeMe({ permissions: ['ahoy:room:read', 'ahoy:team:read', 'ahoy:message:send'] })
@@ -61,7 +61,7 @@ describe('writing to someone', () => {
   })
   const start = async () => {
     renderApp('/chats')
-    await userEvent.click(await screen.findByRole('button', { name: 'New direct message' }))
+    await begin('New message')
     return screen.findByRole('dialog', { name: 'New message' })
   }
   const offered = () => screen.getAllByRole('option').map((o) => o.lastElementChild!.previousElementSibling!.textContent)

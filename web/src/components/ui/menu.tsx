@@ -15,8 +15,20 @@ export interface MenuItem {
   onSelect: () => void
 }
 
-/** What else can be done with something, behind three dots. With nothing to do there is no button. */
-export function Menu({ label, items, disabled }: { label: string; items: MenuItem[]; disabled?: boolean }) {
+/** What else can be done with something, behind three dots or another `icon`. With nothing to do there is no button. */
+export function Menu({
+  label,
+  items,
+  disabled,
+  icon: Icon = MoreHorizontal,
+  className,
+}: {
+  label: string
+  items: MenuItem[]
+  disabled?: boolean
+  icon?: LucideIcon
+  className?: string
+}) {
   const [open, setOpen] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
   if (items.length === 0) return null
@@ -26,13 +38,14 @@ export function Menu({ label, items, disabled }: { label: string; items: MenuIte
         ref={button}
         variant="ghost"
         size="icon"
+        className={className}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
         disabled={disabled}
         onClick={() => setOpen(!open)}
       >
-        <MoreHorizontal aria-hidden />
+        <Icon aria-hidden />
       </Button>
       {open && (
         <Popover anchor={button} align="end" className="min-w-44!" onClose={() => setOpen(false)}>

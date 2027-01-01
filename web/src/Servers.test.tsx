@@ -27,7 +27,7 @@ describe('a page of a server', () => {
   it('asks only about that server', async () => {
     const { calls } = mockFetch({ 'GET /api/v1/s/labs/me': json(makeMe({ tenant: labs })) })
     open('/s/labs/rooms')
-    expect(await screen.findByRole('heading', { name: 'Channels' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Channels' })).toBeInTheDocument()
     await waitFor(() => expect(FakeEventSource.opened.length).toBeGreaterThan(0))
     expect(FakeEventSource.opened.map((s) => s.url)).toEqual(['/api/v1/s/labs/stream'])
     expect(calls.length).toBeGreaterThan(1)

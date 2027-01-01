@@ -399,12 +399,12 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
         <Section title="Delete">
           <Rows label="Delete">
             <Row
-              title="Delete this agent"
+              title={w.bot ? 'Delete this bot' : 'Delete this agent'}
               hint="Its keys and your chat with it are deleted, and it leaves every channel. What it said to others stays."
             >
               <ConfirmButton
                 danger
-                label="Delete agent"
+                label={w.bot ? 'Delete bot' : 'Delete agent'}
                 question={`Delete ${name}? This cannot be undone.`}
                 disabled={remove.isPending}
                 onConfirm={() => remove.mutate()}

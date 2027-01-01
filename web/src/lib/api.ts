@@ -1091,11 +1091,7 @@ export const setMascot = (agent: string, mascot: Mascot): Promise<PictureInfo> =
 
 export const removePicture = (path: string): Promise<void> => request('DELETE', path)
 
-/** One page of the caller's own workspaces, newest first. */
-export function fetchWorkspaces(offset = 0): Promise<Paginated<Workspace>> {
-  return request('GET', `/api/v1/workspaces?offset=${offset}`)
-}
-
+/** The caller's own workspaces, newest first: their agents, and the bots they are in charge of. */
 export const fetchEveryWorkspace = () => all<Workspace>('/api/v1/workspaces')
 
 /** One of the caller's workspaces. */

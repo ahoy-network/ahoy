@@ -1,16 +1,14 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Lock, Plus } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
-import { Dialog } from '@/components/Dialog'
+import { NewChannel } from '@/components/NewChannel'
 import { Page } from '@/components/Page'
 import { PagedList } from '@/components/PagedList'
-import { NewRoomForm } from '@/components/RoomForm'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { createRoom, fetchRooms, type Room } from '@/lib/api'
+import { fetchRooms, type Room } from '@/lib/api'
 import { usePaged } from '@/lib/paged'
 import { Permission } from '@/lib/permissions'
 import { roleName, roomKeys } from '@/lib/rooms'
@@ -18,24 +16,9 @@ import { roleName, roomKeys } from '@/lib/rooms'
 export function RoomsPage() {
   const { can } = useAuth()
   const member = can(Permission.TeamRead) // a guest has only the ones they were brought to
-  const client = useQueryClient()
-  const navigate = useNavigate()
   const [creating, setCreating] = useState(false)
   const mine = usePaged(roomKeys.list(true), (offset) => fetchRooms(true, offset))
   const others = usePaged(roomKeys.list(false), (offset) => fetchRooms(false, offset))
-  const create = useMutation({
-    mutationFn: createRoom,
-    onSuccess: async (room) => {
-      client.setQueryData(roomKeys.detail(room.id), room)
-      void client.invalidateQueries({ queryKey: roomKeys.lists })
-      await navigate(`/rooms/${room.id}`)
-    },
-  })
-
-  const close = () => {
-    setCreating(false)
-    create.reset()
-  }
 
   return (
     <Page
@@ -66,17 +49,7 @@ export function RoomsPage() {
           </section>
         )}
       </div>
-      {creating && (
-        <Dialog title="New channel" onClose={close}>
-          <NewRoomForm
-            submitLabel="Create channel"
-            pending={create.isPending}
-            error={create.error}
-            onSubmit={(settings) => create.mutate(settings)}
-            onCancel={close}
-          />
-        </Dialog>
-      )}
+      {creating && <NewChannel onClose={() => setCreating(false)} />}
     </Page>
   )
 }

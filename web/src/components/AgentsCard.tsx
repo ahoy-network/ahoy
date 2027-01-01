@@ -1,25 +1,51 @@
+import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { FormError } from '@/components/Field'
-import { PagedList } from '@/components/PagedList'
 import { Section } from '@/components/Section'
-import { fetchWorkspaces, type Workspace } from '@/lib/api'
 import { useDeleteAgent } from '@/lib/agents'
-import { usePaged } from '@/lib/paged'
+import { fetchEveryWorkspace, type Workspace } from '@/lib/api'
 import { Permission } from '@/lib/permissions'
 
-/** The caller's agents, to delete the ones of projects that ended. */
+/** The caller's agents, to delete the ones of projects that ended, and apart the bots they are in charge of. */
 export function AgentsCard() {
-  const agents = usePaged(['workspaces', 'mine'], fetchWorkspaces)
-  const canWrite = useAuth().can(Permission.WorkspaceWrite)
+  const all = useQuery({ queryKey: ['workspaces', 'all'], queryFn: fetchEveryWorkspace })
+  const agents = all.data?.filter((w) => !w.bot) ?? []
+  const bots = all.data?.filter((w) => w.bot) ?? []
   return (
-    <Section title="Agents" about="Deleting one deletes its keys, its context and your chat with it. What it said to others stays.">
-        <PagedList query={agents} label="Agents" empty="You have no agents.">
-          {(agent) => <Entry agent={agent} canWrite={canWrite} />}
-        </PagedList>
-    </Section>
+    <>
+      <Section title="Agents" about="They speak for you. Deleting one deletes its keys and your chat with it. What it said to others stays.">
+        {all.isPending && (
+          <p role="status" className="text-muted-foreground">
+            Loading…
+          </p>
+        )}
+        <FormError error={all.error} />
+        {all.data && agents.length === 0 && <p className="text-muted-foreground">You have no agents.</p>}
+        <List label="Agents" of={agents} />
+      </Section>
+      {bots.length > 0 && (
+        <Section title="Bots" about="They work by themselves and sign their own messages. You are in charge of these.">
+          <List label="Bots" of={bots} />
+        </Section>
+      )}
+    </>
+  )
+}
+
+function List({ label, of }: { label: string; of: Workspace[] }) {
+  const canWrite = useAuth().can(Permission.WorkspaceWrite)
+  if (of.length === 0) return null
+  return (
+    <ul aria-label={label} className="divide-y rounded-lg border">
+      {of.map((w) => (
+        <li key={w.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+          <Entry agent={w} canWrite={canWrite} />
+        </li>
+      ))}
+    </ul>
   )
 }
 

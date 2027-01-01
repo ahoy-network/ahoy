@@ -5,6 +5,7 @@ import { useAuth } from '@/auth/context'
 import { BottomBar, InStrip } from '@/components/BottomBar'
 import { CommandPalette } from '@/components/CommandPalette'
 import { Hello } from '@/components/Hello'
+import { NewMenu } from '@/components/NewMenu'
 import { OfferNotices } from '@/components/OfferNotices'
 import { PicturesProvider } from '@/components/PicturesProvider'
 import { Rest } from '@/components/Rest'
@@ -81,8 +82,9 @@ export function AppShell() {
         )}
       >
         {docked && (
-          <div ref={column} className={cn('flex w-[320px] shrink-0 flex-col [--ring:var(--bg-app)]', beside && 'split:hidden', whole && 'pointer-coarse:max-lg:hidden')}>
+          <div ref={column} className={cn('relative flex w-[320px] shrink-0 flex-col [--ring:var(--bg-app)]', beside && 'split:hidden', whole && 'pointer-coarse:max-lg:hidden')}>
             {list.open === '/messages' ? <MessagesPage beside /> : list.open === '/activity' ? <Rest part="ActivityPage" beside /> : <Sidebar full />}
+            {list.open !== '/messages' && list.open !== '/activity' && <NewMenu floating />}
           </div>
         )}
         {!narrow && !docked && (
@@ -115,6 +117,7 @@ export function AppShell() {
             {pathname === START && <Hello />}
             <Outlet />
           </div>
+          {narrow && pathname === '/chats' && <NewMenu floating />}
           {bar && <BottomBar />}
         </main>
         {strip && <BottomBar side={strip} list={docked ? { open: list.open, onOpen: openList } : undefined} />}

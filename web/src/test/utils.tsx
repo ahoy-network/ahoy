@@ -79,3 +79,9 @@ export async function choose(select: HTMLElement, label: string) {
   await userEvent.click(select)
   await userEvent.click(await screen.findByRole('option', { name: label }))
 }
+
+/** Begins something from the button over the list. */
+export async function begin(what: 'New message' | 'New channel' | 'Connect an agent') {
+  await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+  await userEvent.click(screen.getByRole('menuitem', { name: what }))
+}

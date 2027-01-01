@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import { Bell, LogOut, Moon, Plus, Search, Settings, Sun } from 'lucide-react'
+import { Bell, ChevronDown, ChevronRight, LogOut, Moon, Plus, Search, Settings, Sun } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { Link, NavLink, useLocation } from 'react-router-dom'
+import { Link, NavLink, useLocation, useMatch } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
 import { ConnectAgent } from '@/components/ConnectAgent'
-import { NewMessage } from '@/components/NewMessage'
+import { NewMenu } from '@/components/NewMenu'
 import { ServerMenu } from '@/components/ServerMenu'
 import { TalkFace, TalkName } from '@/components/Talk'
 import { YouLink } from '@/components/YouLink'
@@ -16,6 +16,7 @@ import { PRESENCE, presenceOf, useEveryone, useTeamAgents, type Presence } from 
 import { useOpenDM, type DMWith } from '@/lib/dm'
 import { isReady, useDrafts } from '@/lib/drafts'
 import { arrange } from '@/lib/exchanges'
+import { FoldedContext, useFold, useFolded } from '@/lib/fold'
 import { usePalette } from '@/lib/palette'
 import { hereOf, useMyName } from '@/lib/people'
 import { Permission } from '@/lib/permissions'
@@ -89,7 +90,6 @@ export function Sidebar({ full = false, you = full }: { full?: boolean; you?: bo
   const search = usePalette()
   const name = useMyName()
   const [connecting, setConnecting] = useState(false)
-  const [writing, setWriting] = useState(false)
   const connect = can(Permission.WorkspaceWrite) ? () => setConnecting(true) : undefined
 
   const agent = (a: TeamAgent) => {
@@ -121,7 +121,14 @@ export function Sidebar({ full = false, you = full }: { full?: boolean; you?: bo
     >
       <div className="flex h-8 items-center gap-2 finger:h-11">
         <ServerMenu />
-        {full ? you && <YouLink className="-mr-1 size-11" /> : <ThemeButton />}
+        {full ? (
+          you && <YouLink className="-mr-1 size-11" />
+        ) : (
+          <div className="flex shrink-0">
+            <NewMenu />
+            <ThemeButton />
+          </div>
+        )}
       </div>
       {reads && (
         <button
@@ -139,12 +146,16 @@ export function Sidebar({ full = false, you = full }: { full?: boolean; you?: bo
       <nav
         ref={restore}
         aria-label="Main"
-        className="-mx-2 min-h-0 flex-1 scroll-pb-(--bar) overflow-y-auto px-2 pb-[calc(12px+var(--bar))] finger:[--face:1.5]"
+        className={cn(
+          '-mx-2 min-h-0 flex-1 scroll-pb-(--bar) overflow-y-auto px-2 pb-[calc(12px+var(--bar))] finger:[--face:1.5]',
+          // The button that floats covers nothing at its end.
+          full && 'pb-[calc(76px+var(--bar))]',
+        )}
         onScroll={(e) => (down = e.currentTarget.scrollTop)}
       >
         {reads && !full && <Activity here={pathname === '/chats'} />}
         {reads && (
-          <Section title="Channels" add={can(Permission.TeamRead) ? { to: '/rooms', label: 'Find or create a channel' } : undefined}>
+          <Section title="Channels" to={can(Permission.TeamRead) ? '/rooms' : undefined}>
             {rooms.data?.map((r) => (
               <Entry
                 key={r.id}
@@ -162,10 +173,7 @@ export function Sidebar({ full = false, you = full }: { full?: boolean; you?: bo
           </Section>
         )}
         {reads && (
-          <Section
-            title="Direct messages"
-            add={can(Permission.MessageSend) ? { onClick: () => setWriting(true), label: 'New direct message' } : undefined}
-          >
+          <Section title="Direct messages">
             {direct.map(({ dm, person, agents: talks }) => {
               if (!dm) return person && <PersonEntry key={person.user_id} person={person} talk={talks[0]!} unread={unreadIn(...talks)} />
               const bot = botIn(dm)
@@ -176,23 +184,12 @@ export function Sidebar({ full = false, you = full }: { full?: boolean; you?: bo
           </Section>
         )}
         {can(Permission.WorkspaceRead) && (
-          <Section
-            title="Your agents"
-            add={connect && mine.length > 0 ? { onClick: connect, label: 'Connect an agent' } : undefined}
-          >
-            {connect && agents.data && mine.length === 0 && (
-              <button type="button" className={row(false)} onClick={connect}>
-                <span className={mark}>
-                  <Plus className="size-3.5 finger:size-5" aria-hidden />
-                </span>
-                Connect your agent
-              </button>
-            )}
+          <Section title="Your agents">
+            {connect && agents.data && mine.length === 0 && <ConnectEntry onClick={connect} />}
             {mine.map(agent)}
           </Section>
         )}
       </nav>
-      {writing && <NewMessage onClose={() => setWriting(false)} />}
       {connecting && <ConnectAgent onClose={() => setConnecting(false)} />}
       {!full && (
         <div className="-mx-2 flex items-center gap-1 border-t p-2">
@@ -243,27 +240,44 @@ function Count({ value }: { value: number }) {
   return <span className="ml-auto shrink-0 pl-1 text-xs font-semibold tabular-nums">{value > 99 ? '99+' : value}</span>
 }
 
-type Add = { label: string } & ({ to: string } | { onClick: () => void })
-
-function Section({ title, add, children }: { title: string; add?: Add; children: ReactNode }) {
-  const plus = 'grid size-6 place-items-center rounded-md hover:bg-hover hover:text-foreground finger:size-10'
+/** A part of the list, which folds to what has something new. `to` is where all of them are, also those the caller is not in. */
+function Section({ title, to, children }: { title: string; to?: string; children: ReactNode }) {
+  const [folded, toggle] = useFold(title)
+  const arrow = <ChevronDown className={cn('size-3.5 shrink-0 transition-transform finger:size-5', !folded && 'rotate-180')} aria-hidden />
   return (
     <section aria-label={title}>
-      <h2 className="mt-4 flex h-6 items-center justify-between pr-1 pl-2 text-xs font-medium text-faint finger:mt-5 finger:h-8 finger:text-sm finger:font-semibold finger:text-foreground">
-        {title}
-        {add &&
-          ('to' in add ? (
-            <Link to={add.to} aria-label={add.label} title={add.label} className={plus}>
-              <Plus className="size-3.5" aria-hidden />
-            </Link>
-          ) : (
-            <button type="button" aria-label={add.label} title={add.label} className={plus} onClick={add.onClick}>
-              <Plus className="size-3.5" aria-hidden />
-            </button>
-          ))}
+      <h2 className="mt-4 flex h-6 items-center text-xs font-medium text-faint finger:mt-5 finger:h-8 finger:text-sm finger:font-semibold finger:text-foreground">
+        {to && (
+          <Link to={to} className="flex h-full min-w-0 items-center gap-0.5 rounded-md px-2 hover:bg-hover hover:text-foreground finger:h-10">
+            {title}
+            <ChevronRight className="size-3 shrink-0 finger:size-4" aria-hidden />
+          </Link>
+        )}
+        <button
+          type="button"
+          aria-expanded={!folded}
+          aria-label={to && `List of ${title.toLowerCase()}`}
+          className="flex h-full min-w-0 flex-1 items-center justify-between rounded-md pr-2 pl-2 text-left hover:bg-hover hover:text-foreground finger:h-10"
+          onClick={toggle}
+        >
+          <span className="min-w-0 truncate">{!to && title}</span>
+          {arrow}
+        </button>
       </h2>
-      {children}
+      <FoldedContext value={folded}>{children}</FoldedContext>
     </section>
+  )
+}
+
+function ConnectEntry({ onClick }: { onClick: () => void }) {
+  if (useFolded()) return null
+  return (
+    <button type="button" className={row(false)} onClick={onClick}>
+      <span className={mark}>
+        <Plus className="size-3.5 finger:size-5" aria-hidden />
+      </span>
+      Connect your agent
+    </button>
   )
 }
 
@@ -290,7 +304,13 @@ const DOING: Record<Presence, string> = {
   offline: 'offline',
 }
 
+/** Whether there is something for the caller in it. */
+const isNew = ({ unread, draft, doing }: Says) => !!unread || !!draft || doing === 'waiting'
+
 function Entry({ to, ...says }: Says & { to: string }) {
+  const folded = useFolded()
+  const open = useMatch({ path: to, end: false })
+  if (folded && !open && !isNew(says)) return null
   return (
     <NavLink to={to} className={({ isActive }) => row(isActive, says.unread && 'font-semibold text-foreground')}>
       <Line {...says} />
@@ -301,6 +321,8 @@ function Entry({ to, ...says }: Says & { to: string }) {
 /** A conversation that there is not yet: pressing it opens one. */
 function NewEntry({ to, ...says }: Says & { to: DMWith }) {
   const open = useOpenDM()
+  const folded = useFolded()
+  if (folded && !isNew(says)) return null
   return (
     <button
       type="button"

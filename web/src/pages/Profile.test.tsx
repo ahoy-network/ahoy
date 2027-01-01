@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import type { Person, PictureInfo, Profile } from '@/lib/api'
 import { timeIn, whereabouts } from '@/lib/people'
 import { FakeEventSource } from '@/test/eventSource'
-import { choose, json, makeMe, mockFetch, renderApp } from '@/test/utils'
+import { begin, choose, json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
 const ann: Person = {
   id: 'u-1',
@@ -105,7 +105,7 @@ describe('profiles of others', () => {
   it('shows the title where one chooses whom to write to, and what changes while it is open', async () => {
     const { state } = serve(['ahoy:room:read', 'ahoy:team:read', 'ahoy:message:send'])
     renderApp('/chats')
-    await userEvent.click(await screen.findByRole('button', { name: 'New direct message' }))
+    await begin('New message')
     expect(await screen.findByRole('option', { name: 'Bob' })).toHaveTextContent('Sales')
 
     state.pictures = [{ kind: 'person', id: 'u-2', version: 'v9' }]

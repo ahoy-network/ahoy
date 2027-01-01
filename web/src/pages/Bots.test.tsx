@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import type { BotRunner, ListedBot, Room, ServerBot, TeamAgent } from '@/lib/api'
 import { crowded, sayPlace, stateOf } from '@/lib/bots'
 import { FakeRoom } from '@/test/room'
-import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
+import { begin, json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
 const MEMBER = ['ahoy:workspace:read', 'ahoy:workspace:write', 'ahoy:room:read', 'ahoy:team:read', 'ahoy:message:send']
 const ADMIN = [...MEMBER, 'ahoy:admin:access']
@@ -119,7 +119,7 @@ describe('the bots of the server', () => {
     expect(within(nav).queryByText(/Helper|Reports|^Bots$/)).not.toBeInTheDocument()
     expect(within(nav).queryByRole('link', { name: 'New bot' })).not.toBeInTheDocument()
 
-    await userEvent.click(within(nav).getByRole('button', { name: 'New direct message' }))
+    await begin('New message')
     await userEvent.keyboard('repor')
     await userEvent.click(await screen.findByRole('option', { name: /Reports/ }))
     await waitFor(() => expect(calls).toContain('POST /api/v1/dms'))

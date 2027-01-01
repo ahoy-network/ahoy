@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 
 import type { AgentSession, Machine, TeamAgent } from '@/lib/api'
 import { FakeEventSource } from '@/test/eventSource'
-import { json, makeMe, mockFetch, renderApp } from '@/test/utils'
+import { begin, json, makeMe, mockFetch, renderApp } from '@/test/utils'
 
 const then = '2026-01-02T12:00:00Z'
 const address = 'https://ahoy.test/mcp'
@@ -193,7 +193,7 @@ describe('connecting an agent', () => {
       [TEAM]: team(agent('w-1', 'Desk'), agent('w-2', 'Web'), agent('w-3', 'Old')),
     })
     renderApp('/connections')
-    await userEvent.click(await screen.findByRole('button', { name: 'Connect an agent' }))
+    await begin('Connect an agent')
     const status = within(screen.getByRole('dialog', { name: 'Connect your agent' })).getByRole('status')
     await new Promise((r) => setTimeout(r, 50))
     expect(status).toHaveTextContent('Waiting for your agent…')

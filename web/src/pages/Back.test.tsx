@@ -84,7 +84,7 @@ describe('the way back on a phone', () => {
 
   it('finds each section as it was left, and its list when pressed again', async () => {
     open(true)
-    await tap('Find or create a channel')
+    await tap('Channels')
     await reach('/rooms')
     await tap('Activity', 'Sections')
     await reach('/activity')
@@ -102,7 +102,7 @@ describe('the way back on a phone', () => {
     await tap('Home', 'Sections')
     await reach('/chats')
     // What came back has its list under it.
-    await tap('Find or create a channel')
+    await tap('Channels')
     await reach('/rooms')
     await tap('Messages', 'Sections')
     await reach('/messages')
@@ -128,12 +128,12 @@ describe('the way back on a phone', () => {
 
   it('goes back to the section that a screen was opened from, and leaves what is over it for another', async () => {
     open(true)
-    await tap('Find or create a channel')
+    await tap('Channels')
     await reach('/rooms')
     expect(under()).toBe(1)
     swipeBack()
     await reach('/chats')
-    await tap('Find or create a channel')
+    await tap('Channels')
     await reach('/rooms')
     // Twice, before the first is there.
     const activity = within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Activity' })

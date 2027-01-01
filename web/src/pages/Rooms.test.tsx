@@ -174,7 +174,7 @@ describe('room page', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Delete channel' }))
     await userEvent.click(screen.getByRole('button', { name: 'Delete channel' }))
-    expect(await screen.findByRole('heading', { name: 'Channels' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Channels' })).toBeInTheDocument()
     expect(calls).toContain('DELETE /api/v1/rooms/r-1')
   })
 

@@ -40,7 +40,7 @@ describe('a guest', () => {
     expect(await screen.findByRole('list', { name: 'Your channels' })).toHaveTextContent('Project')
     expect(screen.queryByRole('heading', { name: 'Other channels in the server' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'New channel' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Find or create a channel' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Channels' })).not.toBeInTheDocument()
     expect(calls.filter((c) => c.includes('/team/members') || c.includes('/team/door') || c.includes('/team/invitations'))).toEqual([])
   })
 
