@@ -23,7 +23,7 @@ const SERVER_TABS = [
   { to: '/admin/invitations', label: 'Invitations' },
   { to: '/admin/members', label: 'Members' },
   { to: '/admin/bots', label: 'Bots' },
-  { to: '/admin/tools', label: 'Tools' },
+  { to: '/admin/tools', label: 'MCPs' },
   { to: '/admin/connectors', label: 'Connectors' },
   { to: '/admin/machines', label: 'Machines' },
 ]

@@ -92,7 +92,7 @@ export function AddTools({ have, onClose }: { have: ServerTool[]; onClose: () =>
     )
   }
   return (
-    <Dialog title="Add tools" onClose={onClose}>
+    <Dialog title="Add MCPs" onClose={onClose}>
       {known.isPending && (
         <p role="status" className="text-muted-foreground">
           Loading…

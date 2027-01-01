@@ -86,7 +86,7 @@ func (s *Service) add(ctx context.Context, t bottool.Tool) (bottool.Tool, error)
 			return err
 		}
 		if len(have) >= bottool.MaxTools {
-			return errx.Business("this server has as many tools as it can; remove one that no bot uses")
+			return errx.Business("this server has as many MCPs as it can; remove one that no bot uses")
 		}
 		if err := s.repo.Create(ctx, t); err != nil {
 			return err
@@ -132,7 +132,7 @@ func (s *Service) mine(ctx context.Context, tenant identity.TenantID, owner iden
 		return err
 	}
 	if !w.Bot {
-		return errx.Business("only a bot is given tools; an agent has those of its own program")
+		return errx.Business("only a bot is given MCPs; an agent has those of its own program")
 	}
 	return nil
 }
@@ -185,7 +185,7 @@ func place(have []bottool.Connection, tenant identity.TenantID, bot identity.Wor
 		return have[i], nil
 	}
 	if len(have) >= bottool.MaxConnections {
-		return bottool.Connection{}, errx.Business("this bot has as many tools as it can; remove one first")
+		return bottool.Connection{}, errx.Business("this bot has as many MCPs as it can; remove one first")
 	}
 	return bottool.Connection{
 		Tenant: tenant, Bot: bot, Tool: id, Actions: []bottool.Action{},

@@ -355,4 +355,4 @@ func (c Connection) found(r Report) Connection {
 }
 
 // NotFound is the answer about a tool that the team, or the bot, does not have.
-func NotFound() error { return errx.NotFound("tool not found") }
+func NotFound() error { return errx.NotFound("MCP not found") }

@@ -58,16 +58,16 @@ export function BotTools({ bot }: { bot: Bot }) {
   )
   return (
     <div ref={top}>
-      <Section title="Tools" about="What else it can use when it answers." actions={has.length > 0 && add}>
+      <Section title="MCPs" about="What else it can use when it answers." actions={has.length > 0 && add}>
         {tools.data && has.length === 0 && (
-          <Rows label="Tools">
-            <Row title="No tools yet" hint="Connect it to your issues, your documents or a system of yours.">
+          <Rows label="MCPs">
+            <Row title="No MCPs yet" hint="Connect it to your issues, your documents or a system of yours.">
               {add}
             </Row>
           </Rows>
         )}
         {has.length > 0 && (
-          <Rows label="Tools">
+          <Rows label="MCPs">
             {has.map((t) => (
               <Row key={t.id} title={t.title} hint={<Standing tool={t} bot={bot.name} />}>
                 {writes && t.state === 'denied' && (t.asks.length > 0 || t.signs_in) && (
@@ -164,9 +164,9 @@ function Choose({ bot, tools, onChoose, onClose }: { bot: Bot; tools: BotTool[];
   const { can } = useAuth()
   const admin = can(Permission.AdminAccess)
   return (
-    <Dialog title={`Add tools to ${bot.name}`} onClose={onClose}>
+    <Dialog title={`Add MCPs to ${bot.name}`} onClose={onClose}>
       {tools.length > 0 ? (
-        <Rows label="Tools of this server">
+        <Rows label="MCPs of this server">
           {tools.map((t) => (
             <Row key={t.id} title={t.title} hint={`${t.about} ${needs(t)}.`}>
               {t.connected ? (
@@ -180,7 +180,7 @@ function Choose({ bot, tools, onChoose, onClose }: { bot: Bot; tools: BotTool[];
           ))}
         </Rows>
       ) : (
-        <p>This server has no tools for its bots yet.</p>
+        <p>This server has no MCPs for its bots yet.</p>
       )}
       <p className="text-[13px] text-muted-foreground">
         {tools.length > 0 && 'Missing one? '}
@@ -238,7 +238,7 @@ function Connect({ bot, tool: t, onDone, onClose }: { bot: Bot; tool: BotTool; o
       }
     >
       <p>{t.about}</p>
-      {closed && <p>People sign in to {t.title}, and an administrator has to set that up first, in the settings of the server, under Tools.</p>}
+      {closed && <p>People sign in to {t.title}, and an administrator has to set that up first, in the settings of the server, under MCPs.</p>}
       {!closed && !byKey && (
         <p>
           {t.title} opens, you choose an account and you come back here. {bot.name} then does there what that account may do.

@@ -32,11 +32,11 @@ export function ServerToolsPage() {
   }
   return (
     <Section
-      title="Tools"
+      title="MCPs"
       about="What the bots of this server may be given, such as your issues or your documents. Whoever is in charge of a bot chooses which of these it uses, and with which access."
       actions={
         <Button size="sm" onClick={() => setAdding(true)}>
-          Add tools
+          Add MCPs
         </Button>
       }
     >
@@ -47,7 +47,7 @@ export function ServerToolsPage() {
       )}
       {tools.data?.length === 0 && <p className="text-muted-foreground">There are none yet.</p>}
       {!!tools.data?.length && (
-        <Rows label="Tools">
+        <Rows label="MCPs">
           {tools.data.map((t) => (
             <Row
               key={t.id}

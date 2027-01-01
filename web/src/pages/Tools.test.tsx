@@ -32,7 +32,7 @@ describe('the tools of the server', () => {
   it('says what each one is, and who has it', async () => {
     serve([ours(github, { bots: ['Helper', 'Support'] }), ours(deepwiki, { reviewed: false })])
     renderApp('/admin/tools')
-    const rows = within(await screen.findByRole('list', { name: 'Tools' })).getAllByRole('listitem')
+    const rows = within(await screen.findByRole('list', { name: 'MCPs' })).getAllByRole('listitem')
     expect(rows[0]).toHaveTextContent('Needs a key · Used by Helper and Support')
     expect(rows[1]).toHaveTextContent('Needs no key · No bot uses it yet · Your own, at mcp.deepwiki.test')
   })
@@ -40,7 +40,7 @@ describe('the tools of the server', () => {
   it('adds one that comes with Ahoy', async () => {
     const { fetch } = serve([ours(github)], { 'POST /api/v1/admin/tools': json(ours(deepwiki), 201) })
     renderApp('/admin/tools')
-    await userEvent.click(await screen.findByRole('button', { name: 'Add tools' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Add MCPs' }))
     const dialog = await screen.findByRole('dialog')
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Add DeepWiki' }))
     expect(within(dialog).queryByRole('button', { name: 'Add GitHub' })).not.toBeInTheDocument()
@@ -57,7 +57,7 @@ describe('the tools of the server', () => {
     })
     renderApp('/admin/tools')
     expect(await screen.findByText('There are none yet.')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Add tools' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add MCPs' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Add…' }))
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
     await userEvent.click(screen.getByRole('button', { name: 'Start from an example' }))
@@ -136,7 +136,7 @@ describe('the tools of a bot', () => {
       'GET /api/v1/workspaces/w-1/tools': () => items(...have()),
       ...more,
     })
-  const section = async () => within(await screen.findByRole('region', { name: 'Tools' }))
+  const section = async () => within(await screen.findByRole('region', { name: 'MCPs' }))
 
   it('are given with a key', async () => {
     let connected = false
@@ -305,7 +305,7 @@ describe('the tools of a bot', () => {
     const { calls } = serve(() => [], { 'GET /api/v1/workspaces/w-1': json({ ...bot, bot: false }) })
     renderApp('/agents/w-1/settings')
     await screen.findByRole('region', { name: 'General' })
-    expect(screen.queryByRole('region', { name: 'Tools' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'MCPs' })).not.toBeInTheDocument()
     expect(calls).not.toContain('GET /api/v1/workspaces/w-1/tools')
   })
 })

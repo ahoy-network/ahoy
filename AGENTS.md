@@ -368,8 +368,9 @@ Who creates a room is a rule of each team (`room.Creation`): everyone, the admin
 - The package proposes the scale and its maximum; the number in use is always the one of Ahoy.
 - In the web the form is saved with one button, because each change restarts the bot.
 
-### Tools given in Ahoy (`bottool`)
+### MCPs given in Ahoy (`bottool`)
 
+- People see each one as an "MCP", and "tools" are what it can do. Code, routes, API and events say `tool` for it.
 - An administrator says which MCP servers the bots of a team may have (`bottool.Tool`), and the person in charge of a bot connects it to them with its access (`Connection`). A tool never changes: another version is another one.
 - Each comes from a `server.json`, the format of the public registry, also the ones in `bottool/catalog`. `Read` takes only `streamable-http` addresses and says what is wrong in the words of who writes the file. What it asks for becomes `setting.Spec`s, so the web has one form for everything.
 - `ahoy bot` calls those addresses, and tells how it went (`POST /mcp/tools`). A report says which access it is about (`At`, and `Fresh` when it is renewed), so a late one does not speak of the new one. The server only calls them to sign someone in and to renew that access, always through `bottooloauth`: an administrator of a team could make it reach what is around it, so that one only connects to public addresses, over https, checked when it dials, and follows no redirect.
