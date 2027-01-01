@@ -343,10 +343,14 @@ func (s *Service) Contacts(ctx context.Context, a gateway.Agent, page query.Pagi
 	for _, r := range rooms {
 		byID[r.ID] = r
 	}
+	limits, err := s.bounds(ctx, a)
+	if err != nil {
+		return gateway.Contacts{}, err
+	}
 	out := gateway.Contacts{People: people, Agents: agents, Places: []gateway.Place{}}
 	for _, m := range joined {
 		r, ok := byID[m.Room]
-		if !ok {
+		if !ok || !limits.within(limits.reads, r) && !limits.within(limits.writes, r) {
 			continue
 		}
 		place := gateway.Place{Room: r, Role: m.EffectiveRole()}
@@ -387,11 +391,16 @@ func (s *Service) Send(ctx context.Context, a gateway.Agent, input gateway.Send)
 		if err := post.Validate(); err != nil {
 			return gateway.Sent{}, err
 		}
+		if err := s.mayWriteTo(ctx, a); err != nil {
+			return gateway.Sent{}, err
+		}
 		dm, err := s.directMessage(ctx, a, input.To)
 		if err != nil {
 			return gateway.Sent{}, err
 		}
 		in = dm.ID
+	} else if err := s.mayWrite(ctx, a, in); err != nil {
+		return gateway.Sent{}, err
 	}
 	sent, err := s.post(ctx, a, in, post, false)
 	if err != nil || sent.Held != nil {
@@ -550,12 +559,18 @@ func (s *Service) History(ctx context.Context, a gateway.Agent, in identity.Room
 	if err := s.require(ctx, a, permission.RoomRead); err != nil {
 		return message.Page{}, err
 	}
+	if err := s.mayRead(ctx, a, in); err != nil {
+		return message.Page{}, err
+	}
 	return s.messages.List(ctx, a.Tenant, a.Participant(), in, message.Range{Before: r.Before, Limit: r.Limit})
 }
 
 // Thread returns a message with its replies; for a reply, the thread it is in.
 func (s *Service) Thread(ctx context.Context, a gateway.Agent, in identity.RoomID, id identity.MessageID, r gateway.Range) (gateway.Thread, error) {
 	if err := s.require(ctx, a, permission.RoomRead); err != nil {
+		return gateway.Thread{}, err
+	}
+	if err := s.mayRead(ctx, a, in); err != nil {
 		return gateway.Thread{}, err
 	}
 	root, err := s.messages.Get(ctx, a.Tenant, a.Participant(), in, id)
@@ -579,6 +594,9 @@ func (s *Service) Context(ctx context.Context, a gateway.Agent, in identity.Room
 	if err := s.require(ctx, a, permission.RoomRead); err != nil {
 		return gateway.Context{}, err
 	}
+	if err := s.mayRead(ctx, a, in); err != nil {
+		return gateway.Context{}, err
+	}
 	doc := contextdoc.OfRoom(a.Tenant, in)
 	found, err := s.contexts.Get(ctx, doc, a.Participant())
 	if err != nil {
@@ -595,6 +613,9 @@ func (s *Service) Context(ctx context.Context, a gateway.Agent, in identity.Room
 // is there now so the agent can merge and send again.
 func (s *Service) UpdateContext(ctx context.Context, a gateway.Agent, input gateway.Write) (contextdoc.Saved, error) {
 	if err := s.require(ctx, a, permission.ContextWrite); err != nil {
+		return contextdoc.Saved{}, err
+	}
+	if err := s.mayWrite(ctx, a, input.Room); err != nil {
 		return contextdoc.Saved{}, err
 	}
 	doc, who := contextdoc.OfRoom(a.Tenant, input.Room), a.Participant()

@@ -363,6 +363,9 @@ type Ask struct {
 	Messages  []identity.MessageID
 	Arguments json.RawMessage
 	ClientKey string // the same one again is the same call
+	// Trusted is that whoever is in charge of the agent gives it, with someone
+	// outside, what it has with the team. No agent says it.
+	Trusted bool
 }
 
 // Validate checks the input.

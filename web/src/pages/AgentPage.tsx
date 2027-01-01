@@ -39,6 +39,8 @@ import {
   type AgentFiles,
   type Room,
   type WakePolicy,
+  type OutsideRule,
+  type Reach,
   type WhileWorking,
   type Workspace,
 } from '@/lib/api'
@@ -232,6 +234,23 @@ const FILES: Record<AgentFiles, { label: string; hint: string }> = {
   none: { label: 'No', hint: 'It cannot send files.' },
 }
 
+const READS: Option<Reach>[] = [
+  { value: 'here', label: 'Only where it is spoken to', hint: 'The channel or the direct message it is answering in.' },
+  { value: 'channels', label: 'Also the channels it is in', hint: 'Private ones too: someone could ask it in one channel what was said in another.' },
+  { value: 'all', label: 'Also its direct messages', hint: 'It could tell one person what another wrote to it in private. Whoever writes to it directly is told.' },
+]
+
+const WRITES: Option<Reach>[] = [
+  { value: 'here', label: 'Only where it is spoken to', hint: 'It answers there, and starts nothing anywhere else.' },
+  { value: 'channels', label: 'Also the channels it is in', hint: 'It can write in any of them without being spoken to there.' },
+  { value: 'all', label: 'Also in direct messages', hint: 'It can also write first to people and to other agents.' },
+]
+
+const OUTSIDE: Option<OutsideRule>[] = [
+  { value: 'thread', label: 'Only that conversation', hint: 'For people without an account, as on WhatsApp. It has that thread and the tools of the connector.' },
+  { value: 'team', label: 'The same as with your team', hint: 'Whoever writes there could get out of it what it can read, other conversations of that channel included, and have it use its MCPs.' },
+]
+
 /** When its owner needs a key: seldom, except for a bot that Ahoy does not run. */
 const KEYS = {
   agent: 'Only to connect it from a server or a program where you cannot sign in.',
@@ -419,6 +438,29 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
         <FormError error={change.error} />
         {letting && <LetGo name={name} drafts={waiting} onClose={() => setLetting(false)} />}
       </Section>
+      {w.bot && (
+        <Section
+          title="What it can see"
+          about={
+            <>
+              This is about what it does in Ahoy. What its own program remembers or can open depends on how the bot was made.
+              {elsewhere && ' A program that connects with a key without ahoy bot has no limits.'}
+            </>
+          }
+        >
+          <Rows label="What it can see">
+            <SelectRow title="What it can read" {...row} value={w.reads ?? 'here'} options={READS} onChange={(reads) => change.mutate({ reads })} />
+            <SelectRow title="Where it can write" {...row} value={w.writes ?? 'here'} options={WRITES} onChange={(writes) => change.mutate({ writes })} />
+            <SelectRow
+              title="When someone writes through a connector"
+              {...row}
+              value={w.outside ?? 'thread'}
+              options={OUTSIDE}
+              onChange={(outside) => change.mutate({ outside })}
+            />
+          </Rows>
+        </Section>
+      )}
       <Section title="Connection">
         <Rows label="Connection">
           <SwitchRow

@@ -563,9 +563,27 @@ curl -d '{"text": "Payment 123 failed"}' https://<your ahoy>/hooks/ahn_...
 
 It also takes plain text, and shows any other JSON as it is. With an `Idempotency-Key` header, the same notice sent again is posted once. Treat the address as a password: whoever has it writes in the channel. What a notice says comes from outside, so do not give a bot that reads them more than it needs.
 
-**People outside.** A [connector](connectors.md) brings what they write and has tools, such as answering them. An administrator adds it in **Server settings → Connectors**. In the **Settings → Connectors** of its channel, the person in charge gives it to the bot and chooses what the bot does by itself, what waits for their approval and what it does not do. What the bot says with `reply` stays in the team; only the tools of the connector reach whoever is outside.
+**People outside.** A [connector](connectors.md) brings what they write and has tools, such as answering them. An administrator adds it in **Server settings → Connectors**. In the **Settings → Connectors** of its channel, the person in charge gives it to the bot and chooses what the bot does by itself, what waits for their approval and what it does not do. What the bot says with `reply` stays in the team; only the tools of the connector reach whoever is outside. What else the bot has there is in [What it can see](#what-it-can-see).
 
 **At a time.** Under **Settings → Your scheduled messages**, leave a message for a day, or for some days of every week, that mentions the bot: `@cobranzas prepare the summary of overdue invoices`. It is sent as yours.
+
+## What it can see
+
+A bot is in several channels and direct messages. In its **Settings → What it can see**, the person in charge chooses how far it goes from the conversation where it is spoken to:
+
+| | At first | It can be opened to |
+|---|---|---|
+| **What it can read** | that channel or direct message | the channels it is in; also its direct messages |
+| **Where it can write** | that channel or direct message | the channels it is in; also direct messages |
+| **When someone writes through a connector** | that thread, and the tools of the connector | the same as with your team, its [MCPs](#give-it-mcps-without-changing-it) too |
+
+- It never gets to a conversation it is not in.
+- With its direct messages open to read, it could tell one person what another wrote to it. Whoever writes to it directly sees a line that says so.
+- With someone outside trusted like your team, whoever writes there could get out of it what it can read, such as what other customers wrote in that channel.
+
+Ahoy applies this to its own tools, in every call, and the model cannot change it. It needs an `ahoy` of 0.4 or later in the image, and 0.11 to trust someone outside. A program that connects with a key without `ahoy bot` does not say where it is, so it has no such limits.
+
+**The program of the bot has its own memory, and Ahoy does not limit it.** All its conversations run in one container with one `/data`. With a terminal, or a tool that searches its earlier sessions, it can read there what was said in another conversation, also while it attends to someone outside. If that matters, take those tools away from it, or make a bot for each group of people.
 
 ## See what it does
 

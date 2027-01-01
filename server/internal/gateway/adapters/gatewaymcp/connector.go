@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/ahoy-network/ahoy/server/internal/errx"
+	"github.com/ahoy-network/ahoy/server/internal/gateway"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/notice"
 	"github.com/google/uuid"
@@ -16,6 +17,9 @@ const (
 	// attendingMeta has the messages that whoever drives an agent gave it. With
 	// them its model does not say, nor choose, whom a tool is used for.
 	attendingMeta = "ahoy/messages"
+	// roomMeta has the room that an agent works on, empty when it is in none. A
+	// bot reads and writes from there as far as the person in charge lets it.
+	roomMeta = "ahoy/room"
 	// callMeta names a call, so that sending it again does nothing twice.
 	callMeta = "ahoy/call"
 	// connectorMeta marks the tools of connectors with the name of theirs, and
@@ -37,6 +41,27 @@ func attending(meta mcp.Meta) ([]identity.MessageID, bool, error) {
 		out = append(out, id)
 	}
 	return out, told, nil
+}
+
+// spotOf reads where the program of a bot says that it is. One from before
+// roomMeta only says the messages, and none of them with an answer.
+func spotOf(meta mcp.Meta) (gateway.Spot, error) {
+	messages, _, err := attending(meta)
+	if err != nil {
+		return gateway.Spot{}, err
+	}
+	at := gateway.Spot{}
+	if len(messages) > 0 {
+		at.Known, at.Message = true, messages[len(messages)-1]
+	}
+	raw, told := meta[roomMeta].(string)
+	if at.Known = at.Known || told; raw == "" {
+		return at, nil
+	}
+	if at.Room, err = identity.ParseRoomID(raw); err != nil {
+		return gateway.Spot{}, errx.Validation(roomMeta + " has the id of a room")
+	}
+	return at, nil
 }
 
 // withConnectors adds the tools that the connectors of the agent bring. Of a

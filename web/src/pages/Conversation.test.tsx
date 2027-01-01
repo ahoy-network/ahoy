@@ -1140,6 +1140,12 @@ describe('with an agent', () => {
     expect(screen.getByText('Bob decides whether this reaches it.')).toBeInTheDocument()
   })
 
+  it('say that a bot may repeat elsewhere what one writes to it', async () => {
+    serve({ room: dm('r-1', bob, bot), agents: [agent({ session: online, tells_direct: true })] })
+    renderApp('/dms/r-1')
+    expect(await screen.findByText('This bot may use what you write here in other conversations.')).toBeInTheDocument()
+  })
+
   it('say when it will not answer', async () => {
     serve({ room: dm('r-1', bob, bot), agents: [agent({ paused: true })] })
     renderApp('/dms/r-1')

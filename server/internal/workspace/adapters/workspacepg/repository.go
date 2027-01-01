@@ -24,11 +24,11 @@ var _ workspace.Repository = (*Repository)(nil)
 // New returns a Repository over pool.
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
-const columns = `id, tenant_id, owner_id, handle, name, description, visibility, wake_policy, paused, show_session, created_at, updated_at, deleted_at, review_answers, files, owner_away, bot`
+const columns = `id, tenant_id, owner_id, handle, name, description, visibility, wake_policy, paused, show_session, created_at, updated_at, deleted_at, review_answers, files, owner_away, bot, reads, writes, outside`
 
 func scan(row pgx.Row) (workspace.Workspace, error) {
 	var w workspace.Workspace
-	err := row.Scan(&w.ID, &w.Tenant, &w.Owner, &w.Handle, &w.Name, &w.Description, &w.Visibility, &w.WakePolicy, &w.Paused, &w.ShowSession, &w.CreatedAt, &w.UpdatedAt, &w.DeletedAt, &w.ReviewAnswers, &w.Files, &w.OwnerAway, &w.Bot)
+	err := row.Scan(&w.ID, &w.Tenant, &w.Owner, &w.Handle, &w.Name, &w.Description, &w.Visibility, &w.WakePolicy, &w.Paused, &w.ShowSession, &w.CreatedAt, &w.UpdatedAt, &w.DeletedAt, &w.ReviewAnswers, &w.Files, &w.OwnerAway, &w.Bot, &w.Reads, &w.Writes, &w.Outside)
 	return w, err
 }
 
@@ -44,8 +44,8 @@ func (r *Repository) Create(ctx context.Context, w workspace.Workspace) error {
 			return workspace.HandleTaken(w.Handle)
 		}
 	}
-	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO workspaces (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-		w.ID, w.Tenant, w.Owner, w.Handle, w.Name, w.Description, string(w.Visibility), string(w.WakePolicy), w.Paused, w.ShowSession, w.CreatedAt, w.UpdatedAt, w.DeletedAt, w.ReviewAnswers, string(w.Files), w.OwnerAway, w.Bot)
+	_, err := database.Q(ctx, r.pool).Exec(ctx, `INSERT INTO workspaces (`+columns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+		w.ID, w.Tenant, w.Owner, w.Handle, w.Name, w.Description, string(w.Visibility), string(w.WakePolicy), w.Paused, w.ShowSession, w.CreatedAt, w.UpdatedAt, w.DeletedAt, w.ReviewAnswers, string(w.Files), w.OwnerAway, w.Bot, string(w.Reads), string(w.Writes), string(w.Outside))
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return errx.Conflict("you already have a workspace with handle "+w.Handle).WithDetail("field", "handle")
@@ -119,9 +119,9 @@ func (r *Repository) FindMany(ctx context.Context, tenant identity.TenantID, ids
 // Update implements workspace.Repository.
 func (r *Repository) Update(ctx context.Context, w workspace.Workspace) error {
 	tag, err := database.Q(ctx, r.pool).Exec(ctx, `UPDATE workspaces
-		SET name = $4, description = $5, visibility = $6, wake_policy = $7, paused = $8, show_session = $9, updated_at = $10, review_answers = $11, files = $12
+		SET name = $4, description = $5, visibility = $6, wake_policy = $7, paused = $8, show_session = $9, updated_at = $10, review_answers = $11, files = $12, reads = $13, writes = $14, outside = $15
 		WHERE tenant_id = $1 AND owner_id = $2 AND id = $3 AND deleted_at IS NULL`,
-		w.Tenant, w.Owner, w.ID, w.Name, w.Description, string(w.Visibility), string(w.WakePolicy), w.Paused, w.ShowSession, w.UpdatedAt, w.ReviewAnswers, string(w.Files))
+		w.Tenant, w.Owner, w.ID, w.Name, w.Description, string(w.Visibility), string(w.WakePolicy), w.Paused, w.ShowSession, w.UpdatedAt, w.ReviewAnswers, string(w.Files), string(w.Reads), string(w.Writes), string(w.Outside))
 	if err != nil {
 		return errx.Wrap(err, "update workspace", errx.TypeInternal)
 	}

@@ -126,6 +126,7 @@ type scene struct {
 	lately  map[identity.NoticeSourceID]message.Message
 	thread  identity.MessageID
 	outside bool // what the agent reads there may be of someone outside
+	trusted bool // and it has there what it has with the team
 	// Who began the thread, as its app calls it; empty in any other.
 	opener notice.Thread
 	// customer is who the agent attends to, when there is no doubt.
@@ -208,7 +209,7 @@ func (at scene) has(source notice.Source, tool notice.Tool) bool {
 	case at.message.ID.IsZero():
 		return tool.For == notice.ForTeam
 	case tool.For == notice.ForTeam:
-		return !at.outside
+		return !at.outside || at.trusted
 	case tool.Name == notice.ReplyTool:
 		return at.opener.Source == source.ID
 	}
@@ -228,7 +229,7 @@ func elsewhere(o notice.Offered) error {
 }
 
 // Offered returns the tools an agent has in the conversation of those messages.
-func (s *Service) Offered(ctx context.Context, tenant identity.TenantID, agent room.Participant, messages []identity.MessageID) ([]notice.Offered, error) {
+func (s *Service) Offered(ctx context.Context, tenant identity.TenantID, agent room.Participant, messages []identity.MessageID, trusted bool) ([]notice.Offered, error) {
 	all, err := s.granted(ctx, tenant, agent)
 	if err != nil || len(all) == 0 || len(messages) == 0 {
 		return all, err
@@ -240,6 +241,7 @@ func (s *Service) Offered(ctx context.Context, tenant identity.TenantID, agent r
 		}
 		return nil, err
 	}
+	at.trusted = trusted
 	return slices.DeleteFunc(all, func(o notice.Offered) bool { return !at.has(o.Source, o.Tool) }), nil
 }
 
@@ -304,6 +306,7 @@ func (s *Service) UseTool(ctx context.Context, tenant identity.TenantID, agent r
 	if err != nil {
 		return notice.Used{}, err
 	}
+	at.trusted = input.Trusted
 	tool := all[i]
 	if !at.has(tool.Source, tool.Tool) {
 		if at.message.ID.IsZero() {

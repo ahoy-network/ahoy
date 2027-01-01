@@ -132,6 +132,29 @@ func TestListOnlyReturnsOwnersWorkspaces(t *testing.T) {
 	}
 }
 
+func TestOnlyABotHasLimitsOnWhereItGoes(t *testing.T) {
+	svc := workspacesvc.New(workspacemem.New(), platformoss.UnlimitedPlans{}, txn.Inline{}, &eventtest.Recorder{}).WithClock(clock)
+	all, team, bogus := workspace.ReachAll, workspace.OutsideTeam, workspace.Reach("bogus")
+	bot, err := svc.Create(ctx, tenant, alice, workspace.Create{Handle: "helper", Name: "Helper", Bot: true})
+	if err != nil || bot.Reads != workspace.ReachHere || bot.Writes != workspace.ReachHere || bot.Outside != workspace.OutsideThread {
+		t.Fatalf("it begins closed: %+v %v", bot, err)
+	}
+	got, err := svc.Update(ctx, tenant, alice, bot.ID, workspace.Update{Reads: &all, Outside: &team})
+	if err != nil || !got.TellsDirect() || !got.TrustsOutside() || got.Writes != workspace.ReachHere {
+		t.Fatalf("opened: %+v %v", got, err)
+	}
+	own, err := svc.Create(ctx, tenant, alice, workspace.Create{Handle: "main", Name: "Main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, input := range map[identity.WorkspaceID]workspace.Update{own.ID: {Reads: &all}, bot.ID: {Writes: &bogus}} {
+		var ex *errx.Error
+		if _, err := svc.Update(ctx, tenant, alice, id, input); !errors.As(err, &ex) || ex.Type != errx.TypeValidation {
+			t.Errorf("got %v", err)
+		}
+	}
+}
+
 func TestUpdateChangesOnlyWhatIsSentAndPublishesIt(t *testing.T) {
 	rec := &eventtest.Recorder{}
 	svc := workspacesvc.New(workspacemem.New(), platformoss.UnlimitedPlans{}, txn.Inline{}, rec).WithClock(clock)

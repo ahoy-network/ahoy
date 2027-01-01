@@ -41,7 +41,7 @@ func TestPeopleAndBotsShareTheirHandles(t *testing.T) {
 	bot := func(handle string) workspace.Workspace {
 		return workspace.Workspace{
 			ID: identity.NewWorkspaceID(), Tenant: tenant, Owner: identity.NewUserID(), Handle: handle, Name: handle, Bot: true,
-			Visibility: workspace.VisibilityTeam, WakePolicy: workspace.WakeAnyone, Files: file.AgentsFree, CreatedAt: at, UpdatedAt: at,
+			Visibility: workspace.VisibilityTeam, WakePolicy: workspace.WakeAnyone, Files: file.AgentsFree, Reads: workspace.ReachHere, Writes: workspace.ReachHere, Outside: workspace.OutsideThread, CreatedAt: at, UpdatedAt: at,
 		}
 	}
 	conflict := func(what string, err error) {

@@ -313,13 +313,18 @@ const HINT_DOT: Record<Hint['tone'], string> = {
 }
 
 function ComposerHint({ subject }: { subject: Subject }) {
-  const hint = subject.kind === 'agent' && subject.agent && hintFor(subject.agent, subject.owner)
-  if (!hint) return null
+  const agent = subject.kind === 'agent' ? subject.agent : undefined
+  const hint = agent && subject.kind === 'agent' && hintFor(agent, subject.owner)
   return (
-    <p className="mx-1 mb-2 flex items-center gap-2 text-[13px] text-muted-foreground">
-      <i aria-hidden className={cn('size-[7px] shrink-0 rounded-full', HINT_DOT[hint.tone])} />
-      {hint.text}
-    </p>
+    <>
+      {agent?.tells_direct && <p className="mx-1 mb-2 text-[13px] text-muted-foreground">This bot may use what you write here in other conversations.</p>}
+      {hint && (
+        <p className="mx-1 mb-2 flex items-center gap-2 text-[13px] text-muted-foreground">
+          <i aria-hidden className={cn('size-[7px] shrink-0 rounded-full', HINT_DOT[hint.tone])} />
+          {hint.text}
+        </p>
+      )}
+    </>
   )
 }
 

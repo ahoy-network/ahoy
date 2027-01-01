@@ -17,7 +17,11 @@ func (s *Service) Tools(ctx context.Context, a gateway.Agent, messages []identit
 	if err := s.require(ctx, a, permission.RoomRead); err != nil {
 		return nil, err
 	}
-	return s.connectors.Offered(ctx, a.Tenant, a.Participant(), messages)
+	w, err := s.workspace(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	return s.connectors.Offered(ctx, a.Tenant, a.Participant(), messages, w.TrustsOutside())
 }
 
 // UseTool uses a tool of a connector as the agent.
@@ -28,6 +32,11 @@ func (s *Service) UseTool(ctx context.Context, a gateway.Agent, input notice.Ask
 	if err := s.require(ctx, a, permission.MessageSend); err != nil {
 		return gateway.Acted{}, err
 	}
+	w, err := s.workspace(ctx, a)
+	if err != nil {
+		return gateway.Acted{}, err
+	}
+	input.Trusted = w.TrustsOutside()
 	used, err := s.connectors.UseTool(ctx, a.Tenant, a.Participant(), input)
 	if err != nil || !used.Offered.Replies() {
 		return gateway.Acted{Call: used.Call}, err

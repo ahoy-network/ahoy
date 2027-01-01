@@ -17,7 +17,7 @@ import (
 func sample(tenant identity.TenantID, owner identity.UserID, handle string, at time.Time) workspace.Workspace {
 	return workspace.Workspace{
 		ID: identity.NewWorkspaceID(), Tenant: tenant, Owner: owner, Handle: handle, Name: "WS " + handle,
-		Description: "d", Visibility: workspace.VisibilityPrivate, WakePolicy: workspace.WakePeople, Files: file.AgentsFree, CreatedAt: at, UpdatedAt: at,
+		Description: "d", Visibility: workspace.VisibilityPrivate, WakePolicy: workspace.WakePeople, Files: file.AgentsFree, Reads: workspace.ReachHere, Writes: workspace.ReachHere, Outside: workspace.OutsideThread, CreatedAt: at, UpdatedAt: at,
 	}
 }
 
@@ -271,12 +271,13 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) workspace.Re
 		next := w
 		next.Handle, next.Name, next.Description, next.Visibility = "ignored", "New", "text", workspace.VisibilityPublic
 		next.WakePolicy, next.Paused, next.ShowSession, next.ReviewAnswers, next.Files, next.UpdatedAt = workspace.WakeApproval, true, true, true, file.AgentsAsk, t0.Add(time.Hour)
+		next.Reads, next.Writes, next.Outside = workspace.ReachAll, workspace.ReachChannels, workspace.OutsideTeam
 		if err := r.Update(ctx, next); err != nil {
 			t.Fatal(err)
 		}
 		got, err := r.Lock(ctx, tenantA, alice, w.ID)
 		if err != nil || got.Handle != "main" || got.Name != "New" || got.Description != "text" ||
-			got.Visibility != workspace.VisibilityPublic || got.WakePolicy != workspace.WakeApproval || !got.Paused || !got.ShowSession || !got.ReviewAnswers || got.Files != file.AgentsAsk || !got.UpdatedAt.Equal(next.UpdatedAt) || !got.CreatedAt.Equal(t0) {
+			got.Visibility != workspace.VisibilityPublic || got.WakePolicy != workspace.WakeApproval || !got.Paused || !got.ShowSession || !got.ReviewAnswers || got.Files != file.AgentsAsk || got.Reads != next.Reads || got.Writes != next.Writes || got.Outside != next.Outside || !got.UpdatedAt.Equal(next.UpdatedAt) || !got.CreatedAt.Equal(t0) {
 			t.Fatalf("updated: %+v %v", got, err)
 		}
 		for _, stranger := range []workspace.Workspace{{ID: w.ID, Tenant: tenantA, Owner: bob}, {ID: w.ID, Tenant: tenantB, Owner: alice}} {

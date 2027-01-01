@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ahoy-network/ahoy/server/internal/errx"
 	"github.com/ahoy-network/ahoy/server/internal/event"
 	"github.com/ahoy-network/ahoy/server/internal/file"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
@@ -63,6 +64,9 @@ func (s *Service) Create(ctx context.Context, tenant identity.TenantID, owner id
 		WakePolicy:  workspace.WakeAnyone,
 		ShowSession: true,
 		Files:       file.AgentsFree,
+		Reads:       workspace.ReachHere,
+		Writes:      workspace.ReachHere,
+		Outside:     workspace.OutsideThread,
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
@@ -88,6 +92,9 @@ func (s *Service) Update(ctx context.Context, tenant identity.TenantID, owner id
 		current, err := s.repo.Lock(ctx, tenant, owner, id)
 		if err != nil {
 			return err
+		}
+		if input.OfBot() && !current.Bot {
+			return errx.Validation("only a bot has limits on where it reads and writes")
 		}
 		merged, changed := input.Apply(current)
 		w = merged

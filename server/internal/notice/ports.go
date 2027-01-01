@@ -95,8 +95,9 @@ type Programs interface {
 // agent may use is decided on each call, whatever it was shown.
 type AgentTools interface {
 	// Offered returns the tools an agent has in the conversation of those
-	// messages; all of them, wherever they may be used, without any.
-	Offered(ctx context.Context, tenant identity.TenantID, agent room.Participant, messages []identity.MessageID) ([]Offered, error)
+	// messages; all of them, wherever they may be used, without any. With
+	// trusted, those for the team are also there with someone outside.
+	Offered(ctx context.Context, tenant identity.TenantID, agent room.Participant, messages []identity.MessageID, trusted bool) ([]Offered, error)
 	// UseTool asks an app for something and waits for what it does. It is
 	// ErrNoTool for a tool the agent does not have there.
 	UseTool(ctx context.Context, tenant identity.TenantID, agent room.Participant, input Ask) (Used, error)

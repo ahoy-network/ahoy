@@ -149,6 +149,7 @@ type bot struct {
 	leaving <-chan struct{}
 	turns   sync.WaitGroup
 	steers  atomic.Bool // its program takes what is said while it works
+	trusts  atomic.Bool // with someone outside it has what it has with the team
 
 	mu       sync.Mutex
 	items    map[string]progress
@@ -273,7 +274,7 @@ func (b *bot) run(ctx context.Context) error {
 	go reap(work)
 	b.kit = newKit(c, b.relay.server)
 	b.kit.decided = b.allow
-	b.tools = &toolbox{list: b.list, run: b.use, of: b.of, said: b.said, lent: b.kit.one, missed: b.missed}
+	b.tools = &toolbox{list: b.list, run: b.use, of: b.of, said: b.said, lent: b.kit.one, missed: b.missed, trusts: b.trusts.Load}
 	if err := b.tools.serve(work); err != nil {
 		return err
 	}
@@ -510,6 +511,7 @@ type botDecided struct {
 type botInbox struct {
 	Decided   []botDecided `json:"decided"`
 	Total     int          `json:"total"`
+	Trusts    bool         `json:"trusts_outside"`
 	ToPrepare []struct {
 		ID string `json:"id"`
 		By struct {
@@ -518,18 +520,20 @@ type botInbox struct {
 		Body  string    `json:"body"`
 		Files []botFile `json:"files"`
 	} `json:"to_prepare"`
-	Items []struct {
-		ID     string `json:"id"`
-		Reason string `json:"reason"`
-		Hold   string `json:"hold"`
-		Room   struct {
-			ID   string `json:"id"`
-			Kind string `json:"kind"`
-			Slug string `json:"slug"`
-			Name string `json:"name"`
-		} `json:"room"`
-		Message botMessage `json:"message"`
-	} `json:"items"`
+	Items []botItem `json:"items"`
+}
+
+type botItem struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
+	Hold   string `json:"hold"`
+	Room   struct {
+		ID   string `json:"id"`
+		Kind string `json:"kind"`
+		Slug string `json:"slug"`
+		Name string `json:"name"`
+	} `json:"room"`
+	Message botMessage `json:"message"`
 }
 
 // take closes what was answered and starts on what is new. Only one runs at a
@@ -563,6 +567,9 @@ func (b *bot) take(ctx context.Context) error {
 			b.mu.Unlock()
 		}
 		all.Items = append(all.Items, page.Items...)
+		if slices.ContainsFunc(page.Items, func(x botItem) bool { return x.Message.Outside != "" }) {
+			b.trusts.Store(page.Trusts)
+		}
 		if len(page.Items) == 0 || len(all.Items) >= page.Total {
 			break
 		}
@@ -847,7 +854,7 @@ func (b *bot) turn(ctx context.Context, t *conversation, batch []received) error
 		return err
 	}
 	tools := []mcpAddress{{Name: "ahoy", URL: b.tools.url, Secret: t.secret}}
-	if t.to.Outside == "" { // what someone outside writes must not reach them
+	if !b.tools.confined(t) { // what someone outside writes must not reach them
 		tools = append(tools, b.kit.addresses(ctx, b.tools.url, t.secret)...)
 	}
 	s, fresh, err := b.h.sit(ctx, t.id, tools)
@@ -950,7 +957,7 @@ func (b *bot) use(ctx context.Context, u use) (json.RawMessage, error) {
 	if len(u.with) == 0 {
 		u.with = json.RawMessage("{}")
 	}
-	meta := map[string]any{attendingMark: append([]string{}, u.messages...)}
+	meta := map[string]any{attendingMark: append([]string{}, u.messages...), roomMark: u.room}
 	if u.key != "" {
 		meta[callMark] = u.key
 	}

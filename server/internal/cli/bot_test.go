@@ -304,6 +304,8 @@ type office struct {
 	closed  []string
 	read    []map[string]any
 	brings  []string         // the tools of its connectors
+	trusts  bool             // with someone outside it has what it has with the team
+	rooms   []any            // where it said that it was, with each message it sent
 	used    []map[string]any // what was asked of them, with the messages
 	away    bool             // the workspace has another session
 	busy    int              // how many messages it cannot take
@@ -352,15 +354,16 @@ func newOffice(t *testing.T) *office {
 		from := int(in["offset"].(float64))
 		decided := o.decided
 		o.decided = nil // told once
-		return map[string]any{"items": slices.Clone(o.pending[min(from, len(o.pending)):]), "total": len(o.pending), "to_prepare": o.asked, "decided": decided}
+		return map[string]any{"items": slices.Clone(o.pending[min(from, len(o.pending)):]), "total": len(o.pending), "to_prepare": o.asked, "decided": decided, "trusts_outside": o.trusts}
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "send_message"}, func(_ context.Context, _ *mcp.CallToolRequest, in map[string]any) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(s, &mcp.Tool{Name: "send_message"}, func(_ context.Context, req *mcp.CallToolRequest, in map[string]any) (*mcp.CallToolResult, any, error) {
 		o.mu.Lock()
 		defer o.mu.Unlock()
 		if o.busy > 0 {
 			o.busy--
 			return &mcp.CallToolResult{IsError: true, Meta: mcp.Meta{"ahoy/retry": true}, Content: []mcp.Content{&mcp.TextContent{Text: "later"}}}, nil, nil
 		}
+		o.rooms = append(o.rooms, req.Params.Meta["ahoy/room"])
 		o.sent <- in
 		return nil, map[string]any{"id": "m"}, nil
 	})
@@ -825,6 +828,38 @@ func TestBotOnlyHasTheThreadOfSomeoneOutside(t *testing.T) {
 	}
 	if len(o.read) != 1 || o.read[0]["room_id"] != "sales" || o.read[0]["message_id"] != "ana" {
 		t.Errorf("read %v", o.read)
+	}
+}
+
+func TestBotThatTrustsWhoIsOutsideHasWhatItHasWithItsTeam(t *testing.T) {
+	outside := map[string]any{"message": map[string]any{
+		"id": "msg", "thread_id": "ana", "body": "list", "outside": "Ana", "by": map[string]any{"name": "Ana · WhatsApp", "outside": true},
+	}}
+	o, s := newOffice(t), newShop(t, "find")
+	o.brings, o.trusts = []string{"whatsapp_reply"}, true
+	o.give("1", [3]string{"Shop", s.URL, "k1"})
+	o.say("1", "room", "sales", "", "", outside)
+	startBot(t, o, t.TempDir())
+	if in := o.next(t); !strings.Contains(in["body"].(string), "send_message") || !strings.Contains(in["body"].(string), "whatsapp_reply") {
+		t.Errorf("tools %v", in)
+	}
+	o.waitTried(t, "t0 ok 1")
+	outside["message"].(map[string]any)["body"] = "lent"
+	o.say("2", "room", "sales", "", "", outside)
+	if in := o.next(t); in["body"] != "lent shop:find" {
+		t.Errorf("lent %v", in)
+	}
+	o.mu.Lock()
+	o.trusts = false // it holds from the next message
+	o.mu.Unlock()
+	o.say("3", "room", "sales", "", "", outside)
+	if in := o.next(t); in["body"] != "lent " {
+		t.Errorf("no longer %v", in)
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if fmt.Sprint(o.rooms) != "[sales sales sales]" {
+		t.Errorf("it said that it was in %v", o.rooms)
 	}
 }
 

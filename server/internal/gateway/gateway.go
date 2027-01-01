@@ -35,6 +35,20 @@ type Agent struct {
 	Tool string
 	// Share is which environment of a bot it is; zero for any other agent.
 	Share workspacekey.Share
+	// At is where a bot is while it does this.
+	At Spot
+}
+
+// Spot is the conversation that a bot works on. The program that drives it says
+// so, and its model neither sees nor chooses it.
+type Spot struct {
+	// Known is false for a program that does not say where it is, such as one
+	// that connects with a key by itself: then what is here cannot be told.
+	Known bool
+	// Room is zero when it prepares an answer for its owner, or when only the
+	// message is known.
+	Room    identity.RoomID
+	Message identity.MessageID
 }
 
 // Participant is the agent in a room.

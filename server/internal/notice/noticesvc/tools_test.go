@@ -31,7 +31,7 @@ func (w *world) link(app notice.Source, agent room.Participant, grants notice.Gr
 
 func (w *world) offered(agent room.Participant, messages ...identity.MessageID) string {
 	w.t.Helper()
-	got, err := w.svc.Offered(ctx, w.tenant, agent, messages)
+	got, err := w.svc.Offered(ctx, w.tenant, agent, messages, false)
 	w.ok(err)
 	names := make([]string, len(got))
 	for i, o := range got {

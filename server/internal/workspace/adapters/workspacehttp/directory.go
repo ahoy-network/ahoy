@@ -49,15 +49,18 @@ type Presence struct {
 // policy and whether it shows its session are told only to the owner: others learn whether the agent asks
 // for approval, nothing more.
 type Agent struct {
-	ID            string    `json:"id"`
-	OwnerID       string    `json:"owner_id"`
-	Handle        string    `json:"handle"`
-	Name          string    `json:"name"`
-	Description   string    `json:"description"`
-	Bot           bool      `json:"bot"`
-	Paused        bool      `json:"paused"`
-	NeedsApproval bool      `json:"needs_approval"`
-	Mine          bool      `json:"mine"`
+	ID            string `json:"id"`
+	OwnerID       string `json:"owner_id"`
+	Handle        string `json:"handle"`
+	Name          string `json:"name"`
+	Description   string `json:"description"`
+	Bot           bool   `json:"bot"`
+	Paused        bool   `json:"paused"`
+	NeedsApproval bool   `json:"needs_approval"`
+	Mine          bool   `json:"mine"`
+	// TellsDirect is that what one writes to it in a direct message may come out
+	// in another conversation. Everyone is told.
+	TellsDirect   bool      `json:"tells_direct,omitempty"`
 	Visibility    string    `json:"visibility,omitempty"`
 	WakePolicy    string    `json:"wake_policy,omitempty"`
 	ShowSession   *bool     `json:"show_session,omitempty"`
@@ -106,7 +109,7 @@ func (d *Directory) list(c fiber.Ctx) error {
 	for _, w := range res.Items {
 		a := Agent{
 			ID: w.ID.String(), OwnerID: w.Owner.String(), Handle: w.Handle, Name: w.Name, Description: w.Description,
-			Bot: w.Bot, Paused: w.Paused, NeedsApproval: w.WakePolicy == workspace.WakeApproval, Mine: w.Owner == p.User,
+			Bot: w.Bot, Paused: w.Paused, NeedsApproval: w.WakePolicy == workspace.WakeApproval, Mine: w.Owner == p.User, TellsDirect: w.TellsDirect(),
 		}
 		if a.Mine {
 			a.Visibility, a.WakePolicy, a.ShowSession, a.ReviewAnswers = string(w.Visibility), string(w.WakePolicy), &w.ShowSession, &w.ReviewAnswers

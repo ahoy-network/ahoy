@@ -216,7 +216,7 @@ func TestTheContractOfConnectors(t *testing.T) {
 	}
 	robot := room.Participant{User: ann, Workspace: bot.ID}
 	ok(svc.LinkAgent(ctx, tenant, ann, sales.ID, shopSource.ID, bot.ID, notice.Grants{"cancel_mine": notice.GrantFree, "list_all": notice.GrantFree}))
-	if got, err := svc.Offered(ctx, tenant, robot, []identity.MessageID{ana}); err != nil || len(got) != 1 || got[0].Name != "shop_cancel_mine" {
+	if got, err := svc.Offered(ctx, tenant, robot, []identity.MessageID{ana}, false); err != nil || len(got) != 1 || got[0].Name != "shop_cancel_mine" {
 		t.Fatalf("without for, a tool is of the team: %+v %v", got, err)
 	}
 	use := func(name, key string, messages ...identity.MessageID) <-chan notice.Used {

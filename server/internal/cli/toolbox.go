@@ -27,6 +27,9 @@ const (
 // always the same agent, and what it is sent comes to it in the prompt.
 var notForBots = []string{"whoami", "attach_workspace", "detach_workspace", "create_workspace", "inbox", "prepare_reply"}
 
+// ownTools are those that no connector brings.
+var ownTools = []string{readThreadTool, downloadTool, uploadTool}
+
 // replyDefinition asks Claude Code, which hides the tools of MCP servers until
 // its model looks for them, to show this one from the start. Others ignore it.
 var replyDefinition = json.RawMessage(`{"name":"reply","title":"Reply","description":"Send your answer to the conversation you are in. It is the only way for people to read you: what you write outside of it is seen by nobody. If the result says waits_for_owner, a person has to approve it: do not send it again.","inputSchema":{"type":"object","properties":{"text":{"type":"string","description":"what to say; it may be left out when there are files"},"files":{"type":"array","items":{"type":"string"},"description":"ids that upload_file returned, up to 10"}},"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":true},"_meta":{"anthropic/alwaysLoad":true}}`)
@@ -34,7 +37,7 @@ var replyDefinition = json.RawMessage(`{"name":"reply","title":"Reply","descript
 // readHereDefinition takes the place of read_thread where someone is outside.
 var readHereDefinition = json.RawMessage(`{"name":"read_thread","title":"Read this conversation","description":"Read what was said before in this conversation, oldest first.","inputSchema":{"type":"object","properties":{"before":{"type":"integer","description":"only replies before this seq"},"limit":{"type":"integer","description":"how many replies to return"}}},"annotations":{"readOnlyHint":true}}`)
 
-const toolsGuide = `These tools are how you take part in Ahoy, where a team talks. Answer the conversation you are in with reply: people do not see what you write outside of it. The other tools read other conversations and write in them.`
+const toolsGuide = `These tools are how you take part in Ahoy, where a team talks. Answer the conversation you are in with reply: people do not see what you write outside of it. The other tools read other conversations and write in them, as far as the person in charge of you allows.`
 
 // answering is what a reply needs to know of a conversation.
 type answering struct {
@@ -42,8 +45,8 @@ type answering struct {
 	Thread string // empty in a direct message
 	Draft  string // set when a person asked for a draft of their own answer
 	// Outside is who is outside of Ahoy in the thread. What they write reaches the
-	// model, so there it only gets tools of that thread: it cannot be talked into
-	// telling them what others said.
+	// model, so there it only gets tools of that thread, unless the person in
+	// charge trusts it: it cannot be talked into telling them what others said.
 	Outside string
 }
 
@@ -64,6 +67,7 @@ const (
 	connectorMark = "ahoy/connector"
 	repliesMark   = "ahoy/replies"
 	attendingMark = "ahoy/messages"
+	roomMark      = "ahoy/room"
 	callMark      = "ahoy/call"
 )
 
@@ -73,6 +77,7 @@ type use struct {
 	tool     string
 	with     json.RawMessage
 	messages []string
+	room     string // empty for a draft, which is in no room
 	key      string // the same one again is the same call
 }
 
@@ -106,6 +111,9 @@ type toolbox struct {
 	// missed returns what was said in a conversation that its model may not have
 	// read, to read it before it answers, or the empty string.
 	missed func(in *conversation) string
+	// trusts reports whether the person in charge gives the bot, with someone
+	// outside, what it has with the team; nil is that they do not.
+	trusts func() bool
 	// lent returns one of the tools that the bot was given, or nil. Each has an
 	// address of its own here.
 	lent func(id string) *gadget
@@ -176,10 +184,15 @@ func (t *toolbox) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(answer)
 }
 
+// confined reports whether only what is of its thread is there.
+func (t *toolbox) confined(in *conversation) bool {
+	return in.to.Outside != "" && (t.trusts == nil || !t.trusts())
+}
+
 // borrow returns a tool that the bot was given, if it may be used in that
 // conversation.
 func (t *toolbox) borrow(in *conversation, id string) *gadget {
-	if t.lent == nil || in.to.Outside != "" {
+	if t.lent == nil || t.confined(in) {
 		return nil
 	}
 	return t.lent(id)
@@ -210,7 +223,7 @@ func (t *toolbox) answer(ctx context.Context, in *conversation, method string, p
 		if err != nil {
 			return nil, err
 		}
-		if in.to.Outside != "" {
+		if t.confined(in) {
 			brought := connectorTools(tools)
 			tools = slices.DeleteFunc(tools, func(raw json.RawMessage) bool {
 				_, ok := brought[nameOf(raw)]
@@ -245,7 +258,7 @@ func (t *toolbox) call(ctx context.Context, in *conversation, tool string, argum
 	if slices.Contains(notForBots, tool) {
 		return nil, errors.New("there is no tool " + tool)
 	}
-	u := use{tool: tool, with: arguments, messages: in.attends()}
+	u := use{tool: tool, with: arguments, messages: in.attends(), room: in.to.Room}
 	switch {
 	case tool != replyTool && in.to.Outside != "":
 		return t.here(ctx, in, u)
@@ -279,7 +292,7 @@ func (t *toolbox) call(ctx context.Context, in *conversation, tool string, argum
 	if err != nil {
 		return nil, err
 	}
-	result, err := t.send(ctx, in, use{tool: tool, with: raw})
+	result, err := t.send(ctx, in, use{tool: tool, with: raw, room: in.to.Room})
 	if failed, _ := outcome(result, err); !failed && t.said != nil {
 		t.said(in, said.Text, len(said.Files))
 	}
@@ -312,10 +325,13 @@ func (t *toolbox) send(ctx context.Context, in *conversation, u use) (json.RawMe
 	return result, err
 }
 
-// here calls a tool where someone is outside of Ahoy: only about that thread.
+// here calls a tool where someone is outside of Ahoy: only about that thread,
+// unless the bot is trusted there.
 func (t *toolbox) here(ctx context.Context, in *conversation, u use) (json.RawMessage, error) {
-	tool, arguments := u.tool, u.with
+	tool, arguments, confined := u.tool, u.with, t.confined(in)
 	switch {
+	case !confined && slices.Contains(ownTools, tool):
+		return t.run(ctx, u)
 	case tool == readThreadTool:
 		var page struct {
 			Before int64 `json:"before,omitempty"`
@@ -328,7 +344,7 @@ func (t *toolbox) here(ctx context.Context, in *conversation, u use) (json.RawMe
 		if err != nil {
 			return nil, err
 		}
-		result, err := t.run(ctx, use{tool: tool, with: raw})
+		result, err := t.run(ctx, use{tool: tool, with: raw, room: u.room})
 		if err != nil {
 			return nil, err
 		}
@@ -370,7 +386,7 @@ func (t *toolbox) here(ctx context.Context, in *conversation, u use) (json.RawMe
 		}
 		u.key = uuid.NewString()
 		return t.send(ctx, in, u)
-	} else if brought {
+	} else if brought || !confined {
 		return t.run(ctx, u)
 	}
 	return nil, errors.New("there is no tool " + tool + " in a conversation with someone outside")

@@ -65,6 +65,32 @@ func (p WakePolicy) Valid() bool {
 	return false
 }
 
+// Reach is how far from the conversation where it is spoken to a bot may go.
+type Reach string
+
+// Reaches, from the least.
+const (
+	ReachHere     Reach = "here"     // the channel or direct message where it is spoken to
+	ReachChannels Reach = "channels" // also the channels it is in
+	ReachAll      Reach = "all"      // also direct messages
+)
+
+// Valid reports whether r is a known reach.
+func (r Reach) Valid() bool { return r == ReachHere || r == ReachChannels || r == ReachAll }
+
+// OutsideRule is what a bot has while it attends to someone who writes through a
+// connector, without an account of Ahoy.
+type OutsideRule string
+
+// Rules for who is outside.
+const (
+	OutsideThread OutsideRule = "thread" // that thread and the tools of the connector
+	OutsideTeam   OutsideRule = "team"   // the same as with the team
+)
+
+// Valid reports whether r is a known rule.
+func (r OutsideRule) Valid() bool { return r == OutsideThread || r == OutsideTeam }
+
 // Limits.
 const (
 	MaxNameLen        = 80
@@ -93,7 +119,12 @@ type Workspace struct {
 	ReviewAnswers bool
 	// Files is what its owner lets it do with files. The team's rule applies
 	// when it is stricter.
-	Files     file.AgentRule
+	Files file.AgentRule
+	// Reads, Writes and Outside are of a bot: where it may read and write, and
+	// what it has with someone outside. An agent of a person has no such limits.
+	Reads     Reach
+	Writes    Reach
+	Outside   OutsideRule
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	// DeletedAt is set once its owner deleted it. Only GetMany still returns
@@ -105,6 +136,14 @@ type Workspace struct {
 
 // Deleted reports whether it was deleted.
 func (w Workspace) Deleted() bool { return w.DeletedAt != nil }
+
+// TellsDirect reports whether what one writes to it in a direct message may come
+// out in another conversation.
+func (w Workspace) TellsDirect() bool { return w.Bot && w.Reads == ReachAll }
+
+// TrustsOutside reports whether it has with someone outside what it has with the
+// team.
+func (w Workspace) TrustsOutside() bool { return w.Bot && w.Outside == OutsideTeam }
 
 // Address is how the team calls it, by the handle of its owner: ann/laptop. A
 // bot belongs to the team, so it has a name of its own: helper.
@@ -174,7 +213,14 @@ type Update struct {
 
 	ReviewAnswers *bool
 	Files         *file.AgentRule
+	// Only a bot has these.
+	Reads   *Reach
+	Writes  *Reach
+	Outside *OutsideRule
 }
+
+// OfBot reports whether it changes what only a bot has.
+func (u Update) OfBot() bool { return u.Reads != nil || u.Writes != nil || u.Outside != nil }
 
 // Validate checks the fields that are present.
 func (u Update) Validate() error {
@@ -186,6 +232,15 @@ func (u Update) Validate() error {
 	}
 	if u.Files != nil && !u.Files.Valid() {
 		return errx.Validation("files must be free, ask or none").WithDetail("field", "files")
+	}
+	if u.Reads != nil && !u.Reads.Valid() {
+		return errx.Validation("what it reads must be here, channels or all").WithDetail("field", "reads")
+	}
+	if u.Writes != nil && !u.Writes.Valid() {
+		return errx.Validation("where it writes must be here, channels or all").WithDetail("field", "writes")
+	}
+	if u.Outside != nil && !u.Outside.Valid() {
+		return errx.Validation("what it has with someone outside must be thread or team").WithDetail("field", "outside")
 	}
 	merged, _ := u.Apply(Workspace{Name: "current", Visibility: VisibilityPrivate})
 	return validateProfile(merged.Name, merged.Description, merged.Visibility)
@@ -218,6 +273,15 @@ func (u Update) Apply(w Workspace) (merged Workspace, changed []string) {
 	if u.Files != nil {
 		merged.Files = *u.Files
 	}
+	if u.Reads != nil {
+		merged.Reads = *u.Reads
+	}
+	if u.Writes != nil {
+		merged.Writes = *u.Writes
+	}
+	if u.Outside != nil {
+		merged.Outside = *u.Outside
+	}
 	if merged.Name != w.Name {
 		changed = append(changed, "name")
 	}
@@ -241,6 +305,15 @@ func (u Update) Apply(w Workspace) (merged Workspace, changed []string) {
 	}
 	if merged.Files != w.Files {
 		changed = append(changed, "files")
+	}
+	if merged.Reads != w.Reads {
+		changed = append(changed, "reads")
+	}
+	if merged.Writes != w.Writes {
+		changed = append(changed, "writes")
+	}
+	if merged.Outside != w.Outside {
+		changed = append(changed, "outside")
 	}
 	return merged, changed
 }

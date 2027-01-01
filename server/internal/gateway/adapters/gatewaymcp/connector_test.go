@@ -6,9 +6,45 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"github.com/ahoy-network/ahoy/server/internal/notice"
+	"github.com/ahoy-network/ahoy/server/internal/workspace"
+	"github.com/ahoy-network/ahoy/server/internal/workspacekey"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+// The program of a bot says in which room it is, apart from what its model asks.
+func TestABotIsHeldToTheRoomItsProgramSays(t *testing.T) {
+	r := newRig(t, 30*time.Second, 0)
+	w, err := r.workspaces.Create(ctx, r.tenant, r.owner, workspace.Create{Handle: "helper", Name: "Helper", Bot: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := r.keys.Create(ctx, r.tenant, r.owner, w.ID, workspacekey.Create{Name: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := r.connect(k.Secret, "ahoy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(meta mcp.Meta) string {
+		t.Helper()
+		res, err := s.CallTool(ctx, &mcp.CallToolParams{Meta: meta, Name: "room_history", Arguments: map[string]any{"room_id": r.room.ID.String()}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Content[0].(*mcp.TextContent).Text
+	}
+	for room, refused := range map[string]bool{"": true, identity.NewRoomID().String(): true, r.room.ID.String(): false} {
+		if got := read(mcp.Meta{"ahoy/room": room}); strings.Contains(got, "the person in charge of you lets you") != refused {
+			t.Errorf("in %q: %s", room, got)
+		}
+	}
+	if got := read(mcp.Meta{"ahoy/room": "x"}); !strings.Contains(got, "ahoy/room has the id of a room") {
+		t.Errorf("got %s", got)
+	}
+}
 
 func TestTheToolsOfAConnectorAreOnlyOfItsAgents(t *testing.T) {
 	r := newRig(t, 30*time.Second, 0)

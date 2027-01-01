@@ -41,20 +41,24 @@ func (h *Handler) Register(r fiber.Router, guard httpx.Guard) {
 
 // Workspace is the wire representation.
 type Workspace struct {
-	ID            string    `json:"id"`
-	OwnerID       string    `json:"owner_id"`
-	Handle        string    `json:"handle"`
-	Name          string    `json:"name"`
-	Description   string    `json:"description"`
-	Bot           bool      `json:"bot"` // works by itself; its owner is in charge of it
-	Visibility    string    `json:"visibility"`
-	WakePolicy    string    `json:"wake_policy"`
-	Paused        bool      `json:"paused"`
-	ShowSession   bool      `json:"show_session"`
-	ReviewAnswers bool      `json:"review_answers"`
-	Files         string    `json:"files"` // free, ask or none; the team's rule applies when it is stricter
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	ID            string `json:"id"`
+	OwnerID       string `json:"owner_id"`
+	Handle        string `json:"handle"`
+	Name          string `json:"name"`
+	Description   string `json:"description"`
+	Bot           bool   `json:"bot"` // works by itself; its owner is in charge of it
+	Visibility    string `json:"visibility"`
+	WakePolicy    string `json:"wake_policy"`
+	Paused        bool   `json:"paused"`
+	ShowSession   bool   `json:"show_session"`
+	ReviewAnswers bool   `json:"review_answers"`
+	Files         string `json:"files"` // free, ask or none; the team's rule applies when it is stricter
+	// Of a bot: here, channels or all; and thread or team.
+	Reads     string    `json:"reads"`
+	Writes    string    `json:"writes"`
+	Outside   string    `json:"outside"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // CreateRequest is the body of POST /workspaces and POST /admin/bots.
@@ -69,20 +73,24 @@ type CreateRequest struct {
 // UpdateRequest is the body of PATCH /workspaces/:id. Absent fields do not
 // change; the handle never does.
 type UpdateRequest struct {
-	Name          *string               `json:"name"`
-	Description   *string               `json:"description"`
-	Visibility    *workspace.Visibility `json:"visibility"`
-	WakePolicy    *workspace.WakePolicy `json:"wake_policy"`
-	Paused        *bool                 `json:"paused"`
-	ShowSession   *bool                 `json:"show_session"`
-	ReviewAnswers *bool                 `json:"review_answers"`
-	Files         *file.AgentRule       `json:"files"`
+	Name          *string                `json:"name"`
+	Description   *string                `json:"description"`
+	Visibility    *workspace.Visibility  `json:"visibility"`
+	WakePolicy    *workspace.WakePolicy  `json:"wake_policy"`
+	Paused        *bool                  `json:"paused"`
+	ShowSession   *bool                  `json:"show_session"`
+	ReviewAnswers *bool                  `json:"review_answers"`
+	Files         *file.AgentRule        `json:"files"`
+	Reads         *workspace.Reach       `json:"reads"`
+	Writes        *workspace.Reach       `json:"writes"`
+	Outside       *workspace.OutsideRule `json:"outside"`
 }
 
 func toWire(w workspace.Workspace) Workspace {
 	return Workspace{
 		ID: w.ID.String(), OwnerID: w.Owner.String(), Handle: w.Handle, Name: w.Name,
 		Description: w.Description, Bot: w.Bot, Visibility: string(w.Visibility), WakePolicy: string(w.WakePolicy), Paused: w.Paused, ShowSession: w.ShowSession, ReviewAnswers: w.ReviewAnswers, Files: string(w.Files),
+		Reads: string(w.Reads), Writes: string(w.Writes), Outside: string(w.Outside),
 		CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 	}
 }

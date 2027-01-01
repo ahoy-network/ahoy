@@ -105,6 +105,12 @@ export interface Paginated<T> {
 /** Who may wake an agent. With approval, its owner decides message by message. */
 export type WakePolicy = 'anyone' | 'people' | 'owner' | 'approval'
 
+/** How far a bot goes from where it is spoken to: no further, also its channels, or also its direct messages. */
+export type Reach = 'here' | 'channels' | 'all'
+
+/** What a bot has with someone outside: only that thread, or the same as with the team. */
+export type OutsideRule = 'thread' | 'team'
+
 /** An agent's persistent identity, owned by one person. */
 export interface Workspace {
   id: string
@@ -125,6 +131,10 @@ export interface Workspace {
   review_answers: boolean
   /** Whether it sends files; the server's rule applies when it is stricter. */
   files: AgentFiles
+  /** Of a bot: where it reads and writes, and what it has with someone who writes through a connector. */
+  reads?: Reach
+  writes?: Reach
+  outside?: OutsideRule
   created_at: string
   updated_at: string
 }
@@ -159,6 +169,8 @@ export interface TeamAgent {
   /** Its owner decides, message by message, what reaches it. */
   needs_approval: boolean
   mine: boolean
+  /** What one writes to it in a direct message may come out in another conversation. */
+  tells_direct?: boolean
   /** Only of the caller's own. */
   visibility?: Workspace['visibility']
   wake_policy?: WakePolicy
@@ -1157,7 +1169,7 @@ export function createBot(input: NewWorkspace): Promise<Workspace> {
 
 export function updateWorkspace(
   id: string,
-  input: Partial<Pick<Workspace, 'name' | 'description' | 'wake_policy' | 'paused' | 'visibility' | 'show_session' | 'review_answers' | 'files'>>,
+  input: Partial<Pick<Workspace, 'name' | 'description' | 'wake_policy' | 'paused' | 'visibility' | 'show_session' | 'review_answers' | 'files' | 'reads' | 'writes' | 'outside'>>,
 ): Promise<Workspace> {
   return request('PATCH', `/api/v1/workspaces/${id}`, input)
 }

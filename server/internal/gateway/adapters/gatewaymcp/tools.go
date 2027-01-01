@@ -289,6 +289,8 @@ type inboxOutput struct {
 	Total        int          `json:"total"`
 	Acknowledged []string     `json:"acknowledged"`
 	NotClosed    []string     `json:"not_closed" jsonschema:"ids that were not yours or not open, with why"`
+	// TrustsOutside is for the program of a bot, which has the tools.
+	TrustsOutside bool `json:"trusts_outside,omitempty" jsonschema:"with someone outside you have what you have with the team"`
 }
 
 type sectionOut struct {
@@ -706,6 +708,13 @@ func (h *Handler) tools(server *mcp.Server) {
 						h.log.Warn("decisions read but not noted", "err", err)
 					}
 				}
+			}
+			if slices.ContainsFunc(page.Items, func(v inbox.View) bool { return v.Said.Outside != "" }) {
+				me, err := h.queries.Whoami(ctx, a)
+				if err != nil {
+					return out, err
+				}
+				out.TrustsOutside = me.Workspace.TrustsOutside()
 			}
 			for _, v := range page.Items {
 				if v.Waking() {

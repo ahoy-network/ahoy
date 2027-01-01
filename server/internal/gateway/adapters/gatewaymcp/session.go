@@ -142,5 +142,6 @@ func (h *Handler) speaker(ctx context.Context, req *mcp.CallToolRequest) (gatewa
 	if !ok {
 		return gateway.Agent{}, errx.Business(noWorkspaceText)
 	}
-	return agent, nil
+	agent.At, err = spotOf(req.Params.Meta)
+	return agent, err
 }

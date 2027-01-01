@@ -107,6 +107,26 @@ describe('a bot', () => {
     })
   })
 
+  it('stays where it is spoken to, unless one opens it', async () => {
+    let reach: Partial<Workspace> = { reads: 'here', writes: 'here', outside: 'thread' }
+    const { fetch } = mockFetch({
+      'GET /api/v1/me': json(makeMe({ permissions: ADMIN })),
+      'GET /api/v1/workspaces/w-1': () => json({ ...bot, ...reach }),
+      'GET /api/v1/workspaces/w-1/setup': json(setup()),
+      'PATCH /api/v1/workspaces/w-1': () => json({ ...bot, ...(reach = { ...reach, reads: 'all' }) }),
+    })
+    renderApp('/agents/w-1/settings')
+    const reads = await screen.findByLabelText('What it can read')
+    expect(reads).toHaveTextContent('Only where it is spoken to')
+    expect(screen.getByLabelText('Where it can write')).toHaveTextContent('Only where it is spoken to')
+    expect(screen.getByLabelText('When someone writes through a connector')).toHaveTextContent('Only that conversation')
+    await userEvent.click(reads)
+    await userEvent.click(await screen.findByRole('option', { name: /Also its direct messages/ }))
+    await waitFor(() => expect(reads).toHaveTextContent('Also its direct messages'))
+    expect(screen.getByText(/It could tell one person what another wrote to it in private/)).toBeVisible()
+    expect(bodies(fetch, 'PATCH')).toEqual([{ reads: 'all' }])
+  })
+
   it('is made from its zip', async () => {
     const { calls, fetch } = mockFetch({
       'GET /api/v1/me': json(makeMe({ permissions: ADMIN })),
