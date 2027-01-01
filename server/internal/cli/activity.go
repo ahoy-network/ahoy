@@ -83,11 +83,16 @@ func (r *relay) keepTelling(ctx context.Context, doing func() string) {
 // tell reports whether the server answered, also when it refused: one that does
 // not know of this would refuse again.
 func (r *relay) tell(ctx context.Context, state string) bool {
+	return r.report(ctx, map[string]any{"state": state})
+}
+
+// report is tell with what else the program of a bot says of itself.
+func (r *relay) report(ctx context.Context, what map[string]any) bool {
 	server, err := r.server()
 	if err != nil {
 		return true
 	}
-	err = server.call(ctx, http.MethodPost, "/mcp/activity", map[string]string{"state": state}, nil)
+	err = server.call(ctx, http.MethodPost, "/mcp/activity", what, nil)
 	var refused *apiError
 	return err == nil || errors.As(err, &refused) && refused.Status < http.StatusInternalServerError
 }

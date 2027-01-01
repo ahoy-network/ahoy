@@ -82,10 +82,11 @@ type InstallRequest struct {
 // ConfigureRequest is the body of PATCH /workspaces/:id/setup. Absent fields do
 // not change; a null value, or a zero, goes back to what the package says.
 type ConfigureRequest struct {
-	Values        map[string]*string `json:"values"`
-	Conversations *int               `json:"conversations"`
-	Environments  *int               `json:"environments"`
-	Published     map[string]bool    `json:"published"` // public pages, by id
+	Values        map[string]*string    `json:"values"`
+	Conversations *int                  `json:"conversations"`
+	Environments  *int                  `json:"environments"`
+	WhileWorking  *botpack.WhileWorking `json:"while_working"` // steer, queue or empty
+	Published     map[string]bool       `json:"published"`     // public pages, by id
 }
 
 // Number is one of the scale, and the most it can be.
@@ -114,6 +115,7 @@ type Setup struct {
 	Missing       []string        `json:"missing"` // the settings it cannot start without
 	Conversations Number          `json:"conversations"`
 	Environments  Number          `json:"environments"`
+	WhileWorking  string          `json:"while_working"` // steer or queue
 	Pages         []Page          `json:"pages"`
 	UpdatedAt     time.Time       `json:"updated_at"`
 }
@@ -124,6 +126,7 @@ func (h *Handler) setupToWire(s botpack.Setup) Setup {
 		Name: s.Manifest.Name, About: s.Manifest.About, Settings: make([]setting.Field, len(s.Manifest.Settings)), Missing: s.Missing(),
 		Conversations: Number{Value: conversations, Max: s.Manifest.Scale.Conversations.Max, Chosen: s.Conversations != 0},
 		Environments:  Number{Value: environments, Max: s.Manifest.Scale.Environments.Max, Chosen: s.Environments != 0},
+		WhileWorking:  string(s.While()),
 		Pages:         make([]Page, len(s.Manifest.Pages)),
 		UpdatedAt:     s.UpdatedAt,
 	}

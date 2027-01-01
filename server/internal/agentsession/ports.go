@@ -19,7 +19,7 @@ type Commands interface {
 	Active(ctx context.Context, ref Ref) (Session, error)
 	// Report notes what the agent of the session is doing and that it is alive,
 	// and tells whether that is a change. NotFound when it is in no workspace.
-	Report(ctx context.Context, ref Ref, state State) (session Session, changed bool, err error)
+	Report(ctx context.Context, ref Ref, told Told) (session Session, changed bool, err error)
 	// Detach takes the session out of its workspace. NotFound when it is in none.
 	Detach(ctx context.Context, ref Ref, reason Reason) (Session, error)
 	// EndCredential takes out every session opened with a credential that was
@@ -76,8 +76,8 @@ type Repository interface {
 	Remove(ctx context.Context, session Session) error
 	// Renew moves the expiry forward, never back.
 	Renew(ctx context.Context, tenant identity.TenantID, ref Ref, until time.Time) error
-	// SetState replaces the state; a session that is not there changes nothing.
-	SetState(ctx context.Context, tenant identity.TenantID, ref Ref, state State) error
+	// SetTold replaces what it told; a session that is not there changes nothing.
+	SetTold(ctx context.Context, tenant identity.TenantID, ref Ref, told Told) error
 }
 
 // Finder finds the sessions of a credential, which may serve several teams.

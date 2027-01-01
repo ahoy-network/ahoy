@@ -145,12 +145,12 @@ func (r *Repository) Renew(_ context.Context, tenant identity.TenantID, ref agen
 	return nil
 }
 
-// SetState implements agentsession.Repository.
-func (r *Repository) SetState(_ context.Context, tenant identity.TenantID, ref agentsession.Ref, state agentsession.State) error {
+// SetTold implements agentsession.Repository.
+func (r *Repository) SetTold(_ context.Context, tenant identity.TenantID, ref agentsession.Ref, told agentsession.Told) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if i := r.index(tenant, ref); i >= 0 {
-		r.rows[i].State = state
+		r.rows[i].State, r.rows[i].Steers = told.State, told.Steers
 	}
 	return nil
 }

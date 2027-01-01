@@ -179,7 +179,7 @@ func TestABotIsTurnedOnByWhoeverIsInCharge(t *testing.T) {
 	}
 	got := w.work(before.Mark)
 	want := []botrun.Desired{{Program: w.bot, Handle: "browser", On: true, Package: w.pack, Revision: 2, Environments: 1, Conversations: 2, Places: []map[string]string{{}}, MemoryMB: 512, CPU: 0.5,
-		Env: map[string]string{"API_KEY": "s3cret"}, Files: map[string]string{"AGENTS.md": "Be brief"}}}
+		Env: map[string]string{"API_KEY": "s3cret", "AHOY_WHILE_WORKING": "steer"}, Files: map[string]string{"AGENTS.md": "Be brief"}}}
 	if !reflect.DeepEqual(got.Bots, want) {
 		t.Errorf("\n got %+v\nwant %+v", got.Bots, want)
 	}

@@ -61,7 +61,7 @@ type Commands interface {
 	// Report notes what the agent of the session is doing, and tells whoever
 	// may see the workspace that it changed. A session in no workspace changes
 	// nothing.
-	Report(ctx context.Context, c Connection, state agentsession.State) error
+	Report(ctx context.Context, c Connection, told agentsession.Told) error
 	// Watched returns what the owner wants to see of the session, as soon as it is
 	// not have, and what it is when the time is up or the server is stopping.
 	Watched(ctx context.Context, c Connection, have identity.SessionViewID, upTo time.Duration) (sessionview.Wanted, error)

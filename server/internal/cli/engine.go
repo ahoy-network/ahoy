@@ -32,6 +32,9 @@ type engine struct {
 	refused func(what string)
 	diary   *diary
 
+	// steps hears, by session of the program, that one of its tools ended.
+	steps sync.Map
+
 	mu   sync.Mutex
 	at   *acp
 	open map[string]*sitting
@@ -83,7 +86,7 @@ func (h *engine) started(ctx context.Context) (*acp, error) {
 	if h.at != nil && h.at.running() {
 		return h.at, nil
 	}
-	at, err := startACP(ctx, h.command, h.dir, h.env, h.say, h.refused, h.diary.update)
+	at, err := startACP(ctx, h.command, h.dir, h.env, h.say, h.refused, h.hear)
 	if err != nil {
 		return nil, err
 	}
@@ -93,6 +96,38 @@ func (h *engine) started(ctx context.Context) (*acp, error) {
 	}
 	h.at, h.open = at, map[string]*sitting{}
 	return at, nil
+}
+
+// hear takes what the program says of a turn while it works.
+func (h *engine) hear(session string, update json.RawMessage) {
+	h.diary.update(session, update)
+	if heard, ok := h.steps.Load(session); ok && endsTool(update) {
+		heard.(func())()
+	}
+}
+
+// endsTool reports whether an update says that a tool ended. What the program
+// was told before that is in front of its model from then on.
+func endsTool(update json.RawMessage) bool {
+	var u acpUpdate
+	return json.Unmarshal(update, &u) == nil && u.What == "tool_call_update" && (u.Status == "completed" || u.Status == "failed")
+}
+
+// steers reports whether the running program takes messages in a turn.
+func (h *engine) steers() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.at != nil && h.at.steers
+}
+
+// seat returns the session that a conversation has open, if any.
+func (h *engine) seat(conversation string) (*acp, string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s := h.open[conversation]; s != nil {
+		return s.at, s.session
+	}
+	return nil, ""
 }
 
 func (h *engine) stop() {

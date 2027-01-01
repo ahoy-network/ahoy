@@ -402,7 +402,7 @@ func TestPresenceOfSomeWorkspacesWhoeverOwnsThem(t *testing.T) {
 
 func (f *fixture) report(ref agentsession.Ref, state agentsession.State) bool {
 	f.t.Helper()
-	at, changed, err := f.svc.Report(ctx, ref, state)
+	at, changed, err := f.svc.Report(ctx, ref, agentsession.Told{State: state})
 	if err != nil || at.State != state {
 		f.t.Fatalf("report %q: %+v %v", state, at, err)
 	}
@@ -412,7 +412,7 @@ func (f *fixture) report(ref agentsession.Ref, state agentsession.State) bool {
 func TestASessionTellsWhatItsAgentIsDoing(t *testing.T) {
 	f := newFixture(t)
 	chat := f.chat()
-	if _, _, err := f.svc.Report(ctx, chat, agentsession.StateWorking); code(err) != errx.TypeNotFound {
+	if _, _, err := f.svc.Report(ctx, chat, agentsession.Told{State: agentsession.StateWorking}); code(err) != errx.TypeNotFound {
 		t.Fatalf("in no workspace: %v", err)
 	}
 	f.attach(chat, f.backend)
@@ -426,7 +426,7 @@ func TestASessionTellsWhatItsAgentIsDoing(t *testing.T) {
 		t.Fatalf("kept %q", s)
 	}
 	for _, bad := range []agentsession.State{agentsession.StateUnknown, "dancing"} {
-		if _, _, err := f.svc.Report(ctx, chat, bad); code(err) != errx.TypeValidation {
+		if _, _, err := f.svc.Report(ctx, chat, agentsession.Told{State: bad}); code(err) != errx.TypeValidation {
 			t.Fatalf("%q: %v", bad, err)
 		}
 	}
@@ -517,7 +517,7 @@ func TestTheEnvironmentsOfABotShareItsWorkspace(t *testing.T) {
 		t.Fatal("the second took the place of the first")
 	}
 	alive(1, 2)
-	if _, _, err := f.svc.Report(ctx, one, agentsession.StateWorking); err != nil {
+	if _, _, err := f.svc.Report(ctx, one, agentsession.Told{State: agentsession.StateWorking}); err != nil {
 		t.Fatal(err)
 	}
 	if there := f.list(); len(there) != 1 || there[0].State != agentsession.StateWorking || !there[0].Online {

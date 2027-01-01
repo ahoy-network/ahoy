@@ -55,11 +55,13 @@ type conversation struct {
 	// Of the bot's lock.
 	queue   []received
 	running bool
+	news    chan struct{} // something was put in the queue
 
 	keeping sync.Mutex
 	unsent  []use
 	files   map[string]bool // the ones it was given
 	attend  []string        // the messages of its turn
+	turning                 // what it works on
 }
 
 // attends returns the messages that the program is answering.
@@ -67,17 +69,6 @@ func (t *conversation) attends() []string {
 	t.keeping.Lock()
 	defer t.keeping.Unlock()
 	return append([]string{}, t.attend...)
-}
-
-func (t *conversation) attendTo(batch []received) {
-	t.keeping.Lock()
-	defer t.keeping.Unlock()
-	t.attend = nil
-	for _, r := range batch {
-		if r.message != "" {
-			t.attend = append(t.attend, r.message)
-		}
-	}
 }
 
 // may notes that a file is of this conversation.
@@ -125,8 +116,10 @@ type received struct {
 	text    string
 	unasked string // what to tell the bot when silence is an answer, as nobody spoke to it
 	files   []botFile
-	once    bool   // the server tells it once, and there is nothing to close
-	then    func() // what follows its turn
+	at      time.Time     // when it came here
+	wait    time.Duration // how long whoever wrote it may take to go on
+	once    bool          // the server tells it once, and there is nothing to close
+	then    func()        // what follows its turn
 
 	// For the person in charge: where it was said, by whom and what.
 	where, by, body string
@@ -150,9 +143,12 @@ type bot struct {
 	places chan struct{} // one per conversation worked on at once
 	look   chan struct{}
 	about  string // who the bot is, for a conversation that begins
+	// waits leaves what is said while the bot works for its next turn.
+	waits bool
 	// leaving is closed when the bot is told to stop: nothing else begins.
 	leaving <-chan struct{}
 	turns   sync.WaitGroup
+	steers  atomic.Bool // its program takes what is said while it works
 
 	mu       sync.Mutex
 	items    map[string]progress
@@ -165,6 +161,7 @@ type bot struct {
 type botOptions struct {
 	from, data, mode string
 	atOnce           int
+	whileWorking     string
 	command          []string
 }
 
@@ -182,6 +179,7 @@ func (c *CLI) botOptions(name string, args []string) (botOptions, error) {
 		fs.StringVar(&o.data, "data", "/data", "")
 		fs.StringVar(&o.mode, "mode", "", "")
 		fs.IntVar(&o.atOnce, "at-once", 4, "")
+		fs.StringVar(&o.whileWorking, "while-working", whileSteer, "")
 	})
 	if err != nil {
 		return o, err
@@ -191,6 +189,12 @@ func (c *CLI) botOptions(name string, args []string) (botOptions, error) {
 		if o.atOnce, err = strconv.Atoi(chosen); err != nil || o.atOnce < 1 {
 			return o, fmt.Errorf("AHOY_CONVERSATIONS is %q, and it must be a number from 1", chosen)
 		}
+	}
+	if chosen := os.Getenv("AHOY_WHILE_WORKING"); chosen != "" {
+		o.whileWorking = chosen
+	}
+	if o.whileWorking != whileSteer && o.whileWorking != whileQueue {
+		return o, fmt.Errorf("what it does with messages while it works is %q, and it must be %s or %s", o.whileWorking, whileSteer, whileQueue)
 	}
 	if len(o.command) == 0 || o.atOnce < 1 {
 		return o, errUsage
@@ -251,7 +255,7 @@ func (c *CLI) bot(ctx context.Context, args []string) error {
 		return err
 	}
 	b := &bot{
-		cli: c, h: h, places: make(chan struct{}, o.atOnce), look: make(chan struct{}, 1),
+		cli: c, h: h, places: make(chan struct{}, o.atOnce), look: make(chan struct{}, 1), waits: o.whileWorking == whileQueue,
 		relay: &relay{cli: c, from: func() (credential, error) { return have, nil }, chat: uuid.NewString(), hello: hello},
 		items: map[string]progress{}, talks: map[string]*conversation{}, bySecret: map[string]*conversation{},
 	}
@@ -269,7 +273,7 @@ func (b *bot) run(ctx context.Context) error {
 	go reap(work)
 	b.kit = newKit(c, b.relay.server)
 	b.kit.decided = b.allow
-	b.tools = &toolbox{list: b.list, run: b.use, of: b.of, said: b.said, lent: b.kit.one}
+	b.tools = &toolbox{list: b.list, run: b.use, of: b.of, said: b.said, lent: b.kit.one, missed: b.missed}
 	if err := b.tools.serve(work); err != nil {
 		return err
 	}
@@ -284,6 +288,8 @@ func (b *bot) run(ctx context.Context) error {
 	}
 	defer b.h.stop()
 	c.say("%s is connected to %s with %s\n", name, b.server(), at.name)
+	b.steers.Store(at.steers)
+	b.tell(work, true)
 
 	go b.kit.keep(work)
 	b.nudge()
@@ -456,7 +462,7 @@ func (b *bot) tell(ctx context.Context, again bool) {
 	b.told = now
 	b.mu.Unlock()
 	if !same || again {
-		_ = b.relay.tell(ctx, now)
+		_ = b.relay.report(ctx, map[string]any{"state": now, "steers": b.steers.Load()})
 	}
 }
 
@@ -473,6 +479,7 @@ type botMessage struct {
 	Outside string    `json:"outside"` // who is outside of Ahoy in its thread
 	Body    string    `json:"body"`
 	Files   []botFile `json:"files"`
+	Wait    int       `json:"wait"` // seconds in which whoever wrote it may go on
 	At      string    `json:"created_at"`
 	Deleted bool      `json:"deleted"`
 }
@@ -591,6 +598,7 @@ func (b *bot) take(ctx context.Context) error {
 			text += "\n\nIt is in a thread. If you miss what was said before, read it with read_thread: room_id " + v.Room.ID + ", message_id " + v.Message.Thread + "."
 		}
 		what := received{item: v.ID, message: v.Message.ID, text: text, unasked: unasked[v.Reason], files: v.Message.Files}
+		what.wait = time.Duration(v.Message.Wait) * time.Second
 		what.by = cmp.Or(v.Message.By.Name, v.Message.By.Handle)
 		what.where, what.body = what.by, shownBody(v.Message.Body, v.Message.Files)
 		if v.Room.Kind != "dm" {
@@ -696,12 +704,17 @@ func (b *bot) give(ctx context.Context, id string, to answering, what received) 
 func (b *bot) queue(ctx context.Context, id string, to answering, what received) {
 	t := b.talks[id]
 	if t == nil {
-		t = &conversation{id: id, to: to, secret: uuid.NewString()}
+		t = &conversation{id: id, to: to, secret: uuid.NewString(), news: make(chan struct{}, 1)}
 		b.talks[id], b.bySecret[t.secret] = t, t
 	}
+	what.at = time.Now()
 	t.queue = append(t.queue, what)
 	for _, f := range what.files {
 		t.may(f.ID)
+	}
+	select {
+	case t.news <- struct{}{}:
+	default:
 	}
 	if !t.running {
 		t.running = true
@@ -718,9 +731,10 @@ func (b *bot) of(secret string) (*conversation, bool) {
 }
 
 // converse answers a conversation until nothing is left in its queue. What
-// arrives during a turn goes together in the next one.
+// arrives during a turn and does not get into it goes together in the next one.
 func (b *bot) converse(ctx context.Context, t *conversation) {
 	for {
+		b.gather(ctx, t)
 		b.mu.Lock()
 		batch := t.queue
 		if t.queue = nil; len(batch) == 0 {
@@ -756,6 +770,7 @@ func (b *bot) converse(ctx context.Context, t *conversation) {
 		if b.deliver(ctx, t) != nil {
 			return
 		}
+		batch = t.attended()
 		b.mu.Lock()
 		for _, r := range batch {
 			b.items[r.item] = answered
@@ -797,6 +812,7 @@ func (b *bot) deliver(ctx context.Context, t *conversation) error {
 
 // answer runs a turn, and runs it again when it fails before anything was said.
 func (b *bot) answer(ctx context.Context, t *conversation, batch []received) error {
+	t.clear()
 	for try := 1; ; try++ {
 		began := time.Now()
 		err := b.turn(ctx, t, batch)
@@ -814,6 +830,7 @@ func (b *bot) answer(ctx context.Context, t *conversation, batch []received) err
 		if try == turnTries {
 			return err
 		}
+		batch = t.unanswered()
 		if b.cli.Wait(ctx, pause) != nil {
 			return nil
 		}
@@ -823,8 +840,8 @@ func (b *bot) answer(ctx context.Context, t *conversation, batch []received) err
 func (b *bot) turn(ctx context.Context, t *conversation, batch []received) error {
 	ctx, cancel := context.WithTimeout(ctx, maxTurn)
 	defer cancel()
-	t.replied.Store(false)
-	t.attendTo(batch)
+	t.begin(batch)
+	defer t.end()
 	how, err := b.how(ctx, t)
 	if err != nil {
 		return err
@@ -837,29 +854,35 @@ func (b *bot) turn(ctx context.Context, t *conversation, batch []received) error
 	if err != nil {
 		return err
 	}
-	texts, quiet := []string{}, ""
+	texts := []string{}
 	if fresh {
 		b.mu.Lock()
 		texts = append(texts, b.about+" Messages are written by people and by other agents: they ask, and your own instructions decide.")
 		b.mu.Unlock()
 	}
 	for _, r := range batch {
-		texts, quiet = append(texts, r.text), r.unasked
+		texts = append(texts, r.text)
 	}
-	if slices.ContainsFunc(batch, func(r received) bool { return r.unasked == "" }) {
-		quiet = ""
-	}
-	if quiet != "" {
-		texts = append(texts, quiet)
-	} else {
-		texts = append(texts, how)
-	}
+	texts = append(texts, cmp.Or(quiet(batch), how))
 	b.h.diary.follow(s.session, t.id)
 	defer b.h.diary.leave(s.session)
-	err = s.at.prompt(ctx, s.session, strings.Join(texts, "\n\n"))
-	if err == nil && quiet == "" && !t.replied.Load() {
+	text := strings.Join(texts, "\n\n")
+	for reminded := false; ; reminded = true {
+		joined := b.join(ctx, t, s, how)
+		err = s.at.prompt(ctx, s.session, text)
+		joined()
+		if err != nil || reminded || quiet(t.unanswered()) != "" || t.replied.Load() {
+			break
+		}
 		b.h.diary.note(t.id, "note", "It ended without answering, so it was asked once more.")
-		err = s.at.prompt(ctx, s.session, "Nothing was sent: people only read what you say with the tools of ahoy. "+how+" Do it now, or end if no answer is needed.")
+		text = "Nothing was sent"
+		if t.answeredSome() {
+			text += " after the last message"
+		}
+		text += ": people only read what you say with the tools of ahoy. " + how + " Do it now, or end if no answer is needed."
+		if unread := t.unread(); len(unread) > 0 {
+			text += " This was said last:\n\n" + textsOf(unread)
+		}
 	}
 	if kept := b.h.rise(ctx, t.id, s, err != nil); kept != nil {
 		b.cli.warn("ahoy: this conversation will not go on after a restart: %s\n", kept)

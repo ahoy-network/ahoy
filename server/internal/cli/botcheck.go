@@ -110,6 +110,10 @@ func (c *CLI) botCheck(ctx context.Context, args []string) error {
 		k.h.stop()
 		return k.expect(ctx, "a", "Answer with the reply tool of ahoy: which word did I ask you to remember? Say only the word.", memory)
 	})
+	steers := k.h.steers()
+	if steers {
+		try("reads what is said while it works", func() error { return k.interrupt(ctx) })
+	}
 	try("asks for no permission", func() error {
 		k.mu.Lock()
 		defer k.mu.Unlock()
@@ -118,8 +122,11 @@ func (c *CLI) botCheck(ctx context.Context, args []string) error {
 		}
 		return nil
 	})
+	if !steers {
+		c.say("note  takes nothing while it works: what is said then waits for its next turn\n")
+	}
 	if failed > 0 {
-		return fmt.Errorf("%d of 7 checks failed", failed)
+		return fmt.Errorf("%d of the checks failed", failed)
 	}
 	return nil
 }
@@ -161,6 +168,44 @@ func (k *checking) hear(_ context.Context, u use) (json.RawMessage, error) {
 	k.said[in.Room] = append(k.said[in.Room], in.Body)
 	k.mu.Unlock()
 	return json.Marshal(toolText("sent", false))
+}
+
+// interrupt says something in the middle of a turn, which its answer must take
+// into account, and then once more when no turn runs.
+func (k *checking) interrupt(ctx context.Context) error {
+	word, came := codeWord(), make(chan error, 1)
+	go func() {
+		came <- k.expect(ctx, "steered", "Write the numbers from 1 to 60 in words. When you have finished, answer with the reply tool of ahoy, and say only: done.", word)
+	}()
+	took := false
+	for !took {
+		select {
+		case err := <-came:
+			return errors.Join(errors.New("its turn ended before it took anything"), err)
+		case <-time.After(steerAgain):
+		}
+		at, session := k.h.seat("steered")
+		if at == nil {
+			continue
+		}
+		var err error
+		if took, err = at.steer(ctx, session, "One more thing: your answer with the reply tool must have this word too: "+word+". If you had already answered, answer again with it."); err != nil {
+			return err
+		}
+	}
+	if err := <-came; err != nil {
+		return err
+	}
+	at, session := k.h.seat("steered")
+	if at == nil {
+		return errors.New("its session ended with the turn")
+	}
+	if took, err := at.steer(ctx, session, "Say nothing."); err != nil {
+		return err
+	} else if took {
+		return errors.New("it took a message when no turn was running; it must answer promptRequired")
+	}
+	return nil
 }
 
 // expect asks something in a conversation, whose answer must have a word.

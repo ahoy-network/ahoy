@@ -35,6 +35,7 @@ const cellar: BotRunner = { id: 'm-1', name: 'Cellar', state: 'online', hint: 'a
 const bookings: ServerConnector = { ...whatsapp, id: 'n-3', name: 'Bookings', pairing: undefined }
 const listed: ListedBot = { id: 'n-3', kind: 'connector', name: 'Bookings', owner_id: 'u-1', on: false, state: '', memory_mb: 256, runner_id: 'm-1' }
 const setup: BotSetup = {
+  while_working: 'steer',
   name: 'Bookings',
   about: 'Tables of the restaurant',
   settings: [{ id: 'key', name: 'Key', type: 'secret', default: '', value: '', chosen: false }],

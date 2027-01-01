@@ -203,6 +203,9 @@ func (b *bridge) receive(ctx context.Context, p phone, e *events.Message) error 
 			name = "Someone"
 		}
 		out.Message.From = &person{ID: writer, Name: name}
+		if !out.Message.Quiet {
+			out.Message.Wait = allowed.wait
+		}
 		out.Origin = &from
 	}
 	if attached != nil {

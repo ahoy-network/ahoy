@@ -88,7 +88,7 @@ func (s *Service) Say(ctx context.Context, app notice.Source, input notice.Incom
 	}
 	return s.post(ctx, app, said, message.Post{
 		Body: input.Text, Files: input.Files, Source: app.Name, ClientKey: notice.ClientKeyFor(app.ID, input.ID),
-		Outsider: input.From, OutsiderID: input.FromID, Ours: input.Ours, Quiet: input.Quiet, Outside: input.Outside(),
+		Outsider: input.From, OutsiderID: input.FromID, Ours: input.Ours, Quiet: input.Quiet, Wait: input.Wait, Outside: input.Outside(),
 	})
 }
 

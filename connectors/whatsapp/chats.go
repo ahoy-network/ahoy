@@ -19,6 +19,8 @@ type chats struct {
 	// hearAll says that everything of a group is for the agent. Otherwise only
 	// what tags the number or answers to it is, and the rest is to be read.
 	hearAll bool
+	// wait is how many seconds an agent gives people to write the rest.
+	wait int
 }
 
 func (c chats) take(thread string, group bool) bool {
@@ -76,6 +78,7 @@ const (
 	settingGroups = "groups"
 	settingOnly   = "only"
 	settingHears  = "group_hears"
+	settingWait   = "wait"
 
 	hearsTagged = "tagged"
 	hearsAll    = "all"
@@ -99,6 +102,9 @@ func declared(usual chats) []setting {
 			Options: []option{{"false", "No"}, {"true", "Yes, all of them"}}},
 		{ID: settingHears, Name: "When does the agent answer in a group?", Type: "select", Default: hearsTagged, When: &when{settingGroups, "true"},
 			Options: []option{{hearsTagged, "When someone tags it or replies to it"}, {hearsAll, "Always"}}},
+		{ID: settingWait, Name: "Wait for people to finish writing?", Type: "select", Default: "4",
+			Hint:    "Many write one thing in several messages. A bot waits this long after each one, up to 15 seconds in all, and answers them together.",
+			Options: []option{{"0", "No, answer at once"}, {"4", "4 seconds"}, {"8", "8 seconds"}, {"15", "15 seconds"}}},
 	}
 }
 
@@ -138,7 +144,8 @@ func (b *bridge) adopt(ctx context.Context, s settings) error {
 	if direct { // the list is not shown, so nothing comes because of it
 		only, wrong = nil, nil
 	}
-	b.chats.Store(&chats{direct: direct, groups: s.Values[settingGroups] == "true", only: only, hearAll: s.Values[settingHears] == hearsAll})
+	wait, _ := strconv.Atoi(s.Values[settingWait]) // without it, at once
+	b.chats.Store(&chats{wait: wait, direct: direct, groups: s.Values[settingGroups] == "true", only: only, hearAll: s.Values[settingHears] == hearsAll})
 	problems := map[string]string{}
 	if len(wrong) > 0 {
 		problems[settingOnly] = clip(fmt.Sprintf("%q is not a number with + and its country code.", wrong[0]), 300)

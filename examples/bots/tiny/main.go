@@ -81,6 +81,8 @@ func (s *session) turn(ctx context.Context, said string) (string, error) {
 		}
 	}
 	messages := append(s.Messages[:len(s.Messages):len(s.Messages)], Message{"user", encode(said)})
+	s.begin()
+	defer s.end()
 	for range maxCalls {
 		answer, err := callClaude(ctx, s.system, tools, messages)
 		if err != nil {
@@ -97,6 +99,10 @@ func (s *session) turn(ctx context.Context, said string) (string, error) {
 			messages = append(messages, Message{"assistant", encode(answer.Content)})
 		}
 		if answer.StopReason != "tool_use" {
+			if more := s.heard(true); len(more) > 0 { // it was told something else: it goes on
+				messages = append(messages, Message{"user", encode(strings.Join(more, "\n\n"))})
+				continue
+			}
 			s.Messages = recent(withoutThoughts(messages))
 			return "end_turn", s.save()
 		}
@@ -115,9 +121,49 @@ func (s *session) turn(ctx context.Context, said string) (string, error) {
 			}
 			results = append(results, map[string]any{"type": "tool_result", "tool_use_id": use.ID, "content": text, "is_error": err != nil})
 		}
+		for _, text := range s.heard(false) { // it reads it with what its tools answered
+			results = append(results, map[string]any{"type": "text", "text": text})
+		}
 		messages = append(messages, Message{"user", encode(results)})
 	}
 	return "max_turn_requests", nil
+}
+
+// What people say while it works is steering: it goes in the turn that runs.
+
+func (s *session) begin() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.working, s.told = true, nil
+}
+
+func (s *session) end() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.working = false
+}
+
+// steer adds something to the turn that runs, and reports whether one does.
+func (s *session) steer(text string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.working {
+		s.told = append(s.told, text)
+	}
+	return s.working
+}
+
+// heard returns what it was told since the last time. When last is true and
+// there is nothing, the turn ends there: what comes later is not for it.
+func (s *session) heard(last bool) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	told := s.told
+	s.told = nil
+	if last && len(told) == 0 {
+		s.working = false
+	}
+	return told
 }
 
 // runTool is the place to ask for approval, or to write down what is done.
@@ -274,6 +320,10 @@ type session struct {
 	system   string
 	file     string
 	cancel   context.CancelFunc
+
+	mu      sync.Mutex
+	working bool     // a turn runs
+	told    []string // what was said in it, which the model has not read
 }
 
 func (s *session) save() error {
@@ -308,6 +358,14 @@ type request struct {
 	}
 }
 
+func (r request) text() string {
+	var said strings.Builder
+	for _, part := range r.Params.Prompt {
+		said.WriteString(part.Text)
+	}
+	return said.String()
+}
+
 func (a *agent) answer(r request) (any, error) {
 	p := r.Params
 	switch r.Method {
@@ -318,6 +376,7 @@ func (a *agent) answer(r request) (any, error) {
 				"mcpCapabilities":     map[string]any{"http": true},
 				"sessionCapabilities": map[string]any{"resume": map[string]any{}, "close": map[string]any{}},
 			},
+			"_meta": map[string]any{"steering": map[string]any{"supported": true}},
 		}, nil
 	case "session/new", "session/resume":
 		id := cmp.Or(p.SessionID, rand.Text())
@@ -347,15 +406,19 @@ func (a *agent) answer(r request) (any, error) {
 		if s == nil {
 			return nil, errors.New("there is no such session")
 		}
-		var said strings.Builder
-		for _, part := range p.Prompt {
-			said.WriteString(part.Text)
-		}
-		why, err := s.turn(ctx, said.String())
+		why, err := s.turn(ctx, r.text())
 		if ctx.Err() != nil {
 			why, err = "cancelled", nil
 		}
 		return map[string]any{"stopReason": why}, err
+	case "_session/steering":
+		a.mu.Lock()
+		s := a.sessions[p.SessionID]
+		a.mu.Unlock()
+		if s != nil && s.steer(r.text()) {
+			return map[string]any{"outcome": "injected"}, nil
+		}
+		return map[string]any{"outcome": "promptRequired", "reason": "noRunningTurn"}, nil
 	case "session/cancel", "session/close":
 		a.mu.Lock()
 		defer a.mu.Unlock()

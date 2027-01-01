@@ -53,8 +53,12 @@ type tools struct {
 //	slow       replies after a while
 //	work       tells what it does before it answers, and chatter tells too much
 //	stuck      never ends
+//	hold       waits for a file called go, and replies all it was told by then
+//
+// One that is "steers" takes what it is told in the middle of a turn.
 func pretendProgram(how string) {
 	sessions := map[string]tools{}
+	var turning sync.Map // what each session was told in its turn
 	var out sync.Mutex
 	send := func(v any) {
 		raw, _ := json.Marshal(v)
@@ -104,7 +108,9 @@ func pretendProgram(how string) {
 		case "initialize":
 			answer(map[string]any{
 				"protocolVersion": 1, "agentInfo": map[string]any{"name": "pretend", "version": "1"},
+				"_meta": map[string]any{"steering": map[string]any{"supported": how == "steers"}},
 				"agentCapabilities": map[string]any{
+					"_meta":               map[string]any{"rness": map[string]any{"steer": how == "ownway"}},
 					"mcpCapabilities":     map[string]any{"http": how != "nohttp"},
 					"sessionCapabilities": map[string]any{"resume": map[string]any{}},
 				},
@@ -118,7 +124,16 @@ func pretendProgram(how string) {
 			answer(map[string]any{})
 		case "session/prompt":
 			at, text := sessions[m.Params.SessionID], m.Params.Prompt[0].Text
+			told := make(chan string, 10)
+			turning.Store(m.Params.SessionID, told)
 			go func() {
+				defer turning.Delete(m.Params.SessionID)
+				if strings.Contains(text, "hold") {
+					hold(at, text, told)
+					turning.Delete(m.Params.SessionID)
+					answer(map[string]any{"stopReason": "end_turn"})
+					return
+				}
 				if strings.Contains(text, "work say") {
 					work(m.Params.SessionID, send)
 				}
@@ -134,6 +149,21 @@ func pretendProgram(how string) {
 				})
 				answer(map[string]any{"stopReason": "end_turn"})
 			}()
+		case "_session/steering":
+			if told, ok := turning.Load(m.Params.SessionID); ok {
+				told.(chan string) <- m.Params.Prompt[0].Text
+				_ = os.WriteFile("steered", nil, 0o600)
+				answer(map[string]any{"outcome": "injected"})
+			} else {
+				answer(map[string]any{"outcome": "promptRequired", "reason": "noRunningTurn"})
+			}
+		case "_rness/steer":
+			told, ok := turning.Load(m.Params.SessionID)
+			if ok {
+				told.(chan string) <- m.Params.Prompt[0].Text
+				_ = os.WriteFile("steered", nil, 0o600)
+			}
+			answer(map[string]any{"steered": ok})
 		case "":
 			permission <- m.Result.Outcome.OptionID
 		}
@@ -148,6 +178,10 @@ var (
 func obey(at tools, session, text string, ask func() string) {
 	reply := func(s string) { call(at, "reply", map[string]any{"text": s}) }
 	if strings.Contains(text, "Nothing was sent") {
+		if strings.Contains(text, "say two") {
+			reply("late two")
+			return
+		}
 		reply("late")
 		return
 	}
@@ -180,6 +214,18 @@ func obey(at tools, session, text string, ask func() string) {
 			os.Exit(1)
 		}
 		reply("alive")
+	case strings.Contains(text, "doomed"):
+		_ = os.WriteFile("doomed", nil, 0o600)
+		time.Sleep(200 * time.Millisecond)
+		os.Exit(1)
+	case strings.Contains(text, "deaf"): // it says that it took something, and never reads it
+		_ = os.WriteFile("deaf", nil, 0o600)
+		for {
+			if _, err := os.Stat("go"); err == nil {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
 	case strings.Contains(text, "ask"):
 		reply("told " + ask())
 	case strings.Contains(text, "slow"):
@@ -269,6 +315,7 @@ type office struct {
 	report  string   // the last time, as it came
 	put     []string // what it asked to be approved, and did with it
 	over    bool     // what was approved is over when it begins
+	reports []string // what it said that it does
 }
 
 // look has somebody look at the last entries of what the bot does.
@@ -402,6 +449,12 @@ func newOffice(t *testing.T) *office {
 				return
 			}
 			_, _ = io.WriteString(w, o.kit)
+		case "/mcp/activity":
+			raw, _ := io.ReadAll(r.Body)
+			o.mu.Lock()
+			defer o.mu.Unlock()
+			o.reports = append(o.reports, string(raw))
+			w.WriteHeader(http.StatusNoContent)
 		case "/mcp/wake":
 			if r.Header.Get("Mcp-Session-Id") == "" {
 				w.WriteHeader(http.StatusBadRequest)
@@ -471,6 +524,12 @@ type running struct {
 	stop func() int
 }
 
+// program is how the program of the next bot behaves.
+var program = "yes"
+
+// through is what the next bot starts its program with.
+var through []string
+
 // hurry is how long the bot may wait for Ahoy, when it is not zero.
 var hurry time.Duration
 
@@ -485,7 +544,7 @@ func startBot(t *testing.T, o *office, data string) running {
 	}
 	t.Setenv("AHOY_URL", o.URL)
 	t.Setenv("AHOY_TOKEN", secret)
-	t.Setenv(pretendVar, "yes")
+	t.Setenv(pretendVar, program)
 	m := newMachine(t)
 	log := &bytes.Buffer{}
 	m.Err = log
@@ -503,7 +562,9 @@ func startBot(t *testing.T, o *office, data string) running {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan int, 1)
-	go func() { done <- m.Run(ctx, []string{"bot", "--bot", bot, "--data", data, "--", os.Args[0]}) }()
+	go func() {
+		done <- m.Run(ctx, append([]string{"bot", "--bot", bot, "--data", data, "--"}, append(slices.Clone(through), os.Args[0])...))
+	}()
 	var once sync.Once
 	code := 0
 	r := running{data: data, log: log, stop: func() int { once.Do(func() { cancel(); code = <-done }); return code }}

@@ -204,6 +204,7 @@ type messageOut struct {
 	WaitsForOwner bool   `json:"waits_for_owner,omitempty" jsonschema:"it was not sent: your owner sees it first, and sends it or not. Do not send it again"`
 	Outside       string `json:"outside,omitempty" jsonschema:"who is at the other end of its thread, outside of Ahoy"`
 	SentOutside   string `json:"sent_outside,omitempty" jsonschema:"set on what was sent to them: waiting, sent or failed"`
+	Wait          int    `json:"wait,omitempty" jsonschema:"seconds in which whoever wrote it may still write the rest"`
 	WaitingID     string `json:"waiting_id,omitempty" jsonschema:"what decided calls it, in your inbox"`
 	WhatNext      string `json:"what_next,omitempty"`
 }
@@ -356,7 +357,7 @@ func messageOf(v message.View) messageOut {
 	out := messageOut{
 		ID: m.ID.String(), Seq: m.Seq, By: whoOf(v.By), Tool: m.Author.Tool, Body: m.Body, Replies: m.Replies,
 		CreatedAt: stamp(m.CreatedAt), Files: filesOf(m.Files), Mentions: []string{}, Deleted: m.DeletedAt != nil,
-		Outside: m.Outside, SentOutside: string(m.Delivery),
+		Outside: m.Outside, SentOutside: string(m.Delivery), Wait: m.Wait,
 	}
 	out.By.Outside = m.Outsider != ""
 	out.By.Notice = m.Notice() && !out.By.Outside

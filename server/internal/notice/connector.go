@@ -1,6 +1,7 @@
 package notice
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,6 +40,9 @@ const (
 	TakenFor = 2 * time.Minute
 	// AtOnce is how much an app is given at a time.
 	AtOnce = 20
+	// MaxWait is the most seconds that an app may ask a bot to wait for the rest
+	// of what someone writes.
+	MaxWait = 15
 )
 
 // Incoming is a message that an app brings.
@@ -50,6 +54,7 @@ type Incoming struct {
 	FromID string // what tells them from others, in the app
 	Ours   bool   // who wrote it is of the team, from another program
 	Quiet  bool   // to be read, and to wake no agent
+	Wait   int    // the seconds in which whoever wrote it may write the rest
 	Text   string
 	Files  []identity.FileID // uploaded by the app
 }
@@ -81,6 +86,8 @@ func (i Incoming) Validate() error {
 		return errx.Validation("id is required: send the same one again to repeat a message without posting it twice").WithDetail("field", "id")
 	case (i.From == "") != (i.FromID == ""):
 		return errx.Validation("from needs an id and a name: the id tells them from anyone else, and the name is what people see").WithDetail("field", "from")
+	case i.Wait < 0 || i.Wait > MaxWait:
+		return errx.Validation("wait goes from 0 to "+strconv.Itoa(MaxWait)+" seconds").WithDetail("field", "wait")
 	case i.Ours && i.From == "":
 		return errx.Validation("say in from who of the team wrote it").WithDetail("field", "from")
 	}

@@ -69,6 +69,9 @@ type Message struct {
 	// Quiet says that Via brought it to be read, and that no agent has to do
 	// anything about it.
 	Quiet bool
+	// Wait is how many seconds whoever wrote it may take to write the rest, as
+	// Via says. A bot gives them before it answers.
+	Wait int
 	// Outside is who is at the other end of its thread, outside of Ahoy; empty
 	// when nobody is. The message that begins the thread decides it.
 	Outside string
@@ -322,13 +325,14 @@ type Post struct {
 	// Source and Scheduled are the ones of the message. No request sets them.
 	Source    string
 	Scheduled bool
-	// Outsider, OutsiderID, Via, Ours, Quiet and Outside are too. Outside is only
+	// Outsider, OutsiderID, Via, Ours, Quiet, Wait and Outside are too. Outside is only
 	// of a message that begins a thread: a reply has the one of its thread.
 	Outsider   string
 	OutsiderID string
 	Via        identity.NoticeSourceID
 	Ours       bool
 	Quiet      bool
+	Wait       int
 	Outside    string
 	// ToOutside sends it to whoever is outside in its thread. Without it nothing
 	// leaves Ahoy.

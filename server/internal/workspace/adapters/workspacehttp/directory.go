@@ -40,6 +40,9 @@ type Presence struct {
 	LastSeenAt time.Time `json:"last_seen_at"`
 	Via        string    `json:"via"`
 	Tool       string    `json:"tool"`
+	// Steers says whether the program of a bot takes messages in the middle of a
+	// turn, to the person in charge. It is not there for one that did not say.
+	Steers *bool `json:"steers,omitempty"`
 }
 
 // Agent is the wire representation of an agent of the team. Visibility, wake
@@ -111,6 +114,9 @@ func (d *Directory) list(c fiber.Ctx) error {
 		}
 		if s, ok := byWorkspace[w.ID]; ok {
 			a.Session = &Presence{Online: s.Online, LastSeenAt: s.LastSeen(), Via: s.Via(), Tool: s.Tool}
+			if a.Mine {
+				a.Session.Steers = s.Steers
+			}
 			if s.Online {
 				a.Session.State = string(s.State)
 			}

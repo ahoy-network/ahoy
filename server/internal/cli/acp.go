@@ -16,6 +16,9 @@ const (
 	acpVersion = 1
 	// acpStart is how long a program may take to answer anything but a prompt.
 	acpStart = 2 * time.Minute
+	// acpSteer is how long it may take to say whether it took what it was told
+	// in the middle of a turn.
+	acpSteer = 30 * time.Second
 	// codeAuthRequired is what a program that is not signed in answers.
 	codeAuthRequired = -32000
 	// lastWords is how long a program may take to end once it is told to.
@@ -51,6 +54,8 @@ func offered(ability json.RawMessage) bool { return len(ability) > 0 && string(a
 type acp struct {
 	can  acpAbilities
 	name string // what it calls itself
+	// steers says that it takes what is said to it in the middle of a turn.
+	steers bool
 	// refused hears of each permission it asked for: a bot has nobody to ask.
 	refused func(what string)
 	// updated hears what it says of a turn while it works.
@@ -117,6 +122,11 @@ func startACP(ctx context.Context, command []string, dir string, env []string, s
 			Name    string `json:"name"`
 			Version string `json:"version"`
 		} `json:"agentInfo"`
+		Meta struct {
+			Steering struct {
+				Supported bool `json:"supported"`
+			} `json:"steering"`
+		} `json:"_meta"`
 	}
 	err = a.call(ctx, "initialize", map[string]any{
 		"protocolVersion":    acpVersion,
@@ -130,7 +140,7 @@ func startACP(ctx context.Context, command []string, dir string, env []string, s
 		a.end()
 		return nil, fmt.Errorf("the program of the bot does not start: %w", err)
 	}
-	a.can, a.name = hello.Can, hello.Info.Name+" "+hello.Info.Version
+	a.can, a.name, a.steers = hello.Can, hello.Info.Name+" "+hello.Info.Version, hello.Meta.Steering.Supported
 	return a, nil
 }
 
@@ -287,4 +297,28 @@ func (a *acp) prompt(ctx context.Context, session, text string) error {
 		return fmt.Errorf("the turn ended early: %s", turn.StopReason)
 	}
 	return err
+}
+
+// steer says something in the turn that runs in a session. It reports false when
+// none runs there: then the program took nothing, and began nothing either. The
+// method is an extension of ACP that several programs share.
+func (a *acp) steer(ctx context.Context, session, text string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, acpSteer)
+	defer cancel()
+	var came struct {
+		Outcome string `json:"outcome"`
+	}
+	err := a.call(ctx, "_session/steering", map[string]any{
+		"sessionId": session, "prompt": []any{map[string]any{"type": "text", "text": text}},
+		"_meta": map[string]any{"steering": map[string]any{"idleBehavior": "promptRequired"}},
+	}, &came)
+	switch {
+	case err != nil:
+		return false, err
+	case came.Outcome == "injected", came.Outcome == "startedNewTurn": // either way the program has it
+		return true, nil
+	case came.Outcome == "promptRequired":
+		return false, nil
+	}
+	return false, fmt.Errorf("it answered %q to what was said while it works", came.Outcome)
 }

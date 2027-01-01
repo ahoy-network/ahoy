@@ -66,3 +66,13 @@ func TestWhatCannotBeReadIsSaid(t *testing.T) {
 		}
 	}
 }
+
+func TestTheAgentWaitsForTheRestOfWhatSomeoneWrites(t *testing.T) {
+	w := newWorld(t, "")
+	for chosen, want := range map[string]int{"8": 8, "0": 0, "": 0} {
+		w.ok(w.b.adopt(t.Context(), settings{Values: map[string]string{settingDirect: "true", settingWait: chosen}}))
+		if c := w.b.chats.Load(); c.wait != want {
+			t.Errorf("chose %q: %d", chosen, c.wait)
+		}
+	}
+}

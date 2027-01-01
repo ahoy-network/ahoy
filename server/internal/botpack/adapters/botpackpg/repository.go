@@ -96,9 +96,9 @@ func (r *Repository) DropUnused(ctx context.Context, tenant identity.TenantID, b
 // Setup implements botpack.Repository.
 func (r *Repository) Setup(ctx context.Context, tenant identity.TenantID, workspace identity.ProgramID) (botpack.Setup, error) {
 	s := botpack.Setup{Tenant: tenant, Program: workspace, Secrets: map[string]botpack.Secret{}}
-	err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT s.package_id, p.manifest, s.chosen, s.conversations, s.environments, s.published, s.revision, s.updated_at
+	err := database.Q(ctx, r.pool).QueryRow(ctx, `SELECT s.package_id, p.manifest, s.chosen, s.conversations, s.environments, s.while_working, s.published, s.revision, s.updated_at
 		FROM bot_setups s JOIN bot_packages p ON p.id = s.package_id WHERE s.tenant_id = $1 AND s.workspace_id = $2`, tenant, workspace).
-		Scan(&s.Package, &s.Manifest, &s.Values, &s.Conversations, &s.Environments, &s.Published, &s.Revision, &s.UpdatedAt)
+		Scan(&s.Package, &s.Manifest, &s.Values, &s.Conversations, &s.Environments, &s.WhileWorking, &s.Published, &s.Revision, &s.UpdatedAt)
 	if err != nil {
 		return s, found(err, "find bot setup")
 	}
@@ -134,11 +134,11 @@ func (r *Repository) SaveSetup(ctx context.Context, s botpack.Setup) error {
 	if published == nil {
 		published = map[string]bool{}
 	}
-	err := r.exec(ctx, "save bot setup", `INSERT INTO bot_setups (tenant_id, workspace_id, package_id, chosen, conversations, environments, published, revision, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+	err := r.exec(ctx, "save bot setup", `INSERT INTO bot_setups (tenant_id, workspace_id, package_id, chosen, conversations, environments, while_working, published, revision, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 		ON CONFLICT (workspace_id) DO UPDATE SET package_id = EXCLUDED.package_id, chosen = EXCLUDED.chosen, conversations = EXCLUDED.conversations,
-			environments = EXCLUDED.environments, published = EXCLUDED.published, revision = EXCLUDED.revision, updated_at = EXCLUDED.updated_at`,
-		s.Tenant, s.Program, s.Package, s.Values, s.Conversations, s.Environments, published, s.Revision, s.UpdatedAt)
+			environments = EXCLUDED.environments, while_working = EXCLUDED.while_working, published = EXCLUDED.published, revision = EXCLUDED.revision, updated_at = EXCLUDED.updated_at`,
+		s.Tenant, s.Program, s.Package, s.Values, s.Conversations, s.Environments, s.WhileWorking, published, s.Revision, s.UpdatedAt)
 	if err != nil {
 		return err
 	}

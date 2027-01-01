@@ -93,6 +93,25 @@ func (s State) Validate() error {
 	return errx.Validation("the state is working, waiting or idle")
 }
 
+// Told is what the program of a session says of itself.
+type Told struct {
+	State State
+	// Steers says whether it takes messages in the middle of a turn. Nil is for
+	// one that does not say.
+	Steers *bool
+}
+
+// Validate implements the input contract.
+func (t Told) Validate() error { return t.State.Validate() }
+
+// Same reports whether two programs say the same.
+func (t Told) Same(o Told) bool {
+	return t.State == o.State && (t.Steers == nil) == (o.Steers == nil) && (t.Steers == nil || *t.Steers == *o.Steers)
+}
+
+// Told is what its program said last.
+func (s Session) Told() Told { return Told{State: s.State, Steers: s.Steers} }
+
 // Session is an open session attached to a workspace.
 type Session struct {
 	Ref
@@ -104,6 +123,7 @@ type Session struct {
 	Place      int
 	Tool       string // what the client calls itself; nobody verifies it
 	State      State  // the last it told; it holds while the session is online
+	Steers     *bool  // see Told
 	AttachedAt time.Time
 	ExpiresAt  time.Time
 }

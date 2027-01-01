@@ -58,6 +58,7 @@ const setup = (over: Partial<BotSetup> = {}): BotSetup => ({
   missing: ['key'],
   conversations: { value: 2, max: 4, chosen: false },
   environments: { value: 1, max: 1, chosen: false },
+  while_working: 'steer',
   pages: [],
   updated_at: '2026-01-02T12:00:00Z',
   ...over,
@@ -70,6 +71,42 @@ const bodies = (fetch: ReturnType<typeof mockFetch>['fetch'], method: string) =>
   fetch.mock.calls.filter(([, init]) => init?.method === method).map(([, init]) => JSON.parse(init!.body as string) as unknown)
 
 describe('a bot', () => {
+  describe('when someone writes while it works', () => {
+    const online = { online: true, state: 'idle', last_seen_at: '2026-01-02T12:00:00Z', via: 'key', tool: 'x' }
+    const seen = (session: object) => ({
+      'GET /api/v1/me': json(makeMe({ permissions: ADMIN })),
+      'GET /api/v1/workspaces/w-1': json(bot),
+      'GET /api/v1/workspaces/w-1/setup': json(setup()),
+      'GET /api/v1/team/agents?limit=200&offset=0': json({ items: [{ ...bot, mine: true, needs_approval: false, session }], page: { total: 1, limit: 200, offset: 0 } }),
+      'PATCH /api/v1/workspaces/w-1/setup': json(setup({ while_working: 'queue' })),
+    })
+
+    it('reads it right away, or finishes first', async () => {
+      const { fetch } = mockFetch(seen({ ...online, steers: true }))
+      renderApp('/agents/w-1/settings')
+      const choose = await screen.findByLabelText('If someone writes while it works')
+      expect(choose).toHaveTextContent('Reads it right away')
+      await userEvent.click(choose)
+      await userEvent.click(await screen.findByRole('option', { name: /Finishes first/ }))
+      await waitFor(() => expect(choose).toHaveTextContent('Finishes first'))
+      expect(bodies(fetch, 'PATCH')).toEqual([{ while_working: 'queue' }])
+    })
+
+    it('looks before it answers when its program takes nothing meanwhile', async () => {
+      mockFetch(seen({ ...online, steers: false }))
+      renderApp('/agents/w-1/settings')
+      expect(await screen.findByLabelText('If someone writes while it works')).toHaveTextContent('Reads it before it answers')
+      expect(screen.getByText(/Its program cannot read messages while it works/)).toBeVisible()
+    })
+
+    it('only finishes first with an ahoy that does not know of this', async () => {
+      mockFetch(seen(online))
+      renderApp('/agents/w-1/settings')
+      expect(await screen.findByText(/its image needs a newer version of ahoy/)).toBeVisible()
+      expect(screen.queryByLabelText('If someone writes while it works')).toBeNull()
+    })
+  })
+
   it('is made from its zip', async () => {
     const { calls, fetch } = mockFetch({
       'GET /api/v1/me': json(makeMe({ permissions: ADMIN })),

@@ -237,7 +237,7 @@ func (h *Handler) chat(ctx context.Context, req *mcp.CallToolRequest, in chatInp
 		}
 	}
 	if in.State != "" {
-		if err := h.commands.Report(ctx, c, agentsession.State(in.State)); err != nil {
+		if err := h.commands.Report(ctx, c, agentsession.Told{State: agentsession.State(in.State)}); err != nil {
 			return answer(h, chatTool, none, err)
 		}
 	}

@@ -1,6 +1,7 @@
 package botpack
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strconv"
@@ -89,6 +90,7 @@ type Setup struct {
 	Secrets       map[string]Secret // by setting
 	Conversations int               // zero follows the package
 	Environments  int               // zero follows the package
+	WhileWorking  WhileWorking      // empty follows the package
 	Published     map[string]bool   // the public pages that the person turned on
 	Revision      int64             // grows with every change
 	UpdatedAt     time.Time
@@ -101,6 +103,8 @@ type Configure struct {
 	// Conversations and Environments go back to the package with zero.
 	Conversations *int
 	Environments  *int
+	// WhileWorking goes back to the package when it is empty.
+	WhileWorking *WhileWorking
 	// Published turns public pages on or off.
 	Published map[string]bool
 }
@@ -109,6 +113,9 @@ type Configure struct {
 func (c Configure) Validate() error {
 	if len(c.Values) > setting.MaxSpecs || len(c.Published) > MaxPages {
 		return errx.Validation("too many settings")
+	}
+	if c.WhileWorking != nil && !c.WhileWorking.known() {
+		return errx.Validation("what it does while it works is steer or queue").WithDetail("field", "while_working")
 	}
 	return nil
 }
@@ -199,6 +206,10 @@ func (s Setup) Configure(by identity.UserID, c Configure, at time.Time) (Setup, 
 		*n.has = *n.to
 		changed = append(changed, n.name)
 	}
+	if c.WhileWorking != nil && *c.WhileWorking != s.WhileWorking {
+		s.WhileWorking = *c.WhileWorking
+		changed = append(changed, "while_working")
+	}
 	published := maps.Clone(s.Published)
 	if published == nil {
 		published = map[string]bool{}
@@ -247,6 +258,11 @@ func (s Setup) Missing() []string {
 		}
 	}
 	return out
+}
+
+// While is what the bot does with what is said while it works.
+func (s Setup) While() WhileWorking {
+	return cmp.Or(s.WhileWorking, s.Manifest.WhileWorking, WhileSteer)
 }
 
 // AtOnce is how many conversations each environment has, and how many

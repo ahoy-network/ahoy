@@ -4,6 +4,7 @@ package agentsessiontest
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -69,7 +70,7 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 			t.Fatalf("times: got %+v, want %+v", got, want)
 		}
 		got.AttachedAt, got.ExpiresAt = want.AttachedAt, want.ExpiresAt
-		if got != want {
+		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("got %+v, want %+v", got, want)
 		}
 	}
@@ -230,13 +231,13 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 		told.State = agentsession.StateWaiting
 		add(t, r, told)
 		other := add(t, r, in(laptop, onMachine(), t0))
-		stranger := onMachine()
+		stranger, steers := onMachine(), true
 		stranger.ID = told.ID
 		for _, x := range []struct {
 			tenant identity.TenantID
 			ref    agentsession.Ref
 		}{{tenantA, stranger}, {tenantB, told.Ref}} {
-			if err := r.SetState(ctx, x.tenant, x.ref, agentsession.StateIdle); err != nil {
+			if err := r.SetTold(ctx, x.tenant, x.ref, agentsession.Told{State: agentsession.StateIdle}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -245,10 +246,10 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T, workspaces [
 			t.Fatal(err)
 		}
 		same(t, got, told)
-		if err := r.SetState(ctx, tenantA, told.Ref, agentsession.StateWorking); err != nil {
+		if err := r.SetTold(ctx, tenantA, told.Ref, agentsession.Told{State: agentsession.StateWorking, Steers: &steers}); err != nil {
 			t.Fatal(err)
 		}
-		told.State = agentsession.StateWorking
+		told.State, told.Steers = agentsession.StateWorking, &steers
 		for _, want := range []agentsession.Session{told, other} {
 			got, err := r.Find(ctx, want.Ref)
 			if err != nil {

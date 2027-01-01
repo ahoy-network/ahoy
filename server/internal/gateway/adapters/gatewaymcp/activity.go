@@ -18,6 +18,9 @@ const (
 
 type activityIn struct {
 	State string `json:"state"`
+	// Steers is only of a bot: whether its program takes messages in the middle
+	// of a turn.
+	Steers *bool `json:"steers"`
 }
 
 // activity takes with POST what the agent of the session is doing.
@@ -37,7 +40,7 @@ func (h *Handler) activity(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "send the state as JSON", http.StatusBadRequest)
 		return
 	}
-	if err := h.commands.Report(r.Context(), c, agentsession.State(in.State)); err != nil {
+	if err := h.commands.Report(r.Context(), c, agentsession.Told{State: agentsession.State(in.State), Steers: in.Steers}); err != nil {
 		h.refuse(w, "activity", err)
 		return
 	}

@@ -63,6 +63,9 @@ type Manifest struct {
 	Pages    []Page    `yaml:"web" json:"web"`
 	Scale    Scale     `yaml:"scale" json:"scale"`
 	Size     Size      `yaml:"size" json:"size"`
+	// WhileWorking is what it does with what is said while it works, unless the
+	// person in charge chooses. Empty is steer.
+	WhileWorking WhileWorking `yaml:"while_working" json:"while_working,omitempty"`
 }
 
 // Setting is something the person in charge may change. The bot gets its value in
@@ -117,6 +120,18 @@ var (
 	notForSettings = []string{"PATH", "HOME", "USER", "SHELL", "PWD", "HOSTNAME", "TMPDIR"}
 )
 
+// WhileWorking is what a bot does with what is said while it works.
+type WhileWorking string
+
+// What it does. A bot whose program takes nothing in the middle of a turn
+// always waits for it to end.
+const (
+	WhileSteer WhileWorking = "steer" // it goes in what it is doing
+	WhileQueue WhileWorking = "queue" // it waits for its turn
+)
+
+func (w WhileWorking) known() bool { return w == "" || w == WhileSteer || w == WhileQueue }
+
 // problem is something wrong in a manifest.
 type problem string
 
@@ -149,7 +164,7 @@ func parseManifest(kind Kind, raw []byte, textOf func(name string) (string, bool
 
 func readManifest(kind Kind, raw []byte, textOf func(name string) (string, bool, error)) (Manifest, error) {
 	m := Manifest{Kind: kind}
-	if err := plainyaml.Decode(raw, &m, "setting.Type", "botpack.Access", "botpack.Beside"); err != nil {
+	if err := plainyaml.Decode(raw, &m, "setting.Type", "botpack.Access", "botpack.Beside", "botpack.WhileWorking"); err != nil {
 		return m, invalid("%s", err)
 	}
 	if m.Version != currentVersion {
@@ -171,6 +186,12 @@ func readManifest(kind Kind, raw []byte, textOf func(name string) (string, bool,
 	}
 	if kind == KindConnector && m.Scale != (Scale{}) {
 		return m, invalid("scale is for bots: a connector runs once")
+	}
+	if kind == KindConnector && m.WhileWorking != "" {
+		return m, invalid("while_working is for bots: a connector answers nobody")
+	}
+	if !m.WhileWorking.known() {
+		return m, invalid("while_working must be steer or queue")
 	}
 	for name, r := range map[string]*Range{"conversations": &m.Scale.Conversations, "environments": &m.Scale.Environments} {
 		if err := r.read(name); err != nil {

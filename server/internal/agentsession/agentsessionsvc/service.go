@@ -134,7 +134,7 @@ func (s *Service) renew(ctx context.Context, x *agentsession.Session, now time.T
 	}
 	if x.State != agentsession.StateUnknown { // it told that before it went silent
 		x.State = agentsession.StateUnknown
-		if err := s.repo.SetState(ctx, x.Tenant, x.Ref, x.State); err != nil {
+		if err := s.repo.SetTold(ctx, x.Tenant, x.Ref, x.Told()); err != nil {
 			return err
 		}
 	}
@@ -169,25 +169,25 @@ func (s *Service) Active(ctx context.Context, ref agentsession.Ref) (agentsessio
 }
 
 // Report notes what the agent of a session is doing.
-func (s *Service) Report(ctx context.Context, ref agentsession.Ref, state agentsession.State) (agentsession.Session, bool, error) {
+func (s *Service) Report(ctx context.Context, ref agentsession.Ref, told agentsession.Told) (agentsession.Session, bool, error) {
 	if err := ref.Validate(); err != nil {
 		return agentsession.Session{}, false, err
 	}
-	if err := state.Validate(); err != nil {
+	if err := told.Validate(); err != nil {
 		return agentsession.Session{}, false, err
 	}
 	x, err := s.Active(ctx, ref)
-	if err != nil || x.State == state {
+	if err != nil || x.Told().Same(told) {
 		return x, false, err
 	}
 	changed := false
 	err = s.held(ctx, ref, func(ctx context.Context, held agentsession.Session) error {
-		x, changed = held, held.State != state
+		x, changed = held, !held.Told().Same(told)
 		if !changed {
 			return nil
 		}
-		x.State = state
-		return s.repo.SetState(ctx, x.Tenant, ref, state)
+		x.State, x.Steers = told.State, told.Steers
+		return s.repo.SetTold(ctx, x.Tenant, ref, told)
 	})
 	if err != nil {
 		return agentsession.Session{}, false, err

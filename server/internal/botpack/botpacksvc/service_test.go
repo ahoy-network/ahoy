@@ -222,7 +222,20 @@ func TestConfiguring(t *testing.T) {
 		t.Errorf("back to the package: %+v", s)
 	}
 
+	if s.While() != botpack.WhileSteer {
+		t.Errorf("nobody said what it does while it works: %q", s.While())
+	}
+	for _, x := range []struct{ chosen, want botpack.WhileWorking }{{botpack.WhileQueue, botpack.WhileQueue}, {"", botpack.WhileSteer}} {
+		before := s.Revision
+		s, err = configure(botpack.Configure{WhileWorking: &x.chosen})
+		w.ok(err)
+		if s.While() != x.want || s.Revision == before {
+			t.Errorf("chose %q: %q", x.chosen, s.While())
+		}
+	}
+
 	for what, c := range map[string]botpack.Configure{
+		"no such way to work":   {WhileWorking: ptr(botpack.WhileWorking("stop"))},
 		"a setting it has not":  {Values: map[string]*string{"model": ptr("x")}},
 		"not one of its values": {Values: map[string]*string{"tone": ptr("z")}},
 		"more than the package": {Conversations: ptr(5)},
@@ -244,7 +257,7 @@ func TestAnotherVersionKeepsWhatStillFits(t *testing.T) {
 		Values: map[string]*string{"tone": ptr("b"), "key": ptr("s3cret"), "old": ptr("gone")}, Conversations: ptr(4),
 	})
 	w.ok(err)
-	s := w.install(`{version: 1, name: Browser, scale: {conversations: {max: 3}}, settings: [
+	s := w.install(`{version: 1, name: Browser, while_working: queue, scale: {conversations: {max: 3}}, settings: [
 	  {id: prompt, name: Prompt, type: text, default: Be long, env: PROMPT},
 	  {id: tone, name: Tone, type: select, options: [b, d], default: d, env: TONE},
 	  {id: key, name: Key, type: secret, env: KEY},
@@ -255,7 +268,7 @@ func TestAnotherVersionKeepsWhatStillFits(t *testing.T) {
 	if n, _ := s.AtOnce(); n != 3 || !reflect.DeepEqual(s.Missing(), []string{"more"}) {
 		t.Errorf("%d at once, missing %v", n, s.Missing())
 	}
-	if x, _ := s.Manifest.Setting("prompt"); s.Value(x) != "Be long" {
+	if x, _ := s.Manifest.Setting("prompt"); s.Value(x) != "Be long" || s.While() != botpack.WhileQueue {
 		t.Error("what nobody chose follows the package")
 	}
 	_, err = w.repo.Lock(ctx, w.tenant, before.Package)

@@ -165,7 +165,7 @@ export interface TeamAgent {
   show_session?: boolean
   review_answers?: boolean
   files?: AgentFiles
-  session: (Pick<AgentSession, 'online' | 'last_seen_at' | 'via' | 'tool'> & { state: AgentState }) | null
+  session: (Pick<AgentSession, 'online' | 'last_seen_at' | 'via' | 'tool'> & { state: AgentState; /** Whether the program of a bot takes messages in the middle of a turn. Absent when it did not say. */ steers?: boolean }) | null
   /** Only without a session: when the last one it had was alive. Without it, it never had one. */
   last_seen_at?: string
 }
@@ -546,6 +546,9 @@ export interface BotPage {
 }
 
 /** What a bot was uploaded with, and what was chosen for it. */
+/** What a bot does with what is said while it works: it reads it in the same turn, or in the next one. */
+export type WhileWorking = 'steer' | 'queue'
+
 export interface BotSetup {
   name: string
   about: string
@@ -554,6 +557,7 @@ export interface BotSetup {
   missing: string[]
   conversations: BotNumber
   environments: BotNumber
+  while_working: WhileWorking
   pages: BotPage[]
   updated_at: string
 }
@@ -695,6 +699,7 @@ export interface BotChanges {
   values?: Record<string, string | null>
   conversations?: number
   environments?: number
+  while_working?: WhileWorking
   /** Public pages to turn on or off. */
   published?: Record<string, boolean>
 }

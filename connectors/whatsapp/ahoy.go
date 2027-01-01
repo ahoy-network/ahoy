@@ -58,6 +58,7 @@ type message struct {
 	From   *person  `json:"from,omitempty"`
 	Team   bool     `json:"team,omitempty"`
 	Quiet  bool     `json:"quiet,omitempty"` // shown, and wakes no agent
+	Wait   int      `json:"wait,omitempty"`  // seconds in which they may write the rest
 	Text   string   `json:"text,omitempty"`
 	Files  []string `json:"files,omitempty"`
 }

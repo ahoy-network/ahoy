@@ -702,6 +702,9 @@ func (s *Service) equip(d botrun.Desired, setup botpack.Setup) botrun.Desired {
 			d.Env[x.Env] = v
 		}
 	}
+	if setup.Manifest.Kind != botpack.KindConnector {
+		d.Env["AHOY_WHILE_WORKING"] = string(setup.While())
+	}
 	d.Conversations, d.Environments = setup.AtOnce()
 	d.Places = make([]map[string]string, d.Environments)
 	for i := range d.Places {

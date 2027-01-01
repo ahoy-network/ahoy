@@ -155,6 +155,7 @@ A notice may have a `thread` too, and then it goes with the rest of that convers
 | `from.name` | Required in `from`, up to 80 characters. Only to show it: people choose their own |
 | `team` | `true` when `from` is of your team, writing from outside of Ahoy. It is shown, and wakes no agent |
 | `quiet` | `true` for what is only to be read. It is shown, and wakes no agent, which can read it when something else wakes it. In a group, send so what is not said to you |
+| `wait` | Seconds, up to 15, in which the same person may still write the rest. A bot waits them after the last message, and no more than 15 since the first, before it answers. Without it, it answers at once. It is for chats where one thing is said in several messages |
 | `text`, `files` | At least one. A text has up to 16,000 characters, and the rest is cut; there may be 10 files |
 
 In a group, several people write in the same `thread`, each with their own `from`.

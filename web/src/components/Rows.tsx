@@ -89,7 +89,8 @@ export function SwitchRow({
   )
 }
 
-const Answer = ({ children }: { children: ReactNode }) => <span className="text-[13px] text-muted-foreground">{children}</span>
+/** What a setting has, for whoever may not change it. */
+export const Answer = ({ children }: { children: ReactNode }) => <span className="text-[13px] text-muted-foreground">{children}</span>
 
 /** On or off, at once. */
 export function Switch({

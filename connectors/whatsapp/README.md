@@ -39,6 +39,7 @@ A change in the settings works at once, for what arrives from then on.
 - Text, photos, documents, audios, videos and stickers of up to 25 MB, places and contacts. An edited message comes as another one. Voice messages are not transcribed.
 - What you write in the phone goes to its thread too, as of your team.
 - **In a group**, everything goes to its thread, and the agent only answers when someone tags the number or replies to one of its messages. Then it can read the rest. The settings of the connector change it to every message.
+- People write one thing in several messages, so a bot **waits 4 seconds** after each one before it answers, and no more than 15 in all. The settings of the connector change it.
 - An agent may **react** with an emoji to the message it attends to, if you give it that tool. Nothing reacts by itself: tell the agent when to do it, in its instructions.
 - Reactions of others, deleted messages, calls, statuses and channels of WhatsApp do not go. Something to be seen once is only mentioned.
 - Conversations from before it was linked do not go.

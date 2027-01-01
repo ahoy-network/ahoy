@@ -62,6 +62,7 @@ type Incoming struct {
 	From   *From             `json:"from"`
 	Team   bool              `json:"team"`  // from is of the team, writing from another program
 	Quiet  bool              `json:"quiet"` // shown, and wakes no agent
+	Wait   int               `json:"wait"`  // seconds in which whoever wrote it may write the rest
 	Text   string            `json:"text"`
 	Files  []identity.FileID `json:"files"`
 }
@@ -203,7 +204,7 @@ func (h *Handler) say(c fiber.Ctx) error {
 	if err := strict(c, &body); err != nil {
 		return err
 	}
-	in := notice.Incoming{ID: body.ID, Thread: body.Thread, Title: body.Title, Ours: body.Team, Quiet: body.Quiet, Text: body.Text, Files: body.Files}
+	in := notice.Incoming{ID: body.ID, Thread: body.Thread, Title: body.Title, Ours: body.Team, Quiet: body.Quiet, Wait: body.Wait, Text: body.Text, Files: body.Files}
 	if body.From != nil {
 		in.From, in.FromID = body.From.Name, body.From.ID
 		if strings.TrimSpace(in.From) == "" || strings.TrimSpace(in.FromID) == "" {

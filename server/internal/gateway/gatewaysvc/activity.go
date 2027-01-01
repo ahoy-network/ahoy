@@ -11,8 +11,8 @@ import (
 )
 
 // Report notes what the agent of a session is doing.
-func (s *Service) Report(ctx context.Context, c gateway.Connection, state agentsession.State) error {
-	if err := state.Validate(); err != nil {
+func (s *Service) Report(ctx context.Context, c gateway.Connection, told agentsession.Told) error {
+	if err := told.Validate(); err != nil {
 		return err
 	}
 	a, ok, err := s.Speaker(ctx, c)
@@ -22,7 +22,7 @@ func (s *Service) Report(ctx context.Context, c gateway.Connection, state agents
 	if err := s.require(ctx, a, permission.WorkspaceRead); err != nil {
 		return err
 	}
-	at, changed, err := s.sessions.Report(ctx, c.Ref(), state)
+	at, changed, err := s.sessions.Report(ctx, c.Ref(), told)
 	if isNotFound(err) {
 		return nil
 	}

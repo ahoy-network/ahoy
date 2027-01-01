@@ -115,7 +115,7 @@ func TestLeavingAServerStopsNothingInTheOthers(t *testing.T) {
 	_, err := w.svc.Attach(ctx, chat, gateway.Pick{Handle: "web"})
 	w.ok(err)
 	w.team.leave(w.tenant, chat.Owner) // the one she signed in to may be the one she leaves
-	w.ok(w.svc.Report(ctx, chat, agentsession.StateWorking))
+	w.ok(w.svc.Report(ctx, chat, agentsession.Told{State: agentsession.StateWorking}))
 	servers, err := w.svc.Account(ctx, chat, query.Pagination{})
 	w.ok(err)
 	if len(servers) != 1 || servers[0].Team.Slug != "labs" {
@@ -125,7 +125,7 @@ func TestLeavingAServerStopsNothingInTheOthers(t *testing.T) {
 		t.Fatalf("the one she left: %v", err)
 	}
 	w.team.setIn(labs.Tenant, chat.Owner, team.Standing{}) // iamkit says so before Ahoy knows
-	if err := w.svc.Report(ctx, chat, agentsession.StateIdle); code(err) != "FORBIDDEN" {
+	if err := w.svc.Report(ctx, chat, agentsession.Told{State: agentsession.StateIdle}); code(err) != "FORBIDDEN" {
 		t.Fatalf("out of the second: %v", err)
 	}
 }

@@ -19,7 +19,7 @@ import { InboxList } from '@/components/InboxList'
 import { Page } from '@/components/Page'
 import { PictureField } from '@/components/PictureField'
 import { LetGo, WritesAlone } from '@/components/Reviewing'
-import { Row, Rows, SelectRow, SwitchRow } from '@/components/Rows'
+import { Answer, Row, Rows, SelectRow, SwitchRow } from '@/components/Rows'
 import { Section } from '@/components/Section'
 import { Tabs } from '@/components/Tabs'
 import { Button } from '@/components/ui/button'
@@ -28,7 +28,9 @@ import { WorkspaceForm } from '@/components/WorkspaceForm'
 import { WorkspaceKeys } from '@/components/WorkspaceKeys'
 import {
   ApiError,
+  configureBot,
   fetchBotRun,
+  fetchBotSetup,
   fetchRoom,
   fetchWorkspace,
   openDM,
@@ -37,10 +39,11 @@ import {
   type AgentFiles,
   type Room,
   type WakePolicy,
+  type WhileWorking,
   type Workspace,
 } from '@/lib/api'
 import { useDeleteAgent, useTeamAgents } from '@/lib/agents'
-import { botRunKey } from '@/lib/bots'
+import { botRunKey, botSetupKey } from '@/lib/bots'
 import { useDrafts } from '@/lib/drafts'
 import { AGENT_FILES, stricter, useFilePolicy } from '@/lib/files'
 import { Permission } from '@/lib/permissions'
@@ -259,6 +262,54 @@ function SendingFiles({ own, readOnly, disabled, onChange }: { own: AgentFiles; 
   )
 }
 
+const FINISHES: Option<WhileWorking> = { value: 'queue', label: 'Finishes first', hint: 'It reads it when it has answered what it was doing.' }
+
+const WHILE: Option<WhileWorking>[] = [
+  { value: 'steer', label: 'Reads it right away', hint: 'It takes it into account in what it is doing.' },
+  FINISHES,
+]
+
+/** The same for a program that takes nothing in the middle of a turn: the bot looks just before it answers. */
+const WHILE_ALONE: Option<WhileWorking>[] = [
+  { value: 'steer', label: 'Reads it before it answers', hint: 'Its program cannot read messages while it works, so it sees them just before it sends its answer.' },
+  FINISHES,
+]
+
+/** What a bot does with new messages while it works. Only a bot with a package has it here: another one is told where it is started. */
+function WhileItWorks({ bot, steers, readOnly }: { bot: string; steers?: boolean | 'unknown'; readOnly: boolean }) {
+  const client = useQueryClient()
+  const setup = useQuery({ queryKey: botSetupKey(bot), queryFn: () => fetchBotSetup(bot), retry: false })
+  const save = useMutation({
+    mutationFn: (while_working: WhileWorking) => configureBot(bot, { while_working }),
+    onSuccess: (now) => {
+      client.setQueryData(botSetupKey(bot), now)
+      void client.invalidateQueries({ queryKey: botRunKey(bot) })
+    },
+  })
+  if (!setup.data) return null
+  const title = 'If someone writes while it works'
+  if (steers === 'unknown') {
+    return (
+      <Row title={title} hint="It reads it when it has answered what it was doing. To choose, its image needs a newer version of ahoy.">
+        <Answer>Finishes first</Answer>
+      </Row>
+    )
+  }
+  return (
+    <>
+      <SelectRow
+        title={title}
+        value={setup.data.while_working}
+        options={steers === false ? WHILE_ALONE : WHILE}
+        readOnly={readOnly}
+        disabled={save.isPending}
+        onChange={(how) => save.mutate(how)}
+      />
+      <FormError error={save.error} />
+    </>
+  )
+}
+
 function Settings({ workspace: w }: { workspace: Workspace }) {
   const { can } = useAuth()
   const client = useQueryClient()
@@ -283,7 +334,8 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
   const run = useQuery({ queryKey: botRunKey(w.id), queryFn: () => fetchBotRun(w.id), retry: false, enabled: w.bot })
   const elsewhere = run.isError
   const hosted = !!run.data
-  const online = !!useTeamAgents(member).data?.find((a) => a.id === w.id)?.session?.online
+  const session = useTeamAgents(member).data?.find((a) => a.id === w.id)?.session
+  const online = !!session?.online
   const name = w.name || w.handle
   const row = { readOnly: !canWrite, disabled: change.isPending }
   // It is no longer yours: nothing of it is left to show.
@@ -352,6 +404,7 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
             />
           )}
           {w.review_answers && <WritesAlone agent={w.id} readOnly={!can(Permission.MessageSend)} />}
+          {w.bot && <WhileItWorks bot={w.id} steers={session?.online ? (session.steers ?? 'unknown') : undefined} readOnly={!canWrite} />}
           <SendingFiles own={w.files} {...row} onChange={(files) => change.mutate({ files })} />
           {(!w.bot || elsewhere || w.paused) && (
             <SwitchRow

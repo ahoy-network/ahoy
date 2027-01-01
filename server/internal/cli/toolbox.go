@@ -103,6 +103,9 @@ type toolbox struct {
 	of func(secret string) (*conversation, bool)
 	// said hears each reply that the server took, or will; nil when nobody does.
 	said func(in *conversation, text string, files int)
+	// missed returns what was said in a conversation that its model may not have
+	// read, to read it before it answers, or the empty string.
+	missed func(in *conversation) string
 	// lent returns one of the tools that the bot was given, or nil. Each has an
 	// address of its own here.
 	lent func(id string) *gadget
@@ -256,6 +259,9 @@ func (t *toolbox) call(ctx context.Context, in *conversation, tool string, argum
 	if err := json.Unmarshal(arguments, &said); err != nil {
 		return nil, errParams
 	}
+	if held := t.hold(in, tool); held != nil {
+		return json.Marshal(held)
+	}
 	out := map[string]any{"body": said.Text}
 	if len(said.Files) > 0 {
 		out["files"] = said.Files
@@ -278,6 +284,18 @@ func (t *toolbox) call(ctx context.Context, in *conversation, tool string, argum
 		t.said(in, said.Text, len(said.Files))
 	}
 	return result, err
+}
+
+// hold gives back an answer whose writer may have missed something, with it.
+func (t *toolbox) hold(in *conversation, tool string) map[string]any {
+	if t.missed == nil {
+		return nil
+	}
+	missed := t.missed(in)
+	if missed == "" {
+		return nil
+	}
+	return toolText("NOT sent yet, because this was said here while you worked:\n\n"+missed+"\n\nSend one answer to everything with "+tool+". If yours already takes it into account, send it again as it is.", false)
 }
 
 // send says something, and keeps it when the server cannot take it now.
@@ -347,6 +365,9 @@ func (t *toolbox) here(ctx context.Context, in *conversation, u use) (json.RawMe
 		return nil, err
 	}
 	if replies, brought := connectorTools(tools)[tool]; replies {
+		if held := t.hold(in, tool); held != nil {
+			return json.Marshal(held)
+		}
 		u.key = uuid.NewString()
 		return t.send(ctx, in, u)
 	} else if brought {

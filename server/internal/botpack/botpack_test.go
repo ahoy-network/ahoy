@@ -170,6 +170,7 @@ func TestAManifestThatIsNotRight(t *testing.T) {
 		"{version: 1, name: x, settings: [{id: a, required: maybe}]}":                         `it should be true or false, not "maybe"`,
 		"{version: 1, name: x, size: {cpu: 1, disk: 2}}":                                      `no field "disk"`,
 		"{version: 1, name: x, scale: {environments: {default: 3, max: 2}}}":                  "environments goes from",
+		"{version: 1, name: x, while_working: stop}":                                          "while_working must be steer or queue",
 		"{version: 1, name: x, scale: {conversations: {default: -1}}}":                        "conversations goes from",
 		"{version: 1, name: x, size: {memory: lots}}":                                         "512m or 2g",
 		"{version: 1, name: x, size: {memory: 1m}}":                                           "memory goes from",
