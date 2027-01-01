@@ -34,7 +34,7 @@ func with(t *testing.T, bots ...bottooltest.Bot) *pgxpool.Pool {
 		handle := "bot-" + string(rune('a'+i))
 		if err := workspacepg.New(pool).Create(t.Context(), workspace.Workspace{
 			ID: b.ID, Tenant: b.Tenant, Owner: identity.NewUserID(), Handle: handle, Name: handle, Bot: true,
-			Visibility: workspace.VisibilityTeam, WakePolicy: workspace.WakeAnyone, Files: file.AgentsFree, CreatedAt: time.Now(), UpdatedAt: time.Now(),
+			Visibility: workspace.VisibilityTeam, WakePolicy: workspace.WakeAnyone, Files: file.AgentsFree, Reads: workspace.ReachHere, Writes: workspace.ReachHere, Outside: workspace.OutsideThread, CreatedAt: time.Now(), UpdatedAt: time.Now(),
 		}); err != nil {
 			t.Fatal(err)
 		}
