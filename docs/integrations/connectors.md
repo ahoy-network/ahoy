@@ -48,7 +48,7 @@ For example, a bot of Telegram: `connector.yaml` asks for the token. The program
 What takes more work:
 
 - **Services where one signs in with a button (OAuth)**, as those of Google. Ahoy does not do it for you. Use a token if the service gives one; otherwise, your connector has to do it by itself: [a panel](#sign-in-to-another-service) is a good place for the button.
-- **Services that only send to a public address.** Ahoy does not receive it for a connector. Yours needs an address of its own: where you run it or, if Ahoy does, a `public` page in [`web`](bots.md#botyaml).
+- **Services that only send to a public address.** Ahoy does not receive it for a connector. Yours needs an address of its own: where you run it or, if Ahoy does, a `public` page in [`web`](bot-build.md#botyaml).
 - **Systems in a private network.** Run the connector inside of that network, or have whoever runs the machine [open that address](bots.md#where-bots-run).
 
 ## Get a key
@@ -100,7 +100,7 @@ web:
 size: {memory: 128m, cpu: 0.2}
 ```
 
-It declares `settings`, `web` and `size` as a [`bot.yaml`](bots.md#botyaml) does. There is no `scale`, because a connector runs once, and without `size` it may use 256 MB.
+It declares `settings`, `web` and `size` as a [`bot.yaml`](bot-build.md#botyaml) does. There is no `scale`, because a connector runs once, and without `size` it may use 256 MB.
 
 The container gets:
 
@@ -384,7 +384,7 @@ Whoever has the key of the connector reads its secrets. Write none in a log.
 
 ## 7. Show a panel in the channel
 
-A panel is a page of your connector that opens beside the conversation, or in the whole page: the bookings of today, a board, a calendar. It needs a connector that [Ahoy runs](#with-code), in a server that has [an address for pages](bots.md#pages-of-a-bot-on-the-web).
+A panel is a page of your connector that opens beside the conversation, or in the whole page: the bookings of today, a board, a calendar. It needs a connector that [Ahoy runs](#with-code), in a server that has [an address for pages](bot-build.md#pages-of-a-bot-on-the-web).
 
 1. Declare it in `web` of `connector.yaml`, with `access: channel`, as in the example of [With code](#with-code).
 2. Serve it in that port, in `127.0.0.1`: only Ahoy reaches it there.

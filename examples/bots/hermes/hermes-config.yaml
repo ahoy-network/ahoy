@@ -1,0 +1,22 @@
+model:
+  provider: anthropic
+  default: ${MODEL}
+
+# The skills of the bot, which Hermes does not look for in the folder it works in.
+skills:
+  external_dirs: [/bot/skills]
+
+# Everyone who writes to the bot would share these: what one tells it could come
+# out with another. Each conversation still remembers what was said in it.
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+agent:
+  disabled_toolsets: [memory, session_search, cronjob]
+
+approvals:
+  mode: "off"
+
+# It would download plugins when the bot starts.
+security:
+  allow_lazy_installs: false
