@@ -432,6 +432,7 @@ Who creates a room is a rule of each team (`room.Creation`): everyone, the admin
 - The time ends by being read (`Turn.Now`): no job ends it. The program and the page count with what the server says is left, not with their clock.
 - `ahoy bot` (`cli/turns.go`) asks for the turn in a long poll, sends `session/cancel` to each conversation at work, and starts none while it waits. What was halted goes on with a turn that says so, and with what people said meanwhile before the rest. A halted turn acknowledges nothing, so a crash repeats it.
 - `ask_person_to_act` ends the turn of its conversation and no other. What it asks (`bot_asks`) is for the person in charge only: no event, notice or log has the text, nor that of a note.
+- The page is told whose turn it is (`ahoy:turn`, answered to `ahoy:ready`), to look another way in a phone. It is a contract, as `window.Ahoy` is: fields are only added. It says nothing that the page could not see, and the page decides nothing with it that protects anyone.
 - The cover over the frame is so that nobody clicks by mistake. It is not what protects the page: whoever may open it could use it.
 - A change here is tried over https with a container that has a real browser, and with the programs that bots run, because each one decides what it does with `session/cancel`.
 

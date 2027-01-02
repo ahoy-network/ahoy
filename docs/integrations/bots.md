@@ -538,6 +538,7 @@ The person in charge can change both in the settings of the bot, without restart
 - Turning the bot off, restarting it or handing it over ends your turn.
 - Turns keep you and the bot from getting in each other's way. They are not a lock: what runs by itself in the container, such as a task that the bot left in the background, goes on.
 - With several pages by turns, there is one control for all of them, so they have to say the same. It is only for pages with access `owner`.
+- **On a phone**, the page takes the whole screen while you have the control. It may also change by itself: Ahoy tells it whose turn it is with `postMessage`, `{type: 'ahoy:turn', mine: true}`, each time it changes and when the page sends `{type: 'ahoy:ready'}` to its `parent`. The screen of a computer is small on a phone, and opens no keyboard there, so a page made for it is worth it.
 - It needs `ahoy bot` in the image, in a version that knows turns. For an image that you built before, run `docker pull ghcr.io/ahoy-network/ahoy:0` in the machine where it runs, and upload its zip once more.
 
 Who installed Ahoy says where these addresses are:

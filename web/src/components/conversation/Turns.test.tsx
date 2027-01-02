@@ -114,6 +114,39 @@ describe('the control of what a bot shares', () => {
     expect(sent).toEqual([['workspaces/w-1/turns/1', { do: 'take' }]])
   })
 
+  it('tells the page whose turn it is, and nobody else', async () => {
+    const { now } = open(page)
+    const frame = await screen.findByTitle<HTMLIFrameElement>('Screen')
+    const told = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {})
+    const ready = (source: Window | null) => window.dispatchEvent(new MessageEvent('message', { source, data: { type: 'ahoy:ready' } }))
+    act(() => void ready(window))
+    expect(told).not.toHaveBeenCalled()
+    act(() => void ready(frame.contentWindow))
+    expect(told).toHaveBeenLastCalledWith({ type: 'ahoy:turn', mine: false }, 'https://screen-1.bots.test')
+    now.turns = [taken]
+    await act(() => FakeEventSource.last.say('agents'))
+    await screen.findByText(/You have the control/)
+    act(() => void ready(frame.contentWindow))
+    expect(told).toHaveBeenLastCalledWith({ type: 'ahoy:turn', mine: true }, 'https://screen-1.bots.test')
+  })
+
+  it('fills a phone while one has it, with a bar to leave and to give it back', async () => {
+    vi.stubGlobal('matchMedia', (media: string) => ({ matches: true, media, addEventListener: () => {}, removeEventListener: () => {} }))
+    const { now, sent } = open(page)
+    const frame = await screen.findByTitle('Screen')
+    expect(frame.closest('[data-full]')).toBeNull()
+    now.turns = [taken]
+    await act(() => FakeEventSource.last.say('agents'))
+    await waitFor(() => expect(frame.closest('[data-full]')).not.toBeNull())
+    expect(screen.getByTitle('Screen')).toBe(frame) // it was not loaded again
+    const slim = within(await bar())
+    expect(slim.getByRole('link', { name: 'Close details' })).toBeInTheDocument()
+    expect(slim.getByRole('button', { name: 'Add a note' })).toBeInTheDocument()
+    fireEvent.click(slim.getByRole('button', { name: 'Give back' }))
+    await waitFor(() => expect(frame.closest('[data-full]')).toBeNull())
+    expect(sent).toEqual([['workspaces/w-1/turns/1', { do: 'give' }]])
+  })
+
   it('is given back with a note', async () => {
     const { sent } = open(page, { turns: [taken] })
     fireEvent.click(await screen.findByRole('button', { name: 'Add a note' }))

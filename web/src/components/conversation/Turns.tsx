@@ -1,6 +1,8 @@
+import { ChevronLeft, SquarePen } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
+import { BackLink } from '@/components/BackLink'
 import { FormError } from '@/components/Field'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -11,8 +13,18 @@ import { cn } from '@/lib/utils'
 
 const MAX = 500 // characters of a note, as the server counts them
 
+interface TurnBarProps {
+  bot: string
+  of: string
+  turn: TurnNow
+  disabled?: boolean
+  /** All that is over a page that fills a phone: it leaves the page too. */
+  slim?: boolean
+  children?: ReactNode
+}
+
 /** Who has the control of what a bot shares with its person, and how to change it. */
-export function TurnBar({ bot, of, turn, disabled, children }: { bot: string; of: string; turn: TurnNow; disabled?: boolean; children?: ReactNode }) {
+export function TurnBar({ bot, of, turn, disabled, slim, children }: TurnBarProps) {
   const change = useTurnChange(bot, turn.place)
   // How the last one ended only matters to who had it here.
   const [had, setHad] = useState(false)
@@ -29,7 +41,7 @@ export function TurnBar({ bot, of, turn, disabled, children }: { bot: string; of
         className="flex min-h-10 flex-wrap items-center justify-end gap-x-2 gap-y-1 py-1 text-[13px]"
       >
         {turn.state === 'taken' ? (
-          <Taken of={of} until={turn.until}>
+          <Taken of={of} until={turn.until} slim={slim}>
             {(last) => (
               <>
                 {children}
@@ -40,8 +52,8 @@ export function TurnBar({ bot, of, turn, disabled, children }: { bot: string; of
                 )}
                 {!noting && (
                   <>
-                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => setNoting(true)}>
-                      Add a note
+                    <Button size={slim ? 'icon' : 'sm'} variant="ghost" disabled={busy} aria-label="Add a note" onClick={() => setNoting(true)}>
+                      {slim ? <SquarePen aria-hidden /> : 'Add a note'}
                     </Button>
                     <Button size="sm" disabled={busy} onClick={() => change.mutate({ do: 'give' })}>
                       Give back
@@ -94,8 +106,29 @@ function Buttons({ children }: { children: ReactNode }) {
   return <div className="flex shrink-0 items-center gap-2">{children}</div>
 }
 
-function Taken({ of, until, children }: { of: string; until: number; children: (last: boolean) => ReactNode }) {
+function Taken({ of, until, slim, children }: { of: string; until: number; slim?: boolean; children: (last: boolean) => ReactNode }) {
   const { text, last } = useTimeLeft(until)
+  if (slim) {
+    return (
+      <>
+        <Button asChild variant="ghost" size="icon">
+          <BackLink to="?" aria-label="Close details">
+            <ChevronLeft aria-hidden />
+          </BackLink>
+        </Button>
+        <p role={last ? 'status' : undefined} className={cn('min-w-0 flex-1 truncate font-medium', last && 'text-attention')}>
+          <span className="sr-only">You have the control of {of}. </span>
+          {/* Said once, and not each second. */}
+          {last && <span className="sr-only">{of} takes it back when the time ends</span>}
+          <span aria-hidden={last || undefined} className="tabular-nums">
+            {text}
+          </span>{' '}
+          {!last && <span className="font-normal text-muted-foreground">left</span>}
+        </p>
+        <Buttons>{children(last)}</Buttons>
+      </>
+    )
+  }
   return (
     <>
       <p className={cn('min-w-0 flex-1 basis-40 font-medium', last && 'text-attention')}>

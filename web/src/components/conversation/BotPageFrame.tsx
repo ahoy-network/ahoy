@@ -10,8 +10,10 @@ import { Select } from '@/components/ui/select'
 import { fetchBotRun, openBotPage } from '@/lib/api'
 import { openInTab, sendPass, type PageBeside } from '@/lib/botPages'
 import { botRunKey } from '@/lib/bots'
+import { useNarrow } from '@/lib/media'
 import { reachPanel, SANDBOX } from '@/lib/panels'
 import { useBotTurns } from '@/lib/turns'
+import { cn } from '@/lib/utils'
 
 /** A page of a bot, for its person in charge. Above it, always, whose it is: what is inside may look like anything. */
 export function BotPageFrame({ beside: { bot, of, page } }: { beside: PageBeside }) {
@@ -26,10 +28,12 @@ export function BotPageFrame({ beside: { bot, of, page } }: { beside: PageBeside
   const turn = turns.data?.find((t) => t.place === place)
   const run = useQuery({ queryKey: botRunKey(bot), queryFn: () => fetchBotRun(bot), refetchInterval: 15_000, retry: false })
   const up = !!run.data?.on && run.data.serving
+  // In a phone, what one uses takes the whole screen.
+  const full = useNarrow() && byTurns && up && turn?.state === 'taken'
   const tab = useMutation({ mutationFn: () => openInTab(bot, page.id, place) })
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-10 shrink-0 items-center gap-1 border-b pr-2 pl-5 text-[13px] text-muted-foreground">
+    <div data-full={full || undefined} className="relative flex min-h-0 flex-1 flex-col">
+      <div className={cn('flex min-h-10 shrink-0 items-center gap-1 border-b pr-2 pl-5 text-[13px] text-muted-foreground', full && 'hidden')}>
         <p className="min-w-0 flex-1 truncate">By {of}, not by Ahoy. Only for you</p>
         {page.addresses.length > 1 && (
           <Select
@@ -51,8 +55,8 @@ export function BotPageFrame({ beside: { bot, of, page } }: { beside: PageBeside
         )}
       </div>
       {byTurns && (turn || turns.error) && (
-        <div className="shrink-0 border-b pr-2 pl-5">
-          {turn ? <TurnBar key={place} bot={bot} of={of} turn={turn} disabled={!up} /> : <FormError error={turns.error} />}
+        <div className={cn('shrink-0 border-b pr-2', full ? 'pl-1' : 'pl-5')}>
+          {turn ? <TurnBar key={place} bot={bot} of={of} turn={turn} disabled={!up} slim={full} /> : <FormError error={turns.error} />}
         </div>
       )}
       {tab.error && (
@@ -68,7 +72,7 @@ export function BotPageFrame({ beside: { bot, of, page } }: { beside: PageBeside
           name={page.name}
           place={place}
           address={page.addresses[place - 1]!}
-          covered={byTurns && turn?.state !== 'taken'}
+          turn={!byTurns ? undefined : turn?.state === 'taken' ? 'mine' : 'bot'}
         />
       ) : (
         <p role="status" className="p-5 text-sm text-muted-foreground">
@@ -85,11 +89,12 @@ interface InsideProps {
   name: string
   place: number
   address: string
-  /** It is only to look at now: a cover takes the clicks and the keys. */
-  covered: boolean
+  /** Whose turn it is, when it is used by turns. In that of the bot it is only to look at: a cover takes the clicks and the keys. */
+  turn?: 'mine' | 'bot'
 }
 
-function Inside({ bot, page, name, place, address, covered }: InsideProps) {
+function Inside({ bot, page, name, place, address, turn }: InsideProps) {
+  const covered = turn === 'bot'
   const target = `ahoy-beside-${useId()}`
   const frame = useRef<HTMLIFrameElement>(null)
   const [state, setState] = useState<'asking' | 'late' | 'sent' | 'loaded'>('asking')
@@ -99,6 +104,18 @@ function Inside({ bot, page, name, place, address, covered }: InsideProps) {
   useEffect(() => {
     if (covered && document.activeElement === frame.current) frame.current?.blur()
   }, [covered])
+
+  // The page may look another way while it is of its person, as the browser of a bot in a phone.
+  useEffect(() => {
+    if (!turn) return
+    const say = () => frame.current?.contentWindow?.postMessage({ type: 'ahoy:turn', mine: turn === 'mine' }, new URL(address).origin)
+    const hear = (e: MessageEvent) => {
+      if (e.source === frame.current?.contentWindow && (e.data as { type?: unknown } | null)?.type === 'ahoy:ready') say()
+    }
+    if (state === 'loaded') say()
+    window.addEventListener('message', hear)
+    return () => window.removeEventListener('message', hear)
+  }, [turn, address, state])
 
   useEffect(() => {
     let gone = false
