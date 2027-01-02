@@ -34,9 +34,14 @@ func (c *CLI) inCodexQueue(ctx context.Context, thread string, do func(context.C
 
 // ask makes a request about the queue and reads its answer.
 func (q *codexQueue) ask(ctx context.Context, method string, params map[string]any, out any) error {
+	return q.request(ctx, "thread/queue/"+method, params, out)
+}
+
+// request is ask about anything of the thread.
+func (q *codexQueue) request(ctx context.Context, method string, params map[string]any, out any) error {
 	q.asked++
 	params["threadId"] = q.thread
-	if err := wsjson.Write(ctx, q.codex, map[string]any{"id": q.asked, "method": "thread/queue/" + method, "params": params}); err != nil {
+	if err := wsjson.Write(ctx, q.codex, map[string]any{"id": q.asked, "method": method, "params": params}); err != nil {
 		return err
 	}
 	for {
@@ -108,10 +113,42 @@ func (q *codexQueue) add(ctx context.Context, message, text string) error {
 	}, &added)
 }
 
+// steer puts a text in the turn that runs, and reports whether there was one that
+// takes it: some, such as a review, do not.
+func (q *codexQueue) steer(ctx context.Context, text string) bool {
+	var last struct {
+		Data []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"data"`
+	}
+	err := q.request(ctx, "thread/turns/list", map[string]any{"limit": 1, "itemsView": "notLoaded"}, &last)
+	if err != nil || len(last.Data) == 0 || last.Data[0].Status != "inProgress" {
+		return false
+	}
+	var steered struct{}
+	return q.request(ctx, "turn/steer", map[string]any{
+		"expectedTurnId": last.Data[0].ID,
+		"input":          []any{map[string]any{"type": "text", "text": text}},
+	}, &steered) == nil
+}
+
+// codexTalkers are the two ways of Codex. Without its background process there
+// is none.
+func (r *relay) codexTalkers() *talkers {
+	t := &talkers{steers: func() bool { return r.codexState() != "" && r.cli.takesDirect() }, refuse: r.cli.notReached}
+	t.to = func(now bool) *talker {
+		one := r.codexTalker(now)
+		one.of = t
+		return one
+	}
+	return t
+}
+
 // codexTalker gives what the owner wrote to the thread that attached. It does not
 // go through `codex queue`: others could read it in the list of processes, and a
 // Codex that npm installed on Windows would not get its line breaks.
-func (r *relay) codexTalker() *talker {
+func (r *relay) codexTalker(now bool) *talker {
 	var thread string // that has the last one
 	return &talker{
 		cli: r.cli, read: newCodexReader, doing: r.codexState,
@@ -120,7 +157,12 @@ func (r *relay) codexTalker() *talker {
 		give: func(ctx context.Context, text string) (string, error) {
 			thread = r.attached()
 			message, _, _ := directIn(text)
-			err := r.cli.inCodexQueue(ctx, thread, func(ctx context.Context, q *codexQueue) error { return q.add(ctx, message, text) })
+			err := r.cli.inCodexQueue(ctx, thread, func(ctx context.Context, q *codexQueue) error {
+				if now && q.steer(ctx, text) {
+					return nil
+				}
+				return q.add(ctx, message, text)
+			})
 			if err != nil {
 				return "", err
 			}

@@ -62,13 +62,14 @@ func stateIn(path string) func() string {
 
 // keepTelling tells the server what the agent is doing: when it changes, when
 // the chat enters a workspace, and from time to time for a server that lost it.
-func (r *relay) keepTelling(ctx context.Context, doing func() string) {
-	told, since := "", time.Duration(0)
+// With it goes whether the owner may say something in the middle of a turn.
+func (r *relay) keepTelling(ctx context.Context, doing func() string, steers func() bool) {
+	told, could, since := "", false, time.Duration(0)
 	for {
 		if now := doing(); isState(now) && r.started() {
-			if entered := r.entered.Swap(false); entered || now != told || since >= beatEvery {
-				told, since = now, 0
-				if !r.tell(ctx, now) {
+			if entered := r.entered.Swap(false); entered || now != told || steers() != could || since >= beatEvery {
+				told, could, since = now, steers(), 0
+				if !r.tell(ctx, now, could) {
 					since = beatEvery - tryAgain
 				}
 			}
@@ -82,8 +83,12 @@ func (r *relay) keepTelling(ctx context.Context, doing func() string) {
 
 // tell reports whether the server answered, also when it refused: one that does
 // not know of this would refuse again.
-func (r *relay) tell(ctx context.Context, state string) bool {
-	return r.report(ctx, map[string]any{"state": state})
+func (r *relay) tell(ctx context.Context, state string, steers bool) bool {
+	what := map[string]any{"state": state}
+	if steers {
+		what["steers"] = true
+	}
+	return r.report(ctx, what)
 }
 
 // report is tell with what else the program of a bot says of itself.

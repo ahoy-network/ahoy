@@ -67,6 +67,8 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
   const own = subject.kind === 'agent' && subject.mine ? subject.agent : undefined
   const session = useSession(canLook(own) ? own.id : undefined)
   const shown = session.status === 'shown' && canLook(own)
+  // A bot has a setting of its own for this.
+  const busy = own && !own.bot && own.session?.steers && own.session.state === 'working' ? own.name : undefined
   const me = useAuth().me?.user
   const withWhom =
     subject.kind === 'person' ? { user_id: subject.member.user_id } : own ? { workspace_id: own.id } : undefined
@@ -154,6 +156,7 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
             <Composer
               conversation={conversation}
               label={`Message ${title}`}
+              busy={busy}
               hint={
                 <>
                   {shown && <DoingLine agent={own} session={session} />}
@@ -172,7 +175,7 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
           <ExchangePanel key={exchange} id={exchange} exchange={exchanges.items.find((x) => idOf(x) === exchange)} />
         )}
         {thread && (
-          <Thread key={thread} id={thread} conversation={conversation} state={state} canPost={canPost} apart={apart} />
+          <Thread key={thread} id={thread} conversation={conversation} state={state} canPost={canPost} apart={apart} busy={busy} />
         )}
       </div>
     </PicturesAround>
@@ -336,12 +339,14 @@ function Thread({
   state,
   canPost,
   apart,
+  busy,
 }: {
   id: string
   conversation: Conversation
   state: ConversationState
   canPost: boolean
   apart: boolean
+  busy?: string
 }) {
   const { me: account, can } = useAuth()
   const me = account?.user.id ?? ''
@@ -414,7 +419,9 @@ function Thread({
           </ul>
         )}
       </Timeline>
-      {canPost && root && <Composer conversation={conversation} thread={id} label={outside ? 'Write to your team' : 'Reply in thread'} outside={outside} />}
+      {canPost && root && (
+        <Composer conversation={conversation} thread={id} label={outside ? 'Write to your team' : 'Reply in thread'} outside={outside} busy={busy} />
+      )}
     </section>
   )
 }

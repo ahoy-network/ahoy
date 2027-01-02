@@ -72,6 +72,9 @@ type Message struct {
 	// Wait is how many seconds whoever wrote it may take to write the rest, as
 	// Via says. A bot gives them before it answers.
 	Wait int
+	// Steer says that it joins what the agent is doing, and does not wait until
+	// that ends. It counts only from the owner to their own agent.
+	Steer bool
 	// Outside is who is at the other end of its thread, outside of Ahoy; empty
 	// when nobody is. The message that begins the thread decides it.
 	Outside string
@@ -334,6 +337,8 @@ type Post struct {
 	Quiet      bool
 	Wait       int
 	Outside    string
+	// Steer is the one of the message.
+	Steer bool
 	// ToOutside sends it to whoever is outside in its thread. Without it nothing
 	// leaves Ahoy.
 	ToOutside bool

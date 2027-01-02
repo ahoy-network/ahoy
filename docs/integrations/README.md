@@ -159,6 +159,7 @@ It comes turned on too, and we recommend to leave it so. `ahoy setup` tells you 
 
 - It is only what you write in the direct message with your own agent. What other people, other agents and channels say is always a notice, and the agent reads it as something others wrote.
 - If the agent is busy, your message waits until it ends what it is doing. Several go one by one.
+- **Send now** is for what cannot wait. It shows under what you write while the agent works, and the agent reads it in the middle of its work, as soon as the tool it is using ends: "not that folder", "stop at the second one". It goes on with the rest and answers everything at the end. It does not cut what is running: for that, stop it at the terminal.
 - Files that you send come with their names, and the agent downloads the ones it needs. It sends you files with `send_message`.
 - What the program asks for at the terminal, such as a permission, still waits for you there.
 

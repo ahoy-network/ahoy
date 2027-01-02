@@ -24,8 +24,10 @@ type keeper struct {
 	starts bool   // by itself, as soon as it has something
 	busy   bool   // it does not start when it is told to
 	cuts   bool   // it hangs up when it gets the first one
-	taken  chan string
-	calls  []string
+	// running says that there is a turn, which takes more.
+	running bool
+	taken   chan string
+	calls   []string
 }
 
 func newKeeper(t *testing.T, server string) *keeper {
@@ -83,6 +85,7 @@ func (k *keeper) serve(w http.ResponseWriter, r *http.Request) {
 			Params struct {
 				ThreadID           string
 				QueuedSubmissionID string
+				ExpectedTurnID     string
 				Input              []struct{ Type, Text string }
 				Capabilities       struct{ ExperimentalAPI bool }
 			}
@@ -97,6 +100,13 @@ func (k *keeper) serve(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case m.Method == "thread/read":
 			result = map[string]any{"thread": map[string]any{"id": codexThread, "status": map[string]string{"type": "idle"}}}
+		case m.Method == "thread/turns/list":
+			status := map[bool]string{true: "inProgress", false: "completed"}[k.running]
+			result = map[string]any{"data": []any{map[string]string{"id": "turn", "status": status}}}
+		case m.Method == "turn/steer" && k.running && m.Params.ExpectedTurnID == "turn" && m.Params.ThreadID == codexThread:
+			k.kept = m.Params.Input[0].Text
+			k.start()
+			result = map[string]string{"turnId": "turn"}
 		case !strings.HasPrefix(m.Method, "thread/queue/"):
 			k.mu.Unlock()
 			continue

@@ -82,17 +82,18 @@ type relay struct {
 // the agent closes the input.
 func (c *CLI) mcp(ctx context.Context, args []string) error {
 	var file, codex, doing, session string
-	var direct bool
+	var direct, steers bool
 	if err := c.parse("mcp", args, func(fs *flag.FlagSet) {
 		fs.StringVar(&file, "wake-file", "", "")
 		fs.StringVar(&codex, "wake-codex", "", "")
 		fs.StringVar(&doing, "state-file", "", "")
 		fs.StringVar(&session, "rness-session", "", "")
 		fs.BoolVar(&direct, "direct", false, "")
+		fs.BoolVar(&steers, "steer", false, "")
 	}); err != nil {
 		return err
 	}
-	if file != "" && codex != "" || direct && file == "" {
+	if file != "" && codex != "" || direct && file == "" || steers && !direct {
 		return errUsage
 	}
 	r := &relay{cli: c, from: c.load, chat: uuid.NewString()}
@@ -132,12 +133,19 @@ func (c *CLI) mcp(ctx context.Context, args []string) error {
 			r.beat(calls)
 		}
 	}()
-	if codex != "" {
+	var talk *talkers
+	state := stateIn(doing)
+	switch {
+	case codex != "":
+		state = r.codexState
+		talk = r.codexTalkers()
 		go r.keepFollowing(calls)
-		go r.keepTelling(calls, r.codexState)
-	} else {
-		go r.keepTelling(calls, stateIn(doing))
+	case file == "":
+		talk = c.claudeTalkers(agent)
+	case direct:
+		talk = c.rnessTalkers(file, state, steers)
 	}
+	go r.keepTelling(calls, state, talk.now)
 	var waking sync.WaitGroup
 	from := func() *sessions { return c.claudeSessions(agent) }
 	switch {
@@ -149,16 +157,12 @@ func (c *CLI) mcp(ctx context.Context, args []string) error {
 	waking.Go(func() { r.keepShowing(calls, from) })
 	switch {
 	case file != "":
-		defer func() { _ = os.Remove(takenBy(file)) }()
-		var talk *talker
-		if direct {
-			talk = c.rnessTalker(file, stateIn(doing))
-		}
+		defer func() { _ = os.Remove(takenBy(file)); _ = os.Remove(takenBy(rnessNow(file))) }()
 		waking.Go(func() { c.keepWaking(calls, r.chat, c.wakeByFile(file), talk) })
 	case codex != "":
-		waking.Go(func() { c.keepWaking(calls, r.chat, r.wakeCodex(codex), r.codexTalker()) })
+		waking.Go(func() { c.keepWaking(calls, r.chat, r.wakeCodex(codex), talk) })
 	default:
-		waking.Go(func() { c.keepTyping(calls, agent, r.chat) })
+		waking.Go(func() { c.keepTyping(calls, agent, r.chat, talk) })
 	}
 
 	var open sync.WaitGroup

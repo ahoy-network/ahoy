@@ -31,6 +31,25 @@ func (w *world) fromOwner(c gateway.Connection) *inbox.View {
 	return said
 }
 
+func TestWhatTheOwnerDoesNotLeaveWaitingGoesFirst(t *testing.T) {
+	w := newWorld(t)
+	chat := w.attached("ann", "laptop")
+	ann := room.Participant{User: chat.Owner}
+	first := w.writes(ann, message.Post{Body: "deploy"})
+	now := w.writes(ann, message.Post{Body: "not on Friday", Steer: true})
+	w.writes(ann, message.Post{Body: "nor on Saturday", Steer: true})
+	said := w.fromOwner(chat)
+	if said == nil || said.Said.ID != now.ID || !said.Said.Steer {
+		t.Fatalf("the oldest of those: %+v", said)
+	}
+	for range 2 {
+		w.ok(w.svc.Answer(ctx, chat, gateway.Answer{Item: w.fromOwner(chat).ID}))
+	}
+	if said = w.fromOwner(chat); said == nil || said.Said.ID != first.ID || said.Said.Steer {
+		t.Fatalf("then the rest: %+v", said)
+	}
+}
+
 func TestWhatTheOwnerWritesIsAnsweredFromTheSession(t *testing.T) {
 	w := newWorld(t)
 	chat := w.attached("ann", "laptop")

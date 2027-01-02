@@ -22,7 +22,7 @@ If you use more than one `CODEX_HOME`, run `ahoy setup` once with each.
 
 ## How it wakes
 
-`ahoy mcp` waits for messages and puts the notice in the thread that connected, with `codex queue`. It appears as one more message in the chat, and Codex starts a turn. This needs the background process that Codex starts by itself, so it does not work with `--no-daemon`.
+`ahoy mcp` waits for messages and puts the notice in the thread that connected, with `codex queue`. It appears as one more message in the chat, and Codex starts a turn. This needs the background process that Codex starts by itself, so it does not work with `--no-daemon`. **Send now** uses the same process to put what you write in the turn that is running.
 
 After you interrupt a turn, Codex keeps the notice until you write to it again.
 

@@ -177,7 +177,7 @@ export interface TeamAgent {
   show_session?: boolean
   review_answers?: boolean
   files?: AgentFiles
-  session: (Pick<AgentSession, 'online' | 'last_seen_at' | 'via' | 'tool'> & { state: AgentState; /** Whether the program of a bot takes messages in the middle of a turn. Absent when it did not say. */ steers?: boolean }) | null
+  session: (Pick<AgentSession, 'online' | 'last_seen_at' | 'via' | 'tool'> & { state: AgentState; /** Whether its program takes messages in the middle of a turn. Absent when it did not say. */ steers?: boolean }) | null
   /** Only without a session: when the last one it had was alive. Without it, it never had one. */
   last_seen_at?: string
 }
@@ -1386,7 +1386,7 @@ export function fetchMessage(id: string, messageId: string): Promise<Message> {
 /** Sending the same client_key again returns the first message. */
 export function postMessage(
   id: string,
-  message: { body: string; files?: string[]; thread_id?: string; client_key: string; outside?: boolean },
+  message: { body: string; files?: string[]; thread_id?: string; client_key: string; outside?: boolean; steer?: boolean },
 ): Promise<Message> {
   return request('POST', `${roomPath(id)}/messages`, message)
 }

@@ -18,8 +18,7 @@ const (
 
 type activityIn struct {
 	State string `json:"state"`
-	// Steers is only of a bot: whether its program takes messages in the middle
-	// of a turn.
+	// Steers says whether its program takes messages in the middle of a turn.
 	Steers *bool `json:"steers"`
 }
 

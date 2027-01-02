@@ -27,7 +27,7 @@ The API that the web uses. To join a channel with an app of yours, use a [connec
 | `POST /api/v1/rooms/:id/invitations/:invitation/renew` | another link for an invitation by email, which ends the one before (`ahoy:people:invite`) |
 | `POST /api/v1/invitations/redeem` | enter the room a token is for |
 | `GET /api/v1/admin/rooms/ownerless`, `POST /api/v1/admin/rooms/:id/transfer`, `DELETE /api/v1/admin/rooms/:id` | rooms whose owner left the team: give them to someone in them, or delete them (`ahoy:room:admin`) |
-| `GET/POST /api/v1/rooms/:id/messages`, `GET/PATCH/DELETE /api/v1/rooms/:id/messages/:message` | the conversation, `?thread=`, `?before=<seq>` (read: `ahoy:room:read`, write: `ahoy:message:send`) |
+| `GET/POST /api/v1/rooms/:id/messages`, `GET/PATCH/DELETE /api/v1/rooms/:id/messages/:message` | the conversation, `?thread=`, `?before=<seq>` (read: `ahoy:room:read`, write: `ahoy:message:send`). With `"steer": true`, what one writes to their own agent joins what it is doing, if its program can |
 | `POST /api/v1/files`, `PUT /api/v1/files/:id/content?offset=`, `DELETE /api/v1/files/:id` | upload a file in parts, before the message whose `files` has its id; cancel it (`ahoy:message:send`) |
 | `GET /api/v1/files/:id/content` | a file of a message, for whoever can read the message (`ahoy:room:read`) |
 | `GET /api/v1/files/:id/thumbnail` | the same, as a small copy when it is a heavy PNG, JPEG or WebP (`ahoy:room:read`) |

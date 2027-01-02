@@ -13,7 +13,7 @@ import (
 )
 
 // FromOwner returns the oldest of those items that the owner wrote to the agent
-// in private.
+// in private. One that does not wait for the agent to end goes before the rest.
 func (s *Service) FromOwner(ctx context.Context, c gateway.Connection, items []identity.InboxItemID) (*inbox.View, error) {
 	if c.Machine.IsZero() || len(items) == 0 {
 		return nil, nil
@@ -29,12 +29,17 @@ func (s *Service) FromOwner(ctx context.Context, c gateway.Connection, items []i
 	if err != nil {
 		return nil, err
 	}
+	var first *inbox.View
 	for i := len(found) - 1; i >= 0; i-- {
-		if fromOwner(a, found[i]) {
-			return &found[i], nil
+		switch v := &found[i]; {
+		case !fromOwner(a, *v):
+		case v.Said.Steer:
+			return v, nil
+		case first == nil:
+			first = v
 		}
 	}
-	return nil, nil
+	return first, nil
 }
 
 // fromOwner reports whether the owner of the agent wrote it, themselves, in the

@@ -33,6 +33,7 @@ export function Composer({
   label,
   hint,
   outside,
+  busy,
 }: {
   conversation: Conversation
   thread?: string
@@ -41,6 +42,8 @@ export function Composer({
   hint?: ReactNode
   /** Who is outside of Ahoy in the thread. What is sent as always is only for the team. */
   outside?: string
+  /** The caller's own agent, when it is working and may be told something before it ends. */
+  busy?: string
 }) {
   const { me } = useAuth()
   const { room, drafts } = conversation
@@ -84,9 +87,9 @@ export function Composer({
     setCaret(at)
     setPicked(0)
   }
-  const send = (out = false) => {
+  const send = (how?: { outside?: boolean; steer?: boolean }) => {
     if (blocked) return
-    conversation.send(text.trim(), thread, attached.take(), out || undefined)
+    conversation.send(text.trim(), thread, attached.take(), how)
     setTooMany(false)
     flushSync(() => write('', 0)) // so that the text box is back from a preview
     setDismissed(null)
@@ -283,8 +286,23 @@ export function Composer({
         {outside && (
           <div className="mt-1.5 flex items-center gap-2 border-t pt-1.5 pl-1.5">
             <p className="min-w-0 flex-1 text-xs text-faint">Enter writes only to your team.</p>
-            <Button type="button" size="sm" className="max-w-[60%]" disabled={blocked} onClick={() => send(true)}>
+            <Button type="button" size="sm" className="max-w-[60%]" disabled={blocked} onClick={() => send({ outside: true })}>
               <span className="truncate">Send to {outside}</span>
+            </Button>
+          </div>
+        )}
+        {busy && !empty && (
+          <div className="mt-1.5 flex items-center gap-2 border-t pt-1.5 pl-1.5">
+            <p className="min-w-0 flex-1 text-xs text-faint">{busy} is working. What you send waits until it finishes.</p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              title="It reads it now, in the middle of its work"
+              disabled={blocked}
+              onClick={() => send({ steer: true })}
+            >
+              Send now
             </Button>
           </div>
         )}

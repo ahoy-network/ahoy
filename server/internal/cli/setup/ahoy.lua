@@ -25,7 +25,7 @@ if not connected then
   rness.mcp.connect({
     name = "ahoy",
     command = ahoy,
-    args = { "mcp", "--wake-file", state.wake, "--state-file", state.file, "--rness-session", state.shown, "--direct" },
+    args = { "mcp", "--wake-file", state.wake, "--state-file", state.file, "--rness-session", state.shown, "--direct", rness.session.steer and "--steer" or nil },
     background = true,
   })
 end
@@ -55,6 +55,19 @@ rness.timer.every(1, function()
     os.remove(state.wake)
   elseif not tostring(err):find("session is busy", 1, true) then
     rness.log.warn("ahoy: the session could not be woken: " .. tostring(err))
+  end
+end)
+
+-- What the owner chose not to leave waiting joins the turn that runs, or starts one.
+rness.timer.every(1, function()
+  local now = state.wake .. ".now"
+  if not state.session or not rness.session.steer or not rness.fs.exists(now) then return end
+  local ok, err = pcall(rness.session.steer, state.session, rness.fs.read(now))
+  if ok then
+    rness.fs.write(now .. ".by", state.session)
+    os.remove(now)
+  else
+    rness.log.warn("ahoy: the session could not be told: " .. tostring(err))
   end
 end)
 

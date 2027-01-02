@@ -36,9 +36,9 @@ func (d *claudeDesk) beside() *machine {
 }
 
 // listens starts the plugin, as Claude Code does with a chat.
-func (d *claudeDesk) listens() {
+func (d *claudeDesk) listens(args ...string) {
 	d.t.Helper()
-	at := strings.TrimSpace(d.beside().run(d.t, 0, "listen"))
+	at := strings.TrimSpace(d.beside().run(d.t, 0, append([]string{"listen"}, args...)...))
 	if at != filepath.Join(d.Dir, "chats", "4242") {
 		d.t.Fatalf("the plugin is told %q", at)
 	}
@@ -47,10 +47,15 @@ func (d *claudeDesk) listens() {
 // types does what the plugin does with the text, and returns it.
 func (d *claudeDesk) types(said string) string {
 	d.t.Helper()
+	return d.typesIn("say", "said", said)
+}
+
+func (d *claudeDesk) typesIn(from, to, said string) string {
+	d.t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
-		if raw, err := os.ReadFile(d.chat("say")); err == nil {
-			_ = os.Remove(d.chat("say"))
-			d.put(d.chat("said"), said)
+		if raw, err := os.ReadFile(d.chat(from)); err == nil {
+			_ = os.Remove(d.chat(from))
+			d.put(d.chat(to), said)
 			return string(raw)
 		}
 	}

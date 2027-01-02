@@ -170,6 +170,7 @@ type PostRequest struct {
 	ThreadID  identity.MessageID `json:"thread_id"`
 	ClientKey string             `json:"client_key"`
 	Outside   bool               `json:"outside"` // send it to who is outside in the thread too
+	Steer     bool               `json:"steer"`   // to one's own agent: now, and not when it ends what it is doing
 }
 
 // EditRequest is the body of PATCH /rooms/:id/messages/:message.
@@ -365,7 +366,7 @@ func (h *Handler) post(c fiber.Ctx) error {
 		return err
 	}
 	v, err := h.commands.Post(c.Context(), at.tenant, at.who, at.room,
-		message.Post{Body: body.Body, Files: body.Files, Thread: body.ThreadID, ClientKey: body.ClientKey, ToOutside: body.Outside})
+		message.Post{Body: body.Body, Files: body.Files, Thread: body.ThreadID, ClientKey: body.ClientKey, ToOutside: body.Outside, Steer: body.Steer})
 	if err != nil {
 		return err
 	}

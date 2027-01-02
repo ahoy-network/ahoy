@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 )
@@ -46,6 +47,9 @@ type direct struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"files"`
+	Thread string `json:"thread"`
+	// Steer says that it joins the turn that runs, instead of waiting for its end.
+	Steer bool `json:"steer"`
 }
 
 // The line before what the owner wrote starts and ends with these, and has the
@@ -63,6 +67,10 @@ func (d direct) words() string {
 		"Answer as usual: the text that ends this turn reaches them in Ahoy by itself, so do not send it with send_message too. " +
 		"Use send_message only to give them a file, or what you finish after this turn. " +
 		"If you need to ask them something, ask it in that text, not with a tool that asks in the terminal.")
+	if d.Steer {
+		b.WriteString(" They chose not to wait until you end what you are doing: take it into account now, and go on with the rest unless it says otherwise. " +
+			"One text at the end answers everything.")
+	}
 	for i, f := range d.Files {
 		if i == 0 {
 			b.WriteString(" It comes with files, which download_file saves:")
@@ -105,6 +113,7 @@ func (c *CLI) takesDirect() bool {
 // agent answered.
 type talker struct {
 	cli *CLI
+	of  *talkers
 	// give hands the text to the program, and returns the log of the session
 	// that has it.
 	give  func(ctx context.Context, text string) (log string, err error)
@@ -118,6 +127,37 @@ type talker struct {
 	// and reports whether it did.
 	push     func(ctx context.Context, message string) (kept bool, err error)
 	withdraw func(ctx context.Context, message string) bool
+}
+
+// talkers put in one session what its owner writes: in its turn, or in the
+// middle of the one that runs.
+type talkers struct {
+	// to returns who gives one message. It is nil when the program cannot take
+	// one that way.
+	to func(now bool) *talker
+	// steers reports whether it can take one in the middle of a turn.
+	steers func() bool
+	// refuse says that the program did not take a message.
+	refuse func(message string, why error)
+	// threads is where each message given was written.
+	threads sync.Map
+}
+
+// now reports whether the owner may choose that what they write does not wait.
+func (t *talkers) now() bool { return t != nil && t.steers() }
+
+// notReached is what to do with a message that a program did not take, when it
+// comes again by itself.
+func (c *CLI) notReached(_ string, why error) {
+	c.warn("ahoy: a message did not reach the session: %s\n", why)
+}
+
+// together reports whether one answer does for two messages: what ends the turn
+// of both is said once in each place.
+func (t *talkers) together(one, another string) bool {
+	a, _ := t.threads.Load(one)
+	b, ok := t.threads.Load(another)
+	return ok && a == b
 }
 
 // canTake reports whether the program can take a message, which it may only know
@@ -140,8 +180,12 @@ func (t *talker) canTake(ctx context.Context) bool {
 // takenBy is where the plugin of rness says which session took what was at path.
 func takenBy(path string) string { return path + ".by" }
 
-// rnessTalker gives it through the file of the notices. Its plugin leaves beside
-// that file which session took it.
+// rnessNow is where the plugin of rness takes what joins the turn that runs: what
+// is in the file of the notices may be waiting for the end of it.
+func rnessNow(path string) string { return path + ".now" }
+
+// rnessTalker gives it through a file, that of the notices or the one above. Its
+// plugin leaves beside that file which session took it.
 func (c *CLI) rnessTalker(path string, doing func() string) *talker {
 	takenBy := takenBy(path)
 	return &talker{cli: c, read: newRnessReader, doing: doing, give: func(ctx context.Context, text string) (string, error) {
@@ -159,6 +203,25 @@ func (c *CLI) rnessTalker(path string, doing func() string) *talker {
 	}}
 }
 
+// rnessTalkers are the two ways of rness. The second needs a plugin that looks for
+// it, which one written by an older version does not.
+func (c *CLI) rnessTalkers(path string, doing func() string, steers bool) *talkers {
+	t := &talkers{steers: func() bool { return steers && c.takesDirect() }, refuse: c.notReached}
+	t.to = func(now bool) *talker {
+		if now && !steers {
+			return nil
+		}
+		at := path
+		if now {
+			at = rnessNow(path)
+		}
+		one := c.rnessTalker(at, doing)
+		one.of = t
+		return one
+	}
+	return t
+}
+
 // take puts a message in the session and stays until it is answered. An error
 // means that it is still to be given, which is only so while nothing shows that
 // the session has it.
@@ -167,6 +230,11 @@ func (t *talker) take(ctx context.Context, server *api, d direct) error {
 	if err != nil {
 		return err
 	}
+	return t.stay(ctx, server, d, log)
+}
+
+// stay is the rest of take, once the program has the message.
+func (t *talker) stay(ctx context.Context, server *api, d direct, log string) error {
 	// It is confirmed once it is in the session: what is lost before comes again.
 	answer, err := t.follow(ctx, log, d.Message, func() error {
 		err := t.until(ctx, func(ctx context.Context) error {
@@ -216,7 +284,7 @@ func (t *talker) until(ctx context.Context, do func(context.Context) error) erro
 // returns what to say of it. It calls taken when it sees the message there.
 func (t *talker) follow(ctx context.Context, path, message string, taken func() error) (string, error) {
 	var log *sessionLog
-	turn, still := turn{message: message}, 0
+	turn, still := turn{message: message, together: t.together}, 0
 	for {
 		// Read before the log, which may say in between that the turn ended.
 		idle := t.doing() == doingIdle
@@ -264,9 +332,16 @@ func (t *talker) follow(ctx context.Context, path, message string, taken func() 
 			if !turn.begun && t.takenBack(ctx, message) {
 				return "", errNotTaken
 			}
+			if turn.joined {
+				return "", err
+			}
 			return answerClosed, err
 		}
 	}
+}
+
+func (t *talker) together(one, another string) bool {
+	return t.of != nil && t.of.together(one, another)
 }
 
 // takenBack reports whether the program that closes will not do later what it
@@ -283,12 +358,15 @@ func (t *talker) takenBack(ctx context.Context, message string) bool {
 // turn is what the agent does with one message.
 type turn struct {
 	message string
-	begun   bool
-	sent    bool // it used send_message
-	last    string
-	cut     bool
-	used    map[string]bool // the tools, by entry
-	end     entry
+	// together reports whether what answers another message answers this one.
+	together func(one, another string) bool
+	begun    bool
+	joined   bool // by a later message, which has the answer of both
+	sent     bool // it used send_message
+	last     string
+	cut      bool
+	used     map[string]bool // the tools, by entry
+	end      entry
 }
 
 // hear reports whether the turn is over.
@@ -296,8 +374,14 @@ func (t *turn) hear(found []entry) bool {
 	for _, e := range found {
 		switch {
 		case e.Kind == "said" && e.Message == t.message:
-			*t = turn{message: t.message, begun: true, used: map[string]bool{}}
+			*t = turn{message: t.message, together: t.together, begun: true, used: map[string]bool{}}
 		case !t.begun:
+		case e.Kind == "said" && e.Message != "":
+			if t.last != "" { // it had answered, and goes on for the other one
+				t.end = entry{Kind: "end", State: "done"}
+				return true
+			}
+			t.joined = t.joined || t.together(t.message, e.Message)
 		case e.Kind == "answer":
 			t.last, t.cut = e.Text, e.Cut
 		case e.Kind == "tool" && !t.used[e.ID]:
@@ -316,6 +400,8 @@ func (t *turn) hear(found []entry) bool {
 
 func (t *turn) answer() string {
 	switch {
+	case t.joined:
+		return ""
 	case t.end.State == "failed" && t.end.Text != "":
 		return answerFailed + ": " + t.end.Text
 	case t.end.State == "failed":

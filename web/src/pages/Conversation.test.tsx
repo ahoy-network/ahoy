@@ -1163,6 +1163,7 @@ describe('with an agent', () => {
   const online = { online: true, state: '' as const, last_seen_at: new Date().toISOString(), via: 'machine' as const, tool: 'claude-code' }
   const fromMe = { author: { kind: 'person' as const, user_id: 'u-1', handle: 'ann', name: 'Ann' } }
   const laptop = { workspace_id: 'w-2', handle: 'bob/laptop', name: 'Laptop' }
+  const own: RoomMember = { ...bot, user_id: 'u-1' }
 
   it('say whether it is there, and what will become of what is written', async () => {
     serve({ room: dm('r-1', bob, bot), agents: [agent({ session: online, needs_approval: true })] })
@@ -1183,6 +1184,32 @@ describe('with an agent', () => {
     serve({ room: dm('r-1', bob, bot), agents: [agent({ paused: true })] })
     renderApp('/dms/r-1')
     expect(await screen.findByText('Paused: it gets this, but won’t answer until Bob resumes it.')).toBeInTheDocument()
+  })
+
+  it('lets one tell their own agent something without waiting for it to finish', async () => {
+    const { talk } = serve({ room: dm('r-1', own), agents: [agent({ owner_id: 'u-1', mine: true, session: { ...online, state: 'working', steers: true } })] })
+    renderApp('/dms/r-1')
+    const box = await screen.findByRole('textbox', { name: 'Message Laptop' })
+    expect(screen.queryByRole('button', { name: 'Send now' })).not.toBeInTheDocument()
+    await userEvent.type(box, 'not on Friday')
+    expect(screen.getByText('Laptop is working. What you send waits until it finishes.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Send now' }))
+    await waitFor(() => expect(talk.posted.at(-1)).toMatchObject({ body: 'not on Friday', steer: true }))
+    await userEvent.type(box, 'and this waits{Enter}')
+    await waitFor(() => expect(talk.posted.at(-1)).toMatchObject({ body: 'and this waits' }))
+    expect(talk.posted.at(-1)).not.toHaveProperty('steer')
+  })
+
+  it.each([
+    ['is free', { state: 'idle', steers: true }, {}],
+    ['waits for its owner', { state: 'waiting', steers: true }, {}],
+    ['cannot take it', { state: 'working' }, {}],
+    ['is a bot, which has a setting for it', { state: 'working', steers: true }, { bot: true }],
+  ])('offers no such thing when it %s', async (_, session, over) => {
+    serve({ room: dm('r-1', own), agents: [agent({ owner_id: 'u-1', mine: true, session: { ...online, ...session } as TeamAgent['session'], ...over })] })
+    renderApp('/dms/r-1')
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Message Laptop' }), 'hello')
+    expect(screen.queryByRole('button', { name: 'Send now' })).not.toBeInTheDocument()
   })
 
   it('tell the author what became of their last message', async () => {

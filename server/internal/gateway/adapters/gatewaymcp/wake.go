@@ -47,6 +47,10 @@ type directOut struct {
 	Message string       `json:"message"`
 	Text    string       `json:"text"`
 	Files   []directFile `json:"files,omitempty"`
+	// Thread is where it was written, and so where its answer goes.
+	Thread string `json:"thread,omitempty"`
+	// Steer says that it joins what the agent is doing.
+	Steer bool `json:"steer,omitempty"`
 }
 
 type directFile struct {
@@ -109,7 +113,10 @@ func directOf(v *inbox.View) *directOut {
 	if v == nil {
 		return nil
 	}
-	out := &directOut{Item: v.ID.String(), Message: v.Said.ID.String(), Text: v.Said.Body}
+	out := &directOut{Item: v.ID.String(), Message: v.Said.ID.String(), Text: v.Said.Body, Steer: v.Said.Steer}
+	if !v.Said.Thread.IsZero() {
+		out.Thread = v.Said.Thread.String()
+	}
 	for _, f := range v.Said.Files {
 		out.Files = append(out.Files, directFile{ID: f.ID.String(), Name: f.Name})
 	}

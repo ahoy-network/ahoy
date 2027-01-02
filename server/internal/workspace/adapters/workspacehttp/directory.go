@@ -40,8 +40,8 @@ type Presence struct {
 	LastSeenAt time.Time `json:"last_seen_at"`
 	Via        string    `json:"via"`
 	Tool       string    `json:"tool"`
-	// Steers says whether the program of a bot takes messages in the middle of a
-	// turn, to the person in charge. It is not there for one that did not say.
+	// Steers says whether its program takes messages in the middle of a turn, to
+	// its owner. It is not there for one that did not say.
 	Steers *bool `json:"steers,omitempty"`
 }
 
