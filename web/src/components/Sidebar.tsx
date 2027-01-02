@@ -6,6 +6,7 @@ import { Link, NavLink, useLocation, useMatch } from 'react-router-dom'
 import { useAuth } from '@/auth/context'
 import { Avatar } from '@/components/Avatar'
 import { ConnectAgent } from '@/components/ConnectAgent'
+import { Count } from '@/components/Count'
 import { NewMenu } from '@/components/NewMenu'
 import { ServerMenu } from '@/components/ServerMenu'
 import { TalkFace, TalkName } from '@/components/Talk'
@@ -31,6 +32,9 @@ const row = (active: boolean, extra?: string | false) =>
     active && 'bg-selected text-foreground hover:bg-selected',
     extra,
   )
+
+// A row with something the caller has not read.
+const NEW = 'font-bold text-foreground'
 
 const tool = 'grid size-7 shrink-0 place-items-center rounded-md text-faint hover:bg-hover hover:text-foreground active:bg-selected finger:size-10'
 
@@ -161,7 +165,7 @@ export function Sidebar({ full = false, you = full }: { full?: boolean; you?: bo
                 key={r.id}
                 to={pathOf(r)}
                 lead={
-                  <span aria-hidden className={cn(mark, 'text-[15px] text-faint finger:text-lg')}>
+                  <span aria-hidden className={cn(mark, 'text-[15px] finger:text-lg', !pending.has(r.id) && 'text-faint')}>
                     #
                   </span>
                 }
@@ -227,18 +231,13 @@ function ThemeButton() {
 function Activity({ here }: { here: boolean }) {
   const count = useActivityCount()
   return (
-    <NavLink to="/activity" className={({ isActive }) => row(isActive || here, count > 0 && 'font-semibold text-foreground')}>
+    <NavLink to="/activity" className={({ isActive }) => row(isActive || here, count > 0 && NEW)}>
       <span className={mark}>
         <Bell className="size-[15px] finger:size-5" aria-hidden />
       </span>
-      Activity {count > 0 && <Count value={count} />}
+      Activity {count > 0 && <Count value={count} className="ml-auto" />}
     </NavLink>
   )
-}
-
-/** At the end of its row, or after the word that is there. */
-function Count({ value, beside }: { value: number; beside?: boolean }) {
-  return <span className={cn('shrink-0 pl-1 text-xs font-semibold tabular-nums', !beside && 'ml-auto')}>{value > 99 ? '99+' : value}</span>
 }
 
 /** A part of the list, which folds to what has something new. `to` is where all of them are, also those the caller is not in. */
@@ -302,7 +301,7 @@ function Entry({ to, ...says }: Says & { to: string }) {
   const open = useMatch({ path: to, end: false })
   if (folded && !open && !isNew(says)) return null
   return (
-    <NavLink to={to} className={({ isActive }) => row(isActive, says.unread && 'font-semibold text-foreground')}>
+    <NavLink to={to} className={({ isActive }) => row(isActive, says.unread && NEW)}>
       <Line {...says} />
     </NavLink>
   )
@@ -316,7 +315,7 @@ function NewEntry({ to, ...says }: Says & { to: DMWith }) {
   return (
     <button
       type="button"
-      className={cn(row(false), 'w-full text-left', says.unread && 'font-semibold text-foreground')}
+      className={cn(row(false), 'w-full text-left', says.unread && NEW)}
       disabled={open.isPending}
       onClick={() => open.mutate(to)}
     >
@@ -338,7 +337,7 @@ function Line({ lead, label, unread, direct, here, draft }: Says) {
       {unread && !count && <span className="sr-only">unread</span>}
       {!!count && (
         <>
-          <Count value={count} beside={waiting} /> <span className="sr-only">{direct ? 'unread' : 'mentions'}</span>
+          <Count value={count} className={cn(!waiting && 'ml-auto')} /> <span className="sr-only">{direct ? 'unread' : 'mentions'}</span>
         </>
       )}
     </>

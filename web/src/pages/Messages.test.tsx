@@ -125,6 +125,15 @@ describe('the messages', () => {
     for (const id of ['d-3', 'd-4', 'd-5']) expect(line(id)).not.toHaveTextContent(/online|offline/)
   })
 
+  it('say so of one where nobody has written', async () => {
+    serve({ dms: [dm('d-1', bob), dm('d-2', cleo)], latest: [said('d-2', cleo, 'hello', at)] })
+    renderApp('/messages')
+    const lines = within(await screen.findByRole('list', { name: 'Direct messages' })).getAllByRole('link')
+    const of = (name: string) => lines.find((l) => l.textContent.includes(name))
+    expect(of('Bob')).toHaveTextContent('No messages yet')
+    expect(of('Cleo')).not.toHaveTextContent('No messages yet')
+  })
+
   it('say so when there are none', async () => {
     serve()
     renderApp('/messages')

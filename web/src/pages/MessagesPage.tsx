@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { NavLink, useSearchParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
+import { Count } from '@/components/Count'
 import { FormError } from '@/components/Field'
 import { NewMessage } from '@/components/NewMessage'
 import { Page } from '@/components/Page'
@@ -148,13 +149,13 @@ function Line({ talk: { dm, last, unread }, draft }: { talk: Talk; draft: boolea
       <NavLink
         to={own ? `/agents/${own.workspace_id}` : pathOf(dm)}
         className={({ isActive }) =>
-          cn('flex items-center gap-3 rounded-[10px] px-3 py-2.5 select-none [-webkit-touch-callout:none] hover:bg-hover active:bg-selected', isActive && 'bg-selected')
+          cn('flex items-start gap-3 rounded-[10px] px-3 py-2.5 select-none [-webkit-touch-callout:none] hover:bg-hover active:bg-selected', isActive && 'bg-selected')
         }
       >
         <TalkFace dm={dm} size={40} offline />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
-            <span className={cn('min-w-0 flex-1 truncate font-medium', unread > 0 && 'font-semibold')}>
+            <span className={cn('min-w-0 flex-1 truncate', unread > 0 ? 'font-bold' : 'font-medium')}>
               <TalkName dm={dm} />
             </span>{' '}
             {presence && <span className="sr-only">{PRESENCE[presence]}</span>}{' '}
@@ -164,16 +165,16 @@ function Line({ talk: { dm, last, unread }, draft }: { talk: Talk; draft: boolea
               </time>
             )}
           </span>{' '}
-          <span className="flex items-center gap-2">
-            <span className={cn('min-w-0 flex-1 truncate text-sm text-muted-foreground', unread > 0 && 'text-foreground')}>
+          <span className="flex items-start gap-2">
+            <span className={cn('line-clamp-2 min-w-0 flex-1 text-sm wrap-anywhere', unread > 0 ? 'text-foreground' : 'text-faint')}>
               {who && `${who}: `}
               {text}
+              {!last && unread === 0 && 'No messages yet'}
             </span>{' '}
             {unread > 0 ? (
-              <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground tabular-nums">
-                {unread > 99 ? '99+' : unread}
-                <span className="sr-only"> unread</span>
-              </span>
+              <>
+                <Count value={unread} /> <span className="sr-only">unread</span>
+              </>
             ) : (
               draft && <span className="shrink-0 text-xs font-medium text-attention">draft</span>
             )}
