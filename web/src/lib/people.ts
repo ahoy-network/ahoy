@@ -27,6 +27,9 @@ export function useMyName(): string {
 /** How the face of someone looks. */
 export const hereOf = (person?: Person): Presence => (person?.online ? 'online' : 'offline')
 
+/** The same, or nothing of whoever hides it: to call them offline would be to say what is not known. */
+export const knownHere = (person?: Person): Presence | undefined => (person?.online || person?.seen_at ? hereOf(person) : undefined)
+
 /** "Online", "Seen 3 hours ago", or nothing when it is not known. */
 export const seenText = (person: Person): string =>
   person.online ? 'Online' : person.seen_at ? `Seen ${ago(person.seen_at)}` : ''

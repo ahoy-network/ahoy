@@ -18,7 +18,7 @@ import { isReady, useDrafts } from '@/lib/drafts'
 import { arrange } from '@/lib/exchanges'
 import { FoldedContext, useFold, useFolded } from '@/lib/fold'
 import { usePalette } from '@/lib/palette'
-import { hereOf, useMyName } from '@/lib/people'
+import { knownHere, useMyName } from '@/lib/people'
 import { Permission } from '@/lib/permissions'
 import { nameOf, onlyIn, ownAgentIn, pathOf, roomKeys, unreadKey } from '@/lib/rooms'
 import { usePresenceIn } from '@/lib/talks'
@@ -95,7 +95,7 @@ export function Sidebar({ full = false, you = full }: { full?: boolean; you?: bo
   const agent = (a: TeamAgent) => {
     const dm = withAgent.get(a.id)
     const says = {
-      lead: <Avatar user={a.owner_id} agent={a.id} name={a.name || a.handle} kind="agent" size={18} presence={presenceOf(a)} unmarked />,
+      lead: <Avatar user={a.owner_id} agent={a.id} name={a.name || a.handle} kind="agent" size={18} presence={presenceOf(a)} offline />,
       label: a.bot ? (
         <>
           {a.name || a.handle} <span className="font-normal text-faint">· bot</span>
@@ -104,7 +104,7 @@ export function Sidebar({ full = false, you = full }: { full?: boolean; you?: bo
         a.name || a.handle
       ),
       unread: unreadIn(dm, ...(ofAgent.get(a.id) ?? [])),
-      doing: presenceOf(a),
+      here: presenceOf(a),
       draft: draftIn(...(ofAgent.get(a.id) ?? [])),
       direct: true,
     }
@@ -236,8 +236,9 @@ function Activity({ here }: { here: boolean }) {
   )
 }
 
-function Count({ value }: { value: number }) {
-  return <span className="ml-auto shrink-0 pl-1 text-xs font-semibold tabular-nums">{value > 99 ? '99+' : value}</span>
+/** At the end of its row, or after the word that is there. */
+function Count({ value, beside }: { value: number; beside?: boolean }) {
+  return <span className={cn('shrink-0 pl-1 text-xs font-semibold tabular-nums', !beside && 'ml-auto')}>{value > 99 ? '99+' : value}</span>
 }
 
 /** A part of the list, which folds to what has something new. `to` is where all of them are, also those the caller is not in. */
@@ -287,25 +288,14 @@ interface Says {
   unread?: Unread
   /** Everything said there is meant for the caller, so every message counts. */
   direct?: boolean
-  /** What an agent of the caller is doing. */
-  doing?: Presence
-  /** How they are, when their face shows it: this says it. */
+  /** How they are. Their face shows it, and a word only when it waits for someone. */
   here?: Presence
   /** An answer waits there for the caller to send it. */
   draft?: boolean
 }
 
-const DOING: Record<Presence, string> = {
-  online: 'online',
-  working: 'working',
-  waiting: 'needs you',
-  key: 'online',
-  paused: 'paused',
-  offline: 'offline',
-}
-
 /** Whether there is something for the caller in it. */
-const isNew = ({ unread, draft, doing }: Says) => !!unread || !!draft || doing === 'waiting'
+const isNew = ({ unread, draft, here }: Says) => !!unread || !!draft || here === 'waiting'
 
 function Entry({ to, ...says }: Says & { to: string }) {
   const folded = useFolded()
@@ -335,37 +325,35 @@ function NewEntry({ to, ...says }: Says & { to: DMWith }) {
   )
 }
 
-function Line({ lead, label, unread, direct, doing, here, draft }: Says) {
+function Line({ lead, label, unread, direct, here, draft }: Says) {
   const count = direct ? unread?.messages : unread?.mentions
+  const waiting = here === 'waiting'
   return (
     <>
       {lead}
-      <span className="min-w-0 truncate">{label}</span> {here && here !== 'offline' && <span className="sr-only">{PRESENCE[here]}</span>}{' '}
-      {draft && !count && <span className="ml-auto shrink-0 text-xs font-medium text-attention">draft</span>}{' '}
-      {doing && !count && !draft && (
-        <span className={cn('ml-auto shrink-0 text-xs font-normal text-faint', doing === 'waiting' && 'font-medium text-attention')}>
-          {DOING[doing]}
-        </span>
+      <span className="min-w-0 truncate">{label}</span> {here && !waiting && <span className="sr-only">{PRESENCE[here]}</span>}{' '}
+      {(waiting || (draft && !count)) && (
+        <span className="ml-auto shrink-0 text-xs font-medium text-attention">{waiting ? 'needs you' : 'draft'}</span>
       )}{' '}
       {unread && !count && <span className="sr-only">unread</span>}
       {!!count && (
         <>
-          <Count value={count} /> <span className="sr-only">{direct ? 'unread' : 'mentions'}</span>
+          <Count value={count} beside={waiting} /> <span className="sr-only">{direct ? 'unread' : 'mentions'}</span>
         </>
       )}
     </>
   )
 }
 
-/** Whether someone has Ahoy open. */
-const useHere = (user?: string) => hereOf(useEveryone().data?.find((p) => p.id === user))
+/** Whether someone has Ahoy open, when that is known. */
+const useHere = (user?: string) => knownHere(useEveryone().data?.find((p) => p.id === user))
 
 /** Someone whose agents and the caller's have talked, before the two of them did. */
 function PersonEntry({ person, talk, unread }: { person: RoomMember; talk: Room; unread?: Unread }) {
   const { can } = useAuth()
   const presence = useHere(person.user_id)
   const says = {
-    lead: <Avatar user={person.user_id} name={nameOf(person)} size={18} presence={presence} />,
+    lead: <Avatar user={person.user_id} name={nameOf(person)} size={18} presence={presence} offline />,
     label: nameOf(person),
     unread,
     here: presence,
@@ -378,5 +366,5 @@ function PersonEntry({ person, talk, unread }: { person: RoomMember; talk: Room;
 
 function DirectEntry({ dm, unread, draft }: { dm: Room; unread?: Unread; draft?: boolean }) {
   const here = usePresenceIn(dm)
-  return <Entry to={pathOf(dm)} lead={<TalkFace dm={dm} size={18} />} label={<TalkName dm={dm} />} unread={unread} draft={draft} here={here} direct />
+  return <Entry to={pathOf(dm)} lead={<TalkFace dm={dm} size={18} offline />} label={<TalkName dm={dm} />} unread={unread} draft={draft} here={here} direct />
 }

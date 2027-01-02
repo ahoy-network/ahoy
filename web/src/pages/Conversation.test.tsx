@@ -594,9 +594,42 @@ describe('sidebar', () => {
     })
     renderApp('/chats')
     const mine = await screen.findByRole('region', { name: 'Your agents' })
-    expect(await within(mine).findByRole('link', { name: 'Desk 1 unread' })).toHaveAttribute('href', '/agents/w-1')
+    expect(await within(mine).findByRole('link', { name: 'Desk offline 1 unread' })).toHaveAttribute('href', '/agents/w-1')
     const dms = screen.getByRole('region', { name: 'Direct messages' })
     expect(within(dms).queryByRole('link', { name: /Desk/ })).not.toBeInTheDocument()
+  })
+
+  it('marks on each face how they are, with a word only for the one that needs me', async () => {
+    const session = { online: true, last_seen_at: launch.created_at, via: 'machine' as const, tool: 'claude-code', state: '' as const }
+    const of = (id: string, more: Partial<TeamAgent>) => agent({ id, handle: `ann/${id}`, name: id, mine: true, owner_id: 'u-1', ...more })
+    const waiting: RoomMember = { ...ann, id: 'm-4', kind: 'agent', workspace_id: 'waiting', handle: 'ann/waiting', name: 'waiting' }
+    serve({
+      agents: [
+        of('free', { session }), of('keyed', { session: { ...session, via: 'key' } }), of('busy', { session: { ...session, state: 'working' } }),
+        of('waiting', { session: { ...session, state: 'waiting' } }), of('away', { session: null }), of('paused', { session, paused: true }),
+      ],
+      dms: [dm('r-2', waiting), dm('r-3', bob)],
+      unread: [{ room_id: 'r-2', messages: 2, mentions: 0 }],
+    })
+    renderApp('/chats')
+    const mine = await screen.findByRole('region', { name: 'Your agents' })
+    const row = (name: string) => within(mine).getByRole('link', { name })
+    const mark = (name: string) => row(name).querySelector('[data-presence]')
+    expect(await within(mine).findByRole('link', { name: 'waiting needs you 2 unread' })).toBeInTheDocument()
+    expect(within(row('waiting needs you 2 unread')).getByText('needs you')).not.toHaveClass('sr-only')
+    // Connected is the same green, whatever it is with.
+    expect(mark('free online')).toHaveClass('bg-online')
+    expect(mark('keyed online')).toHaveClass('bg-online')
+    expect(mark('keyed online')).not.toHaveClass('border-2')
+    expect(mark('busy working')).toHaveClass('bg-online', 'at-work')
+    expect(mark('away offline')).toHaveClass('border-2')
+    expect(mark('paused paused')).toHaveClass('bg-paused')
+    for (const [name, word] of [['free online', 'online'], ['busy working', 'working'], ['away offline', 'offline']] as const) {
+      expect(within(row(name)).getByText(word)).toHaveClass('sr-only')
+    }
+    // Nothing is known of Bob, as when he hides it.
+    const other = await within(screen.getByRole('region', { name: 'Direct messages' })).findByRole('link', { name: 'Bob' })
+    expect(other.querySelector('[data-presence]')).toBeNull()
   })
 
   it('says which of my agents work or need me, as soon as it changes', async () => {

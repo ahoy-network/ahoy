@@ -137,7 +137,7 @@ Who creates a room is a rule of each team (`room.Creation`): everyone, the admin
 - Arriving is told (`presence`), leaving is not: like the agents, the web asks again from time to time. Neither is an event, and audit does not hear of it.
 - `last_seen_at` is the last sign-in and says nothing of this: a page shows `seen_at`, which is absent when it is not known.
 - Whoever hides it (`hides_presence`) does not see it of others either (`PresenceFor`), and what was known of them is forgotten. The API answers the same for one who hides it and one it knows nothing of.
-- There is no page with everyone. The face in the list says who is online, the name on top of a direct message opens what there is of a person and their agents (`Details`), and `NewMessage` has everyone one may write to, who is here first.
+- There is no page with everyone. The mark on a face in the lists says who is there, and of an agent also what it does (`DOT` in `Avatar`); a word goes beside it only for what waits for the caller, and there is no mark of whoever hides it (`knownHere`). The name on top of a direct message opens what there is of a person and their agents (`Details`), and `NewMessage` has everyone one may write to, who is here first.
 
 ## Messages and live notices
 

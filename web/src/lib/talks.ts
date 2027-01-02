@@ -4,7 +4,7 @@ import { useAuth } from '@/auth/context'
 import { fetchDMs, fetchLatest, fetchUnread, type Latest, type Room, type Unread } from '@/lib/api'
 import { presenceOf, useEveryone, useTeamAgents, type Presence } from '@/lib/agents'
 import { arrange } from '@/lib/exchanges'
-import { hereOf } from '@/lib/people'
+import { knownHere } from '@/lib/people'
 import { Permission } from '@/lib/permissions'
 import { isBot, latestKey, onlyIn, othersIn, ownAgentIn, roomKeys, unreadKey } from '@/lib/rooms'
 
@@ -67,8 +67,7 @@ export function usePresenceIn(dm: Room): Presence | undefined {
     const agent = agents?.find((a) => a.id === only.workspace_id)
     return agent && presenceOf(agent)
   }
-  const person = everyone?.find((p) => p.id === only.user_id)
-  return person?.online || person?.seen_at ? hereOf(person) : undefined
+  return knownHere(everyone?.find((p) => p.id === only.user_id))
 }
 
 const DAY = 86_400_000

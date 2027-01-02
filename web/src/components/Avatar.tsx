@@ -8,11 +8,12 @@ import { moodOf } from '@/lib/mascots'
 import { useMascot, usePicture } from '@/lib/pictures'
 import { cn } from '@/lib/utils'
 
+// Green is there and empty is not, whatever it is connected with.
 const DOT: Record<Presence, string> = {
   online: 'bg-online',
-  working: 'bg-info',
+  working: 'at-work bg-online',
   waiting: 'bg-attention-dot',
-  key: 'border-2 border-online bg-[var(--ring)]',
+  key: 'bg-online',
   paused: 'bg-paused',
   offline: 'border-2 border-faint bg-[var(--ring)]',
 }
@@ -31,8 +32,6 @@ interface Props {
   presence?: Presence
   /** Marks also who is not there. */
   offline?: boolean
-  /** A word beside it says how it is: only its mascot shows it here. */
-  unmarked?: boolean
   className?: string
 }
 
@@ -40,10 +39,10 @@ interface Props {
  * A round face for a person, a square for an agent, with their picture. Without one, a person has their initials and
  * an agent its mascot. It is decoration: the name next to it says who, and a word says how it is.
  */
-export function Avatar({ user, name, agent, kind = 'person', size = 32, presence, offline, unmarked, className }: Props) {
+export function Avatar({ user, name, agent, kind = 'person', size = 32, presence, offline, className }: Props) {
   const picture = usePicture(kind === 'agent' ? 'agent' : 'person', kind === 'agent' ? agent : kind === 'person' ? user : undefined)
   const mascot = useMascot(kind === 'agent' ? agent : undefined)
-  const dot = presence && !unmarked && (offline || presence !== 'offline')
+  const dot = presence && (offline || presence !== 'offline')
   const side = Math.min(14, Math.max(7, Math.round(size * 0.28)))
   return (
     <span
@@ -68,8 +67,9 @@ export function Avatar({ user, name, agent, kind = 'person', size = 32, presence
       </Picture>
       {dot && (
         <i
-          className={cn('absolute -right-[2px] -bottom-[2px] rounded-full shadow-[0_0_0_2px_var(--ring)]', DOT[presence])}
-          style={{ width: side, height: side }}
+          data-presence={presence}
+          className={cn('mark absolute -right-[2px] -bottom-[2px] rounded-full shadow-[0_0_0_2px_var(--ring)]', DOT[presence])}
+          style={{ ['--side' as string]: `min(14px, calc(${side}px * var(--face, 1)))` }}
         />
       )}
     </span>
