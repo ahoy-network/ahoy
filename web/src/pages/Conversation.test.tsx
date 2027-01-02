@@ -1334,11 +1334,20 @@ describe('on a phone', () => {
     renderApp('/')
     await screen.findByRole('navigation', { name: 'Sections' })
     fold(false)
+    // jsdom gives no place to anything, and a list without one is taken for hidden.
+    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([new DOMRect(0, 0, 320, 600)] as unknown as DOMRectList)
+    onTestFinished(() => void vi.restoreAllMocks())
+    // The bar stays, under the one list there is, and changes it.
+    expect(await screen.findByText('Select a conversation')).toBeInTheDocument()
+    expect(screen.getAllByRole('region', { name: 'Channels' })).toHaveLength(1)
+    const bar = within(screen.getByRole('navigation', { name: 'Sections' }))
+    await userEvent.click(bar.getByRole('button', { name: 'Activity' }))
     expect(await screen.findByRole('heading', { name: 'Activity' })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Channels' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Channels' })).not.toBeInTheDocument()
+    expect(screen.getByText('Select a conversation')).toBeInTheDocument()
     fold(true)
-    expect(await screen.findByRole('navigation', { name: 'Sections' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Activity' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Channels' })).toBeInTheDocument()
+    expect(screen.queryByText('Select a conversation')).not.toBeInTheDocument()
 
     // What one is writing stays too.
     await userEvent.click(await screen.findByRole('link', { name: 'launch' }))

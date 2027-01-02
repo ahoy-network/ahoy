@@ -34,8 +34,8 @@ interface Props {
 }
 
 /**
- * On a phone: everything the caller has, their direct messages and what is for them. It floats over the page or, with
- * `side`, under the clock in the strip beside it.
+ * With a finger: everything the caller has, their direct messages and what is for them. It floats over the page, or over
+ * the `list` beside it, or, with `side`, under the clock in the strip.
  */
 export function BottomBar({ side, list }: Props) {
   const { can } = useAuth()
@@ -72,7 +72,7 @@ export function BottomBar({ side, list }: Props) {
       data-bar
       className={cn(
         'pointer-events-none absolute inset-x-0 bottom-0 z-20 flex h-(--bar) items-end justify-center bg-linear-to-t to-transparent px-5 pb-(--bar-from) in-data-keyboard:hidden',
-        pathname === '/chats' ? 'from-sidebar' : 'from-background',
+        list || pathname === '/chats' ? 'from-sidebar' : 'from-background',
       )}
     >
       <nav aria-label="Sections" className="glass pointer-events-auto h-(--bar-tall) w-full max-w-[340px] rounded-full p-1">

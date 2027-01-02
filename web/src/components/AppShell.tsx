@@ -20,7 +20,7 @@ import { barOf, isSection, PANELS, TOP } from '@/lib/motion'
 import { isPaletteKey, PaletteContext } from '@/lib/palette'
 import { Permission } from '@/lib/permissions'
 import { usePushHere } from '@/lib/push'
-import { useStrip } from '@/lib/strip'
+import { useDocked, useStrip } from '@/lib/strip'
 import { cn } from '@/lib/utils'
 import { useLive } from '@/live/context'
 import { MessagesPage } from '@/pages/MessagesPage'
@@ -42,7 +42,7 @@ export function AppShell() {
   const whole = /^\/rooms\/[^/]+\/panels\//.test(pathname)
   // Beside the page it takes nothing from it, so there it is always in sight.
   const strip = useStrip()
-  const docked = !narrow && !!strip
+  const docked = useDocked()
   const bar = narrow && !strip && TOP.includes(pathname)
   // The section whose list is beside the page. It changes by itself, and what is open stays.
   const [list, setList] = useState({ key, open: barOf(key, pathname) })
@@ -82,9 +82,19 @@ export function AppShell() {
         )}
       >
         {docked && (
-          <div ref={column} className={cn('relative flex w-[320px] shrink-0 flex-col [--ring:var(--bg-app)]', beside && 'split:hidden', whole && 'pointer-coarse:max-lg:hidden')}>
+          <div
+            ref={column}
+            className={cn(
+              'relative flex w-[280px] shrink-0 flex-col [--ring:var(--bg-app)] min-[800px]:w-[320px]',
+              // The app already ends over the line at the bottom of a phone.
+              !strip && '[--bar-from:10px] [--bar:calc(var(--bar-tall)+20px)] in-data-keyboard:[--bar:0px]',
+              beside && 'split:hidden',
+              whole && 'pointer-coarse:max-lg:hidden',
+            )}
+          >
             {list.open === '/messages' ? <MessagesPage beside /> : list.open === '/activity' ? <Rest part="ActivityPage" beside /> : <Sidebar full />}
             {list.open !== '/messages' && list.open !== '/activity' && <NewMenu floating />}
+            {!strip && <BottomBar list={{ open: list.open, onOpen: openList }} />}
           </div>
         )}
         {!narrow && !docked && (

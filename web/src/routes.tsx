@@ -1,3 +1,4 @@
+import { MessageCircle } from 'lucide-react'
 import { useEffect } from 'react'
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom'
 
@@ -62,7 +63,13 @@ function Chats() {
 /** A section of the bar. Where its list is beside the page, here goes what is opened from it. */
 function Listed() {
   if (!useDocked()) return <Outlet />
-  return <p className="grid h-full place-items-center p-5 text-center text-muted-foreground">Choose a conversation.</p>
+  return (
+    <div className="flex h-full flex-col items-center justify-center p-5 text-center">
+      <MessageCircle className="mb-3 size-9 text-faint" strokeWidth={1.75} aria-hidden />
+      <p className="text-lg font-semibold">Select a conversation</p>
+      <p className="mt-0.5 text-sm text-muted-foreground">Choose one from the list to open it here.</p>
+    </div>
+  )
 }
 
 export function AppRoutes() {

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-import { useNarrow } from '@/lib/media'
+import { useFinger, useNarrow } from '@/lib/media'
 
 export type Side = 'left' | 'right'
 
@@ -46,8 +46,12 @@ function subscribe(listener: () => void) {
 /** Where there is place for the bar beside the page. Not every version of iOS gives it to a web app. */
 export const useStrip = () => useSyncExternalStore(subscribe, () => side)
 
-/** Whether the bar is in the strip with the list beside the page, as in an iPhone Duo that is open. */
+/**
+ * Whether the bar chooses the list that is beside the page, as in an iPhone Duo that is open or an iPad. The bar is in
+ * the strip or, without one, under the list.
+ */
 export function useDocked(): boolean {
   const strip = useStrip()
-  return !useNarrow() && !!strip
+  const finger = useFinger()
+  return !useNarrow() && (!!strip || finger)
 }

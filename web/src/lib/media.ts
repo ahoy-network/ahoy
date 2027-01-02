@@ -43,3 +43,14 @@ function onTouch(changed: () => void) {
 }
 
 export const useTouch = () => useSyncExternalStore(onTouch, isTouch)
+
+const finger = () => list('(pointer: coarse) and (min-height: 500px)')
+
+function onFinger(changed: () => void) {
+  const q = finger()
+  q?.addEventListener('change', changed)
+  return () => q?.removeEventListener('change', changed)
+}
+
+/** One points with a finger and there is height for what is touched: not a phone on its side. */
+export const useFinger = () => useSyncExternalStore(onFinger, () => finger()?.matches ?? false)
