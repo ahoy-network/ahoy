@@ -86,7 +86,9 @@ type ConfigureRequest struct {
 	Conversations *int                  `json:"conversations"`
 	Environments  *int                  `json:"environments"`
 	WhileWorking  *botpack.WhileWorking `json:"while_working"` // steer, queue or empty
-	Published     map[string]bool       `json:"published"`     // public pages, by id
+	TurnMinutes   *int                  `json:"turn_minutes"`  // zero goes back to the package
+	BotCanAsk     *bool                 `json:"bot_can_ask"`
+	Published     map[string]bool       `json:"published"` // public pages, by id
 }
 
 // Number is one of the scale, and the most it can be.
@@ -102,7 +104,7 @@ type Page struct {
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
 	Access    string   `json:"access"` // owner, public or channel
-	Beside    string   `json:"beside"` // shared, or empty for one that opens in another tab
+	Beside    string   `json:"beside"` // shared, turns, or empty for one that opens in another tab
 	On        bool     `json:"on"`
 	Addresses []string `json:"addresses"`
 }
@@ -115,7 +117,8 @@ type Setup struct {
 	Missing       []string        `json:"missing"` // the settings it cannot start without
 	Conversations Number          `json:"conversations"`
 	Environments  Number          `json:"environments"`
-	WhileWorking  string          `json:"while_working"` // steer or queue
+	WhileWorking  string          `json:"while_working"`   // steer or queue
+	Turns         *botpack.Turns  `json:"turns,omitempty"` // of one with a page that is used by turns
 	Pages         []Page          `json:"pages"`
 	UpdatedAt     time.Time       `json:"updated_at"`
 }
@@ -130,8 +133,11 @@ func (h *Handler) setupToWire(s botpack.Setup) Setup {
 		Pages:         make([]Page, len(s.Manifest.Pages)),
 		UpdatedAt:     s.UpdatedAt,
 	}
+	if turns, ok := s.Turns(); ok {
+		out.Turns = &turns
+	}
 	for i, p := range s.Manifest.Pages {
-		w := Page{ID: p.ID, Name: p.Name, Access: string(p.Access), Beside: string(p.Beside), On: s.Serves(p), Addresses: []string{}}
+		w := Page{ID: p.ID, Name: p.Name, Access: string(p.Access), Beside: string(p.Beside.Mode), On: s.Serves(p), Addresses: []string{}}
 		for n := 1; n <= environments && h.site.Has(); n++ {
 			address := h.site.Address(botpack.PlacePage{Program: s.Program, Page: p.ID, Place: n})
 			w.Addresses = append(w.Addresses, address+p.Path)

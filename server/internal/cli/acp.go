@@ -282,16 +282,42 @@ func (a *acp) call(ctx context.Context, method string, params, out any) error {
 	}
 }
 
-// prompt runs a turn. One that takes longer than ctx lets it is cancelled.
-func (a *acp) prompt(ctx context.Context, session, text string) error {
+// prompt runs a turn. One that takes longer than ctx lets it is cancelled. When
+// halt is closed the program is told to stop, and this waits until it did.
+func (a *acp) prompt(ctx context.Context, session, text string, halt <-chan struct{}) error {
 	var turn struct {
 		StopReason string `json:"stopReason"`
 	}
+	cancel := func() {
+		_ = a.write(map[string]any{"jsonrpc": "2.0", "method": "session/cancel", "params": map[string]any{"sessionId": session}})
+	}
+	ended := make(chan struct{})
+	var telling sync.WaitGroup
+	telling.Go(func() {
+		select {
+		case <-halt:
+		case <-ended:
+			return
+		}
+		for {
+			cancel()
+			select {
+			case <-time.After(cancelAgain):
+			case <-ended:
+				return
+			}
+		}
+	})
 	err := a.call(ctx, "session/prompt", map[string]any{
 		"sessionId": session, "prompt": []any{map[string]any{"type": "text", "text": text}},
 	}, &turn)
-	if ctx.Err() != nil {
-		_ = a.write(map[string]any{"jsonrpc": "2.0", "method": "session/cancel", "params": map[string]any{"sessionId": session}})
+	close(ended)
+	telling.Wait()
+	switch {
+	case ctx.Err() != nil:
+		cancel()
+	case closed(halt) && (err != nil || turn.StopReason != "end_turn"):
+		return errHalted
 	}
 	if err == nil && turn.StopReason != "end_turn" {
 		return fmt.Errorf("the turn ended early: %s", turn.StopReason)

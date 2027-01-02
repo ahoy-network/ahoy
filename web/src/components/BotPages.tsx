@@ -56,6 +56,9 @@ export function BotPages({ bot, kind = 'bot' }: { bot: string; kind?: ProgramKin
               />
             )
           }
+          if (p.beside === 'turns') {
+            return <Row key={p.id} title={p.name} hint="It is beside your conversations with the bot, in Details. There you take its control and give it back. Only you see it." />
+          }
           return (
             <Row key={p.id} title={p.name} hint={`${only}${up ? '' : `, while the ${kind} is on`}.${p.beside ? ' It is also beside the conversations with the bot, in Details.' : ''}`}>
               <div className="flex flex-wrap gap-2">

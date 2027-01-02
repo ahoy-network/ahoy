@@ -28,7 +28,7 @@ export function usePagesBeside(room: Room): { pages: PageBeside[]; loading: bool
   return {
     pages: bots.flatMap((b, i) =>
       (setups[i]?.data?.pages ?? [])
-        .filter((page) => page.beside === 'shared' && page.addresses.length > 0)
+        .filter((page) => page.beside && page.addresses.length > 0)
         .map((page) => ({ bot: b.workspace_id!, of: nameOf(b), page })),
     ),
     loading: members.isLoading || setups.some((s) => s.isLoading),

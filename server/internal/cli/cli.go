@@ -60,12 +60,14 @@ type CLI struct {
 	Wait     func(ctx context.Context, d time.Duration) error
 	Hostname func() (string, error)
 	Farewell time.Duration // for a bot told to stop to finish its answers; zero is the default
-	Parent   func() int    // the process that started this one
-	Home     string        // of the user; empty when there is none
-	Exe      func() (string, error)
-	Look     func(command string) (string, error) // where a program is installed
-	Exec     func(ctx context.Context, program string, args ...string) error
-	Ask      func(ctx context.Context, program string, args ...string) ([]byte, error) // runs it and returns what it prints
+	// StopIn is how long the program of a bot may take to stop; zero is the default.
+	StopIn time.Duration
+	Parent func() int // the process that started this one
+	Home   string     // of the user; empty when there is none
+	Exe    func() (string, error)
+	Look   func(command string) (string, error) // where a program is installed
+	Exec   func(ctx context.Context, program string, args ...string) error
+	Ask    func(ctx context.Context, program string, args ...string) ([]byte, error) // runs it and returns what it prints
 }
 
 // New returns the program for this machine.

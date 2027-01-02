@@ -111,7 +111,7 @@ func RunRepositoryContract(t *testing.T, open func(t *testing.T) botpack.Store) 
 		s := botpack.Setup{
 			Tenant: tenant, Program: bot, Package: first.ID, Manifest: manifest, Values: map[string]string{"tone": "a"},
 			Secrets:       map[string]botpack.Secret{"key": {Value: "s3cret", By: ann}, "its": {Value: "another", By: bob}},
-			Conversations: 3, WhileWorking: botpack.WhileQueue, Published: map[string]bool{"links": true}, Revision: 1, UpdatedAt: at,
+			Conversations: 3, WhileWorking: botpack.WhileQueue, TurnMinutes: 25, BotCanAsk: new(bool), Published: map[string]bool{"links": true}, Revision: 1, UpdatedAt: at,
 		}
 		_, err := repo.LockSetup(ctx, tenant, bot)
 		missing(t, "before there is one", err)

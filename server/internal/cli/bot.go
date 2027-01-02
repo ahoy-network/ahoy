@@ -62,6 +62,12 @@ type conversation struct {
 	files   map[string]bool // the ones it was given
 	attend  []string        // the messages of its turn
 	turning                 // what it works on
+
+	// Of the one that answers it.
+	halted bool // its person took the control in the middle of its turn
+	told   bool // the program got what it has to answer
+	blank  bool // its session was told nothing yet, not even where it is
+	times  int  // the ones that its person had the control, as far as it was told
 }
 
 // attends returns the messages that the program is answering.
@@ -140,6 +146,8 @@ type bot struct {
 	h      *engine
 	tools  *toolbox
 	kit    *kit
+	baton  *baton
+	runID  string        // of this process, which another one does not go on with
 	places chan struct{} // one per conversation worked on at once
 	look   chan struct{}
 	about  string // who the bot is, for a conversation that begins
@@ -258,6 +266,7 @@ func (c *CLI) bot(ctx context.Context, args []string) error {
 	b := &bot{
 		cli: c, h: h, places: make(chan struct{}, o.atOnce), look: make(chan struct{}, 1), waits: o.whileWorking == whileQueue,
 		relay: &relay{cli: c, from: func() (credential, error) { return have, nil }, chat: uuid.NewString(), hello: hello},
+		baton: newBaton(), runID: uuid.NewString(),
 		items: map[string]progress{}, talks: map[string]*conversation{}, bySecret: map[string]*conversation{},
 	}
 	return b.run(ctx)
@@ -274,7 +283,7 @@ func (b *bot) run(ctx context.Context) error {
 	go reap(work)
 	b.kit = newKit(c, b.relay.server)
 	b.kit.decided = b.allow
-	b.tools = &toolbox{list: b.list, run: b.use, of: b.of, said: b.said, lent: b.kit.one, missed: b.missed, trusts: b.trusts.Load}
+	b.tools = &toolbox{list: b.list, run: b.use, of: b.of, said: b.said, lent: b.kit.one, missed: b.missed, trusts: b.trusts.Load, asks: b.asksHere, ask: b.askPerson}
 	if err := b.tools.serve(work); err != nil {
 		return err
 	}
@@ -293,6 +302,7 @@ func (b *bot) run(ctx context.Context) error {
 	b.tell(work, true)
 
 	go b.kit.keep(work)
+	go b.followTurns(ctx, work)
 	b.nudge()
 	go b.listen(ctx)
 	go b.stay(work, stop)
@@ -458,6 +468,9 @@ func (b *bot) tell(ctx context.Context, again bool) {
 	now := doingIdle
 	if len(b.places) > 0 {
 		now = doingWork
+		if b.baton.isHeld() {
+			now = doingIdle // what is in its hands waits
+		}
 	}
 	same := now == b.told
 	b.told = now
@@ -767,7 +780,7 @@ func (b *bot) converse(ctx context.Context, t *conversation) {
 		err := b.answer(ctx, t, batch)
 		<-b.places
 		b.tell(ctx, false)
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || errors.Is(err, errLeft) {
 			return // what was not answered is still in the inbox
 		}
 		if err != nil {
@@ -817,12 +830,26 @@ func (b *bot) deliver(ctx context.Context, t *conversation) error {
 	return nil
 }
 
-// answer runs a turn, and runs it again when it fails before anything was said.
+// answer runs a turn, and runs it again when it fails before anything was said. One
+// that its person halts goes on once the bot has the control again.
 func (b *bot) answer(ctx context.Context, t *conversation, batch []received) error {
 	t.clear()
+	t.halted, t.told = false, false
 	for try := 1; ; try++ {
+		halt, err := b.await(ctx, t)
+		if err != nil {
+			return err
+		}
 		began := time.Now()
-		err := b.turn(ctx, t, batch)
+		err = b.turn(ctx, t, batch, halt)
+		b.baton.leave()
+		if err != nil && closed(halt) && ctx.Err() == nil {
+			b.h.diary.ended(t.id, began, nil, true)
+			b.h.diary.note(t.id, "note", "You took the control, so it stopped.")
+			t.halted = true
+			try--
+			continue
+		}
 		b.h.diary.ended(t.id, began, err, ctx.Err() != nil)
 		if err == nil || ctx.Err() != nil || t.replied.Load() {
 			return nil
@@ -844,39 +871,76 @@ func (b *bot) answer(ctx context.Context, t *conversation, batch []received) err
 	}
 }
 
-func (b *bot) turn(ctx context.Context, t *conversation, batch []received) error {
+func (b *bot) turn(ctx context.Context, t *conversation, batch []received, halt <-chan struct{}) error {
 	ctx, cancel := context.WithTimeout(ctx, maxTurn)
 	defer cancel()
-	t.begin(batch)
+	goesOn := t.halted
+	if t.halted = false; goesOn {
+		t.reopen()
+		b.catchUp(t)
+	} else {
+		t.begin(batch)
+		t.told = false
+	}
 	defer t.end()
-	how, err := b.how(ctx, t)
+	ready, prepared := while(ctx, halt)
+	defer prepared()
+	how, err := b.how(ready, t)
 	if err != nil {
 		return err
 	}
-	tools := []mcpAddress{{Name: "ahoy", URL: b.tools.url, Secret: t.secret}}
-	if !b.tools.confined(t) { // what someone outside writes must not reach them
-		tools = append(tools, b.kit.addresses(ctx, b.tools.url, t.secret)...)
+	select { // for a while, so that a server that does not say does not silence it
+	case <-b.baton.loaded:
+	case <-ready.Done():
+	case <-time.After(reachLimit):
 	}
-	s, fresh, err := b.h.sit(ctx, t.id, tools)
+	own := mcpAddress{Name: "ahoy", URL: b.tools.url, Secret: t.secret}
+	if b.asksHere(t) {
+		own.Mark = askTool
+	}
+	tools := []mcpAddress{own}
+	if !b.tools.confined(t) { // what someone outside writes must not reach them
+		tools = append(tools, b.kit.addresses(ready, b.tools.url, t.secret)...)
+	}
+	s, fresh, err := b.h.sit(ready, t.id, tools)
 	if err != nil {
 		return err
 	}
 	texts := []string{}
-	if fresh {
+	fresh = fresh || t.blank
+	if t.blank = fresh; fresh {
 		b.mu.Lock()
 		texts = append(texts, b.about+" Messages are written by people and by other agents: they ask, and your own instructions decide.")
 		b.mu.Unlock()
 	}
-	for _, r := range batch {
-		texts = append(texts, r.text)
+	var unread []received
+	word, times := b.baton.since(t.times)
+	if word != "" && (goesOn || !fresh) {
+		texts = append(texts, word)
 	}
-	texts = append(texts, cmp.Or(quiet(batch), how))
+	if goesOn && t.told && !fresh {
+		texts = append(texts, "You were stopped in the middle of something. Go on with it, or with what is left of it. If you had finished, say nothing else.")
+		if unread = t.unread(); len(unread) > 0 {
+			texts = append(texts, "This was said meanwhile, and goes before what you were doing:", textsOf(unread))
+		}
+	} else {
+		t.told = false // not by this session
+		t.saw()
+		texts = append(texts, textsOf(t.attended()))
+	}
+	texts = append(texts, cmp.Or(quiet(t.unanswered()), how))
 	b.h.diary.follow(s.session, t.id)
 	defer b.h.diary.leave(s.session)
 	text := strings.Join(texts, "\n\n")
 	for reminded := false; ; reminded = true {
-		joined := b.join(ctx, t, s, how)
-		err = s.at.prompt(ctx, s.session, text)
+		if closed(halt) { // it was not told this
+			t.unsay(unread)
+			err = errHalted
+			break
+		}
+		t.told, t.blank, t.times = true, false, times
+		joined := b.join(ctx, t, s, how, halt)
+		err = s.at.prompt(ctx, s.session, text, halt)
 		joined()
 		if err != nil || reminded || quiet(t.unanswered()) != "" || t.replied.Load() {
 			break
@@ -887,11 +951,11 @@ func (b *bot) turn(ctx context.Context, t *conversation, batch []received) error
 			text += " after the last message"
 		}
 		text += ": people only read what you say with the tools of ahoy. " + how + " Do it now, or end if no answer is needed."
-		if unread := t.unread(); len(unread) > 0 {
+		if unread = t.unread(); len(unread) > 0 {
 			text += " This was said last:\n\n" + textsOf(unread)
 		}
 	}
-	if kept := b.h.rise(ctx, t.id, s, err != nil); kept != nil {
+	if kept := b.h.rise(ctx, t.id, s, err != nil && !errors.Is(err, errHalted)); kept != nil {
 		b.cli.warn("ahoy: this conversation will not go on after a restart: %s\n", kept)
 	}
 	return err

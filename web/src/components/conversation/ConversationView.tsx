@@ -13,6 +13,7 @@ import { HoldHint } from '@/components/conversation/MessageActions'
 import { MessageItem } from '@/components/conversation/MessageItem'
 import { DoingLine, NoSession, SessionStart } from '@/components/conversation/SessionItems'
 import { Timeline } from '@/components/conversation/Timeline'
+import { InControl } from '@/components/conversation/Turns'
 import { BackLink } from '@/components/BackLink'
 import { Button } from '@/components/ui/button'
 import { fetchEveryMember, type AgentState, type Room, type RoomMember } from '@/lib/api'
@@ -148,6 +149,7 @@ export function ConversationView({ room, tabs }: { room: Room; tabs?: ReactNode 
             who={shown ? { me: me?.id ?? '', name: myName, agent: titleOf(room), workspace: own.id, busy: isBusy(own.session?.state) } : undefined}
           />
           {state.messages.length > 0 && <HoldHint />}
+          <InControl room={room} />
           {canPost ? (
             <Composer
               conversation={conversation}

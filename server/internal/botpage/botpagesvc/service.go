@@ -173,7 +173,7 @@ func (s *Service) find(ctx context.Context, tenant identity.TenantID, at botpack
 	if whose := known[at.Program]; whose.Gone || whose.Away {
 		return botpage.Page{}, botpage.NotFound()
 	}
-	page := botpage.Page{PlacePage: at, Tenant: tenant, Port: p.Port, Path: p.Path, Public: p.Access == botpack.AccessPublic, Channel: p.Access == botpack.AccessChannel, Beside: p.Beside != ""}
+	page := botpage.Page{PlacePage: at, Tenant: tenant, Port: p.Port, Path: p.Path, Public: p.Access == botpack.AccessPublic, Channel: p.Access == botpack.AccessChannel, Beside: p.Beside.Mode != ""}
 	if page.Channel {
 		on, err := s.panels.Shown(ctx, tenant, panel.Ref{Source: identity.NoticeSourceOf(at.Program), Page: at.Page})
 		if err != nil {

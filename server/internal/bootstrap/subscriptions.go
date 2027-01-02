@@ -10,6 +10,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/botpack"
 	"github.com/ahoy-network/ahoy/server/internal/botrun"
 	"github.com/ahoy-network/ahoy/server/internal/bottool"
+	"github.com/ahoy-network/ahoy/server/internal/botturn"
 	"github.com/ahoy-network/ahoy/server/internal/connectedapp"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
@@ -59,6 +60,7 @@ type reactors struct {
 	sources    notice.Commands
 	panels     panel.Commands
 	tools      bottool.Commands
+	turns      botturn.Commands
 	// erase deletes what the tables have of a deleted team.
 	erase func(ctx context.Context, tenant identity.TenantID) error
 }
@@ -295,6 +297,12 @@ func subscribe(bus *event.Bus, r reactors) {
 		}
 		return r.tools.ForgetRoom(ctx, e.Tenant, p.Room, p.Workspace)
 	})
+	event.Subscribe(bus, room.EventMemberRemoved, 1, "botturn.member_removed", func(ctx context.Context, e event.Event, p room.MemberRemoved) error {
+		if p.Workspace.IsZero() {
+			return nil
+		}
+		return r.turns.ForgetRoom(ctx, e.Tenant, p.Room, p.Workspace)
+	})
 	event.Subscribe(bus, workspace.EventHandedOver, 1, "notice.agent_handed_over", func(ctx context.Context, e event.Event, p workspace.HandedOver) error {
 		return r.sources.AgentHandedOver(ctx, e.Tenant, p.From, p.Workspace)
 	})
@@ -304,6 +312,10 @@ func subscribe(bus *event.Bus, r reactors) {
 
 	event.Subscribe(bus, bottool.EventCallAsked, 1, "push.bottool_call", func(ctx context.Context, e event.Event, p bottool.CallMoved) error {
 		return r.pushes.Left(ctx, e.Tenant, push.Waits{Kind: push.KindTool, User: p.Owner, Room: p.Room, Subject: p.Call.String(), At: e.OccurredAt})
+	})
+
+	event.Subscribe(bus, botturn.EventAsked, 1, "push.botturn_asked", func(ctx context.Context, e event.Event, p botturn.AskMoved) error {
+		return r.pushes.Left(ctx, e.Tenant, push.Waits{Kind: push.KindHands, User: p.Owner, Room: p.Room, Subject: p.Ask.String(), At: e.OccurredAt})
 	})
 
 	event.Subscribe(bus, message.EventPosted, 1, "file.message_posted", func(ctx context.Context, e event.Event, p message.Posted) error {
@@ -403,6 +415,16 @@ func subscribe(bus *event.Bus, r reactors) {
 	})
 	event.Subscribe(bus, workspace.EventHandedOver, 1, "bottool.workspace_handed_over", func(ctx context.Context, e event.Event, p workspace.HandedOver) error {
 		return r.tools.ForgetKeys(ctx, e.Tenant, p.From, p.Workspace)
+	})
+	event.Subscribe(bus, workspace.EventDeleted, 1, "botturn.workspace_deleted", func(ctx context.Context, e event.Event, p workspace.Deleted) error {
+		return r.turns.ForgetBot(ctx, e.Tenant, p.Workspace)
+	})
+	event.Subscribe(bus, workspace.EventHandedOver, 1, "botturn.workspace_handed_over", func(ctx context.Context, e event.Event, p workspace.HandedOver) error {
+		return r.turns.ForgetOwner(ctx, e.Tenant, p.From, p.Workspace)
+	})
+	// A connector has no turn, so this finds nothing of one.
+	event.Subscribe(bus, botrun.EventAsked, 1, "botturn.bot_restarted", func(ctx context.Context, e event.Event, p botrun.Asked) error {
+		return r.turns.End(ctx, e.Tenant, identity.WorkspaceOf(p.Workspace))
 	})
 	// The connectors of a deleted room go with it, and no event names them.
 	forgetGone := func(ctx context.Context, tenant identity.TenantID) error {
@@ -538,6 +560,22 @@ func subscribe(bus *event.Bus, r reactors) {
 			return err
 		}
 		return arrived(ctx, e, p.User)
+	})
+	// The bot waits for these too, next to its tools.
+	event.Subscribe(bus, botturn.EventMoved, 1, "live.botturn_moved", func(ctx context.Context, e event.Event, p botturn.Moved) error {
+		return moved(ctx, e, p.Owner)
+	})
+	event.Subscribe(bus, botpack.EventConfigured, 1, "live.botpack_configured", func(ctx context.Context, e event.Event, p botpack.Configured) error {
+		return moved(ctx, e, p.Owner)
+	})
+	event.Subscribe(bus, botturn.EventAsked, 1, "live.botturn_asked", func(ctx context.Context, e event.Event, p botturn.AskMoved) error {
+		return arrived(ctx, e, p.Owner)
+	})
+	event.Subscribe(bus, botturn.EventAnswered, 1, "live.botturn_answered", func(ctx context.Context, e event.Event, p botturn.AskMoved) error {
+		if err := moved(ctx, e, p.Owner); err != nil {
+			return err
+		}
+		return arrived(ctx, e, p.Owner)
 	})
 	event.Subscribe(bus, notice.EventCallRequested, 1, "live.connector_call", func(ctx context.Context, e event.Event, p notice.CallRequested) error {
 		return arrived(ctx, e, p.Owner)

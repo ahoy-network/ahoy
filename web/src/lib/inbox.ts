@@ -7,6 +7,7 @@ export const inboxKeys = {
   drafts: ['inbox', 'drafts'] as const,
   calls: ['inbox', 'connector-calls'] as const,
   toolCalls: ['inbox', 'tool-calls'] as const,
+  botAsks: ['inbox', 'bot-asks'] as const,
 }
 
 /** Why an item does not wake its agent. */

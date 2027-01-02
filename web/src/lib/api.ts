@@ -550,8 +550,8 @@ export interface BotPage {
   name: string
   /** Of a connector, `channel`: who manages its channel shows it there. */
   access: 'owner' | 'public' | 'channel'
-  /** `shared` opens beside the conversations with its bot, for its person in charge. Without it, in another tab. */
-  beside?: 'shared' | ''
+  /** `shared` and `turns` open beside the conversations with its bot, for its person in charge. By turns only one uses it. Without it, in another tab. */
+  beside?: 'shared' | 'turns' | ''
   on: boolean
   /** One for each environment. None when this server has no place for pages. */
   addresses: string[]
@@ -570,8 +570,37 @@ export interface BotSetup {
   conversations: BotNumber
   environments: BotNumber
   while_working: WhileWorking
+  /** Of one with a page that is used by turns. */
+  turns?: { minutes: number; bot_can_ask: boolean }
   pages: BotPage[]
   updated_at: string
+}
+
+/** Who has an environment of a bot: the bot, or its person in charge. */
+export interface BotTurn {
+  /** From 1. */
+  place: number
+  /** `stopping` is that the person asked for it, and the bot has not stopped yet. */
+  state: 'bot' | 'stopping' | 'taken'
+  /** Seconds left of it. */
+  ends_in: number
+  minutes: number
+  /** How the last one of the person ended. `unstopped` is that the bot never let go. */
+  ended: '' | 'given' | 'time' | 'restarted' | 'unstopped'
+  revision: number
+}
+
+/** Something a bot needs its person in charge to do with their own hands. */
+export interface BotAsk {
+  id: string
+  bot: { workspace_id: string; handle: string; name: string }
+  place: number
+  room_id: string
+  message_id: string
+  thread_id?: string
+  text: string
+  created_at: string
+  ends_at: string
 }
 
 /** What an MCP server says of itself. */
@@ -712,6 +741,8 @@ export interface BotChanges {
   conversations?: number
   environments?: number
   while_working?: WhileWorking
+  turn_minutes?: number
+  bot_can_ask?: boolean
   /** Public pages to turn on or off. */
   published?: Record<string, boolean>
 }
@@ -1952,3 +1983,16 @@ export const fetchToolCalls = () => itemsOf<ToolCall>('/api/v1/tool-calls')
 export const decideToolCall = (id: string, decision: Decision): Promise<void> => request('POST', `/api/v1/tool-calls/${encodeURIComponent(id)}`, decision)
 
 export const disconnectBotTool = (bot: string, tool: string): Promise<void> => request('DELETE', botToolPath(bot, tool))
+
+const botTurnsPath = (bot: string) => `/api/v1/workspaces/${encodeURIComponent(bot)}/turns`
+
+export const fetchBotTurns = (bot: string) => itemsOf<BotTurn>(botTurnsPath(bot))
+
+/** Takes an environment of a bot, which the caller has once the bot stopped, makes it last longer or gives it back. */
+export const changeBotTurn = (bot: string, place: number, change: { do: 'take' | 'extend' | 'give'; note?: string }): Promise<BotTurn> =>
+  request('POST', `${botTurnsPath(bot)}/${place}`, change)
+
+export const fetchBotAsks = () => itemsOf<BotAsk>('/api/v1/bot-asks')
+
+/** Says whether the caller did what a bot asked for. It also gives back what they have of the bot. */
+export const answerBotAsk = (id: string, answer: { done: boolean; note?: string }): Promise<void> => request('POST', `/api/v1/bot-asks/${encodeURIComponent(id)}`, answer)

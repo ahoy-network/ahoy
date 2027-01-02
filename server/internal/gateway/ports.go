@@ -7,6 +7,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/bottool"
+	"github.com/ahoy-network/ahoy/server/internal/botturn"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/file"
@@ -80,6 +81,15 @@ type Commands interface {
 	AskTool(ctx context.Context, c Connection, ask bottool.Ask) error
 	StartTool(ctx context.Context, c Connection, id identity.BotToolCallID) error
 	EndTool(ctx context.Context, c Connection, id identity.BotToolCallID) error
+	// Turn returns whose turn it is in the environment of a bot, as soon as its
+	// mark is not have, and what it is when the time is up or the server is
+	// stopping. Run is the process that asks.
+	Turn(ctx context.Context, c Connection, run botturn.Run, have string, upTo time.Duration) (botturn.Standing, error)
+	// StoppedTurn, AskTurn and HeardTurn are those of botturn.Commands. What a bot
+	// asks for is about a message it can read.
+	StoppedTurn(ctx context.Context, c Connection, run botturn.Run) error
+	AskTurn(ctx context.Context, c Connection, ask botturn.NewAsk) error
+	HeardTurn(ctx context.Context, c Connection, id identity.BotAskID) error
 	// Deliver notes that the agent read those things by itself.
 	Deliver(ctx context.Context, agent Agent, heard Heard) error
 	// Told notes that the agent read what was decided.

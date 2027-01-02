@@ -60,7 +60,7 @@ func (w *town) Of(_ context.Context, tenant identity.TenantID, id identity.Progr
 	return botpack.Setup{Tenant: w.tenant, Program: w.bot, Environments: 2, Published: map[string]bool{"links": w.public.Load()}, Manifest: botpack.Manifest{Pages: []botpack.Page{
 		{ID: "chrome", Port: 6080, Path: "/vnc.html?resize=scale", Access: botpack.AccessOwner}, {ID: "links", Port: 8000, Path: "/", Access: botpack.AccessPublic},
 		{ID: "today", Port: 3000, Path: "/", Access: w.today()},
-		{ID: "orders", Port: 3001, Path: "/all", Access: botpack.AccessOwner, Beside: botpack.BesideShared},
+		{ID: "orders", Port: 3001, Path: "/all", Access: botpack.AccessOwner, Beside: botpack.Beside{Mode: botpack.BesideShared}},
 	}}}, nil
 }
 

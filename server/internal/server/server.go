@@ -141,6 +141,7 @@ func New(d Deps) *fiber.App {
 		app.All("/mcp/activity", d.Agents)
 		app.All("/mcp/session", d.Agents)
 		app.All("/mcp/tools", d.Agents)
+		app.All("/mcp/turn", d.Agents)
 		app.All("/mcp/files", d.Agents)
 		app.All("/mcp/files/:id", d.Agents)
 	}

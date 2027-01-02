@@ -117,6 +117,10 @@ type toolbox struct {
 	// lent returns one of the tools that the bot was given, or nil. Each has an
 	// address of its own here.
 	lent func(id string) *gadget
+	// asks says whether the person in charge may be asked to do something from a
+	// conversation, and ask does it; nil when nobody may.
+	asks func(in *conversation) bool
+	ask  func(ctx context.Context, in *conversation, arguments json.RawMessage) map[string]any
 
 	url string
 }
@@ -232,7 +236,11 @@ func (t *toolbox) answer(ctx context.Context, in *conversation, method string, p
 			tools = append(tools, replyDefinition, readHereDefinition)
 			return map[string]any{"tools": append(tools, fileTools...)}, nil
 		}
-		return map[string]any{"tools": append([]json.RawMessage{replyDefinition}, tools...)}, nil
+		own := []json.RawMessage{replyDefinition}
+		if t.asks != nil && t.asks(in) {
+			own = append(own, askDefinition)
+		}
+		return map[string]any{"tools": append(own, tools...)}, nil
 	case "tools/call":
 		var call struct {
 			Name      string          `json:"name"`
@@ -257,6 +265,9 @@ func toolText(text string, failed bool) map[string]any {
 func (t *toolbox) call(ctx context.Context, in *conversation, tool string, arguments json.RawMessage) (json.RawMessage, error) {
 	if slices.Contains(notForBots, tool) {
 		return nil, errors.New("there is no tool " + tool)
+	}
+	if tool == askTool && t.ask != nil {
+		return json.Marshal(t.ask(ctx, in, arguments))
 	}
 	u := use{tool: tool, with: arguments, messages: in.attends(), room: in.to.Room}
 	switch {

@@ -16,9 +16,12 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/agentsession/adapters/agentsessionmem"
 	"github.com/ahoy-network/ahoy/server/internal/agentsession/agentsessionsvc"
+	"github.com/ahoy-network/ahoy/server/internal/botpack"
 	"github.com/ahoy-network/ahoy/server/internal/bottool/adapters/bottoolmem"
 	"github.com/ahoy-network/ahoy/server/internal/bottool/bottoolsvc"
 	"github.com/ahoy-network/ahoy/server/internal/bottool/bottooltest"
+	"github.com/ahoy-network/ahoy/server/internal/botturn/adapters/botturnmem"
+	"github.com/ahoy-network/ahoy/server/internal/botturn/botturnsvc"
 	"github.com/ahoy-network/ahoy/server/internal/connectedapp"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc/adapters/contextdocmem"
@@ -122,6 +125,27 @@ func onlyServer(t *testing.T, me map[string]any) map[string]any {
 	return servers[0].(map[string]any)
 }
 
+// packs are the packages of the bots that have one.
+type packs struct {
+	botpack.Queries
+	of map[identity.ProgramID]botpack.Setup
+}
+
+func (p packs) Of(_ context.Context, _ identity.TenantID, id identity.ProgramID) (botpack.Setup, error) {
+	s, ok := p.of[id]
+	if !ok {
+		return s, errx.NotFound("this bot has no package")
+	}
+	return s, nil
+}
+
+// turns gives a bot a screen that only one can use.
+func (p packs) turns(bot identity.WorkspaceID) {
+	p.of[identity.ProgramOf(bot)] = botpack.Setup{Environments: 1, Manifest: botpack.Manifest{Pages: []botpack.Page{{
+		ID: "screen", Port: 6080, Access: botpack.AccessOwner, Beside: botpack.Beside{Mode: botpack.BesideTurns, Turns: botpack.Turns{Minutes: 10, BotCanAsk: true}},
+	}}}}
+}
+
 type rig struct {
 	drafts     *draftsvc.Service
 	notices    *noticesvc.Service
@@ -140,6 +164,8 @@ type rig struct {
 	rooms      *roomsvc.Service
 	views      *sessionviewsvc.Service
 	tools      *bottoolsvc.Service
+	turns      *botturnsvc.Service
+	packs      packs
 	tenant     identity.TenantID
 	owner      identity.UserID
 	other      identity.UserID
@@ -189,13 +215,15 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	r.messages, r.inbox, r.live, r.rooms = messages, items, livesvc.New(nil, rooms, teamfake.Guests{}, nil, log), rooms
 	r.workspaces, r.views = workspaces, sessionviewsvc.New(workspaces)
 	r.tools = bottoolsvc.New(bottoolsvc.Deps{Repository: bottoolmem.New(), Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet, Doors: &bottooltest.Doors{}})
+	r.packs = packs{of: map[identity.ProgramID]botpack.Setup{}}
+	r.turns = botturnsvc.New(botturnsvc.Deps{Repository: botturnmem.New(), Packages: r.packs, Workspaces: workspaces, Tx: txn.Inline{}, Events: quiet})
 	machines := machinesvc.New(machinesvc.Deps{Repository: machinemem.New(), Tx: txn.Inline{}, Events: quiet})
 	r.notices = noticesvc.New(noticesvc.Deps{
 		Repository: noticemem.New(), Rooms: rooms, Messages: messages, Said: messages, Files: r.files, Places: r.team, Tx: txn.Inline{}, Events: quiet,
 	})
 	svc := gatewaysvc.New(gatewaysvc.Deps{
 		Places: r.team, Machines: machines, Sessions: r.sessions, Presence: r.sessions, Workspaces: workspaces, Creating: workspaces, People: peopleSvc, Rooms: rooms, DMs: rooms, Messages: messages, Posting: messages,
-		Inbox: items, InboxCommands: items, Drafts: r.drafts, Drafting: r.drafts, Uploading: r.files, Connectors: r.notices, Contexts: docs, Writing: docs, Live: r.live, Notices: silent{}, Watching: r.views, Showing: r.views, Kits: r.tools, Trying: r.tools,
+		Inbox: items, InboxCommands: items, Drafts: r.drafts, Drafting: r.drafts, Uploading: r.files, Connectors: r.notices, Contexts: docs, Writing: docs, Live: r.live, Notices: silent{}, Watching: r.views, Showing: r.views, Kits: r.tools, Trying: r.tools, Turning: r.turns,
 	})
 	r.machines = machines
 	r.apps = &fakeApps{access: connectedapp.Access{App: identity.NewConnectedAppID(), Name: "Claude", Tenant: r.tenant, User: r.owner}}
@@ -209,6 +237,7 @@ func newRig(t *testing.T, writeTimeout, delay time.Duration) *rig {
 	app.All("/mcp/activity", mod.Handle())
 	app.All("/mcp/session", mod.Handle())
 	app.All("/mcp/tools", mod.Handle())
+	app.All("/mcp/turn", mod.Handle())
 	app.All("/mcp/files", mod.Handle())
 	app.All("/mcp/files/:id", mod.Handle())
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")

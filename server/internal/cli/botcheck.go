@@ -226,7 +226,7 @@ func (k *checking) expect(ctx context.Context, id, ask, word string) error {
 	if err != nil {
 		return err
 	}
-	err = s.at.prompt(ctx, s.session, ask)
+	err = s.at.prompt(ctx, s.session, ask, nil)
 	if err := errors.Join(err, k.h.rise(ctx, id, s, err != nil)); err != nil {
 		return err
 	}

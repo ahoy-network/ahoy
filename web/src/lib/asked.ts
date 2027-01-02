@@ -1,4 +1,4 @@
-import { decideConnectorCall, decideToolCall, type ConnectorCall, type Decision, type ToolCall } from '@/lib/api'
+import { answerBotAsk, decideConnectorCall, decideToolCall, type BotAsk, type ConnectorCall, type Decision, type ToolCall } from '@/lib/api'
 import { inboxKeys } from '@/lib/inbox'
 
 /** Something an agent wants to do outside of Ahoy, for the caller to decide. */
@@ -26,6 +26,8 @@ export interface Asked {
   /** Decides, and returns what to tell the caller. */
   decide: (decision: Decision) => Promise<string>
   queryKey: readonly string[]
+  /** It is for the caller to do with their own hands, in what the bot shares with them. */
+  hands?: { text: string; room: string; place: number }
 }
 
 const DAY = 24 * 60 * 60 * 1000 // what the server waits for a decision
@@ -88,3 +90,26 @@ export const ofTool = (c: ToolCall): Asked => ({
   },
   queryKey: inboxKeys.toolCalls,
 })
+
+export const ofHands = (a: BotAsk): Asked => {
+  const name = a.bot.name || a.bot.handle
+  return {
+    id: a.id,
+    at: a.created_at,
+    until: a.ends_at,
+    agent: { workspace_id: a.bot.workspace_id, name },
+    action: a.text,
+    where: name,
+    arguments: {},
+    final: false,
+    always: false,
+    message: a.message_id,
+    waits: false,
+    decide: async (d) => {
+      await answerBotAsk(a.id, { done: d.approve, note: d.reason })
+      return d.approve ? `You told ${name} that it is done. It goes on in the conversation.` : `You told ${name} that you will not do it.`
+    },
+    queryKey: inboxKeys.botAsks,
+    hands: { text: a.text, room: a.room_id, place: a.place },
+  }
+}

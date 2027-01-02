@@ -10,6 +10,7 @@ import (
 
 	"github.com/ahoy-network/ahoy/server/internal/agentsession"
 	"github.com/ahoy-network/ahoy/server/internal/bottool"
+	"github.com/ahoy-network/ahoy/server/internal/botturn"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/errx"
@@ -57,6 +58,7 @@ type Deps struct {
 	Showing       sessionview.Commands
 	Kits          bottool.Queries
 	Trying        bottool.Commands
+	Turning       botturn.Commands
 }
 
 // Service orchestrates what an agent does.
@@ -86,6 +88,7 @@ type Service struct {
 	showing       sessionview.Commands
 	kits          bottool.Queries
 	trying        bottool.Commands
+	turning       botturn.Commands
 	downloads     downloads
 }
 
@@ -98,7 +101,7 @@ var (
 func New(d Deps) *Service {
 	return &Service{
 		places: d.Places, machines: d.Machines, sessions: d.Sessions, presence: d.Presence, workspaces: d.Workspaces, creating: d.Creating, people: d.People, rooms: d.Rooms, dms: d.DMs, messages: d.Messages,
-		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, drafts: d.Drafts, drafting: d.Drafting, uploading: d.Uploading, connectors: d.Connectors, contexts: d.Contexts, writing: d.Writing, live: d.Live, notices: d.Notices, watching: d.Watching, showing: d.Showing, kits: d.Kits, trying: d.Trying,
+		posting: d.Posting, inbox: d.Inbox, inboxCommands: d.InboxCommands, drafts: d.Drafts, drafting: d.Drafting, uploading: d.Uploading, connectors: d.Connectors, contexts: d.Contexts, writing: d.Writing, live: d.Live, notices: d.Notices, watching: d.Watching, showing: d.Showing, kits: d.Kits, trying: d.Trying, turning: d.Turning,
 		downloads: downloads{until: map[download]time.Time{}},
 	}
 }

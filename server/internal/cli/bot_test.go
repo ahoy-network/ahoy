@@ -59,6 +59,7 @@ type tools struct {
 func pretendProgram(how string) {
 	sessions := map[string]tools{}
 	var turning sync.Map // what each session was told in its turn
+	var stops sync.Map   // of each session that runs until it is cancelled
 	var out sync.Mutex
 	send := func(v any) {
 		raw, _ := json.Marshal(v)
@@ -128,6 +129,16 @@ func pretendProgram(how string) {
 			turning.Store(m.Params.SessionID, told)
 			go func() {
 				defer turning.Delete(m.Params.SessionID)
+				if strings.Contains(text, "endless") && !strings.Contains(text, "You were stopped") {
+					stop := make(chan struct{})
+					stops.Store(m.Params.SessionID, stop)
+					_ = os.WriteFile("endless", nil, 0o600)
+					<-stop
+					time.Sleep(50 * time.Millisecond)
+					_ = os.WriteFile("cancelled", nil, 0o600)
+					answer(map[string]any{"stopReason": "cancelled"})
+					return
+				}
 				if strings.Contains(text, "hold") {
 					hold(at, text, told)
 					turning.Delete(m.Params.SessionID)
@@ -149,6 +160,11 @@ func pretendProgram(how string) {
 				})
 				answer(map[string]any{"stopReason": "end_turn"})
 			}()
+		case "session/cancel":
+			if stop, ok := stops.Load(m.Params.SessionID); ok {
+				close(stop.(chan struct{}))
+				stops.Delete(m.Params.SessionID)
+			}
 		case "_session/steering":
 			if told, ok := turning.Load(m.Params.SessionID); ok {
 				told.(chan string) <- m.Params.Prompt[0].Text
@@ -196,6 +212,32 @@ func obey(at tools, session, text string, ask func() string) {
 		reply("was cut")
 		return
 	}
+	_, note, _ := strings.Cut(text, "They say:\n\n")
+	note, _, _ = strings.Cut(note, "\n")
+	switch {
+	case strings.Contains(text, "You were stopped in the middle"):
+		if strings.Contains(text, "nobody confirmed") {
+			note = "nobody confirmed"
+		}
+		if _, after, _ := strings.Cut(text, "You were stopped"); strings.Contains(after, "forget it") {
+			reply("left it")
+			return
+		}
+		reply("went on: " + note)
+		return
+	case strings.Contains(text, "They did not answer in a day"):
+		reply("nobody did")
+		return
+	case strings.Contains(text, "They say that it is done."):
+		_, note, _ = strings.Cut(text, "They add:\n\n")
+		note, _, _ = strings.Cut(note, "\n")
+		if note == "slow" {
+			_ = os.WriteFile("slow", nil, 0o600)
+			time.Sleep(500 * time.Millisecond)
+		}
+		reply("done: " + note)
+		return
+	}
 	heard := ""
 	for _, m := range messages.FindAllStringSubmatch(text, -1) {
 		heard += m[1] + "\n"
@@ -203,6 +245,12 @@ func obey(at tools, session, text string, ask func() string) {
 	text = heard
 	switch {
 	case strings.Contains(text, "silent"):
+	case strings.Contains(text, "hands"):
+		if !strings.Contains(whole(at, "ask_person_to_act", map[string]any{"what": "Sign in"}), "NOT done yet") {
+			reply("could not ask")
+			return
+		}
+		reply("asked")
 	case strings.Contains(text, "env"):
 		reply("env:" + strings.Join(slices.DeleteFunc(os.Environ(), func(v string) bool { return !strings.Contains(v, "AHOY") }), " "))
 	case strings.Contains(text, "guide"):
@@ -318,6 +366,8 @@ type office struct {
 	put     []string // what it asked to be approved, and did with it
 	over    bool     // what was approved is over when it begins
 	reports []string // what it said that it does
+	turn    string   // who has the control, as the server says it
+	turned  []string // what it said of it
 }
 
 // look has somebody look at the last entries of what the bot does.
@@ -452,6 +502,20 @@ func newOffice(t *testing.T) *office {
 				return
 			}
 			_, _ = io.WriteString(w, o.kit)
+		case "/mcp/turn":
+			raw, _ := io.ReadAll(r.Body)
+			time.Sleep(time.Millisecond)
+			o.mu.Lock()
+			defer o.mu.Unlock()
+			switch {
+			case r.Method == http.MethodPut:
+				o.turned = append(o.turned, string(raw))
+				w.WriteHeader(http.StatusNoContent)
+			case o.turn == "" || r.URL.Query().Get("run") == "":
+				w.WriteHeader(http.StatusNotFound)
+			default:
+				_, _ = io.WriteString(w, o.turn)
+			}
 		case "/mcp/activity":
 			raw, _ := io.ReadAll(r.Body)
 			o.mu.Lock()
@@ -533,6 +597,10 @@ var program = "yes"
 // through is what the next bot starts its program with.
 var through []string
 
+// stubborn is how long the program of the next bot may take to stop, when it is
+// not zero.
+var stubborn time.Duration
+
 // hurry is how long the bot may wait for Ahoy, when it is not zero.
 var hurry time.Duration
 
@@ -551,7 +619,7 @@ func startBot(t *testing.T, o *office, data string) running {
 	m := newMachine(t)
 	log := &bytes.Buffer{}
 	m.Err = log
-	m.Farewell = 2 * time.Second
+	m.Farewell, m.StopIn = 2*time.Second, stubborn
 	if hurry > 0 {
 		m.HTTP = &http.Client{Timeout: hurry}
 	}

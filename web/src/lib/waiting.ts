@@ -2,8 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 
 import { useAuth } from '@/auth/context'
 import { presenceOf, useTeamAgents } from '@/lib/agents'
-import { countWaiting, countWaitingProposals, fetchConnectorCalls, fetchToolCalls, type TeamAgent } from '@/lib/api'
-import { ofConnector, ofTool, type Asked } from '@/lib/asked'
+import { countWaiting, countWaitingProposals, fetchBotAsks, fetchConnectorCalls, fetchToolCalls, type TeamAgent } from '@/lib/api'
+import { ofConnector, ofHands, ofTool, type Asked } from '@/lib/asked'
 import { contextKeys } from '@/lib/context'
 import { isReady, useDrafts } from '@/lib/drafts'
 import { useProposed } from '@/lib/invitations'
@@ -22,16 +22,17 @@ export function useNeedy(): { needy: TeamAgent[]; settled: boolean; error: Error
   }
 }
 
-/** What the caller's agents ask to do, with a connector or with a tool of theirs. */
+/** What the caller's agents ask to do, with a connector or with a tool of theirs, and what they need the caller to do. */
 export function useAsked(): { data: Asked[]; settled: boolean; errors: Error[] } {
   const { can } = useAuth()
   const [rooms, bots] = [can(Permission.RoomRead), can(Permission.WorkspaceRead)]
   const calls = useQuery({ queryKey: inboxKeys.calls, queryFn: fetchConnectorCalls, enabled: rooms })
   const tools = useQuery({ queryKey: inboxKeys.toolCalls, queryFn: fetchToolCalls, enabled: bots })
+  const hands = useQuery({ queryKey: inboxKeys.botAsks, queryFn: fetchBotAsks, enabled: bots })
   return {
-    data: [...(calls.data ?? []).map(ofConnector), ...(tools.data ?? []).map(ofTool)],
-    settled: (!rooms || calls.isSuccess) && (!bots || tools.isSuccess),
-    errors: [calls.error, tools.error].filter((e) => !!e),
+    data: [...(calls.data ?? []).map(ofConnector), ...(tools.data ?? []).map(ofTool), ...(hands.data ?? []).map(ofHands)],
+    settled: (!rooms || calls.isSuccess) && (!bots || (tools.isSuccess && hands.isSuccess)),
+    errors: [calls.error, tools.error, hands.error].filter((e) => !!e),
   }
 }
 

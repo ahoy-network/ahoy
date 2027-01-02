@@ -49,6 +49,20 @@ func (t *conversation) begin(batch []received) {
 	t.add(batch)
 }
 
+// reopen goes on with a turn that was halted: what it answered stays answered.
+func (t *conversation) reopen() {
+	t.keeping.Lock()
+	defer t.keeping.Unlock()
+	t.warned, t.open = false, true
+}
+
+// unsay has it that the program was not told something after all.
+func (t *conversation) unsay(what []received) {
+	t.keeping.Lock()
+	defer t.keeping.Unlock()
+	t.unseen = append(what, t.unseen...)
+}
+
 // end closes the turn to what comes later.
 func (t *conversation) end() {
 	t.keeping.Lock()
@@ -177,12 +191,12 @@ func (b *bot) gather(ctx context.Context, t *conversation) {
 // join puts in the turn that is about to run what is said meanwhile. What it
 // returns is called once the program has ended it, before looking at what was
 // answered: it waits for what was on its way.
-func (b *bot) join(ctx context.Context, t *conversation, s *sitting, how string) func() {
+func (b *bot) join(ctx context.Context, t *conversation, s *sitting, how string, halt <-chan struct{}) func() {
 	if b.waits || !s.at.steers || t.to.Draft != "" {
 		return func() {}
 	}
 	b.h.steps.Store(s.session, t.saw)
-	running, over := context.WithCancel(ctx)
+	running, over := while(ctx, halt) // nothing else begins once its person wants the control
 	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
@@ -234,6 +248,23 @@ func (b *bot) steer(ctx context.Context, t *conversation, s *sitting, how string
 	t.queue = append(more, t.queue...)
 	b.mu.Unlock()
 	return err == nil, err
+}
+
+// catchUp puts in a turn that goes on what was said while it was halted, so that
+// the program reads it before it does anything else.
+func (b *bot) catchUp(t *conversation) {
+	if b.waits || t.to.Draft != "" {
+		return
+	}
+	more := b.pull(t)
+	if len(more) == 0 {
+		return
+	}
+	t.keeping.Lock()
+	t.enter(more)
+	t.unseen = append(t.unseen, more...)
+	t.keeping.Unlock()
+	b.h.diary.asked(t.id, more)
 }
 
 // missed returns, once in each turn, what was said in a conversation that the

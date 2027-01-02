@@ -20,6 +20,7 @@ import (
 	"github.com/ahoy-network/ahoy/server/internal/botpack"
 	"github.com/ahoy-network/ahoy/server/internal/botrun"
 	"github.com/ahoy-network/ahoy/server/internal/bottool"
+	"github.com/ahoy-network/ahoy/server/internal/botturn"
 	"github.com/ahoy-network/ahoy/server/internal/connectedapp"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
@@ -128,6 +129,11 @@ func eventSamples() []event.Event {
 		Tool: must(identity.ParseBotToolID("92929292-9292-4292-8292-929292929292")), Room: must(identity.ParseRoomID("94949494-9494-4494-8494-949494949494")),
 		State: bottool.CallApproved,
 	}
+	hands := botturn.Turn{Tenant: tenant, Bot: ws, Owner: user, Place: 1, State: botturn.StateBot, Ended: botturn.EndGiven}
+	needs := botturn.Ask{
+		ID: must(identity.ParseBotAskID("95959595-9595-4595-8595-959595959595")), Tenant: tenant, Bot: ws, Owner: user, CreatedAt: at,
+		Room: must(identity.ParseRoomID("94949494-9494-4494-8494-949494949494")),
+	}
 	linear := bottool.Tool{
 		ID: must(identity.ParseBotToolID("92929292-9292-4292-8292-929292929292")), Tenant: tenant, AddedBy: user, AddedAt: at,
 		Offer: bottool.Offer{Name: "app.linear/linear", Title: "Linear", Address: "https://mcp.linear.app/mcp"},
@@ -231,6 +237,9 @@ func eventSamples() []event.Event {
 		bottool.NewRuled(linear, ws, user, at),
 		bottool.NewCallAsked(linear, wanted),
 		bottool.NewCallDecided(linear, wanted, at),
+		botturn.NewMoved(hands, at),
+		botturn.NewAsked(needs),
+		botturn.NewAnswered(needs, at),
 		schedule.NewCreated(standup),
 		botpack.NewInstalled(packed, user),
 		botpack.NewConfigured(packed, user, []string{"tone", "conversations"}),

@@ -501,6 +501,45 @@ web:
 - It needs https and a browser that keeps a cookie for a page inside of another one, as Chrome does, and Safari since 26.2. In any other, the page says so, and the button above it opens it in another tab.
 - Ahoy adds `frame-ancestors` to the page, so that only Ahoy can show it inside. If your program sends `X-Frame-Options`, or a `frame-ancestors` of its own, take it out.
 
+### Take turns with the bot
+
+In a browser, a desktop or a terminal, you and the bot would be in each other's way. There, use `beside: turns`: the page is only to look at until you press **Take control**, and the bot waits while you have it.
+
+```yaml
+web:
+  - id: screen
+    name: Screen
+    port: 6080
+    path: /vnc.html
+    beside: turns
+```
+
+To change what it does by itself, write it under `turns`:
+
+```yaml
+    beside:
+      turns:
+        time_limit: 10m
+        bot_can_ask: true
+```
+
+| | |
+|---|---|
+| `time_limit` | How long you have the control before the bot takes it back, from `1m` to `60m`. It is `10m` unless you say so. A minute before, the page offers **More time** |
+| `bot_can_ask` | The bot may ask you to do something there, such as signing in. It is `true` unless you say so |
+
+The person in charge can change both in the settings of the bot, without restarting it.
+
+- **When you take it**, the bot stops what it is doing first, even in the middle of a tool, and then you get the control. All its conversations in that environment wait, and what they are sent is not lost. If it does not stop in 30 seconds, it keeps the control and the page says so.
+- **When you give it back**, each conversation goes on where it was, and is told that what you used may have changed. You can leave it a note.
+- **Closing the page does not give it back.** The conversation says that you still have it.
+- **When the time ends**, the bot is told that nobody confirmed that anything was done.
+- **When the bot asks**, its request is in the conversation and in **Activity**, only for the person in charge, for a day. Only that conversation waits. **Done**, or giving the control back, answers it. After that day, the bot is told that nobody answered.
+- Turning the bot off, restarting it or handing it over ends your turn.
+- Turns keep you and the bot from getting in each other's way. They are not a lock: what runs by itself in the container, such as a task that the bot left in the background, goes on.
+- With several pages by turns, there is one control for all of them, so they have to say the same. It is only for pages with access `owner`.
+- It needs `ahoy bot` in the image, in a version that knows turns. For an image that you built before, run `docker pull ghcr.io/ahoy-network/ahoy:0` in the machine where it runs, and upload its zip once more.
+
 Who installed Ahoy says where these addresses are:
 
 | | |

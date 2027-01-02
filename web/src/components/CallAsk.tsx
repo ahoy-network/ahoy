@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
@@ -9,8 +9,10 @@ import { DontAskAgain } from '@/components/DontAskAgain'
 import { FormError } from '@/components/Field'
 import { Refuse } from '@/components/Refuse'
 import { Button } from '@/components/ui/button'
-import type { Decision } from '@/lib/api'
+import { fetchBotSetup, type Decision } from '@/lib/api'
 import type { Asked } from '@/lib/asked'
+import { botSetupKey } from '@/lib/bots'
+import { botTurnsKey } from '@/lib/turns'
 import { cn } from '@/lib/utils'
 
 /** What changes the order of the letters around it, or is not seen: with it, something could be read as another thing. */
@@ -22,8 +24,75 @@ const SHORT = 40 // characters of what goes beside the rest
 
 const ends = (call: Asked) => new Date(call.until).toLocaleString('en', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
 
+interface Props {
+  call: Asked
+  /** It is shown in the conversation that it is about. */
+  here?: boolean
+  onDecided: (note: string) => void
+}
+
+export function CallAsk(props: Props) {
+  return props.call.hands ? <HandsAsk {...props} hands={props.call.hands} /> : <ToDecide {...props} />
+}
+
+/** Something that a bot needs its person to do with their own hands. */
+function HandsAsk({ call, here, hands, onDecided }: Props & { hands: NonNullable<Asked['hands']> }) {
+  const me = useAuth().me?.user.id ?? ''
+  const client = useQueryClient()
+  const [refusing, setRefusing] = useState(false)
+  const { workspace_id: bot, name } = call.agent
+  const setup = useQuery({ queryKey: botSetupKey(bot), queryFn: () => fetchBotSetup(bot), retry: false })
+  const page = setup.data?.pages.find((p) => p.beside === 'turns' && p.addresses.length > 0)
+  const answer = useMutation({
+    mutationFn: (decision: Decision) => call.decide(decision),
+    onSuccess: onDecided,
+    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: call.queryKey }), client.invalidateQueries({ queryKey: botTurnsKey(bot) })]),
+  })
+  return (
+    <AskCard
+      label={`${name} needs you`}
+      face={<Avatar user={me} agent={bot} name={name} kind="agent" size={28} />}
+      at={call.at}
+      title={
+        <>
+          <b className="font-semibold">{name}</b> needs you to do something
+        </>
+      }
+    >
+      <p className="text-sm break-words whitespace-pre-wrap">{plain(hands.text)}</p>
+      {refusing ? (
+        <Refuse
+          label="I won’t"
+          agent={name}
+          disabled={answer.isPending}
+          onRefuse={(reason) => answer.mutate({ approve: false, reason: reason || undefined })}
+          onCancel={() => setRefusing(false)}
+        />
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          {page && (
+            <Button asChild size="sm">
+              <Link to={`${here ? '' : `/rooms/${hands.room}`}?details=bot/${bot}/${page.id}&place=${hands.place}`}>Open {page.name}</Link>
+            </Button>
+          )}
+          <Button size="sm" variant={page ? 'outline' : 'default'} disabled={answer.isPending} onClick={() => answer.mutate({ approve: true })}>
+            Done
+          </Button>
+          <Button size="sm" variant="ghost" disabled={answer.isPending} onClick={() => setRefusing(true)}>
+            I won’t
+          </Button>
+          <p title={`After that, ${name} no longer waits for you.`} className="ml-auto text-xs text-faint">
+            Until {ends(call)}
+          </p>
+        </div>
+      )}
+      <FormError error={answer.error} />
+    </AskCard>
+  )
+}
+
 /** Something an agent wants to do outside of Ahoy, for its owner to decide. */
-export function CallAsk({ call, onDecided }: { call: Asked; onDecided: (note: string) => void }) {
+function ToDecide({ call, onDecided }: Props) {
   const me = useAuth().me?.user.id ?? ''
   const client = useQueryClient()
   const [refusing, setRefusing] = useState(false)
@@ -108,7 +177,7 @@ export function AskedHere({ calls }: { calls: Asked[] }) {
       {calls.map((c) => (
         <div key={c.id} className="rounded-lg border bg-card p-3">
           <p className="mb-2 text-xs text-faint">Only you see it</p>
-          <CallAsk call={c} onDecided={(note) => setNotes((now) => [...now, note])} />
+          <CallAsk here call={c} onDecided={(note) => setNotes((now) => [...now, note])} />
         </div>
       ))}
       {notes.map((n, i) => (

@@ -133,6 +133,7 @@ const (
 	KindProposal Kind = "proposal" // a change to a context waits
 	KindCall     Kind = "call"     // an agent asked to use a connector
 	KindTool     Kind = "tool"     // a bot asked to use one of its tools
+	KindHands    Kind = "hands"    // a bot needs the person to do something in its screen
 )
 
 // Wants reports whether the person is told of that.
@@ -142,7 +143,7 @@ func (p Preferences) Wants(k Kind) bool {
 		return p.Direct
 	case KindMention, KindReply:
 		return p.Mentions
-	case KindDraft, KindApproval, KindProposal, KindCall, KindTool:
+	case KindDraft, KindApproval, KindProposal, KindCall, KindTool, KindHands:
 		return p.Waiting
 	}
 	return false

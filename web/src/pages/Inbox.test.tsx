@@ -43,6 +43,7 @@ function serve(items: InboxItem[], me = writer, agents = page([]), drafts: () =>
     'GET /api/v1/drafts?limit=200&offset=0': () => page(drafts()),
     'GET /api/v1/connector-calls': () => json({ items: inbox.calls }),
     'GET /api/v1/tool-calls': () => json({ items: inbox.tools }),
+    'GET /api/v1/bot-asks': json({ items: [] }),
     'POST /api/v1/tool-calls/t-1': () => {
       inbox.tools = []
       return new Response(null, { status: 204 })

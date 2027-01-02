@@ -329,6 +329,41 @@ function WhileItWorks({ bot, steers, readOnly }: { bot: string; steers?: boolean
   )
 }
 
+const MINUTES = [1, 5, 10, 15, 30, 60]
+
+/** How the caller and a bot share what only one can use. Only a bot with such a page has it. */
+function Turns({ bot, readOnly }: { bot: string; readOnly: boolean }) {
+  const client = useQueryClient()
+  const setup = useQuery({ queryKey: botSetupKey(bot), queryFn: () => fetchBotSetup(bot), retry: false })
+  const save = useMutation({
+    mutationFn: (change: { turn_minutes: number } | { bot_can_ask: boolean }) => configureBot(bot, change),
+    onSuccess: (now) => client.setQueryData(botSetupKey(bot), now),
+  })
+  const turns = setup.data?.turns
+  if (!turns) return null
+  const row = { readOnly, disabled: save.isPending }
+  return (
+    <>
+      <SelectRow
+        title="When you take its control"
+        hint="It stops and waits. When the time ends it goes on, and you can ask for more before that."
+        {...row}
+        value={turns.minutes}
+        options={[...new Set([...MINUTES, turns.minutes])].sort((a, b) => a - b).map((n) => ({ value: n, label: n === 1 ? '1 minute' : `${n} minutes` }))}
+        onChange={(turn_minutes) => save.mutate({ turn_minutes })}
+      />
+      <SwitchRow
+        title="It can ask you to do something"
+        hint="Such as to sign in or to write a code. You get a notice, and that conversation waits for you."
+        {...row}
+        checked={turns.bot_can_ask}
+        onChange={(bot_can_ask) => save.mutate({ bot_can_ask })}
+      />
+      <FormError error={save.error} />
+    </>
+  )
+}
+
 function Settings({ workspace: w }: { workspace: Workspace }) {
   const { can } = useAuth()
   const client = useQueryClient()
@@ -424,6 +459,7 @@ function Settings({ workspace: w }: { workspace: Workspace }) {
           )}
           {w.review_answers && <WritesAlone agent={w.id} readOnly={!can(Permission.MessageSend)} />}
           {w.bot && <WhileItWorks bot={w.id} steers={session?.online ? (session.steers ?? 'unknown') : undefined} readOnly={!canWrite} />}
+          {w.bot && <Turns bot={w.id} readOnly={!canWrite} />}
           <SendingFiles own={w.files} {...row} onChange={(files) => change.mutate({ files })} />
           {(!w.bot || elsewhere || w.paused) && (
             <SwitchRow

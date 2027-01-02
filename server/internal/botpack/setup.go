@@ -91,6 +91,8 @@ type Setup struct {
 	Conversations int               // zero follows the package
 	Environments  int               // zero follows the package
 	WhileWorking  WhileWorking      // empty follows the package
+	TurnMinutes   int               // zero follows the package
+	BotCanAsk     *bool             // for a turn; nil follows the package
 	Published     map[string]bool   // the public pages that the person turned on
 	Revision      int64             // grows with every change
 	UpdatedAt     time.Time
@@ -105,6 +107,9 @@ type Configure struct {
 	Environments  *int
 	// WhileWorking goes back to the package when it is empty.
 	WhileWorking *WhileWorking
+	// TurnMinutes goes back to the package with zero.
+	TurnMinutes *int
+	BotCanAsk   *bool
 	// Published turns public pages on or off.
 	Published map[string]bool
 }
@@ -153,6 +158,9 @@ func (s Setup) Install(id identity.BotPackageID, m Manifest, at time.Time) Setup
 	s.Package, s.Manifest, s.Values, s.Secrets, s.Published = id, m, values, secrets, published
 	s.Conversations = min(s.Conversations, m.Scale.Conversations.Max)
 	s.Environments = min(s.Environments, m.Scale.Environments.Max)
+	if _, ok := m.Turns(); !ok {
+		s.TurnMinutes, s.BotCanAsk = 0, nil
+	}
 	s.Revision, s.UpdatedAt = s.Revision+1, at
 	return s
 }
@@ -229,7 +237,51 @@ func (s Setup) Configure(by identity.UserID, c Configure, at time.Time) (Setup, 
 	if len(changed) > 0 {
 		s.Values, s.Secrets, s.Published, s.Revision, s.UpdatedAt = values, secrets, published, s.Revision+1, at
 	}
-	return s, changed, nil
+	turns, err := s.chooseTurns(c)
+	if err != nil {
+		return s, nil, err
+	}
+	if len(turns) > 0 {
+		s.UpdatedAt = at
+	}
+	return s, append(changed, turns...), nil
+}
+
+// chooseTurns keeps what c says of the turns. Ahoy applies it, so the bot does
+// not start again for it.
+func (s *Setup) chooseTurns(c Configure) ([]string, error) {
+	if c.TurnMinutes == nil && c.BotCanAsk == nil {
+		return nil, nil
+	}
+	if _, ok := s.Manifest.Turns(); !ok {
+		return nil, errx.Validation("this bot has no page that is used by turns").WithDetail("field", "turn_minutes")
+	}
+	var changed []string
+	if n := c.TurnMinutes; n != nil && *n != s.TurnMinutes {
+		if *n != 0 && (*n < MinTurnMinutes || *n > MaxTurnMinutes) {
+			return nil, errx.Validation("a turn lasts from "+strconv.Itoa(MinTurnMinutes)+" to "+strconv.Itoa(MaxTurnMinutes)+" minutes").WithDetail("field", "turn_minutes")
+		}
+		s.TurnMinutes = *n
+		changed = append(changed, "turn_minutes")
+	}
+	if may := c.BotCanAsk; may != nil && (s.BotCanAsk == nil || *s.BotCanAsk != *may) {
+		s.BotCanAsk = may
+		changed = append(changed, "bot_can_ask")
+	}
+	return changed, nil
+}
+
+// Turns is how the turns of the bot are, and false when it has none.
+func (s Setup) Turns() (Turns, bool) {
+	t, ok := s.Manifest.Turns()
+	if !ok {
+		return t, false
+	}
+	t.Minutes = cmp.Or(s.TurnMinutes, t.Minutes)
+	if s.BotCanAsk != nil {
+		t.BotCanAsk = *s.BotCanAsk
+	}
+	return t, true
 }
 
 // Value is what the bot gets for a setting, a secret too.

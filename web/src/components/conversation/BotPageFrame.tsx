@@ -1,7 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ExternalLink, RotateCw } from 'lucide-react'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 
+import { TurnBar } from '@/components/conversation/Turns'
 import { FormError } from '@/components/Field'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
@@ -9,11 +11,19 @@ import { fetchBotRun, openBotPage } from '@/lib/api'
 import { openInTab, sendPass, type PageBeside } from '@/lib/botPages'
 import { botRunKey } from '@/lib/bots'
 import { reachPanel, SANDBOX } from '@/lib/panels'
+import { useBotTurns } from '@/lib/turns'
 
 /** A page of a bot, for its person in charge. Above it, always, whose it is: what is inside may look like anything. */
 export function BotPageFrame({ beside: { bot, of, page } }: { beside: PageBeside }) {
-  const [place, setPlace] = useState(1)
+  const asked = Number(useSearchParams()[0].get('place'))
+  const [chosen, setPlace] = useState<number>()
   const [again, setAgain] = useState(0)
+  const byTurns = page.beside === 'turns'
+  const turns = useBotTurns(bot, byTurns)
+  // The one that was asked for or, without that, the one that the caller has.
+  const wanted = chosen ?? (asked || turns.data?.find((t) => t.state !== 'bot')?.place || 1)
+  const place = page.addresses[wanted - 1] ? wanted : 1
+  const turn = turns.data?.find((t) => t.place === place)
   const run = useQuery({ queryKey: botRunKey(bot), queryFn: () => fetchBotRun(bot), refetchInterval: 15_000, retry: false })
   const up = !!run.data?.on && run.data.serving
   const tab = useMutation({ mutationFn: () => openInTab(bot, page.id, place) })
@@ -33,17 +43,33 @@ export function BotPageFrame({ beside: { bot, of, page } }: { beside: PageBeside
         <Button variant="ghost" size="icon" aria-label={`Load ${page.name} again`} disabled={!up} onClick={() => setAgain(again + 1)}>
           <RotateCw aria-hidden />
         </Button>
-        <Button variant="ghost" size="icon" aria-label={`Open ${page.name} in another tab`} disabled={!up || tab.isPending} onClick={() => tab.mutate()}>
-          <ExternalLink aria-hidden />
-        </Button>
+        {/* By turns it opens only here: in a tab nothing would say whose turn it is. */}
+        {!byTurns && (
+          <Button variant="ghost" size="icon" aria-label={`Open ${page.name} in another tab`} disabled={!up || tab.isPending} onClick={() => tab.mutate()}>
+            <ExternalLink aria-hidden />
+          </Button>
+        )}
       </div>
+      {byTurns && (turn || turns.error) && (
+        <div className="shrink-0 border-b pr-2 pl-5">
+          {turn ? <TurnBar key={place} bot={bot} of={of} turn={turn} disabled={!up} /> : <FormError error={turns.error} />}
+        </div>
+      )}
       {tab.error && (
         <div className="px-5 pt-3">
           <FormError error={tab.error} />
         </div>
       )}
       {up ? (
-        <Inside key={`${place} ${again}`} bot={bot} page={page.id} name={page.name} place={place} address={page.addresses[place - 1]!} />
+        <Inside
+          key={`${place} ${again}`}
+          bot={bot}
+          page={page.id}
+          name={page.name}
+          place={place}
+          address={page.addresses[place - 1]!}
+          covered={byTurns && turn?.state !== 'taken'}
+        />
       ) : (
         <p role="status" className="p-5 text-sm text-muted-foreground">
           {run.error ? run.error.message : run.data ? `${of} is off or starting. ${page.name} opens by itself when it is on.` : 'Opening…'}
@@ -53,10 +79,26 @@ export function BotPageFrame({ beside: { bot, of, page } }: { beside: PageBeside
   )
 }
 
-function Inside({ bot, page, name, place, address }: { bot: string; page: string; name: string; place: number; address: string }) {
+interface InsideProps {
+  bot: string
+  page: string
+  name: string
+  place: number
+  address: string
+  /** It is only to look at now: a cover takes the clicks and the keys. */
+  covered: boolean
+}
+
+function Inside({ bot, page, name, place, address, covered }: InsideProps) {
   const target = `ahoy-beside-${useId()}`
+  const frame = useRef<HTMLIFrameElement>(null)
   const [state, setState] = useState<'asking' | 'late' | 'sent' | 'loaded'>('asking')
   const [error, setError] = useState<Error>()
+
+  // What had the keys inside goes on having them under the cover.
+  useEffect(() => {
+    if (covered && document.activeElement === frame.current) frame.current?.blur()
+  }, [covered])
 
   useEffect(() => {
     let gone = false
@@ -94,15 +136,17 @@ function Inside({ bot, page, name, place, address }: { bot: string; page: string
     )
   }
   return (
-    <>
+    <div className="relative flex min-h-0 flex-1 flex-col">
       {state !== 'loaded' && (
-        <p role="status" className="absolute inset-x-0 top-10 p-5 text-sm text-muted-foreground">
+        <p role="status" className="absolute inset-x-0 top-0 p-5 text-sm text-muted-foreground">
           {state === 'late' ? `${name} does not answer yet. The first time, it may take a minute or two. It opens by itself when it is ready.` : 'Opening…'}
         </p>
       )}
       <iframe
+        ref={frame}
         name={target}
         title={name}
+        inert={covered}
         // The empty one that it starts with loads too.
         onLoad={() => setState((now) => (now === 'sent' ? 'loaded' : now))}
         sandbox={SANDBOX}
@@ -110,6 +154,7 @@ function Inside({ bot, page, name, place, address }: { bot: string; page: string
         allow="clipboard-write; fullscreen"
         className="relative min-h-0 w-full flex-1 border-0"
       />
-    </>
+      {covered && <div aria-hidden data-testid="cover" className="absolute inset-0 cursor-not-allowed touch-none" />}
+    </div>
   )
 }

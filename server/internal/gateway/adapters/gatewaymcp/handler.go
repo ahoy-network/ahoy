@@ -113,6 +113,8 @@ func New(d Deps) *Handler {
 			h.session(w, r)
 		case kitPath:
 			h.kit(w, r)
+		case turnPath:
+			h.turn(w, r)
 		default:
 			if r.URL.Path == filesPath || strings.HasPrefix(r.URL.Path, filesPath+"/") {
 				h.files(w, r)

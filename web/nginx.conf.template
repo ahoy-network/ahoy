@@ -33,8 +33,9 @@ server {
     # and its response is a stream, so nothing is buffered. /mcp/wake answers
     # when there is something to wake the agent for, /mcp/answer takes what it
     # answered to its owner, /mcp/activity what the agent is doing, /mcp/session its session while its owner looks,
-    # /mcp/tools the tools a bot was given, and /mcp/files the files that the ahoy program uploads and downloads.
-    location ~ ^/mcp(/wake|/answer|/activity|/session|/tools|/files(/[^/]+)?)?$ {
+    # /mcp/tools the tools a bot was given, /mcp/turn whether its person has its
+    # screen, and /mcp/files the files that the ahoy program uploads and downloads.
+    location ~ ^/mcp(/wake|/answer|/activity|/session|/tools|/turn|/files(/[^/]+)?)?$ {
         proxy_pass ${AHOY_UPSTREAM};
         proxy_http_version 1.1;
         proxy_set_header Connection "";

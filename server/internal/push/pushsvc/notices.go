@@ -193,6 +193,8 @@ func (s *Service) write(ctx context.Context, n push.Notice) (push.Text, bool, er
 		title, err = s.aboutCall(ctx, n)
 	case push.KindTool:
 		title, err = s.aboutTool(ctx, n)
+	case push.KindHands:
+		title, err = s.aboutHands(ctx, n)
 	case push.KindProposal:
 		title, err = s.aboutProposal(ctx, n, r)
 	}
@@ -308,6 +310,19 @@ func (s *Service) aboutTool(ctx context.Context, n push.Notice) (string, error) 
 	for _, c := range found {
 		if c.ID.String() == n.Subject {
 			return c.Name + " asks to do something in " + c.Title, nil
+		}
+	}
+	return "", nil
+}
+
+func (s *Service) aboutHands(ctx context.Context, n push.Notice) (string, error) {
+	found, err := s.Turns.Asked(ctx, n.Tenant, n.User)
+	if err != nil {
+		return "", err
+	}
+	for _, a := range found {
+		if a.ID.String() == n.Subject {
+			return a.Name + " needs you to do something", nil
 		}
 	}
 	return "", nil

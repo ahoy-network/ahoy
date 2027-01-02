@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ahoy-network/ahoy/server/internal/bottool"
+	"github.com/ahoy-network/ahoy/server/internal/botturn"
 	"github.com/ahoy-network/ahoy/server/internal/contextdoc"
 	"github.com/ahoy-network/ahoy/server/internal/draft"
 	"github.com/ahoy-network/ahoy/server/internal/event"
@@ -47,6 +48,7 @@ type Deps struct {
 	Contexts  contextdoc.Queries
 	Calls     notice.Queries
 	Tools     bottool.Queries
+	Turns     botturn.Queries
 	Places    team.Places
 	Pending   push.Pending
 	Log       *slog.Logger
@@ -69,7 +71,7 @@ func New(d Deps) (Module, error) {
 	repo := pushpg.New(d.Pool, d.Box)
 	svc := pushsvc.New(pushsvc.Deps{
 		Repository: repo, Finder: repo, Sender: sender, Rooms: d.Rooms, Messages: d.Messages, Drafts: d.Drafts, Inboxes: d.Inboxes,
-		Contexts: d.Contexts, Calls: d.Calls, Tools: d.Tools, Places: d.Places, Pending: d.Pending, Tx: d.Tx, Events: d.Events, PublicURL: d.PublicURL, Log: d.Log,
+		Contexts: d.Contexts, Calls: d.Calls, Tools: d.Tools, Turns: d.Turns, Places: d.Places, Pending: d.Pending, Tx: d.Tx, Events: d.Events, PublicURL: d.PublicURL, Log: d.Log,
 	})
 	return Module{Commands: svc, Queries: svc, HTTP: pushhttp.New(svc, svc), log: d.Log}, nil
 }

@@ -44,13 +44,6 @@ const (
 	AccessChannel Access = "channel" // who is in the channel of a connector, beside the conversation
 )
 
-// Beside is how a page of a bot is used beside the conversation. Without one, it
-// opens in another tab.
-type Beside string
-
-// BesideShared is that the person and the bot may use it at once.
-const BesideShared Beside = "shared"
-
 // Manifest is what bot.yaml or connector.yaml declares.
 type Manifest struct {
 	// Kind is what the name of the file says; empty in one stored before there
@@ -85,7 +78,7 @@ type Page struct {
 	Port   int    `yaml:"port" json:"port"`
 	Path   string `yaml:"path" json:"path"`
 	Access Access `yaml:"access" json:"access"`
-	Beside Beside `yaml:"beside" json:"beside,omitempty"`
+	Beside Beside `yaml:"beside" json:"beside,omitzero"`
 	Env    string `yaml:"env" json:"env,omitempty"` // where the bot is told its address
 }
 
@@ -164,7 +157,7 @@ func parseManifest(kind Kind, raw []byte, textOf func(name string) (string, bool
 
 func readManifest(kind Kind, raw []byte, textOf func(name string) (string, bool, error)) (Manifest, error) {
 	m := Manifest{Kind: kind}
-	if err := plainyaml.Decode(raw, &m, "setting.Type", "botpack.Access", "botpack.Beside", "botpack.WhileWorking"); err != nil {
+	if err := plainyaml.Decode(raw, &m, "setting.Type", "botpack.Access", "botpack.WhileWorking"); err != nil {
 		return m, invalid("%s", err)
 	}
 	if m.Version != currentVersion {
@@ -316,13 +309,18 @@ func (m *Manifest) readPages(taken map[string]bool) error {
 			return invalid("%s: access must be owner or public", where)
 		}
 		switch {
-		case p.Beside == "":
+		case p.Beside == Beside{}:
 		case m.Kind == KindConnector:
 			return invalid("%s: beside is for bots: a page of a connector has access channel", where)
 		case p.Access != AccessOwner:
 			return invalid("%s: only a page with access owner opens beside the conversation", where)
-		case p.Beside != BesideShared:
-			return invalid("%s: beside must be shared; without it, the page opens in another tab", where)
+		default:
+			if err := p.Beside.check(where); err != nil {
+				return err
+			}
+			if turns, ok := m.Turns(); ok && p.Beside.Mode == BesideTurns && p.Beside.Turns != turns {
+				return invalid("%s: every page by turns says the same of them, as who has the turn has all of those pages", where)
+			}
 		}
 		if p.Env != "" {
 			if err := variable(where, p.Env, taken); err != nil {

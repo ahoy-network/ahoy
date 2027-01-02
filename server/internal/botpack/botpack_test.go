@@ -3,6 +3,7 @@ package botpack_test
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"github.com/ahoy-network/ahoy/server/internal/identity"
 	"io/fs"
@@ -88,6 +89,7 @@ web:
   - {id: chrome, name: Chrome, port: 6080, path: "/vnc.html?autoconnect=1"}
   - {id: links, name: Links, port: 8000, access: public, env: LINKS_URL}
   - {id: orders, name: Orders, port: 3000, beside: shared}
+  - {id: screen, name: Screen, port: 6081, beside: {turns: {time_limit: 5m, bot_can_ask: false}}}
 scale:
   conversations: {default: 2, max: 4}
 size: {memory: 2g, cpu: 0.5}
@@ -107,7 +109,8 @@ func TestWhatAPackageDeclares(t *testing.T) {
 		Pages: []botpack.Page{
 			{ID: "chrome", Name: "Chrome", Port: 6080, Path: "/vnc.html?autoconnect=1", Access: "owner"},
 			{ID: "links", Name: "Links", Port: 8000, Path: "/", Access: "public", Env: "LINKS_URL"},
-			{ID: "orders", Name: "Orders", Port: 3000, Path: "/", Access: "owner", Beside: "shared"},
+			{ID: "orders", Name: "Orders", Port: 3000, Path: "/", Access: "owner", Beside: botpack.Beside{Mode: "shared"}},
+			{ID: "screen", Name: "Screen", Port: 6081, Path: "/", Access: "owner", Beside: botpack.Beside{Mode: "turns", Turns: botpack.Turns{Minutes: 5}}},
 		},
 		Scale: botpack.Scale{Conversations: botpack.Range{Default: 2, Max: 4}, Environments: botpack.Range{Default: 1, Max: 1}},
 		Size:  botpack.Size{Memory: "2g", MemoryMB: 2048, CPU: 0.5},
@@ -123,6 +126,76 @@ func TestWhatAPackageDeclares(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s:\n got %+v\nwant %+v", name, got, want)
 		}
+	}
+}
+
+func TestHowAPageIsUsedBesideTheConversation(t *testing.T) {
+	usual := botpack.Turns{Minutes: 10, BotCanAsk: true}
+	for written, want := range map[string]botpack.Beside{
+		"":                                      {},
+		"beside: shared":                        {Mode: botpack.BesideShared},
+		"beside: turns":                         {Mode: botpack.BesideTurns, Turns: usual},
+		"beside: {turns: }":                     {Mode: botpack.BesideTurns, Turns: usual},
+		"beside: {turns: {time_limit: 60m}}":    {Mode: botpack.BesideTurns, Turns: botpack.Turns{Minutes: 60, BotCanAsk: true}},
+		"beside: {turns: {bot_can_ask: false}}": {Mode: botpack.BesideTurns, Turns: botpack.Turns{Minutes: 10}},
+	} {
+		m, err := botpack.Read(bot(t, "{version: 1, name: x, web: [{id: a, name: a, port: 8000, "+written+"}]}"))
+		if err != nil || m.Pages[0].Beside != want {
+			t.Errorf("%q: got %+v, %v", written, m.Pages, err)
+			continue
+		}
+		// As it is stored, which has to read what was stored before too.
+		raw, err := json.Marshal(m)
+		var back botpack.Manifest
+		if err != nil || json.Unmarshal(raw, &back) != nil || back.Pages[0].Beside != want {
+			t.Errorf("%q: stored as %s and read as %+v, %v", written, raw, back.Pages, err)
+		}
+	}
+	var before botpack.Page
+	if err := json.Unmarshal([]byte(`{"id":"a","beside":"shared"}`), &before); err != nil || before.Beside.Mode != botpack.BesideShared {
+		t.Errorf("one stored before there were turns: %+v, %v", before, err)
+	}
+}
+
+func TestWhatThePersonChoosesOfTheTurns(t *testing.T) {
+	read := func(beside string) botpack.Manifest {
+		m, err := botpack.Read(bot(t, "{version: 1, name: x, web: [{id: a, name: a, port: 8000, beside: "+beside+"}]}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	at, by := time.Now(), identity.NewUserID()
+	s := botpack.Setup{}.Install(identity.NewBotPackageID(), read("turns"), at)
+	if got, ok := s.Turns(); !ok || got != (botpack.Turns{Minutes: 10, BotCanAsk: true}) {
+		t.Fatalf("as the package says: %+v %v", got, ok)
+	}
+	minutes, no := 25, false
+	chosen, changed, err := s.Configure(by, botpack.Configure{TurnMinutes: &minutes, BotCanAsk: &no}, at)
+	if got, _ := chosen.Turns(); err != nil || got != (botpack.Turns{Minutes: 25}) || len(changed) != 2 {
+		t.Fatalf("%+v %v %v", got, changed, err)
+	}
+	if chosen.Revision != s.Revision {
+		t.Error("the bot does not start again for this")
+	}
+	if got, _ := chosen.Install(identity.NewBotPackageID(), read("{turns: {time_limit: 3m}}"), at).Turns(); got != (botpack.Turns{Minutes: 25}) {
+		t.Errorf("another version keeps it: %+v", got)
+	}
+	gone := chosen.Install(identity.NewBotPackageID(), read("shared"), at)
+	if _, ok := gone.Turns(); ok || gone.TurnMinutes != 0 || gone.BotCanAsk != nil {
+		t.Errorf("without turns nothing is left: %+v", gone)
+	}
+	if _, _, err := gone.Configure(by, botpack.Configure{TurnMinutes: &minutes}, at); err == nil {
+		t.Error("there are no turns to choose about")
+	}
+	for _, wrong := range []int{-1, 61} {
+		if _, _, err := s.Configure(by, botpack.Configure{TurnMinutes: &wrong}, at); err == nil {
+			t.Errorf("%d minutes", wrong)
+		}
+	}
+	zero := 0
+	if back, _, err := chosen.Configure(by, botpack.Configure{TurnMinutes: &zero}, at); err != nil || back.TurnMinutes != 0 {
+		t.Errorf("back to the package: %+v %v", back, err)
 	}
 }
 
@@ -167,41 +240,49 @@ func TestAManifestThatIsNotRight(t *testing.T) {
 		"{version: 1, name: [x]}":          "it should be a text, not a list",
 		"{version: 1, name: x, web: 8080}": `it should be a list, not "8080"`,
 		"{version: 1, name: x, scale: 3}":  `it should be a group of fields, not "3"`,
-		"{version: 1, name: x, settings: [{id: a, required: maybe}]}":                         `it should be true or false, not "maybe"`,
-		"{version: 1, name: x, size: {cpu: 1, disk: 2}}":                                      `no field "disk"`,
-		"{version: 1, name: x, scale: {environments: {default: 3, max: 2}}}":                  "environments goes from",
-		"{version: 1, name: x, while_working: stop}":                                          "while_working must be steer or queue",
-		"{version: 1, name: x, scale: {conversations: {default: -1}}}":                        "conversations goes from",
-		"{version: 1, name: x, size: {memory: lots}}":                                         "512m or 2g",
-		"{version: 1, name: x, size: {memory: 1m}}":                                           "memory goes from",
-		"{version: 1, name: x, size: {cpu: .nan}}":                                            "cpu goes from",
-		setting("{id: A, name: a, type: text, env: A}"):                                       "id must start",
-		setting("{id: a, name: a, type: text, env: A}, {id: a, name: b, type: text, env: B}"): "two with that id",
-		setting("{id: a, name: a, type: text, env: A}, {id: b, name: b, type: text, env: A}"): "already uses A",
-		setting("{id: a, name: a, type: color, env: A}"):                                      "type must be",
-		setting("{id: a, name: a, type: text}"):                                               "with env or with file",
-		setting("{id: a, name: a, type: text, env: A, file: b}"):                              "with env or with file",
-		setting("{id: a, name: a, type: text, env: AHOY_TOKEN}"):                              "cannot be used",
-		setting("{id: a, name: a, type: text, env: LD_PRELOAD}"):                              "cannot be used",
-		setting("{id: a, name: a, type: text, env: PATH}"):                                    "cannot be used",
-		setting("{id: a, name: a, type: text, env: 'A=B'}"):                                   "env must be a name",
-		setting("{id: a, name: a, type: text, file: ../x}"):                                   "must be a file of the package",
-		setting("{id: a, name: a, type: text, file: Dockerfile}"):                             "must be a file of the package",
-		setting("{id: a, name: a, type: secret, file: x}"):                                    "only a text can go to a file",
-		setting("{id: a, name: a, type: secret, env: A, default: x}"):                         "secret cannot come",
-		setting("{id: a, name: a, type: select, env: A}"):                                     "a select has options",
-		setting("{id: a, name: a, type: select, env: A, options: [x, x]}"):                    "two options",
-		setting("{id: a, name: a, type: select, env: A, options: [x], default: y}"):           "default is not valid",
-		setting("{id: a, name: a, type: number, env: A, max: 1, default: 2}"):                 "default is not valid",
-		setting("{id: a, name: a, type: number, env: A, min: 2, max: 1}"):                     "min is greater",
-		web("{id: a, name: a, port: 80}"):                                                     "port must be",
-		web("{id: a, name: a, port: 8000}, {id: b, name: b, port: 8000}"):                     "port must be",
-		web("{id: a, name: a, port: 8000, path: '//evil.test'}"):                              "path must start",
-		web("{id: a, name: a, port: 8000, access: all}"):                                      "access must be",
-		web("{id: a, name: a, port: 8000, access: channel}"):                                  "is for connectors",
-		web("{id: a, name: a, port: 8000, beside: turns}"):                                    "beside must be shared",
-		web("{id: a, name: a, port: 8000, beside: {turns: {time_limit: 10m}}}"):               "it should be a text, not fields",
-		web("{id: a, name: a, port: 8000, access: public, beside: shared}"):                   "only a page with access owner",
+		"{version: 1, name: x, settings: [{id: a, required: maybe}]}":                                                       `it should be true or false, not "maybe"`,
+		"{version: 1, name: x, size: {cpu: 1, disk: 2}}":                                                                    `no field "disk"`,
+		"{version: 1, name: x, scale: {environments: {default: 3, max: 2}}}":                                                "environments goes from",
+		"{version: 1, name: x, while_working: stop}":                                                                        "while_working must be steer or queue",
+		"{version: 1, name: x, scale: {conversations: {default: -1}}}":                                                      "conversations goes from",
+		"{version: 1, name: x, size: {memory: lots}}":                                                                       "512m or 2g",
+		"{version: 1, name: x, size: {memory: 1m}}":                                                                         "memory goes from",
+		"{version: 1, name: x, size: {cpu: .nan}}":                                                                          "cpu goes from",
+		setting("{id: A, name: a, type: text, env: A}"):                                                                     "id must start",
+		setting("{id: a, name: a, type: text, env: A}, {id: a, name: b, type: text, env: B}"):                               "two with that id",
+		setting("{id: a, name: a, type: text, env: A}, {id: b, name: b, type: text, env: A}"):                               "already uses A",
+		setting("{id: a, name: a, type: color, env: A}"):                                                                    "type must be",
+		setting("{id: a, name: a, type: text}"):                                                                             "with env or with file",
+		setting("{id: a, name: a, type: text, env: A, file: b}"):                                                            "with env or with file",
+		setting("{id: a, name: a, type: text, env: AHOY_TOKEN}"):                                                            "cannot be used",
+		setting("{id: a, name: a, type: text, env: LD_PRELOAD}"):                                                            "cannot be used",
+		setting("{id: a, name: a, type: text, env: PATH}"):                                                                  "cannot be used",
+		setting("{id: a, name: a, type: text, env: 'A=B'}"):                                                                 "env must be a name",
+		setting("{id: a, name: a, type: text, file: ../x}"):                                                                 "must be a file of the package",
+		setting("{id: a, name: a, type: text, file: Dockerfile}"):                                                           "must be a file of the package",
+		setting("{id: a, name: a, type: secret, file: x}"):                                                                  "only a text can go to a file",
+		setting("{id: a, name: a, type: secret, env: A, default: x}"):                                                       "secret cannot come",
+		setting("{id: a, name: a, type: select, env: A}"):                                                                   "a select has options",
+		setting("{id: a, name: a, type: select, env: A, options: [x, x]}"):                                                  "two options",
+		setting("{id: a, name: a, type: select, env: A, options: [x], default: y}"):                                         "default is not valid",
+		setting("{id: a, name: a, type: number, env: A, max: 1, default: 2}"):                                               "default is not valid",
+		setting("{id: a, name: a, type: number, env: A, min: 2, max: 1}"):                                                   "min is greater",
+		web("{id: a, name: a, port: 80}"):                                                                                   "port must be",
+		web("{id: a, name: a, port: 8000}, {id: b, name: b, port: 8000}"):                                                   "port must be",
+		web("{id: a, name: a, port: 8000, path: '//evil.test'}"):                                                            "path must start",
+		web("{id: a, name: a, port: 8000, access: all}"):                                                                    "access must be",
+		web("{id: a, name: a, port: 8000, access: channel}"):                                                                "is for connectors",
+		web("{id: a, name: a, port: 8000, beside: tab}"):                                                                    "beside must be shared or turns",
+		web("{id: a, name: a, port: 8000, beside: {shared: {}}}"):                                                           "beside is shared, turns, or turns with its fields",
+		web("{id: a, name: a, port: 8000, beside: [turns]}"):                                                                "beside is shared, turns, or turns with its fields",
+		web("{id: a, name: a, port: 8000, beside: {turns: {time_limit: 0m}}}"):                                              "time_limit must be such as 10m",
+		web("{id: a, name: a, port: 8000, beside: {turns: {time_limit: 1h}}}"):                                              "time_limit must be such as 10m",
+		web("{id: a, name: a, port: 8000, beside: {turns: {time_limit: 61m}}}"):                                             "time_limit goes from 1m to 60m",
+		web("{id: a, name: a, port: 8000, beside: {turns: {bot_can_ask: 'yes'}}}"):                                          "bot_can_ask must be true or false",
+		web("{id: a, name: a, port: 8000, beside: {turns: {mode: x}}}"):                                                     "field mode not found in turns",
+		web("{id: a, name: a, port: 8000, access: public, beside: shared}"):                                                 "only a page with access owner",
+		web("{id: a, name: a, port: 8000, access: public, beside: turns}"):                                                  "only a page with access owner",
+		web("{id: a, name: a, port: 8000, beside: turns}, {id: b, name: b, port: 8001, beside: {turns: {time_limit: 5m}}}"): "says the same of them",
 	} {
 		if _, err := botpack.Read(bot(t, manifest)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s:\n got %v\nwant %q", manifest, err, want)
